@@ -291,7 +291,7 @@ def test_clearing_test_measurements_needs_superuser(api_client, provisioned):
         format="json",
     )
 
-    assert response.status_code == 400
+    assert response.status_code == 403
     assert response.json()["reason"] == "Superuser access required"
 
 
@@ -408,7 +408,7 @@ def test_update_is_superuser_only_and_never_stores_the_content(api_client, provi
     payload = {"path": "config/device_config.lua", "content": CONFIG}
 
     denied = _queue(api_client, device, location, "update", payload)
-    assert denied.status_code == 400 and denied.json()["reason"] == "Superuser access required"
+    assert denied.status_code == 403 and denied.json()["reason"] == "Superuser access required"
 
     api_client.force_authenticate(user=f.make_user(staff=True, is_superuser=True))
     row = _queue(api_client, device, location, "update", payload).json()["command"]

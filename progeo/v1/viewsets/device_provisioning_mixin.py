@@ -322,7 +322,7 @@ class DeviceProvisioningMixin:
         controller's to its control.url, with its transfer token - `mux`
         rising, every other sensor 0 (device_commands.emulate_measurement)."""
         if not request.user.is_superuser:
-            return RequestFailed({"reason": "Superuser access required"})
+            return RequestFailed({"reason": "Superuser access required"}, status=403)
         db_name = None
         try:
             location, db_name, device = self._provision_device(request, request.data)
@@ -357,7 +357,7 @@ class DeviceProvisioningMixin:
         they don't count as the location's data. Deleting measurements is
         reserved for superusers; staff can still run the test session."""
         if not getattr(request.user, "is_superuser", False):
-            return RequestFailed({"reason": "Superuser access required"})
+            return RequestFailed({"reason": "Superuser access required"}, status=403)
         db_name = None
         try:
             _location, db_name, device = self._provision_device(request, request.data)
@@ -392,7 +392,7 @@ class DeviceProvisioningMixin:
         without one with their status (`signed` goes to
         provision/airtable/import)."""
         if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
         try:
             rows = airtable_locations.fetch_rows(AirtableHelper())
         except airtable_locations.AirtableSyncError as exc:
@@ -413,7 +413,7 @@ class DeviceProvisioningMixin:
         """Create a location under `account` for each of `project_ids` (of
         the signed sync result)."""
         if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
         try:
             rows = airtable_locations.unsign_rows(request.data.get("signed"))
         except airtable_locations.AirtableSyncError as exc:

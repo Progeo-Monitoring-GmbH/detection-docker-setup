@@ -236,7 +236,7 @@ class PendingAccessMiddleware:
     own request's status. The JWT carries the signed `is_pending` claim, so
     other requests pay no database access; a claim that is outdated because
     the request was approved meanwhile is re-checked and let through.
-    Pending users get no session and no Basic/DRF-token login (see
+    Pending users get no session and no DRF-token login (see
     CaseInsensitiveEmailBackend), so the JWT is the only way in."""
 
     # /v1/demo/login/: the panel offers the public demo (a separate demo user).

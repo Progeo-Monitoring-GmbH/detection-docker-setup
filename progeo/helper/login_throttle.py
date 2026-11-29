@@ -14,8 +14,8 @@ password - also a correct one - and without counting it:
 
 Unknown login names count like existing ones - the answer never tells
 whether a name exists. CaseInsensitiveEmailBackend applies it, so every way
-a password is checked is covered: /api/token/, /auth/login/, Basic auth and
-the Django admin login. The backend marks a refused request (mark /
+a password is checked is covered: /api/token/, /auth/login/ and the
+Django admin login. The backend marks a refused request (mark /
 throttled_seconds); the token endpoints answer it with LoginThrottled - 429,
 Retry-After and {"code": "login_throttled", "retry_after": seconds}.
 A broken cache never locks anyone out.

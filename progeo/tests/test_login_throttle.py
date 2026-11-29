@@ -2,7 +2,6 @@
 free, then 2, 4, 8, ... s since the last failure (max 300) - refused
 attempts are not checked, not counted and answered with 429; the hard lock
 per name / IP stays the outer limit."""
-import base64
 import uuid
 
 import pytest
@@ -129,16 +128,12 @@ def test_drf_token_login_is_throttled_too(clock):
     _assert_throttled(response, 2)
 
 
-def test_basic_auth_and_admin_refuse_without_error_page(clock):
+def test_admin_login_refuses_without_error_page(clock):
     user = _user()
     user.is_staff = True
     user.save(using=f.DB)
     for _ in range(3):
         _token(user.email, "falsch")
-
-    raw = base64.b64encode(f"{user.email}:{PASSWORD}".encode()).decode()
-    basic = APIClient().get("/api/auth-support/staff/users/", HTTP_AUTHORIZATION=f"Basic {raw}")
-    assert basic.status_code in (401, 403)
 
     from django.test import Client
 

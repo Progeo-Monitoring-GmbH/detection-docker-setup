@@ -37,7 +37,8 @@ class RequestFailed(Response):
         if data is None:
             data = {}
         data['success'] = False
-        super().__init__(data=data, status=400, **kwargs)
+        status = kwargs.pop("status", 400)
+        super().__init__(data=data, status=status, **kwargs)
 
 
 # ######################################################################## #
@@ -390,6 +391,25 @@ def check_break_missing_envs(env: str):
 def write_json(_fpath, data):
     with open(_fpath, "w", encoding="utf-8") as json_file:
         json.dump(data, json_file, indent=4, default=json_encoder, ensure_ascii=False)
+
+
+# A cell starting with one of these runs as a formula in Excel/LibreOffice
+# (CSV injection).
+SPREADSHEET_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def spreadsheet_safe(value):
+    """`value` for an exported spreadsheet cell: text that starts like a
+    formula gets a leading "'" (shown as text); numbers, dates and None
+    stay as they are."""
+    if isinstance(value, str) and value.startswith(SPREADSHEET_FORMULA_PREFIXES):
+        return "'" + value
+    return value
+
+
+def spreadsheet_safe_row(row):
+    """spreadsheet_safe() for every cell of `row`."""
+    return [spreadsheet_safe(value) for value in row]
 
 
 def write_csv(_path, data, fields=None):

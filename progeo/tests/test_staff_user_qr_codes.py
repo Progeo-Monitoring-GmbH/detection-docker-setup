@@ -102,7 +102,7 @@ def test_staff_is_refused(api_client):
 
     response = _export(api_client, target)
 
-    assert response.status_code == 400
+    assert response.status_code == 403
     assert response.json()["reason"] == "Superuser access required"
     assert not Token.objects.using(f.DB).filter(user_id=target.pk).exists()
 

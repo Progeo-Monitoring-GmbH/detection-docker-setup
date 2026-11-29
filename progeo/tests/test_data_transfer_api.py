@@ -47,7 +47,7 @@ def test_non_staff_is_refused(api_client, method, url):
 
     response = getattr(api_client, method)(url, {"data": []}, format="json") if method == "post" else api_client.get(url)
 
-    assert response.status_code == 400
+    assert response.status_code == 403
     assert response.json()["reason"] == "Staff access required"
 
 

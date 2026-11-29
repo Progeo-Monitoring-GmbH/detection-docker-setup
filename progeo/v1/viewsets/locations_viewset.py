@@ -60,6 +60,8 @@ from progeo.helper.basics import (
     dlog,
     ilog,
     save_check_dir,
+    spreadsheet_safe,
+    spreadsheet_safe_row,
 )
 from progeo.helper.cacher import (
     cache_save_and_return,
@@ -858,7 +860,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         purgeable}}}. Read from "default" (where both are switched), ids not
         there from the configured accounts' databases; unknown ids are left out."""
         if not _is_staff_admin(getattr(request, "user", None)):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
         try:
             ids = {int(value) for value in request.query_params.get("ids", "").split(",") if value.strip()}
         except ValueError:
@@ -888,7 +890,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         from progeo.helper.location_readiness import check_location
 
         if not _is_staff_admin(getattr(request, "user", None)):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
         location, account = self._find_location(request, pk=pk)
         if not location:
             return RequestFailed({"reason": "Location not found"})
@@ -916,7 +918,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         from progeo.helper.location_readiness import check_location
 
         if not _is_staff_admin(getattr(request, "user", None)):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
         location, account = self._find_location(request, pk=pk)
         if not location:
             return RequestFailed({"reason": "Location not found"})
@@ -946,7 +948,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         from progeo.helper.location_readiness import CHECK_KEYS, FAIL, level_of
 
         if not _is_staff_admin(getattr(request, "user", None)):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
         rows = {}
         for database in dict.fromkeys(account.db_name for account in configured_accounts()):
             for location in ProgeoLocation.objects.using(database).only(
@@ -981,7 +983,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         from progeo.v1.viewsets.status_viewset import _request_accounts
 
         if not _is_staff_admin(getattr(request, "user", None)):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
         data = request.data if hasattr(request.data, "get") else {}
         if "purgeable" not in data:
             return RequestFailed({"reason": "purgeable must be true, false or null"})
@@ -1563,7 +1565,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
     def _superuser_location(self, request, pk):
         """(location, account, error) - measurement maintenance is superuser-only."""
         if not getattr(request.user, "is_superuser", False):
-            return None, None, RequestFailed({"reason": "Superuser access required"})
+            return None, None, RequestFailed({"reason": "Superuser access required"}, status=403)
         location, account = self._find_location(request, pk=pk)
         if not location:
             return None, None, RequestFailed({"reason": "Location not found"})
@@ -1573,7 +1575,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         """(location, account, error) - heat-limitation maintenance is staff-only
         (is_staff or is_superuser), unlike the superuser-only maintenance actions."""
         if not _is_staff_admin(request.user):
-            return None, None, RequestFailed({"reason": "Staff access required"})
+            return None, None, RequestFailed({"reason": "Staff access required"}, status=403)
         location, account = self._find_location(request, pk=pk)
         if not location:
             return None, None, RequestFailed({"reason": "Location not found"})
@@ -2176,7 +2178,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
             writer = csv.DictWriter(response, fieldnames=LOCATION_GEO_CSV_FIELDS)
             writer.writeheader()
             for row in rows:
-                writer.writerow(row)
+                writer.writerow({key: spreadsheet_safe(value) for key, value in row.items()})
             return response
 
         return RequestSuccess({"locations": rows, "count": len(rows)})
@@ -3474,7 +3476,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         request when one channel is unavailable/misconfigured. Goes out even while the location's
         notifications are disabled (bypass_location_switch): staff test before switching them on."""
         if not _is_staff_admin(getattr(request, "user", None)):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
 
         location, account = self._find_location(request, pk=pk)
         if not location:
@@ -3607,7 +3609,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         )
         columns = self._sensor_columns(points, series)
         writer = csv.writer(response)
-        writer.writerow(["timestamp"] + [header for _sensor, header in columns])
+        writer.writerow(spreadsheet_safe_row(["timestamp"] + [header for _sensor, header in columns]))
         for index, ts in enumerate(timestamps):
             row = [ts.isoformat() if ts else ""]
             for sensor, _header in columns:
@@ -3756,7 +3758,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         """Every Account, for the Anlegen account picker. Staff-only - a
         regular customer user has no reason to see other accounts' names."""
         if not _is_staff_admin(getattr(request, "user", None)):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
         rows = [
             {"id": account.id, "name": account.name}
             for account in Account.objects.using("default").all().order_by("name")
@@ -3826,7 +3828,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         `suggestion` is the next number above the highest one in use.
         Without `nr` only the suggestion (free/used_by: null)."""
         if not _is_staff_admin(getattr(request, "user", None)):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
         raw = (request.query_params.get("nr") or "").strip()
         nr = None
         if raw:
@@ -3879,7 +3881,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         the next chunk (null after the last). Without them: every row, and
         "kpis" over all of them (a chunked page sums the rows itself)."""
         if not _is_staff_admin(getattr(request, "user", None)):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
         try:
             offset = max(0, int(request.query_params.get("offset", 0)))
             limit = request.query_params.get("limit")
@@ -3967,7 +3969,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         Account (the account dropdown, per the user's own scoping decision -
         no new-account provisioning). Staff-only."""
         if not _is_staff_admin(getattr(request, "user", None)):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
 
         try:
             account_id = int(request.data.get("account_id"))

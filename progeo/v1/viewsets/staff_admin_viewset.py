@@ -103,7 +103,7 @@ def _require_user_admin(request):
         return staff_permissions_denied(request.user, "module_admin_staff_enabled")
     if _is_customer_admin(request.user):
         return None
-    return RequestFailed({"reason": "Staff access required"})
+    return RequestFailed({"reason": "Staff access required"}, status=403)
 
 
 def _permission_objects(codes):
@@ -390,7 +390,7 @@ class StaffUserListView(APIView):
         # customers of at least one of their accounts - else they couldn't see them.
         customer = not _is_staff_admin(request.user)
         if customer and (data.get("is_staff") or data.get("is_superuser")):
-            return RequestFailed({"reason": "Only staff may create staff users"})
+            return RequestFailed({"reason": "Only staff may create staff users"}, status=403)
         scope = {account.pk: account for account in account_members.account_scope(request.user)}
         if "accounts" in data:
             try:
@@ -398,7 +398,8 @@ class StaffUserListView(APIView):
             except (TypeError, ValueError):
                 return RequestFailed({"reason": "accounts must be a list of account ids"})
             if new_accounts - set(scope):
-                return RequestFailed({"reason": "You can only add users to your own accounts" if customer else "Unknown account"})
+                return RequestFailed({"reason": "You can only add users to your own accounts" if customer else "Unknown account"},
+                                     status=403 if customer else 400)
             if customer and not new_accounts:
                 return RequestFailed({"reason": "Choose at least one of your accounts"})
         elif customer:
@@ -410,7 +411,7 @@ class StaffUserListView(APIView):
             else:
                 new_accounts = {pk for pk in scope if str(pk) == str(account_id)}
                 if not new_accounts:
-                    return RequestFailed({"reason": "You can only add users to your own accounts"})
+                    return RequestFailed({"reason": "You can only add users to your own accounts"}, status=403)
         else:
             new_accounts = set()
 
@@ -555,7 +556,7 @@ class StaffUserDetailView(APIView):
             # Staff flags and the second factor stay staff business; the
             # form sends is_staff: false along - that is no change.
             if data.get("is_staff") or data.get("is_superuser") or data.get("reset_two_factor"):
-                return RequestFailed({"reason": "Staff access required"})
+                return RequestFailed({"reason": "Staff access required"}, status=403)
             data = {key: value for key, value in data.items() if key not in ("is_staff", "is_superuser")}
 
         # Email (optional, like on create - empty clears it)
@@ -573,7 +574,7 @@ class StaffUserDetailView(APIView):
         # replace (a staff member may promote, but never touch superusers).
         if "is_staff" in data:
             if user.is_superuser and not request.user.is_superuser:
-                return RequestFailed({"reason": "Only superusers may modify superusers"})
+                return RequestFailed({"reason": "Only superusers may modify superusers"}, status=403)
             user.is_staff = bool(data.get("is_staff", False))
             update_fields.append("is_staff")
 
@@ -599,7 +600,7 @@ class StaffUserDetailView(APIView):
         # Lost authenticator: remove the second factor (the user sets it up
         # again) and end the user's logins. A superuser's only by superusers.
         if data.get("reset_two_factor") and user.is_superuser and not request.user.is_superuser:
-            return RequestFailed({"reason": "Only superusers may modify superusers"})
+            return RequestFailed({"reason": "Only superusers may modify superusers"}, status=403)
 
         # Accounts: the wanted ones within the admin's scope - the form sends
         # them along unchanged, that is no change (account_members.set_accounts:
@@ -652,7 +653,7 @@ class StaffUserPasswordView(APIView):
         if not user:
             return RequestFailed({"reason": "Unknown user"})
         if user.is_superuser and not request.user.is_superuser:
-            return RequestFailed({"reason": "Only superusers may reset superuser passwords"})
+            return RequestFailed({"reason": "Only superusers may reset superuser passwords"}, status=403)
 
         new_password = _generate_password()
         user.set_password(new_password)
@@ -679,7 +680,7 @@ class StaffUserDeleteView(APIView):
         if user.pk == request.user.pk:
             return RequestFailed({"reason": "You cannot delete your own account"})
         if user.is_superuser and not request.user.is_superuser:
-            return RequestFailed({"reason": "Only superusers may delete superusers"})
+            return RequestFailed({"reason": "Only superusers may delete superusers"}, status=403)
 
         username = user.username
         user.delete(using=_USER_DB)
@@ -701,14 +702,14 @@ class StaffUserImpersonateView(APIView):
         from progeo.v1.serializers import ProgeoTokenObtainPairSerializer
 
         if not request.user.is_superuser:
-            return RequestFailed({"reason": "Superuser access required"})
+            return RequestFailed({"reason": "Superuser access required"}, status=403)
         user = User.objects.using(_USER_DB).filter(pk=pk).first()
         if not user:
             return RequestFailed({"reason": "Unknown user"})
         if user.pk == request.user.pk:
             return RequestFailed({"reason": "You cannot log in as yourself"})
         if user.is_superuser:
-            return RequestFailed({"reason": "Superusers cannot be impersonated"})
+            return RequestFailed({"reason": "Superusers cannot be impersonated"}, status=403)
         if not user.is_active:
             return RequestFailed({"reason": "The user is deactivated"})
 
@@ -751,7 +752,7 @@ class StaffUserQrCodesView(APIView):
         from progeo.v1.viewsets.setup_viewset import qr_code_data_uri
 
         if not request.user.is_superuser:
-            return RequestFailed({"reason": "Superuser access required"})
+            return RequestFailed({"reason": "Superuser access required"}, status=403)
         raw_ids = request.data.get("user_ids")
         if not isinstance(raw_ids, list) or not raw_ids:
             return RequestFailed({"reason": "No users selected"})
@@ -800,7 +801,7 @@ class StaffUserQrCodesView(APIView):
 def _check_staff(fn):
     def _wrapper(request, *args, **kwargs):
         if not _is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
         return fn(request, *args, **kwargs)
 
     return _wrapper

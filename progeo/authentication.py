@@ -65,13 +65,13 @@ class CaseInsensitiveEmailBackend(ModelBackend):
         return None
 
     # A user whose access request is still pending may only log in to the
-    # JWT endpoint (it shows the "being checked" panel) - never per Basic auth
-    # or DRF token, which PendingAccessMiddleware can't see.
+    # JWT endpoint (it shows the "being checked" panel) - never per DRF token,
+    # which PendingAccessMiddleware can't see.
     PENDING_LOGIN_PATHS = ("/api/token/",)
 
     # A user with 2FA logs in by password only where the code is checked as
     # well (ProgeoTokenObtainPairSerializer, ExtendedObtainAuthToken, the
-    # admin login form) - never per Basic auth, which has no place for it.
+    # admin login form) - never where a password comes without a place for it.
     TWO_FACTOR_LOGIN_PATHS = ("/api/token/", "/auth/login/", "/aadmin/login/")
 
     @classmethod

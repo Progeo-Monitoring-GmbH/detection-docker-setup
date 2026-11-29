@@ -286,3 +286,69 @@ def test_csv_export_of_a_smartex_io_object_keeps_its_rows(api_client):
     api_client.force_authenticate(user=f.make_user(perms=PERMS, accounts=[account]))
 
     assert len(_csv_rows(api_client, location)) == 3  # header + two measurements
+
+
+# -- spreadsheet formulas (CSV injection) -------------------------------------
+
+def test_spreadsheet_safe_quotes_formula_text_only():
+    from progeo.helper.basics import spreadsheet_safe, spreadsheet_safe_row
+
+    assert spreadsheet_safe_row(["=SUM(A1)", "+1", "-1", "@A1", "\tx", "\rx"]) == [
+        "'=SUM(A1)", "'+1", "'-1", "'@A1", "'\tx", "'\rx",
+    ]
+    # Numbers, None and harmless text stay as they are.
+    assert spreadsheet_safe_row([-3.5, -2, None, "Keller", "a=b", ""]) == [-3.5, -2, None, "Keller", "a=b", ""]
+    assert spreadsheet_safe("'=already") == "'=already"
+
+
+def test_generate_csv_neutralizes_formulas_in_memory(api_client, tmp_path, monkeypatch):
+    from django.conf import settings as django_settings
+
+    uploads = tmp_path / "uploads"
+    uploads.mkdir()
+    monkeypatch.setattr(django_settings, "UPLOAD_DIR", str(uploads))
+    api_client.force_authenticate(user=f.make_user())
+
+    response = api_client.post("/v1/1/setup/generate/csv/", {
+        "header": ["Name", "=Kopf"],
+        # A ";"-separated string as well as a list of cells.
+        "lines": ["=SUM(A1);Keller", ["@A1", "Dach"]],
+        "filename": "messpunkte.csv",
+    }, format="json")
+
+    assert response.status_code == 200
+    assert response["Content-Disposition"] == 'attachment; filename="messpunkte.csv"'
+    rows = list(csv.reader(io.StringIO(response.content.decode("utf-8")), delimiter=";"))
+    assert rows == [["Name", "'=Kopf"], ["'=SUM(A1)", "Keller"], ["'@A1", "Dach"]]
+    assert list(uploads.rglob("*")) == []
+
+
+def test_table_csv_and_ods_exports_neutralize_formulas(api_client):
+    from tablib import Dataset
+
+    account = f.make_account(name="=HYPERLINK(\"https://progeo.com\")")
+    api_client.force_authenticate(user=f.make_user(staff=True, accounts=[account]))
+
+    response = api_client.post("/v1/1/account/csv/")
+    assert response.status_code == 200
+    rows = list(csv.reader(io.StringIO(response.content.decode("utf-8"))))
+    assert "'=HYPERLINK(\"https://progeo.com\")" in rows[1]
+
+    response = api_client.post("/v1/1/account/ods/")
+    assert response.status_code == 200
+    dataset = Dataset().load(response.content, format="ods")
+    assert dataset["name"] == ["'=HYPERLINK(\"https://progeo.com\")"]
+
+
+def test_geo_export_csv_neutralizes_formulas(api_client):
+    account = f.make_account()
+    location = f.make_location(account, name="=cmd|' /C calc'!A0", city="Bonn", latitude=-1.5)
+    api_client.force_authenticate(user=f.make_user(perms=("module_locations_enabled",), accounts=[account]))
+
+    response = api_client.get("/v1/location/geo_export/", {"output": "csv"})
+
+    assert response.status_code == 200
+    row = next(r for r in csv.DictReader(io.StringIO(response.content.decode("utf-8"))) if r["id"] == str(location.pk))
+    assert row["name"] == "'=cmd|' /C calc'!A0"
+    assert row["city"] == "Bonn"
+    assert row["latitude"] == "-1.5"  # a number, not text

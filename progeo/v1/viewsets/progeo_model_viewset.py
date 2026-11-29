@@ -12,6 +12,7 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 from tablib import Dataset
 
 from progeo.decorator import calc_runtime
+from progeo.helper.basics import spreadsheet_safe, spreadsheet_safe_row
 from progeo.helper.cacher import (
     cache_save,
     cache_save_and_return,
@@ -148,7 +149,7 @@ def queryset_to_ods(queryset):
 
     # Iterate through the queryset and add data rows to the dataset
     for obj in queryset:
-        data_row = [getattr(obj, field) for field in fields]
+        data_row = [spreadsheet_safe(getattr(obj, field)) for field in fields]
         dataset.append(data_row)
 
     # Create an ODS representation
@@ -173,6 +174,6 @@ def export_queryset_to_csv(queryset):
 
         # Write data rows
         for row in queryset.values_list():
-            writer.writerow(row)
+            writer.writerow(spreadsheet_safe_row(row))
 
     return response

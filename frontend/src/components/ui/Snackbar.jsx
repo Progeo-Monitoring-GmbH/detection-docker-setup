@@ -47,7 +47,7 @@ const GENERIC_FORBIDDEN_REASONS = new Set(
     'You do not have permission to perform this action.',
     'Forbidden',
     'Permission denied',
-    'Just no!',
+    'Not allowed for this user',
   ].map((reason) => reason.toLowerCase()),
 );
 

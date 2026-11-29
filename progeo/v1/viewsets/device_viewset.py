@@ -163,7 +163,7 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
         measurement mails every staff user once and clears it again
         (helper/measurement_notice.py). ?location= names the database."""
         if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
         enabled = request.data.get("enabled") if isinstance(request.data, dict) else None
         if isinstance(enabled, str):
             enabled = {"true": True, "1": True, "false": False, "0": False}.get(enabled.strip().lower())
@@ -519,7 +519,7 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
         exists for the same project_id + datetime (no duplicates).
         """
         if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
 
         project_id = request.data.get("project_id")
         try:

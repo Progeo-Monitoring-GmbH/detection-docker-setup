@@ -88,7 +88,7 @@ class DeviceCommandsMixin:
             return error
         command = str(request.data.get("command") or "").strip()
         if command in device_commands.SUPERUSER_COMMANDS and not request.user.is_superuser:
-            return RequestFailed({"reason": "Superuser access required"})
+            return RequestFailed({"reason": "Superuser access required"}, status=403)
         db_name = device._state.db
         try:
             if "payloads" in request.data:
@@ -124,7 +124,7 @@ class DeviceCommandsMixin:
         """The decrypted result (get_config: the whole config, with wifi
         credentials) - superusers only."""
         if not request.user.is_superuser:
-            return RequestFailed({"reason": "Superuser access required"})
+            return RequestFailed({"reason": "Superuser access required"}, status=403)
         device, error = self._command_device(request, pk)
         if error:
             return error
@@ -212,7 +212,7 @@ class DeviceCommandsMixin:
 
     def _firmware_device(self, request, pk, queueable=False):
         if not is_staff_admin(request.user):
-            return None, RequestFailed({"reason": "Staff access required"})
+            return None, RequestFailed({"reason": "Staff access required"}, status=403)
         return (self._queueable_device if queueable else self._command_device)(request, pk)
 
     @require_module_permissions("module_devices_enabled")

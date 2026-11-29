@@ -686,7 +686,7 @@ class StatusViewSet(ProgeoModalViewSet):
         from progeo.helper import airtable_documents
 
         if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
         location, _db_name, error = self._wizard_location(request)
         if error:
             return error
@@ -707,7 +707,7 @@ class StatusViewSet(ProgeoModalViewSet):
         from progeo.helper import airtable_documents
 
         if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
         location, _db_name, error = self._wizard_location(request)
         if error:
             return error
@@ -744,7 +744,7 @@ class StatusViewSet(ProgeoModalViewSet):
             from progeo.helper import airtable_documents
 
             if not is_staff_admin(request.user):
-                return RequestFailed({"reason": "Staff access required"})
+                return RequestFailed({"reason": "Staff access required"}, status=403)
             try:
                 entry = airtable_documents.document(location, document_id,
                                                     self._airtable_project_number(request, location))
@@ -864,7 +864,7 @@ class StatusViewSet(ProgeoModalViewSet):
             return error
         if request.method == "POST":
             if not is_staff_admin(request.user):
-                return RequestFailed({"reason": "Staff access required"})
+                return RequestFailed({"reason": "Staff access required"}, status=403)
             data = request.data if hasattr(request.data, "get") else {}
             try:
                 if data.get("reset") in (True, "1", "true"):
@@ -943,7 +943,7 @@ class StatusViewSet(ProgeoModalViewSet):
         connected = None
         if request.method == "POST":
             if not is_staff_admin(request.user):
-                return RequestFailed({"reason": "Staff access required"})
+                return RequestFailed({"reason": "Staff access required"}, status=403)
             data = request.data if hasattr(request.data, "get") else {}
             try:
                 saved = device_inputs.save(db_name, location, data.get("devices"), user_id=request.user.pk)
@@ -1916,7 +1916,7 @@ class StatusViewSet(ProgeoModalViewSet):
     def list_connected(self, request, *args, **kwargs):
         # Controller network tooling - creates locations/devices of the controller account.
         if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
         account = _get_controller_account()
         if not account:
             return RequestFailed({"reason": "No account configured"})
@@ -2009,7 +2009,7 @@ class StatusViewSet(ProgeoModalViewSet):
         request when it expired; without, it is built here in one go.
         """
         if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
         params = request.query_params
 
         def flag(name):
@@ -2064,7 +2064,7 @@ class StatusViewSet(ProgeoModalViewSet):
         only unique within one project database.
         """
         if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
         accounts = [account for account in _request_accounts(request) if account]
         if not accounts:
             return RequestFailed({"reason": "No account for this user"})
@@ -2258,7 +2258,7 @@ class StatusViewSet(ProgeoModalViewSet):
     def list_device_status_detailed(self, request, *args, **kwargs):
         # Every device of every database, pinged one by one - staff only.
         if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
 
         db_name = "default"
         success, connected_devices = get_connected_devices()

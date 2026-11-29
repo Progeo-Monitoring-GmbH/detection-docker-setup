@@ -118,7 +118,7 @@ def test_upload_delete_stays_inside_the_tmp_folder(client, tmp_path, monkeypatch
     assert not inside.exists()
 
 
-def test_generate_csv_keeps_the_file_in_the_tmp_folder(client, tmp_path, monkeypatch):
+def test_generate_csv_uses_only_the_file_name_and_writes_nothing(client, tmp_path, monkeypatch):
 
     uploads = tmp_path / "uploads"
     uploads.mkdir()
@@ -130,9 +130,11 @@ def test_generate_csv_keeps_the_file_in_the_tmp_folder(client, tmp_path, monkeyp
                            format="json")
 
     assert generate("evil.py").status_code == 400
-    # Only the file name counts - the file lands in the tmp folder.
-    assert generate("../../evil.csv").status_code == 200
-    assert (uploads / "1" / "tmp" / "evil.csv").exists()
+    # Only the file name counts - and the CSV is built in memory, no file anywhere.
+    response = generate("../../evil.csv")
+    assert response.status_code == 200
+    assert response["Content-Disposition"] == 'attachment; filename="evil.csv"'
+    assert list(uploads.rglob("*")) == []
     assert not (tmp_path / "evil.csv").exists()
 
 
@@ -140,10 +142,10 @@ def test_change_pw_is_staff_only_and_never_reaches_superusers(client):
     target = _user()
     superuser = _user(is_superuser=True)
     client.force_authenticate(user=f.make_user(perms=("module_admin_enabled",)))
-    assert client.post("/v1/1/setup/change_pw/", {"user": target.username}, format="json").status_code == 400
+    assert client.post("/v1/1/setup/change_pw/", {"user": target.username}, format="json").status_code == 403
 
     client.force_authenticate(user=f.make_user(staff=True))
-    assert client.post("/v1/1/setup/change_pw/", {"user": superuser.username}, format="json").status_code == 400
+    assert client.post("/v1/1/setup/change_pw/", {"user": superuser.username}, format="json").status_code == 403
     response = client.post("/v1/1/setup/change_pw/", {"user": target.username}, format="json")
     assert response.status_code == 200 and response.data["pw"]
 
@@ -214,9 +216,9 @@ def test_backups_and_controller_tools_are_staff_only(client):
 
     assert client.get("/v1/1/backup/").status_code == 403
     assert client.post("/v1/1/backup/create/", {}, format="json").status_code == 403
-    assert client.get("/v1/status/devices/detailed/").status_code == 400
-    assert client.get("/v1/status/list_connected/").status_code == 400
-    assert client.post("/v1/device/legacy/fetch/", {"project_id": 1}, format="json").status_code == 400
+    assert client.get("/v1/status/devices/detailed/").status_code == 403
+    assert client.get("/v1/status/list_connected/").status_code == 403
+    assert client.post("/v1/device/legacy/fetch/", {"project_id": 1}, format="json").status_code == 403
 
 
 def test_status_devices_lists_only_visible_devices(client):
@@ -411,20 +413,6 @@ def test_failed_logins_lock_the_name(client, settings):
     assert _login(client, user).status_code == 200
 
 
-def test_failed_logins_lock_basic_auth_too(client, settings):
-    settings.LOGIN_MAX_FAILURES_PER_NAME = 2
-    user = _user(staff=True, perms=("module_admin_staff_enabled",))
-
-    def basic(password):
-        raw = base64.b64encode(f"{user.email}:{password}".encode()).decode()
-        return client.get("/api/auth-support/staff/users/", HTTP_AUTHORIZATION=f"Basic {raw}")
-
-    assert basic(PASSWORD).status_code == 200
-    basic("x")
-    basic("x")
-    assert basic(PASSWORD).status_code in (401, 403)
-
-
 def test_password_change_logs_out_every_device_and_renews_this_one(client):
     user = _user()
     other = _login(APIClient(), user).data
@@ -472,14 +460,19 @@ def test_login_asks_for_the_code(client):
     assert response.status_code == 200 and response.data["access"]
 
 
-def test_two_factor_users_get_no_basic_auth(client):
+def test_two_factor_users_get_no_password_login_elsewhere(client):
+    from django.contrib.auth import authenticate
+    from django.test import RequestFactory
+
     user = _user(staff=True)
     _enable_2fa(user)
     raw = base64.b64encode(f"{user.email}:{PASSWORD}".encode()).decode()
 
+    # Only the login paths check the code - any other password check fails.
+    request = RequestFactory().get("/api/auth-support/staff/users/")
+    assert authenticate(request, username=user.email, password=PASSWORD) is None
     response = client.get("/api/auth-support/staff/users/", HTTP_AUTHORIZATION=f"Basic {raw}")
-
-    assert response.status_code in (401, 403)
+    assert response.status_code == 401
 
 
 def test_drf_token_login_asks_for_the_code_too(client):

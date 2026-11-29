@@ -104,7 +104,7 @@ class DataTransferViewSet(viewsets.ViewSet):
     @action(detail=False, url_path="export", methods=["GET"])
     def export(self, request, *args, **kwargs):
         if not _is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
 
         raw_models = request.query_params.get("models", "")
         requested = []
@@ -157,7 +157,7 @@ class DataTransferViewSet(viewsets.ViewSet):
     @action(detail=False, url_path="import", methods=["POST"])
     def import_data(self, request, *args, **kwargs):
         if not _is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
 
         db_name = request.query_params.get("db") or "default"
         if db_name not in settings.DATABASES:

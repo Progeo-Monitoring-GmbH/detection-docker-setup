@@ -50,9 +50,9 @@ def superuser(api_client):
 @pytest.mark.parametrize(
     "method, url, status",
     [
-        ("get", BASE, 400),
-        ("post", BASE, 400),
-        ("post", BASE + "{pk}/update/", 400),
+        ("get", BASE, 403),
+        ("post", BASE, 403),
+        ("post", BASE + "{pk}/update/", 403),
         ("post", BASE + "{pk}/password/", 403),
         ("post", BASE + "{pk}/delete/", 403),
     ],

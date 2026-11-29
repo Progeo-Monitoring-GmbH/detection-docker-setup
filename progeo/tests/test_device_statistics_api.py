@@ -100,7 +100,7 @@ def test_non_staff_is_refused(api_client, world):
 
     response = api_client.get(URL)
 
-    assert response.status_code == 400
+    assert response.status_code == 403
     assert response.json()["reason"] == "Staff access required"
 
 
@@ -253,7 +253,7 @@ def test_bulk_delete_is_staff_only(api_client, world):
 
     response = api_client.post(f"{URL}delete/", {"devices": [], "locations": []}, format="json")
 
-    assert response.status_code == 400
+    assert response.status_code == 403
     assert response.json()["reason"] == "Staff access required"
 
 
@@ -368,7 +368,7 @@ def test_chunked_build_is_staff_only(api_client, world):
 
     status, body = _call(api_client, plan=1)
 
-    assert (status, body["reason"]) == (400, "Staff access required")
+    assert (status, body["reason"]) == (403, "Staff access required")
 
 
 # -- purgeable (ProgeoLocation.purgeable) --------------------------------------------

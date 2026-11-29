@@ -21,7 +21,8 @@ from progeo.helper.basics import (
     RequestFailed,
     RequestSuccess,
     delete_file,
-    save_check_dir,
+    elog,
+    spreadsheet_safe_row,
 )
 from progeo.helper.cacher import search_clear_cache
 from progeo.helper.controller_wifi import get_controller_wifi
@@ -172,14 +173,16 @@ class SetupViewSet(viewsets.ViewSet):
             pong = result.get(timeout=2)
             return RequestSuccess({"celery": "ok", "result": pong})
         except Exception as e:  # noqa: BLE001 - any broker/worker failure is the status
-            return RequestFailed({"celery": "error", "error": str(e)})
+            # The details go to the log only - broker URLs and hosts stay internal.
+            elog("celery status:", repr(e))
+            return RequestFailed({"celery": "error", "reason": "Background worker not reachable"})
 
     @require_module_permissions("module_admin_enabled")
     @action(detail=False, url_path="change_pw", methods=["POST"])
     def change_user_password(self, request, *args, **kwargs):
         # Same rules as StaffUserPasswordView: staff only, superusers only by superusers.
         if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
         _user = request.data.get("user")
         if not _user:
             return RequestFailed({"reason": "No user"})
@@ -188,7 +191,7 @@ class SetupViewSet(viewsets.ViewSet):
         except User.DoesNotExist:
             return RequestFailed({"reason": "User not found"})
         if user.is_superuser and not request.user.is_superuser:
-            return RequestFailed({"reason": "Only superusers may reset superuser passwords"})
+            return RequestFailed({"reason": "Only superusers may reset superuser passwords"}, status=403)
 
         new_password = generate_hash(12)
         user.set_password(new_password)
@@ -233,23 +236,23 @@ class SetupViewSet(viewsets.ViewSet):
         filename = os.path.basename(str(request.data.get("filename") or ""))
         if not re.fullmatch(r"[\w.\- ]{1,100}\.csv", filename) or not isinstance(header, list) or not isinstance(lines, list):
             return RequestFailed({"reason": "Invalid filename, header or lines"})
-        _account_id = str(request.account.pk)
-        _dir = save_check_dir(os.path.join(settings.UPLOAD_DIR, _account_id, "tmp"))  # TODO hardcoded
-        _path = safe_join(_dir, filename)
-        if _path is None:
-            return RequestFailed({"reason": "Invalid filename"})
-        with open(_path, "w", newline="", encoding="utf-8") as csv_file:
-            wr = csv.writer(csv_file, delimiter=";", quoting=csv.QUOTE_ALL)
-            wr.writerow(header)
-            for line in lines:
+        # Built in memory and sent straight back - nothing is left on disk.
+        # "\n" line ends, as the file read back in text mode used to give.
+        csv_buffer = io.StringIO()
+        wr = csv.writer(csv_buffer, delimiter=";", quoting=csv.QUOTE_ALL, lineterminator="\n")
+        wr.writerow(spreadsheet_safe_row(header))
+        for line in lines:
+            if isinstance(line, list):
+                # A row given as its cells.
+                row = line
+            else:
+                # A row given as one ";"-separated string (quotes and line breaks dropped, as before).
                 row = str(line).replace("'", "").replace("\n", "").split(";")
-                wr.writerow(row)
+            wr.writerow(spreadsheet_safe_row(row))
 
-        with open(_path, encoding="utf-8") as csv_file:
-            response = HttpResponse(csv_file, content_type="text/csv")
-            response["Content-Disposition"] = f'attachment; filename="{filename}"'
-            # response["X-FileName"] = filename #TODO not working
-
+        response = HttpResponse(csv_buffer.getvalue(), content_type="text/csv")
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        # response["X-FileName"] = filename #TODO not working
         return response
 
 
@@ -270,6 +273,6 @@ class AccountViewSet(ProgeoModalViewSet):
     def get_available_templates(self, request, *args, **kwargs):
         # request.account is the default account for everyone (AccountMiddleware).
         if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"})
+            return RequestFailed({"reason": "Staff access required"}, status=403)
         templates, _ = request.account.get_templates()
         return RequestSuccess({"templates": FileSerializer(templates, many=True).data})

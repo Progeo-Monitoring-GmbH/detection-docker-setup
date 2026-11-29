@@ -120,7 +120,7 @@ def test_normal_users_cannot_edit_areas(api_client, setup):
 
     response = api_client.post(_url(location), {"lageplan_id": lageplan.pk, "points": SQUARE}, format="json")
 
-    assert response.status_code == 400
+    assert response.status_code == 403
     assert response.json()["reason"] == "Staff access required"
     assert _areas(lageplan) == []
 
@@ -152,7 +152,7 @@ def test_normal_users_cannot_read_the_copy_payload(api_client, setup):
 
     response = api_client.get(_url(location))
 
-    assert response.status_code == 400
+    assert response.status_code == 403
     assert response.json()["reason"] == "Staff access required"
 
 
@@ -199,6 +199,6 @@ def test_sigma_is_staff_only_and_in_range(api_client, setup):
 
     user = f.make_user(accounts=[location.account])
     api_client.force_authenticate(user=user)
-    assert _sigma(api_client, location, lageplan, 0.04).status_code == 400
+    assert _sigma(api_client, location, lageplan, 0.04).status_code == 403
     lageplan.refresh_from_db(using=f.DB)
     assert lageplan.heat_sigma is None

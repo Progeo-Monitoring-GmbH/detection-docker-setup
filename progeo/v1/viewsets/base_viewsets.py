@@ -73,7 +73,7 @@ class AuthenticatedMediaView(View):
         user = self._authenticated_user(request)
         if user is None:
             # Return a 403 Forbidden response if the user is not authenticated
-            return JsonResponse({"code": 403, "reason": "Just no!"}, status=403)
+            return JsonResponse({"code": 403, "reason": "Forbidden"}, status=403)
 
         # The prefix checks below must see the path that is actually served:
         # "uploads/lageplan/demo_/../../backup/x" would pass them raw.
@@ -83,14 +83,14 @@ class AuthenticatedMediaView(View):
 
         if path.startswith("backup") and not user.is_superuser:
             # Backups are restricted to superusers.
-            return JsonResponse({"code": 403, "reason": "Just no!"}, status=403)
+            return JsonResponse({"code": 403, "reason": "Backups are restricted to superusers"}, status=403)
 
         # Demo users may only fetch the demo Lageplan images and the heatmap
         # videos they exported.
         if is_demo_user(user) and not (
             path.startswith(DEMO_LAGEPLAN_PREFIX) or heatmap_video.is_result_media_path(path)
         ):
-            return JsonResponse({"code": 403, "reason": "Just no!"}, status=403)
+            return JsonResponse({"code": 403, "reason": "Not allowed for this user"}, status=403)
 
         # Customers fetch only what the portal shows them: the Lagepläne of
         # the locations they see and the heatmap videos they exported - no
@@ -101,7 +101,7 @@ class AuthenticatedMediaView(View):
             and not heatmap_video.is_result_media_path(path)
             and not self._visible_lageplan(user, path)
         ):
-            return JsonResponse({"code": 403, "reason": "Just no!"}, status=403)
+            return JsonResponse({"code": 403, "reason": "Not allowed for this user"}, status=403)
 
         full_path = self._resolve_media_path(path)
         if full_path is None or not os.path.isfile(full_path):

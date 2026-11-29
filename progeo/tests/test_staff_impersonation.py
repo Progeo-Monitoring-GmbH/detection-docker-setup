@@ -73,22 +73,22 @@ def test_staff_is_refused(api_client):
 
     response = _impersonate(api_client, f.make_user())
 
-    assert response.status_code == 400
+    assert response.status_code == 403
     assert response.json()["reason"] == "Superuser access required"
 
 
 @pytest.mark.parametrize(
-    "make_target, reason",
+    "make_target, reason, status",
     [
-        (lambda me: f.make_user(staff=True, is_superuser=True), "Superusers cannot be impersonated"),
-        (lambda me: f.make_user(is_active=False), "The user is deactivated"),
-        (lambda me: me, "You cannot log in as yourself"),
+        (lambda me: f.make_user(staff=True, is_superuser=True), "Superusers cannot be impersonated", 403),
+        (lambda me: f.make_user(is_active=False), "The user is deactivated", 400),
+        (lambda me: me, "You cannot log in as yourself", 400),
     ],
 )
-def test_refused_targets(api_client, superuser, make_target, reason):
+def test_refused_targets(api_client, superuser, make_target, reason, status):
     response = _impersonate(api_client, make_target(superuser))
 
-    assert response.status_code == 400
+    assert response.status_code == status
     assert response.json()["reason"] == reason
 
 

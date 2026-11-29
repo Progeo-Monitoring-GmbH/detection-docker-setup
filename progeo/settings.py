@@ -364,7 +364,8 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         # DRF tokens (/auth/login/) expire after DRF_TOKEN_MAX_AGE_DAYS.
         "progeo.authentication.ExpiringTokenAuthentication",
-        "rest_framework.authentication.BasicAuthentication",
+        # Not rest_framework.authentication.BasicAuthentication: a password on
+        # every request skips the 2FA check and ends up in proxies and logs.
         "rest_framework_simplejwt.authentication.JWTAuthentication",
         # Not progeo.authentication.TransferTokenAuthentication: device tokens
         # (?token= in URLs) only count on the ingest actions that list it.

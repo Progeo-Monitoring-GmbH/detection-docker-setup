@@ -225,7 +225,7 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         # DRF tokens (/auth/login/) expire after DRF_TOKEN_MAX_AGE_DAYS.
         "progeo.authentication.ExpiringTokenAuthentication",
-        "rest_framework.authentication.BasicAuthentication",
+        # Not BasicAuthentication (see progeo/settings.py).
         "rest_framework_simplejwt.authentication.JWTAuthentication",
         # Not progeo.authentication.TransferTokenAuthentication (see progeo/settings.py).
         # Last: header-based auth (JWT/Token) must win. The SPA is same-origin, so

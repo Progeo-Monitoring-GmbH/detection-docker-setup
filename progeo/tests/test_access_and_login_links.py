@@ -149,7 +149,7 @@ def test_pending_user_logs_in_per_jwt_only(client):
     login = APIClient().post("/api/token/", {"username": "erika@progeo.com", "password": PASSWORD}, format="json")
     assert login.status_code == 200
     assert AccessToken(login.data["access"])["is_pending"] is True
-    # No session for the pending user, and no Basic auth either.
+    # No session for the pending user, and no Basic auth either (the API takes none).
     assert "sessionid" not in login.cookies
     basic = APIClient()
     basic.credentials(HTTP_AUTHORIZATION="Basic " + base64.b64encode(f"erika@progeo.com:{PASSWORD}".encode()).decode())
