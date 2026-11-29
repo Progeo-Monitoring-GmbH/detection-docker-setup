@@ -104,7 +104,7 @@ def send_device_sms(device, data: dict) -> tuple[int, dict]:
         elog(f"Device {device.raw_hash}: SMS failed: {exc}", tag="[DEVICE-SMS]")
         rows.filter(pk=reserved.pk).delete()
         return 502, {"sent": False, "reason": (str(exc) or type(exc).__name__)[:60]}
-    except Exception:
+    except Exception:  # free the reserved slot - re-raised
         rows.filter(pk=reserved.pk).delete()
         raise
 

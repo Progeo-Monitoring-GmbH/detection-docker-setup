@@ -286,8 +286,9 @@ def process_bounce_mailbox() -> dict:
     finally:
         try:
             imap.logout()
-        except Exception:  # noqa: BLE001, S110 - the run's result is already known
-            pass
+        except (imaplib.IMAP4.error, OSError) as exc:
+            # The run's result is already known - only the goodbye failed.
+            wlog(f"[bounces] Logout from the bounce mailbox failed: {exc}")
     if result.get("bounces"):
         ilog(f"[bounces] {result}")
     return result

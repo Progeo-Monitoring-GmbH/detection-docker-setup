@@ -208,7 +208,7 @@ def document(location, document_id, project_number=None) -> dict:
     helper = _helper()
     try:
         record = _documents_table(helper).get(document_id)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 - any Airtable failure is reported, not raised as 500
         raise AirtableDocumentsError(f"Airtable could not be read: {exc}") from None
     entry = _document(record)
     if entry is None:

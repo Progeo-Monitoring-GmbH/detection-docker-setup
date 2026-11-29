@@ -364,7 +364,7 @@ def trace_bands(mask: np.ndarray, points: list[tuple[float, float]]) -> list[Ban
 
     _split_shared(bands, pixels, across)
 
-    for band, point in zip(bands, pixels):
+    for band, point in zip(bands, pixels, strict=False):
         if band.origin is None:
             continue
         a, b = _ends(band.origin, band.direction, band.ts[0], band.ts[-1], point)
@@ -423,7 +423,7 @@ def _points_at_band_starts(bands, pixels) -> bool:
     import places them), rather than in their middle? By the bands that hold
     one point only."""
     shares = []
-    for band, point in zip(bands, pixels):
+    for band, point in zip(bands, pixels, strict=False):
         if band.origin is None or band.ts[-1] - band.ts[0] <= 0:
             continue
         t = float((point - band.origin) @ band.direction)
@@ -460,7 +460,7 @@ def cad_frame(points) -> tuple | None:
     rows = [(p.nx, p.ny, p.x, p.y) for p in points if None not in (p.nx, p.ny, p.x, p.y)]
     if not rows:
         return None, None
-    nxs, nys, xs, ys = zip(*rows)
+    nxs, nys, xs, ys = zip(*rows, strict=False)
     return axis(nxs, xs), axis(nys, ys)
 
 
@@ -477,7 +477,7 @@ def transfer(plan, points, mask: np.ndarray, size: tuple[int, int]) -> list[dict
     bands = trace_bands(mask, positions)
     longest = max(mask.shape)
     proposals = []
-    for point, band in zip(points, bands):
+    for point, band in zip(points, bands, strict=False):
         entry = {
             "id": point.pk,
             "sensor_order": point.sensor_order,

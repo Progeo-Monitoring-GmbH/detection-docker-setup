@@ -355,7 +355,7 @@ def reusable_checks(stored) -> dict | None:
     if not isinstance(stored, list):
         return None
     by_key = {check.get("key"): check for check in stored if isinstance(check, dict)}
-    if not CHECK_KEYS <= set(by_key):
+    if not set(by_key) >= CHECK_KEYS:
         return None
     if any(isinstance(check.get("values"), dict) and check["values"].get("error") for check in by_key.values()):
         return None

@@ -203,7 +203,7 @@ def sync_location(location, account_db=DEFAULT_DB_ALIAS, user=None):
         if not devices:
             return []
         return _queue_for(location, db_name, devices, user=user)
-    except Exception:
+    except Exception:  # Celery/broker boundary - logged with the trace below
         # The threshold is saved; the controllers get the next change.
         logger.exception("set_thresholds for location %s could not be queued", location.pk)
         return []
@@ -226,7 +226,7 @@ def bundle_changed(device, db_name, before, after):
                 return None
             commands = _queue_for(location, db_name, [device])
         return commands[0] if commands else None
-    except Exception:
+    except Exception:  # Celery/broker boundary - logged with the trace below
         # The controller gets the thresholds with the next change.
         logger.exception("set_thresholds for device %s could not be queued", device.pk)
         return None

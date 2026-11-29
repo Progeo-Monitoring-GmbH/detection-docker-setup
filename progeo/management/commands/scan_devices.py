@@ -81,7 +81,7 @@ class Command(BaseCommand):
         if not settings.PROGEO_CONFIG_ENABLE_MEASUREMENTS:
             ilog("by PROGEO_CONFIG_ENABLE_MEASUREMENTS", tag="[DISABLED]")
             return
-        
+
         _, connected_devices = get_connected_devices()
         if not isinstance(connected_devices, list):
             raise CommandError("Could not read connected devices", connected_devices)

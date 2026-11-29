@@ -194,7 +194,7 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
         return ProgeoDevice.objects.using(location_id_db(account, request_location_id(self.request))).filter(
             location_q(self.request.user, account, "location__")
         )
-    
+
 
     @staticmethod
     def _may_forward_to(user, device, db_name):
@@ -308,9 +308,10 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
             return datetime.fromisoformat(value)
         except ValueError:
             return None
-    
 
-    @action(detail=True, url_path="sample/cc", authentication_classes=[TransferTokenAuthentication], permission_classes=[IsTransferRequest], methods=["GET", "POST"])
+
+    @action(detail=True, url_path="sample/cc", authentication_classes=[TransferTokenAuthentication],
+            permission_classes=[IsTransferRequest], methods=["GET", "POST"])
     def catch_live_data_c_n_c(self, request, pk, *args, **kwargs):
         """The controller's command poll: {"commands": [{"command", "id",
         "payload"?}, ...]}, each handed out once. A POST may report the
@@ -372,8 +373,9 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
         return str(
             raw_data.get("device") or request.query_params.get("device_hash") or body.get("device_hash") or default
         ).strip()
-    
-    @action(detail=True, url_path="sample", authentication_classes=[TransferTokenAuthentication], permission_classes=[IsTransferRequest], methods=["POST"])
+
+    @action(detail=True, url_path="sample", authentication_classes=[TransferTokenAuthentication],
+            permission_classes=[IsTransferRequest], methods=["POST"])
     def catch_live_data(self, request, pk, *args, **kwargs):
         """Store a live sample of a controller (event "sample").
 
@@ -396,12 +398,12 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
         except (TypeError, ValueError):
             return RequestFailed({"reason": "project_id must be an integer"})
 
-        
+
         try:
             sensors = int(payload.get("sensors"))
         except (TypeError, ValueError):
             sensors = None
-            
+
         values = ProgeoMeasurement.normalize_samples(payload.get("samples"))
         if sensors:
             values = values[: 2 * sensors]
@@ -496,13 +498,15 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
         status, result = device_sms.send_device_sms(device, body)
         return Response({**result, "success": status == 200}, status=status)
 
-    @action(detail=False, url_path="sample/debug", authentication_classes=[TransferTokenAuthentication], permission_classes=[IsTransferRequest], methods=["POST"])
+    @action(detail=False, url_path="sample/debug", authentication_classes=[TransferTokenAuthentication],
+            permission_classes=[IsTransferRequest], methods=["POST"])
     def catch_legacy_data_debug(self, request, *args, **kwargs):
         ilog("DeviceViewSet: catch_legacy_data_debug called | request.data:", request.data, tag="[DEBUG]")
         return RequestSuccess({"data": request.data})
-    
 
-    @action(detail=False, url_path="sample/query", authentication_classes=[TransferTokenAuthentication], permission_classes=[IsTransferRequest], methods=["POST"])
+
+    @action(detail=False, url_path="sample/query", authentication_classes=[TransferTokenAuthentication],
+            permission_classes=[IsTransferRequest], methods=["POST"])
     def catch_legacy_data_query(self, request, *args, **kwargs):
         data = request.data.get("Y")
         try:
@@ -535,14 +539,15 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
 
         try:
             report = fetch_and_import_legacy_project(project_id, dry_run=dry_run)
-        except Exception as exc:  # noqa: BLE001 - the failure is answered as the reason
-            elog(f"[legacy/fetch] project_id={project_id} failed: {exc}")
-            return RequestFailed({"reason": f"Import failed: {exc}"})
-        
+        except Exception as exc:  # noqa: BLE001 - legacy server (HTTP) and import: answered, details in the log
+            elog(f"[legacy/fetch] project_id={project_id} failed: {exc!r}")
+            return RequestFailed({"reason": f"Import failed ({type(exc).__name__})"})
+
         fetch_device_locations()
         return RequestSuccess({"report": report})
 
-    @action(detail=False, url_path="sample/imei", authentication_classes=[TransferTokenAuthentication], permission_classes=[IsTransferRequest], methods=["POST"])
+    @action(detail=False, url_path="sample/imei", authentication_classes=[TransferTokenAuthentication],
+            permission_classes=[IsTransferRequest], methods=["POST"])
     def catch_legacy_imei_data(self, request, *args, **kwargs):
 
         # Accept telemetry body where sample values are nested under payload.value.
@@ -573,7 +578,7 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
                         idc_intput = float(idc_intput)
                     except (TypeError, ValueError):
                         idc_intput = None
-                        
+
                 if vdc_intput is not None:
                     try:
                         vdc_intput = float(vdc_intput)
@@ -612,7 +617,8 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
 
         battery_v = None
         if isinstance(raw_values, dict):
-            device_id = raw_values.get("IMEI") if raw_values.get("IMEI") else (str(project_id) if project_id is not None else "legacy-field-unknown")
+            device_id = raw_values.get("IMEI") if raw_values.get("IMEI") else (
+                str(project_id) if project_id is not None else "legacy-field-unknown")
             # Battery voltage in V, e.g. 'battery': 3.651.
             try:
                 battery_v = float(raw_values.get("battery"))
@@ -646,7 +652,8 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
             "count": len(samples),
         })
 
-    @action(detail=False, url_path="sample/catch", authentication_classes=[TransferTokenAuthentication], permission_classes=[IsTransferRequest], methods=["POST"])
+    @action(detail=False, url_path="sample/catch", authentication_classes=[TransferTokenAuthentication],
+            permission_classes=[IsTransferRequest], methods=["POST"])
     def catch_legacy_data(self, request, *args, **kwargs):
         last_battery = None
         device_id = None
@@ -677,7 +684,7 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
             return RequestFailed({"reason": "No project_id provided"})
         if not sample:
             return RequestFailed({"reason": "No sample provided"})
-        
+
         data = {
             "project_id": project_id,
             "sample": sample,
@@ -750,7 +757,7 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
 
         if not values:
             return RequestFailed({"reason": "No known measurements provided"})
-        
+
         # ChirpStack sends the sensor's devEui in deviceInfo; top-level
         # devEui is accepted for other forwarders.
         device_info = request.data.get("deviceInfo")
@@ -805,7 +812,11 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
                 return RequestFailed({"reason": "since_hours must be an integer"})
 
         def imei_measurements(database, location_ids=None):
-            queryset = ProgeoMeasurement.for_account(account, using=database, user=request.user).select_related("device").filter(resistance_idc__isnull=False, last_updated__isnull=False).order_by("device__raw_hash", "last_updated", "id")
+            queryset = (
+                ProgeoMeasurement.for_account(account, using=database, user=request.user).select_related("device")
+                .filter(resistance_idc__isnull=False, last_updated__isnull=False)
+                .order_by("device__raw_hash", "last_updated", "id")
+            )
             if location_ids is not None:
                 queryset = queryset.filter(device__location_id__in=location_ids)
             if since:
@@ -877,7 +888,7 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
             "count_measurements": sum(len(device.get("measurements", [])) for device in devices),
         })
 
-        
+
 
     @calc_runtime
     @require_module_permissions("module_devices_enabled")
@@ -894,8 +905,9 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
             result = task.get(timeout=CONFIG_TASK_WAIT_SECONDS)
         except TimeoutError:
             return RequestFailed({"reason": "Timed out waiting for device response", "task_id": task.id})
-        except Exception as exc:  # noqa: BLE001 - the failure is answered as the reason
-            return RequestFailed({"reason": str(exc), "task_id": task.id})
+        except Exception as exc:  # noqa: BLE001 - Celery boundary (broker, result backend, worker): answered, details in the log
+            elog(f"[device config] download task {task.id} for device {device.pk} failed: {exc!r}")
+            return RequestFailed({"reason": "The device task failed", "task_id": task.id})
 
         if not result.get("ok"):
             return RequestFailed({
@@ -965,8 +977,9 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
             result = task.get(timeout=CONFIG_TASK_WAIT_SECONDS)
         except TimeoutError:
             return RequestFailed({"reason": "Timed out waiting for device response", "task_id": task.id})
-        except Exception as exc:  # noqa: BLE001 - the failure is answered as the reason
-            return RequestFailed({"reason": str(exc), "task_id": task.id})
+        except Exception as exc:  # noqa: BLE001 - Celery boundary (broker, result backend, worker): answered, details in the log
+            elog(f"[device config] upload task {task.id} for device {device.pk} failed: {exc!r}")
+            return RequestFailed({"reason": "The device task failed", "task_id": task.id})
 
         if not result.get("ok"):
             return RequestFailed({
@@ -1072,8 +1085,8 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
         measurement, created = create_progeo_measurement_safe(device=device, raw_data=payload, db=db_name)
         if not measurement:
             return RequestFailed({"reason": "Failed to store measurement evaluation"})
-        
-        
+
+
         return RequestSuccess({
             "created": created,
             "device_hash": device.raw_hash,

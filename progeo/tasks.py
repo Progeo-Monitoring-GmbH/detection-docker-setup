@@ -528,7 +528,7 @@ def generate_daily_alarm_report(db: str | None = None, report_date=None):
 
     Runs through celery beat (daily); can also be triggered manually:
         python manage.py shell -c "from progeo.tasks import generate_daily_alarm_report; generate_daily_alarm_report()"
-        python manage.py shell -c "from progeo.tasks import generate_daily_alarm_report; generate_daily_alarm_report(report_date='2026-08-20')"
+        python manage.py shell -c "from progeo.tasks import generate_daily_alarm_report as g; g(report_date='2026-08-20')"
     """
     import datetime
 
@@ -793,10 +793,12 @@ def process_notification_cases():
     from django.core.cache import cache
 
     from progeo.helper import notification_cases
+    from progeo.helper.basics import wlog
 
     try:
         locked = cache.add(notification_cases.LOCK_KEY, 1, timeout=14 * 60)
-    except Exception:  # noqa: BLE001 - no cache: the per-case row locks still hold
+    except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable: the per-case row locks still hold
+        wlog(f"[process_notification_cases] run lock not available, running anyway: {exc!r}")
         locked = True
     if not locked:
         return {"skipped": "running"}
@@ -804,14 +806,14 @@ def process_notification_cases():
         result = notification_cases.process()
         try:
             cache.set(notification_cases.LAST_RUN_KEY, time.time(), None)
-        except Exception:  # noqa: BLE001, S110 - monitoring only
-            pass
+        except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable: monitoring only
+            wlog(f"[process_notification_cases] last run not stored: {exc!r}")
         return result
     finally:
         try:
             cache.delete(notification_cases.LOCK_KEY)
-        except Exception:  # noqa: BLE001, S110
-            pass
+        except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable: the lock expires on its own
+            wlog(f"[process_notification_cases] run lock not released: {exc!r}")
 
 
 @shared_task

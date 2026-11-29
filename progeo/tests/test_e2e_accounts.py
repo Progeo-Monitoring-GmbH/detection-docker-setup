@@ -1,6 +1,8 @@
 """The UI tests' accounts (helper/e2e.py, `demo_account --e2e`) and the
 refusals the permission e2e tests (frontend/e2e/permissions.e2e.ts) expect -
 the same requests, checked here without a browser."""
+import contextlib
+
 import pytest
 from django.conf import settings
 from django.contrib.auth import authenticate
@@ -34,10 +36,8 @@ def _remove_created_plans():
     yield
     if os.path.isdir(plan_dir):
         for name in set(os.listdir(plan_dir)) - before:
-            try:
+            with contextlib.suppress(OSError):
                 os.remove(os.path.join(plan_dir, name))
-            except OSError:
-                pass
 
 
 def _small_demo():

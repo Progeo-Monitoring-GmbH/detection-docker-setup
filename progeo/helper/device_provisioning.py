@@ -247,10 +247,7 @@ def device_hash_taken(raw_hash, db_name) -> bool:
     provision/confirm time out with a 504; the device may still be found in
     its project database by locate_device when its samples arrive.
     """
-    for db in dict.fromkeys([db_name, DEFAULT_DB_ALIAS]):
-        if ProgeoDevice.objects.using(db).filter(raw_hash=raw_hash).exists():
-            return True
-    return False
+    return any(ProgeoDevice.objects.using(db).filter(raw_hash=raw_hash).exists() for db in dict.fromkeys([db_name, DEFAULT_DB_ALIAS]))
 
 
 def generate_token() -> str:

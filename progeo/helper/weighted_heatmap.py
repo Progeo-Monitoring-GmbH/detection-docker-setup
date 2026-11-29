@@ -350,7 +350,7 @@ def calculate_heatmap(
     weighted_heat = np.zeros_like(X)
     density = np.zeros_like(X)
 
-    for (px, py), weight in zip(xy, weights):
+    for (px, py), weight in zip(xy, weights, strict=False):
 
         dx = X - px
         dy = Y - py
@@ -558,7 +558,7 @@ def find_peaks(
             "col": int(col),
             "value": float(heatmap[row, col]),
         }
-        for row, col in zip(rows, cols)
+        for row, col in zip(rows, cols, strict=False)
     ]
 
     peaks.sort(

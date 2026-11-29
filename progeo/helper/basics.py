@@ -404,7 +404,7 @@ def write_csv(_path, data, fields=None):
 def read_json(_fpath):
     if os.path.exists(_fpath):
         try:
-            with open(_fpath, mode="r", encoding="utf-8") as json_file:
+            with open(_fpath, encoding="utf-8") as json_file:
                 return json.load(json_file)
         except JSONDecodeError as e:
             elog("_fpath", _fpath)

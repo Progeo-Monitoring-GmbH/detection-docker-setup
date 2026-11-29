@@ -198,7 +198,7 @@ def _alarm_stats(db: str, report_date, location_ids=None) -> dict:
                 bucket["max_value"] = alarm.max_value
 
     # Hourly distribution of triggers.
-    hourly_map = {hour: 0 for hour in range(24)}
+    hourly_map = dict.fromkeys(range(24), 0)
     for row in alarms.extra(
         select={"trigger_hour": "EXTRACT(hour FROM triggered_at)"}
     ).values("trigger_hour").annotate(count=Count("id")).order_by("trigger_hour"):
@@ -258,7 +258,7 @@ def _merge_alarm_stats(parts: list) -> dict:
             total = merged["sensors"].setdefault(sensor_id, {"count": 0, "max_value": 0})
             total["count"] += bucket["count"]
             total["max_value"] = max(total["max_value"], bucket["max_value"])
-        for total, entry in zip(merged["hourly"], part["hourly"]):
+        for total, entry in zip(merged["hourly"], part["hourly"], strict=False):
             total["count"] += entry["count"]
         merged["top_alarms"].extend(part["top_alarms"])
     # Strongest first, alarms without a value last.

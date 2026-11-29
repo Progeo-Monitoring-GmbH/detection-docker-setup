@@ -232,7 +232,8 @@ IO_ROOMS = {  # sensor label: centre of the room (pixels)
 # `sensor` may also be a sensor's name.
 DRY_MAX = 0.25
 # smartex® dm: the band just south of the north-west skylight - leaks start at penetrations.
-SMARTEX_LEAK = {"sensor": _dm_band_below(SMARTEX_SKYLIGHTS[0][0][0], SMARTEX_SKYLIGHTS[0][0][1]), "start_days_ago": 5, "rise_h": 2, "peak": 3.68, "settle": 0.75, "decay_h": 36,
+SMARTEX_LEAK = {"sensor": _dm_band_below(SMARTEX_SKYLIGHTS[0][0][0], SMARTEX_SKYLIGHTS[0][0][1]),
+                "start_days_ago": 5, "rise_h": 2, "peak": 3.68, "settle": 0.75, "decay_h": 36,
                 "status": ProgeoAlarm.Status.QUITTIERT, "rain": {"before_h": 5, "duration": 8, "amount": 21.6}}
 IS_LEAK = {"sensor": 8, "start_days_ago": 3, "rise_h": 3, "peak": 1.9, "settle": 1.45, "decay_h": 30,
             "status": ProgeoAlarm.Status.NEU, "rain": {"before_h": 3, "duration": 5, "amount": 14.2}}
@@ -580,7 +581,7 @@ class Command(BaseCommand):
             now = timezone.now().replace(minute=0, second=0, microsecond=0)
             hours = options["days"] * 24
             created = [self._create_location(account, db, spec, rng, now, hours) for spec in LOCATIONS]
-            self._ensure_people(account, db, dict(zip((spec["kind"] for spec in LOCATIONS), created)))
+            self._ensure_people(account, db, dict(zip((spec["kind"] for spec in LOCATIONS), created, strict=False)))
             legacy = Account.objects.using("default").filter(raw_hash=LEGACY_PARTNER_HASH).first()
             for other in ([legacy] if legacy else []) + merges:
                 self._merge_account(account, other, db)
@@ -591,7 +592,7 @@ class Command(BaseCommand):
         # tests' accounts get theirs back on staging.
         e2e.apply_roles(self.stdout)
 
-        summary = ", ".join(f"{spec['kind']}={location.pk}" for spec, location in zip(LOCATIONS, created))
+        summary = ", ".join(f"{spec['kind']}={location.pk}" for spec, location in zip(LOCATIONS, created, strict=False))
         self.stdout.write(
             self.style.SUCCESS(f"Demo account ready: db={db}, account_id={account.pk}, locations: {summary}")
         )
@@ -939,7 +940,7 @@ class Command(BaseCommand):
                     temperature=round(13 + 9 * season + 4 * daily + rng.uniform(-0.4, 0.4), 1),
                     humidity=round(min(98, 62 - 10 * season - 8 * daily + 6 * wet + rng.uniform(-2, 2)), 1),
                     eigenpotenzial=eigen,
-                    wirkpotenzial=[level + value for level, value in zip(eigen, values)],
+                    wirkpotenzial=[level + value for level, value in zip(eigen, values, strict=False)],
                     raw_data={},
                     last_fetched=fetched,
                     last_updated=fetched,
@@ -1087,7 +1088,7 @@ class Command(BaseCommand):
             order += len(plan_spec["points"])
         created = [
             (self._create_lageplan(location, db, spec, plan_spec, first), plan_spec, first)
-            for plan_spec, first in reversed(list(zip(spec["plans"], firsts)))
+            for plan_spec, first in reversed(list(zip(spec["plans"], firsts, strict=False)))
         ]
         return created[::-1]
 

@@ -113,7 +113,7 @@ def area_share(area) -> float:
     points = [point for point in (area.get("points") or []) if isinstance(point, (list, tuple)) and len(point) == 2]
     if len(points) < 3:
         return 0.0
-    twice = sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1]))
+    twice = sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1], strict=False))
     return abs(twice) / 2
 
 

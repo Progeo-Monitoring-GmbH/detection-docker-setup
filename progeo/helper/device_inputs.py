@@ -20,9 +20,10 @@ Then the location's measure points are connected to the device measuring
 them. device_lookup() answers the same for imported points (CAD/JSON/PDF
 without the wizard's ranges).
 """
-from django.db import transaction
+from django.db import DatabaseError, transaction
 
 from progeo.helper import sensor_mapping
+from progeo.helper.basics import wlog
 
 # Inputs of one MUX board (device_commands.MUX_SENSORS) - the raster's rows.
 MUX_INPUTS = 16
@@ -43,7 +44,8 @@ def _measured_inputs(device, db_name) -> int:
     pairs = len(latest.get_pairs()) if latest is not None else 0
     try:
         token = transfer_token(device)
-    except Exception:  # noqa: BLE001 - the token table is not reachable: the measurements alone
+    except DatabaseError as exc:  # the token table is not reachable: the measurements alone
+        wlog(f"transfer token of device {device.pk} not readable: {exc!r}", tag="[DEVICE]")
         token = None
     return max(pairs, token_sensors(token) if token is not None else 0)
 
@@ -87,8 +89,10 @@ def _is_linear(positions: dict, count: int) -> bool:
 
 
 def _parse(raw_devices, known: dict) -> list:
-    """[(device, {input: sensor_order}, count, edited)] of the request -
-    refused when a device is not the location's or a sensor is measured twice."""
+    """[(device, {input: sensor_order}, count, edited, replace)] of the request
+    - refused when a device is not the location's or a sensor is measured
+    twice. replace: the raster starts over (step 8's Reset / Clear) - the
+    inputs set by hand before are no longer marked."""
     if not isinstance(raw_devices, list):
         raise DeviceInputsError("devices must be a list")
     parsed, owner = [], {}
@@ -117,7 +121,7 @@ def _parse(raw_devices, known: dict) -> list:
             owner[order] = f"{_label(device)} input {index}"
             positions[index] = order
         edited = {int(position) for position in entry.get("edited") or [] if str(position).isdigit()}
-        parsed.append((device, positions, len(inputs), edited))
+        parsed.append((device, positions, len(inputs), edited, entry.get("replace") is True))
     return parsed
 
 
@@ -130,17 +134,18 @@ def save(db_name, location, raw_devices, user_id=None) -> dict:
     parsed = _parse(raw_devices, known)
     connected = 0
     with transaction.atomic(using=db_name):
-        for device, positions, count, edited in parsed:
+        for device, positions, count, edited, replace in parsed:
             current = sensor_mapping.load_maps(db_name, [device])[device.pk]
+            manual = edited if replace else set(current.manual) | edited
             if _is_linear(positions, count):
                 ProgeoDevice.objects.using(db_name).filter(pk=device.pk).update(
                     first_sensor_order=positions[1], sensor_count=count)
                 if current.positions_at() is not None:
                     sensor_mapping.save_version(device, db_name, None, "formula", user_id=user_id)
             else:
-                if positions != current.positions_at():
-                    sensor_mapping.save_version(device, db_name, positions, "manual",
-                                                manual=set(current.manual) | edited, user_id=user_id)
+                if positions != current.positions_at() or manual != set(current.manual):
+                    sensor_mapping.save_version(device, db_name, positions, "manual", manual=manual,
+                                                user_id=user_id)
                 ProgeoDevice.objects.using(db_name).filter(pk=device.pk).update(sensor_count=count or None)
             if positions:
                 connected += ProgeoMeasurePoint.objects.using(db_name).filter(

@@ -62,7 +62,8 @@ def client_ip(request) -> str:
         from ipware import get_client_ip
 
         ip, _routable = get_client_ip(request)
-    except Exception:  # noqa: BLE001 - no request META (e.g. a test client stub)
+    except Exception as exc:  # noqa: BLE001 - no request META (e.g. a test client stub): no IP
+        wlog(f"[login] client IP not readable: {exc!r}")
         ip = None
     return ip or getattr(request, "META", {}).get("REMOTE_ADDR", "") or ""
 
@@ -105,7 +106,8 @@ def retry_after(name, request=None) -> int:
             else:
                 continue
             wait = max(wait, until - now)
-    except Exception:  # noqa: BLE001 - cache unavailable: don't lock out
+    except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable: don't lock out
+        wlog(f"[login] throttle not checked: {exc!r}")
         return 0
     return math.ceil(wait) if wait > 0 else 0
 
@@ -130,7 +132,8 @@ def record_failure(name, request=None) -> None:
             name_limit, ip_limit = _limits()
             if count == (ip_limit if ":ip:" in key else name_limit):
                 wlog(f"[login] Too many failed logins - {key.split(':', 2)[2]} locked for {WINDOW_SECONDS}s")
-    except Exception:  # noqa: BLE001 - cache unavailable: nothing counted
+    except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable: nothing counted
+        wlog(f"[login] failed login not counted: {exc!r}")
         return
 
 
@@ -142,7 +145,8 @@ def clear_failures(name) -> None:
     try:
         for key in _keys(name, ""):
             cache.delete_many([key, _times_key(key)])
-    except Exception:  # noqa: BLE001 - cache unavailable: nothing to clear
+    except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable: nothing to clear
+        wlog(f"[login] failed logins not cleared: {exc!r}")
         return
 
 

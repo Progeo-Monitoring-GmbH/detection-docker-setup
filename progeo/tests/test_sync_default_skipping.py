@@ -1,5 +1,7 @@
 """sync_default only mirrors the tables of the project databases that differ
 from "default" (progeo/management/commands/sync_default.py)."""
+import contextlib
+
 import pytest
 from django.conf import settings as django_settings
 from django.contrib.auth.models import User
@@ -39,10 +41,8 @@ def world(monkeypatch):
 
 def _mirrored(state, *args):
     state["mirrored"] = {}
-    try:
+    with contextlib.suppress(CommandError):
         call_command("sync_default", *args)
-    except CommandError:
-        pass
     return state["mirrored"]
 
 

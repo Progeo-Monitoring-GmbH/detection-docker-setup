@@ -21,7 +21,7 @@ from progeo.v1.models import (
 
 def fetch_device_locations():
     devices = ProgeoDevice.objects.filter(location__isnull=True).all()
-    dlog(f"Found {len(devices)} devices without location")  
+    dlog(f"Found {len(devices)} devices without location")
     for device in devices:
         if device.project_id:
             pid = device.project_id
@@ -1059,5 +1059,5 @@ class Command(BaseCommand):
                         ilog(f"Updated location for device {project_id}")
                     except ProgeoLocation.DoesNotExist:
                         dlog(f"No location found for project {project_id}")
-                    
+
         dlog("DONE!")

@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import os
 import time
@@ -181,10 +182,8 @@ class CommandConsumer(AsyncWebsocketConsumer):
 
     async def _deliver(self, payload):
         """A group message for this client - dropped if it is gone already."""
-        try:
+        with contextlib.suppress(_ClientGone):
             await _send_json(self, payload)
-        except _ClientGone:
-            pass
 
 
 # ==============================================================================================
@@ -354,10 +353,8 @@ class CadImportJobConsumer(AsyncWebsocketConsumer):
 
     async def send_json(self, payload):
         """To the client - a group message for a client that is gone is dropped."""
-        try:
+        with contextlib.suppress(_ClientGone):
             await _send_json(self, payload)
-        except _ClientGone:
-            pass
 
     async def cad_log(self, event):
         await self.send_json({"type": "cad_log", "seq": event["seq"], "line": event["line"]})
@@ -412,10 +409,8 @@ class QaScoreboardConsumer(AsyncWebsocketConsumer):
 
     async def send_json(self, payload):
         """To the client - a group message for a client that is gone is dropped."""
-        try:
+        with contextlib.suppress(_ClientGone):
             await _send_json(self, payload)
-        except _ClientGone:
-            pass
 
     async def qa_update(self, event):
         await self.send_json({"type": "qa_update", "user_ids": event.get("user_ids", []),
@@ -557,10 +552,8 @@ class LocationStatusConsumer(AsyncWebsocketConsumer):
 
     async def send_json(self, payload):
         """To the client - a group message for a client that is gone is dropped."""
-        try:
+        with contextlib.suppress(_ClientGone):
             await _send_json(self, payload)
-        except _ClientGone:
-            pass
 
     async def location_status(self, event):
         await self.send_json({

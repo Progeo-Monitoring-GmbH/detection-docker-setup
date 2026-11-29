@@ -58,10 +58,9 @@ def place_dm_bands(location, db_name: str, lageplan, bands: list, size: tuple[in
     on `lageplan` (see the module docstring). Returns {moved, created,
     duplicates (numbers read twice - the first counts), sensors (placed)}."""
     from progeo.helper.auto_heat_limits import schedule_auto_heat_limitations
+    from progeo.helper.device_inputs import device_lookup
     from progeo.helper.plan_detect import plan_alignment
     from progeo.v1.models import ProgeoMeasurePoint
-
-    from progeo.helper.device_inputs import device_lookup
 
     alignment = plan_alignment(lageplan)
     # A new point gets the device whose inputs measure it (wizard step 2, Klemmliste).

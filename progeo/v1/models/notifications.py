@@ -38,7 +38,8 @@ class EMail(ProgeoModel, auto_prefetch.Model):
     def __str__(self):
         _id = f"[{self.pk}] " if settings.DEBUG else ""
         status = "✅" if self.sent else "⚠️"
-        return f"{_id} {status} 📧 {self.created.strftime('%d.%m.%y %H:%M')} => {self.sent_to[:50]}, Length={len(self.message)}, Files={self.files}"
+        return (f"{_id} {status} 📧 {self.created.strftime('%d.%m.%y %H:%M')} => {self.sent_to[:50]}, "
+                f"Length={len(self.message)}, Files={self.files}")
 
 
 class OutboundMessage(models.Model):
@@ -194,12 +195,12 @@ class NotificationCase(models.Model):
             models.Index(fields=["kind", "db", "location_id", "resolved_at"], name="progeo_notifcase_reopen"),
         ]
 
+    def __str__(self):
+        return f"🔔 {self.kind} {self.project_id or self.location_id} stage {self.stage} ({self.state})"
+
     @property
     def is_open(self):
         return self.state == self.State.OPEN
-
-    def __str__(self):
-        return f"🔔 {self.kind} {self.project_id or self.location_id} stage {self.stage} ({self.state})"
 
 
 class NotificationCaseEvent(models.Model):

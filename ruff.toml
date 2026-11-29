@@ -1,18 +1,69 @@
+# Python of the images (docker/backend-base/Dockerfile: python:3.15-alpine).
+target-version = "py315"
+# 140: the longest lines the code base keeps today without mass rewrapping.
+# Measured 2026-11-29 (migrations excluded): 120 -> 249 lines over, 140 -> 31
+# (fixed). Target for new code: 120.
+line-length = 140
+
+[lint]
+select = [
+    "E4", "E7", "E9", "E501",  # pycodestyle errors (imports, statements, runtime) + line length
+    "F",     # pyflakes
+    "W",     # pycodestyle warnings (whitespace)
+    "I",     # import sorting
+    "B",     # bugbear
+    "UP",    # pyupgrade (target-version)
+    "BLE",   # blind `except Exception` - every one needs a reason (noqa: BLE001 - <why>)
+    "S110",  # try/except/pass
+    "SIM",   # simplify
+    "RUF",   # ruff's own rules, incl. RUF100 (unused noqa comments)
+    "DJ",    # Django
+    "C4",    # comprehensions
+    "T20",   # print - the code logs through progeo.helper.basics (dlog/ilog/wlog/elog)
+    "PLR0124",  # comparison with itself (x != x is allowed as NaN check with noqa)
+]
+ignore = [
+    # Quoted forward references stay: local development (and docker/cad_factory)
+    # still runs Python 3.13, where annotations are evaluated eagerly - unquoting
+    # them (fine on 3.15) raises NameError there.
+    "UP037",
+    # if/else blocks with long branches read better than the 120-140 character
+    # one-line ternaries this rule asks for.
+    "SIM108",
+]
+# Characters the code uses on purpose (German typography and math in comments,
+# docstrings and UI texts): sigma (standard deviation), multiplication sign,
+# minus sign, en dash, hyphen.
+allowed-confusables = ["σ", "×", "−", "–", "‐"]
+
 [lint.per-file-ignores]
 # Django/DRF declare config as mutable class attributes (Meta.fields, operations,
 # queryset filters, router routes, ...) — annotating them as ClassVar adds noise only.
 # Migrations are generated (or squashed) and never edited afterwards: their
-# import order is Django's.
-"progeo/migrations/*" = ["RUF012", "I001"]
-"progeo/werk/migrations/*" = ["RUF012", "I001"]
-"progeo/werk/models.py" = ["RUF012"]
-"progeo/werk/admin.py" = ["RUF012"]
-"progeo/werk/views.py" = ["RUF012"]
+# import order, line length and comments are Django's.
+"progeo/migrations/*" = ["RUF012", "I001", "E501"]
+"progeo/werk/migrations/*" = ["RUF012", "I001", "E501"]
+"progeo/werk/models.py" = ["RUF012", "DJ001"]
 "progeo/werk/manusensor_views.py" = ["RUF012"]
-"progeo/werk/tests/*" = ["RUF012"]
 "progeo/router.py" = ["RUF012"]
 "progeo/v1/admin/*" = ["RUF012"]
-"progeo/v1/models/*" = ["RUF012"]
+# DJ001 (null=True on CharField/TextField): dropping null=True needs a data
+# migration (NULL -> "") per field - follow-up, not a lint fix.
+"progeo/v1/models/*" = ["RUF012", "DJ001"]
 "progeo/v1/serializers/*" = ["RUF012"]
 "progeo/v1/viewsets/*" = ["RUF012"]
 "progeo/tests/*" = ["RUF012"]
+# Tab-indented files (W191 tabs, E101 mixed tabs/spaces): converting them to
+# spaces rewrites every line - follow-up as a separate, formatting-only change.
+"progeo/v1/creator.py" = ["W191", "E101"]
+"progeo/helper/modbus_tcp.py" = ["W191", "E101"]
+"progeo/helper/modbus_simulator.py" = ["W191", "E101"]
+# Console output is the job of management commands, of the __main__ demo in
+# weighted_heatmap.py and of settings.py (LOGGING is not configured yet while
+# the settings are imported).
+"progeo/management/commands/*" = ["T201"]
+"progeo/helper/weighted_heatmap.py" = ["T201"]
+"progeo/settings.py" = ["T201"]
+# Being edited by the user at the time of the lint switch (2026-11-29) - left
+# untouched; zip() at line ~228: decide strict=True/False there, then drop this.
+"progeo/helper/klemmliste_names.py" = ["B905"]

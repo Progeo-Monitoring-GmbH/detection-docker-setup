@@ -30,7 +30,10 @@ def version(user_id) -> str:
     """The user's permission version ("0" until it first changes)."""
     try:
         return cache.get(_key(user_id)) or "0"
-    except Exception:  # noqa: BLE001 - no cache: no version, the frontend keeps its permissions
+    except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable: no version, the frontend keeps its permissions
+        from progeo.helper.basics import wlog
+
+        wlog(f"permission version of user {user_id} not readable: {exc!r}", tag="[PERMISSIONS]")
         return "0"
 
 

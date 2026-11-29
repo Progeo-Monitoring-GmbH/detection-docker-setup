@@ -275,9 +275,9 @@ class ProgeoRainEvent(models.Model):
             models.UniqueConstraint(fields=["location", "start"], name="progeo_rain_event_location_start"),
         ]
 
+    def __str__(self):
+        return f"🌧 Location={self.location_id} {self.start:%Y-%m-%d %H:%M} {self.duration_hours}h {self.amount:.1f}mm"
+
     @property
     def duration_hours(self):
         return round((self.end - self.start).total_seconds() / 3600, 2)
-
-    def __str__(self):
-        return f"🌧 Location={self.location_id} {self.start:%Y-%m-%d %H:%M} {self.duration_hours}h {self.amount:.1f}mm"

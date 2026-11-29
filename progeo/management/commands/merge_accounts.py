@@ -117,11 +117,11 @@ class Command(BaseCommand):
         try:
             from_account = Account.objects.using("default").get(pk=from_id)
         except Account.DoesNotExist:
-            raise CommandError(f"No Account with id={from_id}")
+            raise CommandError(f"No Account with id={from_id}") from None
         try:
             to_account = Account.objects.using("default").get(pk=to_id)
         except Account.DoesNotExist:
-            raise CommandError(f"No Account with id={to_id}")
+            raise CommandError(f"No Account with id={to_id}") from None
 
         db_override = options.get("db")
         if db_override:
@@ -205,7 +205,7 @@ class Command(BaseCommand):
 
                 self.stdout.write(
                     f"  {prefix}{model.__name__}.{field_name}: moved {moved_count}/{total} row(s) "
-                    f"({total - moved_count} conflict(s), unique on {other_fields + [field_name]})"
+                    f"({total - moved_count} conflict(s), unique on {[*other_fields, field_name]})"
                 )
 
         # Account.users (M2M) lives on "default", not the tenant db.

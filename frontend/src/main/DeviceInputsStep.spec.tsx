@@ -130,6 +130,39 @@ describe('DeviceInputsStep', () => {
     expect(onSaved).toHaveBeenCalledTimes(1);
   });
 
+  it('clears every input and saves it as a fresh start after the warning', () => {
+    click('device-inputs-clear');
+    expect(one('device-inputs-missing')?.textContent).toContain('1–6');
+
+    click('device-inputs-save');
+    click('device-inputs-incomplete-confirm');
+
+    expect(api.posts).toEqual([{
+      location_id: 7025,
+      devices: [
+        { device_id: 11, inputs: [null, null, null], edited: [], replace: true },
+        { device_id: 12, inputs: [null, null], edited: [], replace: true },
+      ],
+    }]);
+  });
+
+  it('discards unsaved changes, and resets every device to its first sensor on', () => {
+    expect(one('device-inputs-discard')).toBeNull();
+    click('device-inputs-segment-free', '11-1');
+    expect(one('device-inputs-device', 11)?.textContent).toContain('not linear');
+
+    click('device-inputs-discard');
+    expect(one('device-inputs-device', 11)?.textContent).not.toContain('not linear');
+    expect(one('device-inputs-discard')).toBeNull();
+
+    click('device-inputs-clear');
+    click('device-inputs-reset');
+    // 1-3 and 4-5 again, as saved: nothing to save.
+    expect(one('device-inputs-device', 11)?.textContent).not.toContain('not linear');
+    expect(one('device-inputs-device', 12)?.textContent).not.toContain('not linear');
+    expect((one('device-inputs-save') as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('frees a section, and blocks saving a sensor on two inputs', () => {
     click('device-inputs-segment-free', '11-1');
     expect(one('device-inputs-device', 11)?.textContent).toContain('not linear');

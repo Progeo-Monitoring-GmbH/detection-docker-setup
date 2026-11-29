@@ -18,6 +18,7 @@ from django.db.models.signals import post_delete, post_save, pre_save
 from django.dispatch import receiver
 
 from progeo.helper.account_db import account_db, default_account
+from progeo.helper.basics import wlog
 from progeo.helper.project_dbs import split_enabled
 from progeo.v1.models import Account, ProgeoAccess
 
@@ -114,7 +115,8 @@ def _split_single_access_by_account(user_id) -> dict[int, list[int]]:
             if cached is not None:
                 return cached
             locked = cache.add(lock_key, True, SINGLE_ACCESS_LOCK_SECONDS)
-        except Exception:  # noqa: BLE001 - cache unavailable: compute it
+        except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable: compute it
+            wlog(f"single access cache not available, computing: {exc!r}", tag="[ACCESS]")
             break
         if locked or time.monotonic() > waited_until:
             break
@@ -203,7 +205,8 @@ def _cache_call(method, *args):
     """A cache call that treats an unavailable cache as a miss."""
     try:
         return method(*args)
-    except Exception:  # noqa: BLE001 - cache unavailable: nothing cached
+    except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable: nothing cached
+        wlog(f"cache call {getattr(method, '__name__', method)} failed: {exc!r}", tag="[ACCESS]")
         return None
 
 

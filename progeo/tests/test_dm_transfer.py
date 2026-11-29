@@ -216,7 +216,7 @@ def test_dm_transfer_apply_stores_the_bands_in_both_frames(editor, location, pla
     assert response.status_code == 200, response.content
     assert response.json()["stored"] == len(BANDS)
     stored = {point.sensor_order: point for point in ProgeoMeasurePoint.objects.using(f.DB).filter(location=location)}
-    for order, ((nx, ny), (nx_end, ny_end)) in enumerate(SEGMENTS, start=1):
+    for order, ((_nx, _ny), (nx_end, ny_end)) in enumerate(SEGMENTS, start=1):
         point = stored[order]
         assert (point.nx_end, point.ny_end) == pytest.approx((nx_end, ny_end), abs=0.004)
         assert point.x_end == pytest.approx(point.nx_end * 1000, abs=0.01)

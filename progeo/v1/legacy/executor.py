@@ -1,4 +1,5 @@
 
+import contextlib
 import json
 import os
 from dataclasses import dataclass
@@ -519,7 +520,7 @@ def _store_legacy_measurement(measurement, project_id, raw_hash, numbered_sensor
                 data["battery_V"] = battery_V
             if last_battery_percentage is not None:
                 data["last_battery_percentage"] = last_battery_percentage
-        
+
             # Interleaved pairs [eigen, wirk, ...] - stored as eigenpotenzial /
             # wirkpotenzial. Non-pair samples (IMEI resistances) stay in
             # raw_data["samples"].
@@ -569,7 +570,7 @@ def _store_legacy_measurement(measurement, project_id, raw_hash, numbered_sensor
         )
     '''
     return measure
-        
+
 
 
 def _normalize_legacy_payload_to_int_list(data):
@@ -974,16 +975,14 @@ def fetch_legacy_data(target_dir=None, dry_run=True):
                 continue
 
             report["files_total"] += 1
-            try:
+            with contextlib.suppress(OSError):
                 report["input_bytes"] += os.path.getsize(path)
-            except OSError:
-                pass
 
             file_has_y = False
             previous_line = None
 
             try:
-                with open(path, "r", encoding="utf-8", errors="replace") as handle:
+                with open(path, encoding="utf-8", errors="replace") as handle:
                     for line_index, line in enumerate(handle, start=1):
                         report["lines_total"] += 1
                         if "Y=" in line:

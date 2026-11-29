@@ -6,7 +6,7 @@ skipped, a gap filled later) a ProgeoSensorMapping holds the truth from its
 valid_from on: {input (1-based): sensor_order}, read from the Klemmliste
 (helper/klemmliste_names.py, strategy "map") or set by hand to correct it.
 An input it doesn't list has no sensor: its values are left out and never
-alarm. A new version starts at its valid_from - measurements before it keep
+alarm. A Klemmliste applied later replaces the inputs set by hand. A new version starts at its valid_from - measurements before it keep
 the version that was valid when they were measured (last_fetched), the past
 is not reinterpreted.
 
@@ -201,10 +201,11 @@ def set_by_hand(device, db, changes, user_id=None):
     return save_version(device, db, positions, "manual", manual=manual, user_id=user_id)
 
 
-def from_klemmliste(device, db, positions, source_name="", user_id=None, keep_manual=True):
+def from_klemmliste(device, db, positions, source_name="", user_id=None, keep_manual=False):
     """The Klemmliste's mapping of `device` ({input: sensor_order}) as a new
-    version from now on. Inputs set by hand in the current version win
-    (`keep_manual`); returns (version, conflicts [{position, klemmliste, manual}])."""
+    version from now on. It replaces what was set by hand (the wizard's step
+    8) - unless `keep_manual`: then those inputs win. Returns (version,
+    conflicts [{position, klemmliste, manual}] - the inputs kept by hand)."""
     current = load_maps(db, [device])[device.pk]
     current_positions = current.positions_at() or {}
     positions = _clean_positions(positions)

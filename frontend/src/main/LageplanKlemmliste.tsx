@@ -91,7 +91,8 @@ type MappingPreview = {
   /** Inputs whose sensor differs from what is valid now. */
   changed: number;
   unmapped_inputs: number[];
-  manual_conflicts: { position: number; klemmliste: number | null; manual: number | null }[];
+  /** Inputs set by hand in step 8 that the list replaces. */
+  manual_replaced: { position: number; klemmliste: number | null; manual: number | null }[];
 };
 
 /** klemmliste/apply's answer (helper/klemmliste_names.py). */
@@ -122,6 +123,8 @@ type Preview = {
     first_sensor_order: [number, number];
     sensor_count: [number | null, number];
   }[];
+  /** Renumbering: devices with a sensor mapping (step 8) - applying puts them back on the formula. */
+  mapping_resets?: { device_id: number; device_label: string }[];
   /** The list's sensors - compared with the location's measure points (point_orders.count). */
   rows_total?: number;
   without_name: number[];
@@ -777,17 +780,17 @@ const LageplanKlemmliste = ({
                       Inputs without sensor (left out, never alarm): {mapping.unmapped_inputs.join(', ')}
                     </div>
                   )}
-                  {mapping.manual_conflicts.length > 0 && (
+                  {mapping.manual_replaced.length > 0 && (
                     <div
                       className="lageplan-klemmliste-note lageplan-klemmliste-note--warning"
-                      data-testid="lageplan-wizard-klemmliste-manual-conflicts"
+                      data-testid="lageplan-wizard-klemmliste-manual-replaced"
                     >
-                      Set by hand, kept:{' '}
-                      {mapping.manual_conflicts
+                      Set by hand in step 8, replaced by the list:{' '}
+                      {mapping.manual_replaced
                         .map(
-                          (conflict) =>
-                            `input ${conflict.position} is sensor ${conflict.manual ?? 'none'} ` +
-                            `(the list says ${conflict.klemmliste ?? 'none'})`,
+                          (replaced) =>
+                            `input ${replaced.position} sensor ${replaced.manual ?? 'none'} → ` +
+                            `${replaced.klemmliste ?? 'none'}`,
                         )
                         .join('; ')}
                     </div>
@@ -896,6 +899,16 @@ const LageplanKlemmliste = ({
                     ))}
                   </ul>
                 )}
+              </div>
+            )}
+            {preview?.strategy !== 'map' && (preview?.mapping_resets?.length ?? 0) > 0 && (
+              <div
+                className="lageplan-klemmliste-note lageplan-klemmliste-note--warning"
+                data-testid="lageplan-wizard-klemmliste-mapping-resets"
+              >
+                Renumbering counts every input from the device&apos;s first sensor on - applying replaces the inputs
+                set in step 8 of{' '}
+                <b>{preview?.mapping_resets?.map((reset) => reset.device_label).join(', ')}</b>.
               </div>
             )}
             {preview?.mple_names && (

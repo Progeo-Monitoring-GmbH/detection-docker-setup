@@ -9,7 +9,7 @@ import itertools
 import pytest
 from django.utils import timezone
 
-from progeo.helper import cad_import, sensor_mapping
+from progeo.helper import cad_import, klemmliste_names, sensor_mapping
 from progeo.helper.alarm_evaluation import evaluate_measurements_db
 from progeo.helper.alarm_thresholds import evaluate_sensor_thresholds
 from progeo.helper.sensor_mapping import SensorMap, load_maps
@@ -288,19 +288,45 @@ def test_an_mple_list_needs_the_points_named_by_the_auto_repair(api_client, staf
 
 
 @pytest.mark.django_db
-def test_inputs_set_by_hand_win_over_a_later_klemmliste(api_client, staff, site):
+def test_a_later_klemmliste_replaces_the_inputs_set_by_hand(api_client, staff, site):
     location, device = site
     for order in (1, 2, 3):
         _point(location, order, name=f"dm {order}")
-    sensor_mapping.set_by_hand(device, f.DB, {"4": None})  # input 4 has no sensor - checked on site
-    job_id = _done_job(staff, location)
+    sensor_mapping.set_by_hand(device, f.DB, {"4": None, "2": 9})  # step 8: input 4 free, input 2 sensor 9
 
-    result = api_client.post(APPLY_URL, {"location_id": location.project_id, "job_id": job_id,
-                                         "strategy": "map"}, format="json").json()["result"]
+    preview = _apply(api_client, staff, location, dry_run=True)
 
-    assert result["mappings"][0]["manual_conflicts"] == [{"position": 4, "klemmliste": 3, "manual": None}]
+    assert preview["mappings"][0]["manual_replaced"] == [
+        {"position": 2, "klemmliste": None, "manual": 9}, {"position": 4, "klemmliste": 3, "manual": None}]
+
+    _apply(api_client, staff, location)
+
     newest = ProgeoSensorMapping.objects.using(f.DB).filter(device=device).order_by("-valid_from", "-id").first()
-    assert newest.positions == {"1": 1, "3": 2} and newest.manual == [4]
+    assert newest.positions == {"1": 1, "3": 2, "4": 3} and newest.manual == [] and newest.origin == "klemmliste"
+
+
+@pytest.mark.django_db
+def test_renumbering_puts_the_list_s_device_back_on_the_formula(api_client, staff, site):
+    """The renumbering counts first_sensor_order + input - 1 - a mapping set in
+    step 8 would contradict it: applying replaces it."""
+    location, device = site
+    for order in (1, 3, 4):
+        _point(location, order, name=f"dm {order}")
+    sensor_mapping.set_by_hand(device, f.DB, {"2": None})
+
+    preview = _apply(api_client, staff, location, dry_run=True, strategy="points", device_id=device.pk)
+    assert preview["mapping_resets"] == [{"device_id": device.pk, "device_label": klemmliste_names.device_label(device)}]
+
+    _apply(api_client, staff, location, strategy="points", device_id=device.pk)
+
+    newest = ProgeoSensorMapping.objects.using(f.DB).filter(device=device).order_by("-valid_from", "-id").first()
+    assert newest.positions is None and newest.origin == "klemmliste"
+
+
+def _apply(api_client, staff, location, dry_run=False, strategy="map", **extra):
+    job_id = _done_job(staff, location)
+    return api_client.post(APPLY_URL, {"location_id": location.project_id, "job_id": job_id, "strategy": strategy,
+                                       "dry_run": dry_run, **extra}, format="json").json()["result"]
 
 
 @pytest.mark.django_db

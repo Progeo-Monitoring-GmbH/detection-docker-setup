@@ -41,7 +41,7 @@ import tarfile
 import tempfile
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 
 from django.conf import settings
@@ -224,7 +224,7 @@ def current_user():
     uid = getattr(os, "geteuid", lambda: None)()
     try:
         name = getpass.getuser()
-    except Exception:  # noqa: BLE001 - no name for the uid in the container
+    except (OSError, KeyError, ImportError):  # no name for the uid in the container (pwd entry missing)
         name = "?"
     return name if uid is None else f"{name} (uid {uid})"
 
@@ -268,7 +268,7 @@ def connect(target=None):
             timeout=_TIMEOUT, banner_timeout=_TIMEOUT, auth_timeout=_TIMEOUT, **credentials,
         )
         return client, client.open_sftp()
-    except Exception as exc:
+    except Exception as exc:  # paramiko/socket errors alike - re-raised as TransferError
         client.close()
         raise TransferError(f"Connecting to {host}:{port} failed: {exc}") from exc
 
@@ -352,17 +352,15 @@ def encrypt_tar(home, recipients, dumps, target):
             except Exception as exc:  # noqa: BLE001 - re-raised below, in the caller's thread
                 failure.append(exc)
             finally:
-                try:
+                with suppress(OSError):
                     process.stdin.close()
-                except OSError:
-                    pass
 
         feeder = threading.Thread(target=feed, name="backup-tar", daemon=True)
         feeder.start()
         try:
             for chunk in iter(lambda: process.stdout.read(_CHUNK), b""):
                 target.write(chunk)
-        except BaseException:
+        except BaseException:  # also KeyboardInterrupt: stop gpg - re-raised
             process.kill()  # unblocks the feeder
             raise
         finally:
@@ -510,7 +508,7 @@ def transfer_backups(backup_dir=None, now=None, connector=None, status_file=None
             finally:
                 sftp.close()
                 client.close()
-    except Exception as exc:
+    except Exception as exc:  # status file first - re-raised as TransferError
         _write_status(status_file, False, error=str(exc))
         if isinstance(exc, TransferError):
             raise

@@ -82,7 +82,7 @@ class Command(BaseCommand):
         if options["list_tables"]:
             try:
                 tables = helper.list_tables()
-            except Exception as exc:  # noqa: BLE001 - diagnostics only - any failure is part of the report
+            except Exception as exc:  # Airtable boundary - diagnosed below, re-raised as CommandError
                 # Diagnose access problems: the token may be stale (PAT secrets
                 # are only shown once) or its Access list may be empty.
                 try:
@@ -108,7 +108,7 @@ class Command(BaseCommand):
                     "  - PAT keys are shown only once at creation - if django.env "
                     "holds a key from an older token, replace it with the key of "
                     "the token you configured."
-                )
+                ) from exc
             self.stdout.write(
                 self.style.SUCCESS(f"Base {helper._base_id} has {len(tables)} table(s):")
             )
@@ -174,7 +174,7 @@ class Command(BaseCommand):
                 address = fields.get("Baustellenadresse")
                 parts = is_broken_address(address)["parts"] if address else {}
 
-                
+
                 writer.writerow({
                     "project_id": project_id,
                     "name": fields.get("Objektname"),

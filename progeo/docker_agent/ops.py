@@ -14,6 +14,7 @@ factory run and the screenshot run (e2e_screenshots), and their image, mounts,
 user and network are decided here - the caller only passes a few options,
 all checked.
 """
+import contextlib
 import os
 import re
 import threading
@@ -312,10 +313,8 @@ def _run_one_off(client, settings, *, command, volumes, timeout_seconds, on_line
 
     def kill_on_timeout():
         timed_out.set()
-        try:
+        with contextlib.suppress(DockerException):
             container.kill()
-        except DockerException:
-            pass
 
     watchdog = threading.Timer(timeout_seconds, kill_on_timeout)
     watchdog.daemon = True
@@ -358,10 +357,8 @@ def _run_one_off(client, settings, *, command, volumes, timeout_seconds, on_line
     finally:
         watchdog.cancel()
         if container is not None:
-            try:
+            with contextlib.suppress(DockerException):
                 container.remove(force=True)
-            except DockerException:
-                pass
 
 
 # ---------------------------------------------------------------------------- screenshots

@@ -160,8 +160,8 @@ def plan(records, existing):
 
 
 def summary(rows):
-    counts = {action: 0 for action in ACTIONS}
-    reasons = {reason: 0 for reason in REASONS}
+    counts = dict.fromkeys(ACTIONS, 0)
+    reasons = dict.fromkeys(REASONS, 0)
     for row in rows:
         counts[row["aktion"]] += 1
         if row["grund"]:

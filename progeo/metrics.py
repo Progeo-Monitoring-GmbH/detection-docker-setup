@@ -261,7 +261,10 @@ class NotificationCaseCollector:
                 counts[key] = counts.get(key, 0) + 1
                 if case.unreachable_since:
                     unreached[case.kind] = unreached.get(case.kind, 0) + 1
-        except Exception:  # noqa: BLE001 - a scrape must not fail on the database
+        except Exception as exc:  # noqa: BLE001 - a scrape must not fail on the database
+            from progeo.helper.basics import wlog
+
+            wlog(f"notification case metrics not collected: {exc!r}", tag="[METRICS]")
             return
         for (kind, phase), count in counts.items():
             cases.add_metric([kind, phase], count)

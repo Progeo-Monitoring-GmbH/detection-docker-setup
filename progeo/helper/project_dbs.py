@@ -35,7 +35,7 @@ from django.conf import settings
 from django.db import DEFAULT_DB_ALIAS, connections
 from psycopg2 import sql
 
-from progeo.helper.basics import dlog, elog
+from progeo.helper.basics import dlog, elog, wlog
 
 UNKNOWN_PROJECT = "unknown"
 
@@ -624,8 +624,8 @@ def forget_device_db_miss(raw_hash):
 
     try:
         cache.delete(_device_db_miss_key(raw_hash))
-    except Exception:  # noqa: BLE001, S110 - cache unavailable: nothing remembered either
-        pass
+    except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable: nothing remembered either
+        wlog(f"device database miss of {raw_hash} not cleared: {exc!r}", tag="[PROJECT_DB]")
 
 
 def locate_device(raw_hash):
@@ -641,7 +641,8 @@ def locate_device(raw_hash):
     key = _device_db_cache_key(raw_hash)
     try:
         cached, missed = cache.get(key), cache.get(_device_db_miss_key(raw_hash))
-    except Exception:  # noqa: BLE001 - cache unavailable, search instead
+    except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable, search instead
+        wlog(f"device database cache not readable, searching: {exc!r}", tag="[PROJECT_DB]")
         cached, missed = None, False
     if cached:
         try:
@@ -663,13 +664,13 @@ def locate_device(raw_hash):
         if found:
             try:
                 cache.set(key, alias, _DEVICE_DB_CACHE_TIMEOUT)
-            except Exception:  # noqa: BLE001, S110 - cache unavailable, the next lookup searches again
-                pass
+            except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable, the next lookup searches again
+                wlog(f"device database of {raw_hash} not cached: {exc!r}", tag="[PROJECT_DB]")
             return alias
     try:
         cache.set(_device_db_miss_key(raw_hash), True, _DEVICE_DB_MISS_TIMEOUT)
-    except Exception:  # noqa: BLE001, S110 - cache unavailable, the next lookup searches again
-        pass
+    except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable, the next lookup searches again
+        wlog(f"device database miss of {raw_hash} not cached: {exc!r}", tag="[PROJECT_DB]")
     return None
 
 

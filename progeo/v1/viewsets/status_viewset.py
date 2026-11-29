@@ -36,7 +36,7 @@ from progeo.decorator import (
 )
 from progeo.helper import cad_import, dm_transfer, lageplan_edit, plan_detect
 from progeo.helper.account_db import account_db, default_account
-from progeo.helper.basics import RequestFailed, RequestSuccess, ilog, save_check_dir
+from progeo.helper.basics import RequestFailed, RequestSuccess, elog, ilog, save_check_dir
 from progeo.helper.cacher import forget_location_answers
 from progeo.helper.device_inventory import (
     SECTION_NAMES,
@@ -256,7 +256,7 @@ def get_connected_devices(*args, **kwargs) -> dict:
         if not os.path.exists(leases_path):
             return False, {"reason": "Hotspot is not active or dnsmasq.leases file is missing"}
 
-        with open(leases_path, "r") as f:
+        with open(leases_path) as f:
             for line in f:
                 parts = line.strip().split()
                 if len(parts) >= 3:
@@ -287,7 +287,7 @@ class StatusViewSet(ProgeoModalViewSet):
         setup_dir = settings.SETUP_DIR
         if not os.path.isdir(setup_dir):
             return os.path.join(setup_dir, "latest", "storage_info.json")
-        
+
         # Find all date folders (YYYY-MM-DD format) and get the latest
         latest_date_folder = None
         for item in os.listdir(setup_dir):
@@ -302,7 +302,7 @@ class StatusViewSet(ProgeoModalViewSet):
                         latest_date_folder = item
                 except ValueError:
                     continue
-        
+
         if latest_date_folder:
             return os.path.join(setup_dir, latest_date_folder, "storage_info.json")
         return os.path.join(setup_dir, "storage_info.json")
@@ -341,7 +341,7 @@ class StatusViewSet(ProgeoModalViewSet):
             })
 
         try:
-            with open(info_path, "r", encoding="utf-8") as storage_file:
+            with open(info_path, encoding="utf-8") as storage_file:
                 storage_data = json.load(storage_file)
         except (OSError, json.JSONDecodeError) as exc:
             return RequestFailed({"reason": f"Failed reading storage info: {exc}"})
@@ -377,8 +377,9 @@ class StatusViewSet(ProgeoModalViewSet):
                 details = read_log_file(requested_file, lines)
                 if not details:
                     return RequestFailed({"reason": "Unknown or disallowed log file | admin_log_files"})
-            except Exception as exc:  # noqa: BLE001 - the failure is answered as the reason
-                return RequestFailed({"reason": f"Could not read log file: {exc}"})
+            except Exception as exc:  # noqa: BLE001 - file system or Docker agent: answered, details in the log
+                elog(f"admin_log_files: {requested_file} not readable: {exc!r}")
+                return RequestFailed({"reason": "Could not read log file"})
 
             return RequestSuccess(details)
 
@@ -551,7 +552,7 @@ class StatusViewSet(ProgeoModalViewSet):
                 x = float(parts[5])
                 y = float(parts[6])
             except (TypeError, ValueError):
-                raise ValueError(f"Line {line_no} has invalid id/project/x/y values")
+                raise ValueError(f"Line {line_no} has invalid id/project/x/y values") from None
 
             sensor_order = point_id
 
@@ -1508,7 +1509,7 @@ class StatusViewSet(ProgeoModalViewSet):
                     setattr(lageplan, field, value)
                 lageplan.lageplan = new_name
                 lageplan.save(using=db_name, update_fields=[*changed, "lageplan"])
-            except Exception:
+            except Exception:  # no orphaned upload - re-raised
                 os.remove(os.path.join(settings.UPLOAD_DIR, new_name))
                 raise
 
@@ -1816,7 +1817,9 @@ class StatusViewSet(ProgeoModalViewSet):
                     # Flat fields of the active lageplan (used by the Lageplan wizard)
                     active_lageplan = lageplans_qs.first()
                     if active_lageplan and active_lageplan.lageplan:
-                        response_data["lageplan_url"] = posixpath.join("media", "uploads", active_lageplan.lageplan.name) if hasattr(active_lageplan.lageplan, "name") else None
+                        response_data["lageplan_url"] = posixpath.join(
+                            "media", "uploads", active_lageplan.lageplan.name,
+                        ) if hasattr(active_lageplan.lageplan, "name") else None
                         response_data["offset_x"] = active_lageplan.offset_x
                         response_data["offset_y"] = active_lageplan.offset_y
                         response_data["scale_x"] = active_lageplan.scale_x
@@ -2233,11 +2236,11 @@ class StatusViewSet(ProgeoModalViewSet):
                 return ping_host_quick(str(parsed), timeout_seconds=1)
 
             with ThreadPoolExecutor(max_workers=min(16, len(devices) or 1)) as pool:
-                pings = dict(zip((device.pk for device in devices), pool.map(ping, devices)))
+                pings = dict(zip((device.pk for device in devices), pool.map(ping, devices), strict=False))
 
         now = timezone.now()
         rows = []
-        for device, data in zip(devices, DeviceSerializer(devices, many=True).data):
+        for device, data in zip(devices, DeviceSerializer(devices, many=True).data, strict=False):
             last_seen = max(filter(None, (device.last_measurement_at, device.last_command_poll)), default=None)
             rows.append({
                 **data,

@@ -520,7 +520,7 @@ def _runs(flags: np.ndarray) -> list[tuple[int, int]]:
     """(start, end) of the runs of True (end exclusive)."""
     padded = np.concatenate([[False], flags, [False]])
     edges = np.flatnonzero(padded[1:] != padded[:-1])
-    return list(zip(edges[::2].tolist(), edges[1::2].tolist()))
+    return list(zip(edges[::2].tolist(), edges[1::2].tolist(), strict=False))
 
 
 def detect_tables(plan_image: PlanImage) -> list[Table]:

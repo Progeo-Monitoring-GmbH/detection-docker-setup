@@ -203,7 +203,7 @@ def compute_points(sensors, all_positions) -> list[dict]:
 
     points = [
         _point(group, cx, cy, value / top, value)
-        for (cx, cy, value), group in zip(centers, members)
+        for (cx, cy, value), group in zip(centers, members, strict=False)
         if group
     ]
     # Never hide an alarm that is still open.

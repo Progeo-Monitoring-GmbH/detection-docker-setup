@@ -559,8 +559,8 @@ def _forget_routing(raw_hash, source):
     forget_device_db_miss(raw_hash)
     try:
         cache.delete(_device_db_cache_key(raw_hash))
-    except Exception:  # noqa: BLE001, S110 - cache unavailable: nothing cached either
-        pass
+    except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable: nothing cached either
+        wlog(f"device database cache of {raw_hash} not cleared: {exc!r}", tag="[PROJECT_DB]")
 
 
 def _delete_source(source, device_pk, handled):

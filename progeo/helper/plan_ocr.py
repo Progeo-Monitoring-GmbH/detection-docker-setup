@@ -57,7 +57,10 @@ def ocr_languages() -> str:
         import pytesseract
 
         available = set(pytesseract.get_languages())
-    except Exception:  # noqa: BLE001 - not installed / no binary: no OCR
+    except Exception as exc:  # noqa: BLE001 - Tesseract subprocess: not installed / no binary, no OCR
+        from progeo.helper.basics import wlog
+
+        wlog(f"Tesseract not usable, no OCR: {exc!r}", tag="[OCR]")
         return ""
     return "+".join(lang for lang in ("deu", "eng") if lang in available)
 
@@ -237,4 +240,4 @@ def names_for_points(rows, points) -> dict[int, str]:
                 names[by_order[number]] = name
         return names
     ordered = sorted(points, key=lambda point: (point[1] is None, point[1]))
-    return {pk: name for (pk, _order), (_number, name) in zip(ordered, rows)}
+    return {pk: name for (pk, _order), (_number, name) in zip(ordered, rows, strict=False)}

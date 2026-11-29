@@ -200,7 +200,7 @@ def _temp_file(directory, chunks):
                 digest.update(chunk)
                 out.write(chunk)
         os.chmod(path, 0o644)  # mkstemp makes 0600; nginx reads as another user
-    except BaseException:
+    except BaseException:  # also KeyboardInterrupt: no half-written file - re-raised
         os.unlink(path)
         raise
     return path, digest.hexdigest()

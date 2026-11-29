@@ -82,7 +82,7 @@ class RainFetcher:
 
         hourly = data.get("hourly") or {}
         parsed = []
-        for raw, value in zip(hourly.get("time") or [], hourly.get("precipitation") or []):
+        for raw, value in zip(hourly.get("time") or [], hourly.get("precipitation") or [], strict=False):
             if value is None:
                 continue
             try:

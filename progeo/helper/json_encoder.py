@@ -22,7 +22,7 @@ class LegacyJSONEncoder(json.JSONEncoder):
     (UTC as "Z"), timedelta as seconds, Decimal as float, UUID as string,
     lazy strings, querysets, bytes and numpy values."""
 
-    def default(self, obj):  # noqa: C901 - one branch per type, as in jsonfield
+    def default(self, obj):
         if isinstance(obj, Promise):
             return force_str(obj)
         if isinstance(obj, datetime.datetime):
@@ -53,8 +53,8 @@ class LegacyJSONEncoder(json.JSONEncoder):
             cls = list if isinstance(obj, (list, tuple)) else dict
             try:
                 return cls(obj)
-            except Exception:  # noqa: BLE001 - falls through to the TypeError below
-                pass
+            except (TypeError, ValueError):
+                pass  # not list-/dict-like after all: the TypeError below names the type
         elif hasattr(obj, "__iter__"):
             return tuple(obj)
         return super().default(obj)

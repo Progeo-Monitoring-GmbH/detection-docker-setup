@@ -178,7 +178,7 @@ def check(channel: str, recipients: list) -> tuple[list, dict]:
     rejected = {}
     if breaker_tripped():
         reason = breaker_state().get("reason") or ""
-        return [], {r: (status.BLOCKED, f"Versand gesperrt (Notbremse): {reason}") for r in recipients}
+        return [], dict.fromkeys(recipients, (status.BLOCKED, f"Versand gesperrt (Notbremse): {reason}"))
 
     cfg = limits()
     now = timezone.now()
@@ -231,8 +231,8 @@ def log(channel: str, status: str, recipient: str, *, actual_recipient: str = ""
         cache.add(count_key, 0, None)
         cache.incr(count_key)
         cache.set(f"{OUTBOUND_METRIC_PREFIX}last:{channel}:{status}", time.time(), None)
-    except Exception:  # noqa: BLE001, S110 - monitoring must not affect sending
-        pass
+    except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable: monitoring must not affect sending
+        wlog(f"outbound metric {channel}/{status} not counted: {exc!r}", tag="[OUTBOUND]")
 
     try:
         with transaction.atomic(using=DB):
@@ -293,7 +293,8 @@ def _inside_celery_task() -> bool:
         from celery import current_task
 
         return bool(current_task and current_task.request and current_task.request.id)
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 - no Celery context: treated as "not inside a task"
+        wlog(f"Celery task context not readable: {exc!r}", tag="[OUTBOUND]")
         return False
 
 
@@ -308,8 +309,8 @@ GSM_BASIC = set(
 )
 GSM_EXTENDED = set("^{}\\[~]|€")
 _SMS_REPLACEMENTS = {
-    "—": "-", "–": "-", "·": "-", "•": "-", "„": '"', "“": '"', "”": '"', "‚": "'", "‘": "'",
-    "’": "'", "…": "...", "®": "", "™": "", " ": " ", "°": " Grad",
+    "—": "-", "–": "-", "·": "-", "•": "-", "„": '"', "“": '"', "”": '"', "‚": "'", "‘": "'",  # noqa: RUF001 - the characters this table replaces
+    "’": "'", "…": "...", "®": "", "™": "", " ": " ", "°": " Grad",  # noqa: RUF001 - the characters this table replaces
 }
 
 

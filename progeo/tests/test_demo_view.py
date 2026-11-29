@@ -3,6 +3,7 @@
 The demo data lives in its own database (settings.DEMO_DATABASE, a real
 separate database "unit_tests_demo" here), listed in the django_db marker so
 it is rolled back like the others."""
+import contextlib
 import itertools
 
 import pytest
@@ -33,10 +34,8 @@ def _remove_created_plans():
     yield
     if os.path.isdir(plan_dir):
         for name in set(os.listdir(plan_dir)) - before:
-            try:
+            with contextlib.suppress(OSError):
                 os.remove(os.path.join(plan_dir, name))
-            except OSError:
-                pass
 
 
 @pytest.fixture(autouse=True)

@@ -317,7 +317,7 @@ def test_latest_frames_keep_the_other_devices_values(api_client, location, accou
 
     body = api_client.get(f"/v1/location/{location.pk}/heatmap/?latest=1").json()
 
-    assert body["data"]["1"] == list(range(9)) + [8]
+    assert body["data"]["1"] == [*list(range(9)), 8]
     assert body["data"]["3"] == [30] * 9 + [40]
     assert body["data"]["4"] == [31] * 9 + [41]
     assert set(body["measured"]) == {"1", "2", "3", "4"}

@@ -49,7 +49,7 @@ def collect_storage_info_to_file(output_dir: str, project_root: str) -> dict:
             f"with code={result.returncode}, stderr={result.stderr.strip()}"
         )
 
-    with open(output_path, "r", encoding="utf-8") as storage_file:
+    with open(output_path, encoding="utf-8") as storage_file:
         payload = json.load(storage_file)
 
     return {

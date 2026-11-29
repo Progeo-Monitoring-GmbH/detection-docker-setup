@@ -87,7 +87,7 @@ def test_the_overview_costs_a_fixed_number_of_queries(overview_data):
 
     listed = {row["id"] for row in response.data["objects"]}
     assert {location.id for location in overview_data} <= listed
-    print(f"\nadmin_overview: {len(queries)} queries, {elapsed * 1000:.0f} ms")
+    print(f"\nadmin_overview: {len(queries)} queries, {elapsed * 1000:.0f} ms")  # noqa: T201 - the timing, shown with -s
     # The accounts, then one location query per account database and one
     # alarm query per location database - not one per account (the test
     # database has several) or per location. Before: 8 here.

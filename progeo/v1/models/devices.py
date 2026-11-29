@@ -30,7 +30,7 @@ class ProgeoDevice(ProgeoModel, auto_prefetch.Model):
         DEFAULT_100K = 136  # 100K = 0x88
         RES_10K = 72        # 10K  = 0x48
         RES_1k = 40         # 1K   = 0x28
-        RES_100 = 24        # 100  = 0x18   
+        RES_100 = 24        # 100  = 0x18
         OFF = 8             # Off  = 0x08
 
     location = models.ForeignKey(ProgeoLocation, on_delete=models.CASCADE, null=True, blank=True)

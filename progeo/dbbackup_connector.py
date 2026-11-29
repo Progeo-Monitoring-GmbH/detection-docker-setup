@@ -91,7 +91,7 @@ class RestrictSafePgDumpConnector(PgDumpConnector):
                 self._copy_stripped(source, process.stdin.write)
             except BrokenPipeError:
                 pass  # psql stopped at an error - its exit code and message follow
-            except BaseException:
+            except BaseException:  # also KeyboardInterrupt: psql must not commit a partial dump - re-raised
                 # Killed before stdin closes: at the end of its input psql
                 # would commit the part of the dump it got
                 process.kill()
@@ -220,6 +220,6 @@ class RestrictSafePgDumpConnector(PgDumpConnector):
 
             filtered.seek(0)
             return filtered
-        except Exception:
+        except Exception:  # cleanup only - re-raised
             filtered.close()
             raise

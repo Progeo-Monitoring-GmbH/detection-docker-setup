@@ -477,7 +477,7 @@ def test_only_dump_files_are_unpacked(gpg_key, private_key, tmp_path):
     (tmp_path / f"{bundle.name}.sha256").write_text(f"{hashlib.sha256(bundle.read_bytes()).hexdigest()}  {bundle.name}\n")
     out = tmp_path / "out"
 
-    with pytest.raises(bt.TransferError, match="Unexpected entry '../default"):
+    with pytest.raises(bt.TransferError, match=r"Unexpected entry '\.\./default"):
         bi.unpack(str(bundle), str(out), str(private_key), "")
     assert os.listdir(out) == []  # the first dump is removed again
     assert not (tmp_path / "default-srv-2026-10-26-235302.psql.gz").exists()

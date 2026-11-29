@@ -423,7 +423,7 @@ def _learn_font(windows: list[_Window], readings: list[_Reading]) -> _Font | Non
         first, last = boxes[0], boxes[len(LABEL_WORD) - 1]
         words.append(region[top:bottom, first[0]:last[0] + last[2]] * 255)
         number_boxes = boxes[len(LABEL_WORD):]
-        for char, (gx, _gy, gw, _gh) in zip(reading.number, number_boxes):
+        for char, (gx, _gy, gw, _gh) in zip(reading.number, number_boxes, strict=False):
             digits.setdefault(char, []).append(region[top:bottom, gx:gx + gw] * 255)
         gaps.append(number_boxes[0][0] - (last[0] + last[2]))
         pitches += [b[0] - a[0] for a, b in itertools.pairwise(number_boxes)]
@@ -618,7 +618,7 @@ def read_labels(rgb: np.ndarray, cables: list[Cable], lang: str) -> dict:
 
     # Each label to the closest cable that saw it - the best readings first.
     claims = []
-    for point, numbers, seen in labels:
+    for _point, numbers, seen in labels:
         number, confidence = max(numbers.items(), key=lambda item: (item[1], len(item[0])))
         window_index, across = min(seen, key=lambda entry: entry[1])
         window = windows[window_index]

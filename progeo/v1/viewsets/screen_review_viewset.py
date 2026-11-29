@@ -12,7 +12,7 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 from progeo.authentication import ExpiringTokenAuthentication
 from progeo.decorator import require_staff_permissions
 from progeo.helper import screen_review as review
-from progeo.helper.basics import RequestSuccess
+from progeo.helper.basics import RequestSuccess, wlog
 from progeo.v1.models import ScreenReviewMark, ScreenReviewNote
 
 
@@ -77,7 +77,8 @@ class ScreenReviewViewSet(viewsets.ViewSet):
 
         try:
             fetch_screen_reviews_task.apply_async(retry=False)
-        except Exception:  # noqa: BLE001 - no broker (local development): fetch right here
+        except Exception as exc:  # noqa: BLE001 - no broker (local development): fetch right here
+            wlog(f"[screen_review] fetch not queued ({exc!r}) - fetching inline")
             fetch.run_fetch()
         return RequestSuccess({"enabled": True, "state": fetch.state()})
 

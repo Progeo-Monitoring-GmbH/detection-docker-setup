@@ -419,13 +419,32 @@ def preview(db_name, location, rows, device_id=None, unit_devices=None) -> dict:
     result["unit_warnings"] = mple_warnings + unit_warnings
     result["unassigned"] = unassigned
     result["device_updates"] = device_updates
+    result["mapping_resets"] = _mapping_resets(db_name, location, list(unit_device.values()) or [device_id])
     result["rows_total"] = len(rows)
     return result
 
 
+def _mapping_resets(db_name, location, device_ids) -> list:
+    """[{device_id, device_label}] of the list's devices (of `device_ids`) with
+    a sensor mapping now - set by hand in step 8, or an earlier list: the
+    renumbering counts first_sensor_order + input - 1, so applying puts them
+    back on that formula."""
+    from progeo.helper.sensor_mapping import load_maps
+
+    ids = sorted({int(pk) for pk in device_ids if pk not in (None, "")})
+    devices = list(ProgeoDevice.objects.using(db_name).filter(location=location, pk__in=ids).order_by("pk"))
+    maps = load_maps(db_name, devices)
+    return [{"device_id": device.pk, "device_label": device_label(device)}
+            for device in devices if maps[device.pk].positions_at() is not None]
+
+
 def apply(db_name, location, rows, device_id=None, unit_devices=None) -> dict:
-    """preview()'s device updates, moves and name changes, written together;
-    returns the preview with "updated" (points changed)."""
+    """preview()'s device updates, moves and name changes, written together -
+    and the list's devices back on the formula (mapping_resets, replacing
+    what step 8 set by hand); returns the preview with "updated" (points
+    changed)."""
+    from progeo.helper import sensor_mapping
+
     result = preview(db_name, location, rows, device_id, unit_devices)
     points = ProgeoMeasurePoint.objects.using(db_name).filter(location=location)
     updated = 0
@@ -438,6 +457,9 @@ def apply(db_name, location, rows, device_id=None, unit_devices=None) -> dict:
         for update in result["device_updates"]:
             ProgeoDevice.objects.using(db_name).filter(pk=update["device_id"]).update(
                 first_sensor_order=update["first_sensor_order"][1], sensor_count=update["sensor_count"][1])
+        for reset in result["mapping_resets"]:
+            sensor_mapping.save_version(ProgeoDevice.objects.using(db_name).get(pk=reset["device_id"]), db_name,
+                                        None, "klemmliste")
         # The points of every move first (numbers may swap), then their new numbers and names.
         moving = [(move, list(points.filter(sensor_order=move["from_order"]).values_list("pk", flat=True)))
                   for move in result["moves"]]
@@ -458,8 +480,8 @@ def apply(db_name, location, rows, device_id=None, unit_devices=None) -> dict:
 # sensor is the point its name names (D_124 -> point 124, else a point named
 # exactly so) - an MPLE list's row only the point of its name (mple_sources) -
 # measured at the row's input of its unit's device. Measurements
-# before keep their meaning; first sensor numbers are not changed. Inputs
-# set by hand in the device's current mapping win over the list (conflicts).
+# before keep their meaning; first sensor numbers are not changed. The list
+# replaces inputs set by hand in step 8 (manual_replaced shows them).
 
 STRATEGIES = ("points", "map")
 
@@ -504,7 +526,7 @@ def preview_map(db_name, location, rows, device_id=None, unit_devices=None) -> d
     """What apply_map() would do: {"strategy": "map", "mappings": [{unit,
     device_id, device_label, positions: [{position, mux, pin, sensor,
     sensor_order, formula, current}], remapped, changed, unmapped_inputs,
-    manual_conflicts}], "changes" / "unchanged" (names), "missing" (no point
+    manual_replaced}], "changes" / "unchanged" (names), "missing" (no point
     of that name), "conflicts" (a point named twice), "without_name",
     "point_orders", "units", "unit_warnings", "device_updates" (sensor counts
     only), "rows_total"}."""
@@ -570,7 +592,8 @@ def preview_map(db_name, location, rows, device_id=None, unit_devices=None) -> d
             "remapped": sum(1 for entry in entries if entry["sensor_order"] != entry["formula"]),
             "changed": sum(1 for entry in entries if entry["sensor_order"] != entry["current"]),
             "unmapped_inputs": [position for position in range(1, span + 1) if position not in listed],
-            "manual_conflicts": [
+            # Inputs set by hand (the wizard's step 8) the list replaces.
+            "manual_replaced": [
                 {"position": position, "klemmliste": listed.get(position), "manual": current.get(position)}
                 for position in sensor_map.manual if current.get(position) != listed.get(position)
             ],
@@ -600,8 +623,9 @@ def preview_map(db_name, location, rows, device_id=None, unit_devices=None) -> d
 
 def apply_map(db_name, location, rows, device_id=None, unit_devices=None, source_name="", user_id=None) -> dict:
     """preview_map() written: per device a new sensor mapping from now on
-    (helper/sensor_mapping.from_klemmliste - inputs set by hand kept), the
-    names onto the points (and their device), missing sensor counts."""
+    (helper/sensor_mapping.from_klemmliste - it replaces the inputs set by
+    hand), the names onto the points (and their device), missing sensor
+    counts."""
     from progeo.helper import sensor_mapping
 
     result = preview_map(db_name, location, rows, device_id, unit_devices)
@@ -613,11 +637,10 @@ def apply_map(db_name, location, rows, device_id=None, unit_devices=None, source
                 sensor_count=update["sensor_count"][1])
         for entry in result["mappings"]:
             device = ProgeoDevice.objects.using(db_name).get(pk=entry["device_id"])
-            _version, conflicts = sensor_mapping.from_klemmliste(
+            sensor_mapping.from_klemmliste(
                 device, db_name, {item["position"]: item["sensor_order"] for item in entry["positions"]},
                 source_name=source_name, user_id=user_id,
             )
-            entry["manual_conflicts"] = conflicts
         for change in result["changes"]:
             updated += points.filter(sensor_order=change["sensor_order"]).update(
                 name=change["new"], device_id=change["device_id"])

@@ -927,7 +927,7 @@ def process(now=None) -> dict:
                 if claimed is not None:
                     budget -= send_offline_stage(claimed) or 0
                     result["offline_stages"] += 1
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001 - one broken case must not stop the others
                 elog(f"[notification_cases] offline case {case.pk} failed: {exc}")
             finally:
                 release_connection(case.db)
@@ -938,13 +938,13 @@ def process(now=None) -> dict:
             try:
                 budget -= send_online_mail(case)
                 result["online_mails"] += 1
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001 - one broken case must not stop the others
                 elog(f"[notification_cases] online mail of case {case.pk} failed: {exc}")
             finally:
                 release_connection(case.db)
         try:
             result["digest"] = send_staff_digest(now)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 - the cases are processed; the digest comes with the next run
             elog(f"[notification_cases] staff digest failed: {exc}")
     if result["deferred"]:
         ilog(f"[notification_cases] {result['deferred']} offline mail(s) deferred - hourly mail budget used up")

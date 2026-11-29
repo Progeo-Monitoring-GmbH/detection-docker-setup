@@ -15,13 +15,14 @@ _FLAG_KEY = "check-existing-alarms:active-alarm:{}"
 
 
 def flag_active_alarm(db: str):
-    from contextlib import suppress
-
     from django.core.cache import cache
 
-    # Never break saving an alarm - the hourly sweep finds it.
-    with suppress(Exception):
+    try:
         cache.set(_FLAG_KEY.format(db), 1, None)
+    except Exception as exc:  # noqa: BLE001 - never break saving an alarm, the hourly sweep finds it
+        from progeo.helper.basics import wlog
+
+        wlog(f"active alarm of {db} not flagged: {exc!r}", tag="[ALARM]")
 
 
 def pop_flagged_alarm_databases(db_names) -> set:
@@ -34,7 +35,10 @@ def pop_flagged_alarm_databases(db_names) -> set:
         found = cache.get_many(list(keys))
         if found:
             cache.delete_many(list(found))
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable: visiting too many is safe
+        from progeo.helper.basics import wlog
+
+        wlog(f"alarm flags not readable, visiting all databases: {exc!r}", tag="[ALARM]")
         return set(db_names)
     return {keys[key] for key in found}
 
@@ -137,7 +141,7 @@ def check_existing_alarms_db(db: str, silence_hours: int = 24) -> tuple[int, int
                 existing_ts = {str(e.get("ts")) for e in (alarm.max_values or [])}
                 entry_ts = latest_at.isoformat() if hasattr(latest_at, "isoformat") else latest_at
                 if str(entry_ts) not in existing_ts:
-                    alarm.max_values = list(alarm.max_values or []) + [{
+                    alarm.max_values = [*(alarm.max_values or []), {
                         "ts": entry_ts,
                         "value": max_value,
                         "sensor_id": sensor_id,

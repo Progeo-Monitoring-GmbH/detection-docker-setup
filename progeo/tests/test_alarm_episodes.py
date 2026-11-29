@@ -31,7 +31,7 @@ def alarm(triggered_min_ago, normalized_min_ago=None, sensor_id=1, peak=150,
 # -- LocationViewSet._group_alarm_episodes ---------------------------------
 
 def test_episode_gap_is_one_hour():
-    assert GAP == timedelta(hours=1)
+    assert timedelta(hours=1) == GAP
 
 
 def test_retriggers_within_the_gap_form_one_episode():

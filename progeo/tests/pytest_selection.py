@@ -8,7 +8,8 @@ AREA_MODULES = {
     "access": """
         access_and_login_links migration_invites access_scoping_api account_db admin_lists admin_usability
         authentication_order
-        button_permissions location_access location_invites location_min_and_customer_admin location_selection module_permissions_as_user monitoring_auth oidc permission_version rechte_api
+        button_permissions location_access location_invites location_min_and_customer_admin location_selection
+        module_permissions_as_user monitoring_auth oidc permission_version rechte_api
         staff_admin_api staff_impersonation staff_user_qr_codes user_management_security user_profile user_profile_actions login_throttle
         password_change_link
     """,
@@ -34,14 +35,18 @@ AREA_MODULES = {
     """,
     "exports": "exports lageplan_export",
     "integrations": """
-        airtable_dm_sensors airtable_locations airtable_fill_missing cad_import data_transfer_api interface_api legacy_gprs legacy_gprs_port gprs_state sensor_count_from_samples legacy_gprs_config
+        airtable_dm_sensors airtable_locations airtable_fill_missing cad_import data_transfer_api interface_api
+        legacy_gprs legacy_gprs_port gprs_state sensor_count_from_samples legacy_gprs_config
         klemmliste klemmliste_import
         matrix_account_sync modbus_tcp
     """,
     "locations": """
-        auto_lageplans customer_project_nr drop_is_plans favorites_api login_warmup koords_to_points lageplan_edit location_admin location_geo_and_admin_api
+        auto_lageplans customer_project_nr drop_is_plans favorites_api login_warmup koords_to_points lageplan_edit
+        location_admin location_geo_and_admin_api
         location_timeline_and_measurepoints measurepoints_api plan_detect plan_detect_api dm_transfer plan_meters plan_ocr
-        location_language_abroad location_readiness plan_cables auto_repair readiness_qa screen_review screen_review_elements screen_review_fetch rain_events status_api location_status_live auto_heat_limits plan_resolution objekt_tab verwaltung_overview_perf project_portal device_kinds device_inputs
+        location_language_abroad location_readiness plan_cables auto_repair readiness_qa screen_review screen_review_elements
+        screen_review_fetch rain_events status_api location_status_live auto_heat_limits plan_resolution objekt_tab
+        verwaltung_overview_perf project_portal device_kinds device_inputs
     """,
     "measurements": """
         archived_measurements catch_up_legacy_files climate_heatmap evaluate_measurement heatmap_video
@@ -52,7 +57,8 @@ AREA_MODULES = {
         outbound test_mail_command
     """,
     "operations": """
-        activity activity_sessions celery_schedule clear_logs debug_guard debug_toolbar logout_everyone rotate_secrets deployment_settings docker_agent docker_api health logging_handler log_stream metrics
+        activity activity_sessions celery_schedule clear_logs debug_guard debug_toolbar logout_everyone rotate_secrets
+        deployment_settings docker_agent docker_api health logging_handler log_stream metrics
         periodic_task_skipping sentry_shutdown task_config_errors
     """,
 }

@@ -90,7 +90,8 @@ def _run(case, variant, replies):
     randint = None
     if script.transform == "split_5723":
         rand = _rand_of_5723(replies[-1])
-        randint = lambda low, high: rand
+        def randint(low, high):
+            return rand
     store = DictStore()
     sent, got = [], []
     for request in _requests(case):
@@ -214,7 +215,7 @@ def test_the_php_configuration_has_the_firmwares_format(name):
     _project, config, _second_project, second = CONFIGS[name]
     for item in (config, second) if second else (config,):
         assert item.pd in PULLDOWNS
-        assert len(item.interval) == 4 and item.interval.isdigit() and 0 < int(item.interval)
+        assert len(item.interval) == 4 and item.interval.isdigit() and int(item.interval) > 0
         assert len(item.sensors) == 3 and item.sensors.isdigit()
         assert item.pe in ("", "0", "1")
     assert script.multi == "" or (len(script.multi) == 2 and script.multi.isdigit())

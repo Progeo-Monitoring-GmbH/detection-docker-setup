@@ -174,7 +174,7 @@ def render_mail(template_name: str, context: dict | None = None, secret_context:
     try:
         markup = render_to_string(path, {**context, **secrets})
         log_markup = (
-            render_to_string(path, {**context, **{key: REDACTED_LINK for key in secrets}})
+            render_to_string(path, {**context, **dict.fromkeys(secrets, REDACTED_LINK)})
             if secrets else markup
         )
     except Exception as exc:  # noqa: BLE001 - a broken template must not crash the caller

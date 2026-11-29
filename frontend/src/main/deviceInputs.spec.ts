@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  clearDraft,
   coverage,
   draftsFrom,
   inputRuns,
   isDirty,
   isLinear,
   numberRanges,
+  resetDraft,
   savePayload,
   segmentsOf,
   withInputCount,
@@ -15,9 +17,10 @@ import {
 
 /** Inputs 1-16 -> 1-16, 17 free, 18-20 -> 17-19, 21-22 -> 569-570 (a late band). */
 const INPUTS = [...Array.from({ length: 16 }, (_, index) => index + 1), null, 17, 18, 19, 569, 570];
-const draft = (inputs: (number | null)[], deviceId = 1): InputsDraft => ({
+const draft = (inputs: (number | null)[], deviceId = 1, first = 1): InputsDraft => ({
   deviceId,
   label: `7025-0${deviceId}`,
+  first,
   inputs,
   edited: [],
 });
@@ -61,6 +64,14 @@ describe('editing', () => {
     expect(withRun(draft([5]), 1, 3, 2, 'down').inputs).toEqual([2, 1, null]);
   });
 
+  it('resets a device to its first sensor on, or clears it - both start over', () => {
+    const edited = { ...draft([7, null, 9], 1, 5), edited: [1, 3] };
+    expect(resetDraft(edited)).toEqual({ ...draft([5, 6, 7], 1, 5), replace: true });
+    expect(clearDraft(edited)).toEqual({ ...draft([null, null, null], 1, 5), replace: true });
+    expect(savePayload(7, [clearDraft(edited)]).devices).toEqual([
+      { device_id: 1, inputs: [null, null, null], edited: [], replace: true }]);
+  });
+
   it('changes the number of inputs', () => {
     expect(withInputCount({ ...draft([1, 2, 3]), edited: [3] }, 2)).toEqual({ ...draft([1, 2]), edited: [] });
     expect(withInputCount(draft([1]), 3).inputs).toEqual([1, null, null]);
@@ -90,6 +101,12 @@ describe('coverage and saving', () => {
     expect(drafts).toEqual([draft([1, 2])]);
     expect(isDirty(drafts, answer)).toBe(false);
     expect(isDirty([withRun(drafts[0], 2, 2, null)], answer)).toBe(true);
+    // Reset of a device counting by the formula anyway: nothing to save.
+    expect(isDirty([resetDraft(drafts[0])], answer)).toBe(false);
+    // ... but one with inputs set by hand: their marks go.
+    const manual = { ...answer, devices: [{ ...answer.devices[0], inputs: answer.devices[0].inputs.map(
+      (input) => ({ ...input, source: 'manual' as const })) }] };
+    expect(isDirty([resetDraft(draftsFrom(manual)[0])], manual)).toBe(true);
     expect(savePayload(7, [withRun(drafts[0], 2, 2, null)])).toEqual({
       location_id: 7,
       devices: [{ device_id: 1, inputs: [1, null], edited: [2] }],

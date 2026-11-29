@@ -508,7 +508,7 @@ def _offline_spans(queryset, window_from, window_to):
     if not times:
         return []
     spans = []
-    for start, stop in zip(times, [*times[1:], end]):
+    for start, stop in zip(times, [*times[1:], end], strict=False):
         if stop - start > OFFLINE_GAP:
             spans.append({"from": max(start, window_from).isoformat(), "to": stop.isoformat()})
     return spans
@@ -690,7 +690,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         return cache_save_and_return(
             cache_key, LocationSerializer(locations, many=True, context={"request": request}).data
         )
-    
+
     @require_module_permissions("module_locations_enabled")
     @action(detail=False, url_path="project-types", methods=["GET"])
     def project_types(self, request, *args, **kwargs):
@@ -750,17 +750,17 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
                 .values_list("parent_location_id", "is_merged", "count")
             ):
                 (merged if is_merged else parts)[parent_id] = count
-            for row, location in zip(rows, locations):
+            for row, location in zip(rows, locations, strict=False):
                 row["parent_location"] = location.parent_location_id
                 row["part_count"] = parts.get(location.pk, 0)
                 row["merged"] = location.merged_at is not None
                 if staff:
                     row["merged_count"] = merged.get(location.pk, 0)
             if staff:
-                for row, location in zip(rows, locations):
+                for row, location in zip(rows, locations, strict=False):
                     row["readiness_score"] = location.readiness_score
             if project_nr:
-                for row, location in zip(rows, locations):
+                for row, location in zip(rows, locations, strict=False):
                     row["customer_project_nr"] = location.customer_project_nr
             data.extend(rows)
         return Response(data=data)
@@ -3404,7 +3404,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
             points, location, db_name,
             names={point.pk: devices[point.device_id].display_name for point in points},
         )
-        for entry, point in zip(sensor_points, points):
+        for entry, point in zip(sensor_points, points, strict=False):
             # The device and its name in the climate charts (`climate`): the
             # plan labels its markers alike and highlights the hovered line's.
             entry["device"] = point.device_id
@@ -3925,7 +3925,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         databases = list(ids_by_db)
         worst_by_db = dict(zip(databases, map_databases(
             lambda db_name: self._worst_open_severity(db_name, sorted(ids_by_db[db_name])), databases
-        )))
+        ), strict=False))
 
         rows = []
         for db_name, location, account in listed:

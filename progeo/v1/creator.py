@@ -349,7 +349,7 @@ def create_progeo_alarm_safe(measurement: ProgeoMeasurement, sensor_id: int | No
 				# append the entry if its timestamp is not already tracked.
 				existing_ts = {str(e.get("ts")) for e in (target.max_values or [])}
 				if str(max_value_entry.get("ts")) not in existing_ts:
-					target.max_values = list(target.max_values or []) + [max_value_entry]
+					target.max_values = [*list(target.max_values or []), max_value_entry]
 					update_fields.append("max_values")
 			if sensor_max_values:
 				merged = merge_sensor_max_values(target.sensor_max_values, sensor_max_values)

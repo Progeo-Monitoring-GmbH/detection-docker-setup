@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button, Form, Spinner } from 'react-bootstrap';
-import { Save } from 'react-bootstrap-icons';
+import { ArrowCounterclockwise, Eraser, Save, XCircle } from 'react-bootstrap-icons';
 import { useSnackbar } from 'notistack';
 import { useAuth } from '../../hooks/CoreAuthProvider';
 import axiosConfig from '../axiosConfig';
@@ -10,6 +10,7 @@ import { showRequestError, showSuccessBar } from '../components/ui/Snackbar.jsx'
 import { repeatedTestId } from '../testIds';
 import {
   asAnswer,
+  clearDraft,
   coverage,
   deviceColor,
   type DeviceInputsAnswer,
@@ -19,6 +20,7 @@ import {
   isDirty,
   isLinear,
   numberRanges,
+  resetDraft,
   savePayload,
   type Segment,
   segmentsOf,
@@ -363,7 +365,9 @@ type DeviceInputsStepProps = {
  * Step 8 of the Lageplan wizard: which sensor each input of the location's
  * devices measures (backend measure_points/device_inputs). The overview on
  * top, below per device its sections - "inputs 290-293 measure sensors from
- * 569 on, ascending", or free. A Klemmliste fills them for all devices.
+ * 569 on, ascending", or free. A Klemmliste fills them for all devices (and
+ * replaces what was set here). Reset (the formula again), Clear (every input
+ * free) and Discard (back to what is saved) change the drafts - Save writes.
  */
 const DeviceInputsStep = ({ locationId, reloadKey = 0, onSaved }: DeviceInputsStepProps) => {
   const auth = useAuth();
@@ -445,6 +449,39 @@ const DeviceInputsStep = ({ locationId, reloadKey = 0, onSaved }: DeviceInputsSt
               {sensors.length > 0 && missing.length === 0 && doubled.length === 0 ? ' · all assigned' : ''}
               {missing.length > 0 ? ` · ${missing.length} without input` : ''}
             </span>
+            {drafts.length > 0 && dirty && (
+              <PillButton
+                variant="ghost"
+                icon={<XCircle size={13} />}
+                label="Discard"
+                title="Back to what is saved"
+                onClick={() => answer && setDrafts(draftsFrom(answer))}
+                disabled={saving}
+                testId="device-inputs-discard"
+              />
+            )}
+            {drafts.length > 0 && (
+              <PillButton
+                variant="ghost"
+                icon={<ArrowCounterclockwise size={13} />}
+                label="Reset"
+                title="Every device counts from its first sensor number again, input by input - save to keep it"
+                onClick={() => setDrafts((current) => current.map(resetDraft))}
+                disabled={saving}
+                testId="device-inputs-reset"
+              />
+            )}
+            {drafts.length > 0 && (
+              <PillButton
+                variant="ghost"
+                icon={<Eraser size={13} />}
+                label="Clear"
+                title="Every input free - then add sections or apply a Klemmliste; save to keep it"
+                onClick={() => setDrafts((current) => current.map(clearDraft))}
+                disabled={saving}
+                testId="device-inputs-clear"
+              />
+            )}
             {drafts.length > 0 && (
               <PillButton
                 icon={saving ? <Spinner size="sm" animation="border" /> : <Save size={13} />}
@@ -474,7 +511,9 @@ const DeviceInputsStep = ({ locationId, reloadKey = 0, onSaved }: DeviceInputsSt
         <div className="device-inputs" data-testid="device-inputs">
           <div className="lageplan-muted lageplan-muted--small">
             Which sensor each input of the devices measures. A Klemmliste fills this for all devices - its units go
-            to the devices whose MUX boards fit them. Correct it here in sections; free inputs measure nothing.
+            to the devices whose MUX boards fit them - and replaces what was set here. Correct it here in sections;
+            free inputs measure nothing. Reset counts every device from its first sensor again, Clear frees every
+            input - both only once saved.
           </div>
           <div className="device-inputs-chips">
             {drafts.map((draft, index) => (

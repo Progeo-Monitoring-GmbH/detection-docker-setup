@@ -400,7 +400,7 @@ def start_job(user, main, account, parts):
                 account=account.pk, parts=[part.pk for part in parts], created=timezone.now().isoformat())
     try:
         run_location_merge.delay(job_id)
-    except Exception:
+    except Exception:  # broker unavailable: release the lock - re-raised
         cache.delete(_lock_key(main.pk))
         raise
     return job_id

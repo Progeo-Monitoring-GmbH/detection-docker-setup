@@ -66,7 +66,7 @@ class ProgeoAccess(ProgeoModel, auto_prefetch.Model):
         value = self._as_int(self.transport)
         if value == 0:
             return {"SILENT": 1}
-        
+
         return {
             "EMAIL": 1 if value & 1 else 0,
             "SMS": 1 if value & 2 else 0,
@@ -78,13 +78,13 @@ class ProgeoAccess(ProgeoModel, auto_prefetch.Model):
         value = self._as_int(self.type)
         if value == 0:
             return {"SILENT": 1}
-        
+
         return {
             "ALARM": 1 if value & 1 else 0,
             "TIMEOUT": 1 if value & 2 else 0,
             "NEWS": 1 if value & 4 else 0,
         }
-    
+
     def return_active(self, data, as_string=True):
         result = {k: 1 for k, v in data.items() if v}
         if as_string:
@@ -93,7 +93,8 @@ class ProgeoAccess(ProgeoModel, auto_prefetch.Model):
 
     def __str__(self):
         _id = f"[{self.pk}] " if settings.DEBUG else ""
-        return f"{_id} ProgeoAccess: User={self.user}, Location={self.location}, Transport={self.return_active(self.unpack_transport())}, Type={self.return_active(self.unpack_type())}"
+        return (f"{_id} ProgeoAccess: User={self.user}, Location={self.location}, "
+                f"Transport={self.return_active(self.unpack_transport())}, Type={self.return_active(self.unpack_type())}")
 
 
 class ProgeoAccessIndex(models.Model):

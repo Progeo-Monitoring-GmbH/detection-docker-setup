@@ -100,7 +100,7 @@ def mirror_project_dbs(aliases, full=False):
             return None, e
 
     mirrored, failed = {}, []
-    for alias, (models, error) in zip(aliases, map_databases(mirror, aliases)):
+    for alias, (models, error) in zip(aliases, map_databases(mirror, aliases), strict=False):
         if error is not None:
             elog(f"Mirror sync to '{alias}' failed and was rolled back: {error!r}")
             failed.append(alias)

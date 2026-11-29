@@ -15,10 +15,11 @@
 #     backend-migrations  model changes without a migration (makemigrations --check)
 #     frontend-typecheck  tsc --noEmit
 #     frontend-tests      vitest
+#     backend-lint        ruff (rules in ruff.toml; findings as annotations,
+#                         per-rule counts in the job summary)
 #
 #   warnings only (findings show up as yellow annotations and in the job
 #   summary; the job stays green):
-#     backend-lint        ruff
 #     frontend-lint       oxlint
 #     audit-python        pip-audit
 #     audit-npm           npm audit
@@ -66,8 +67,6 @@ jobs:
     if: (github.event_name == 'push' && github.ref == 'refs/heads/staging') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # Never fails the run - not even if installing ruff breaks.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
 
@@ -75,26 +74,26 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
-      # ruff needs no project dependencies.
-      - run: python -m pip install ruff
+      # ruff needs no project dependencies - but the version of
+      # requirements.txt: a new ruff release must not fail the blocking job.
+      - run: python -m pip install "$(grep -E '^ruff[~=<>]' requirements.txt | cut -d' ' -f1)"
 
-      # Findings as warning annotations (on the changed lines in the diff
-      # view), the per-rule counts in the job summary. --exit-zero: the step
-      # stays green. To make ruff blocking again: drop --exit-zero and the sed.
-      - name: Lint (ruff) - warnings only
+      # Blocking: any finding fails the job. Findings as error annotations
+      # (on the changed lines in the diff view), the per-rule counts in the
+      # job summary.
+      - name: Lint (ruff)
         run: |
-          ruff check progeo conftest.py --output-format=github --exit-zero > ruff.txt
-          sed 's/^::error /::warning /' ruff.txt
-          count=$(grep -c '^::' ruff.txt || true)
-          {
-            echo "### ruff: ${count} finding(s) (not blocking)"
-            if [ "$count" -gt 0 ]; then
+          status=0
+          ruff check progeo conftest.py --output-format=github || status=$?
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "### ruff: findings (blocking)"
               echo '```'
-              ruff check progeo conftest.py --statistics --exit-zero
+              ruff check progeo conftest.py --statistics || true
               echo '```'
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-          if [ "$count" -gt 0 ]; then echo "::warning title=ruff::${count} finding(s) - see the job summary"; fi
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
 
   backend-migrations:
     if: (github.event_name == 'push' && github.ref == 'refs/heads/staging') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]')

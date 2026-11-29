@@ -453,7 +453,7 @@ M5_PLAN = {"project_id": 1312, "device_hash": "1312-01", "token": "abcDEF123", "
 def _run_config(text):
     """The values of a config.py as the M5 imports it."""
     values = {}
-    exec(compile(text, "config.py", "exec"), {}, values)  # noqa: S102 - our own generated file
+    exec(compile(text, "config.py", "exec"), {}, values)
     return values
 
 def test_default_threshold_mv_matches_factory():

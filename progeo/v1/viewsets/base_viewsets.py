@@ -21,7 +21,7 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 
 from progeo.authentication import ExpiringTokenAuthentication
 from progeo.helper import heatmap_video
-from progeo.helper.basics import RequestFailed, RequestSuccess
+from progeo.helper.basics import RequestFailed, RequestSuccess, wlog
 from progeo.helper.demo import DEMO_LAGEPLAN_PREFIX, is_demo_user
 from progeo.helper.mfs_log import create_MfS_log
 from progeo.v1.models import DEFAULT_USER_PERMISSIONS, MODULE_PERMISSION_CODES
@@ -150,7 +150,8 @@ class AuthenticatedMediaView(View):
         key = f"progeo:media-lageplan:{user.pk}:{name}"
         try:
             cached = cache.get(key)
-        except Exception:  # noqa: BLE001 - cache unavailable: check it
+        except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable: check it
+            wlog(f"media access cache not readable: {exc!r}", tag="[MEDIA]")
             cached = None
         if cached is not None:
             return cached
@@ -161,7 +162,8 @@ class AuthenticatedMediaView(View):
         )
         try:
             cache.set(key, visible, cls.VISIBLE_LAGEPLAN_CACHE_SECONDS)
-        except Exception:  # noqa: BLE001 - cache unavailable: checked again next time
+        except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable: checked again next time
+            wlog(f"media access not cached: {exc!r}", tag="[MEDIA]")
             return visible
         return visible
 
@@ -185,7 +187,7 @@ class ProgeoTokenObtainPairView(TokenObtainPairView):
         try:
             serializer.is_valid(raise_exception=True)
         except TokenError as e:
-            raise InvalidToken(e.args[0])
+            raise InvalidToken(e.args[0]) from e
 
         # serializer.user was resolved by the auth backend, which accepts the
         # username or email, case-insensitively - don't re-look it up by the

@@ -50,7 +50,7 @@ def _text(image, text, origin, vertical=False):
 def draw_plan() -> np.ndarray:
     image = np.full((SIZE[1], SIZE[0], 3), 255, np.uint8)
     cv2.rectangle(image, (60, 60), (SIZE[0] - 60, SIZE[1] - 60), (0, 0, 0), 2)  # a wall around it
-    for _number, head, end, count in CABLES:
+    for _number, head, end, _count in CABLES:
         cv2.line(image, head, end, ORANGE, 3)
     for _number, head, end, count in CABLES:
         for x, y in _marks(head, end, count):

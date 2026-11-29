@@ -85,7 +85,7 @@ def test_check_still_fails_with_two_missing_first_values():
 @pytest.mark.parametrize("pairs, rising", [
     ([0.0] * 32, 0),
     ([float(step) for step in range(1, 13)] + [0.0] * 20, 12),  # a short run
-    (LADDER[:10] + [LADDER[10] - 15] + LADDER[11:], 10),  # one value falls back
+    ([*LADDER[:10], LADDER[10] - 15, *LADDER[11:]], 10),  # one value falls back
 ])
 def test_check_fails_without_the_rising_run(pairs, rising):
     check = device_commands.check_test_pairs(pairs)

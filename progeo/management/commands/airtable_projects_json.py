@@ -19,7 +19,7 @@ def is_broken_address(address):
     """
     Parse and validate address structure, identifying address components.
     Handles flexible component ordering (company name may be first, etc.).
-    
+
     Returns dict with:
     - is_broken: bool
     - issues: list of validation issues
@@ -31,14 +31,14 @@ def is_broken_address(address):
             'issues': ['Empty or invalid address'],
             'parts': {}
         }
-    
+
     issues = []
     address_clean = address.strip()
-    
+
     # Split by newlines and commas to get components
     components = re.split(r'[,\n]', address_clean)
     components = [c.strip() for c in components if c.strip()]
-    
+
     parts = {
         'company': None,
         'street': None,
@@ -46,14 +46,14 @@ def is_broken_address(address):
         'city': None,
         'other': []
     }
-    
+
     if len(components) < 2:
         issues.append(f'Too few components: {len(components)} (expected at least 2)')
-    
+
     # Identify postal code (German format: 5 digits) and extract city
     postal_code_pattern = r'\b(\d{5})\b'
     city_in_postal_component = None
-    
+
     for component in components:
         postal_match = re.search(postal_code_pattern, component)
         if postal_match:
@@ -62,18 +62,18 @@ def is_broken_address(address):
             city_part = re.sub(postal_code_pattern, '', component).strip()
             if city_part:
                 city_in_postal_component = city_part
-    
+
     if not parts['postal_code']:
         issues.append('Missing postal code (5-digit format)')
-    
+
     # Identify street (contains numbers or street keywords)
     street_pattern = r'\d+|straße|str\.|weg|platz|allee|ring|damm|haus'
-    
+
     for component in components:
         if re.search(postal_code_pattern, component):
             # Skip postal code component, already processed
             continue
-        
+
         if re.search(street_pattern, component.lower()):
             if not parts['street']:
                 parts['street'] = component
@@ -90,20 +90,20 @@ def is_broken_address(address):
                 parts['company'] = component
             else:
                 parts['other'].append(component)
-    
+
     # Use city from postal component if extracted
     if city_in_postal_component and not parts['city']:
         parts['city'] = city_in_postal_component
-    
+
     # Validate we have at least street and postal code
     if not parts['street']:
         issues.append('Missing street address')
     if not parts['city']:
         issues.append('Missing city')
-    
+
     # Clean up other list
     parts['other'] = [x for x in parts['other'] if x]
-    
+
     return {
         'is_broken': len(issues) > 0,
         'issues': issues,
@@ -135,7 +135,7 @@ class Command(BaseCommand):
 
 
     def handle(self, *args, **options):
-        
+
         if not os.path.isfile(options["file"]):
             raise CommandError(f"{options['file']} not found - write it with: python manage.py airtable_projects --json")
         with open(options["file"], encoding="utf-8") as f:
@@ -196,7 +196,7 @@ class Command(BaseCommand):
                 parts.get('street'),
                 f"{parts.get('postal_code')} {parts.get('city')}".strip()
             ]))
-            
+
             if validation['is_broken']:
                 broken_addresses.append({'address': address, 'issues': validation['issues'], 'parts': parts})
                 ilog(f"  [BROKEN] {address}")
@@ -204,7 +204,7 @@ class Command(BaseCommand):
                     elog(f"    - {issue}")
             else:
                 okaylog(f"  ✓ {parts_str}")
-        
+
         print()
         okaylog(f"Total broken addresses: {len(broken_addresses)}")
         if broken_addresses:

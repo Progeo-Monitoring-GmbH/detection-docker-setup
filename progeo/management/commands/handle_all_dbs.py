@@ -17,12 +17,9 @@ def check_db_exists_for(db):
         elog("Min-Length for db is 3!")
         return False
 
-    for _f in _files:
-        # "<db>-<server>-<date>.psql": the dash keeps "project_1" from
-        # matching the backups of "project_12".
-        if (_f.endswith((".psql", ".psql.gz"))) and _f.startswith(f"{db}-"):
-            return True
-    return False
+    # "<db>-<server>-<date>.psql": the dash keeps "project_1" from
+    # matching the backups of "project_12".
+    return any(_f.endswith((".psql", ".psql.gz")) and _f.startswith(f"{db}-") for _f in _files)
 
 
 class Command(BaseCommand):

@@ -106,7 +106,7 @@ def test_unknown_names_are_throttled_alike_and_not_revealed(clock):
     known_answers = [_token(user.email, "falsch") for _ in range(3)]
     unknown_answers = [_token(unknown, "falsch") for _ in range(3)]
 
-    for known, other in zip(known_answers, unknown_answers):
+    for known, other in zip(known_answers, unknown_answers, strict=False):
         assert (known.status_code, known.json()) == (other.status_code, other.json())
     _assert_throttled(_token(unknown, "falsch"), 2)
     _assert_throttled(_token(user.email, "falsch"), 2)

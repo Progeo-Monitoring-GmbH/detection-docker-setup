@@ -10,7 +10,7 @@ from rest_framework_simplejwt.token_blacklist.models import (
     OutstandingToken,
 )
 
-from progeo.helper.basics import elog, okaylog
+from progeo.helper.basics import okaylog
 from progeo.v1.admin_tools import (
     EstimatedCountPaginator,
     ViewOnlyAdminMixin,
@@ -110,15 +110,13 @@ class MultiDBModelAdmin(admin.ModelAdmin):
 
     def get_queryset(self, request):
         db_name = self._db(request)
-        try:
-            qs = self.model.objects.using(db_name).all()
-            if self.list_prefetch_related:
-                qs = qs.prefetch_related(*self.list_prefetch_related)
-            okaylog(f"get_queryset | db={db_name}, model={self.model}", tag="[MultiDB]")
-            return qs
-        except Exception as e:  # noqa: BLE001 - an unreachable database shows an empty list
-            elog(f"get_queryset | db={db_name}, model={self.model}", e, tag="[MultiDB-Error]")
-            return self.model.objects.none()
+        # Lazy - nothing here touches the database, so there is nothing to catch:
+        # a broken database fails when the changelist evaluates the queryset.
+        qs = self.model.objects.using(db_name).all()
+        if self.list_prefetch_related:
+            qs = qs.prefetch_related(*self.list_prefetch_related)
+        okaylog(f"get_queryset | db={db_name}, model={self.model}", tag="[MultiDB]")
+        return qs
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         okaylog(f"formfield_for_foreignkey | db={self._db(request)} | db_field={db_field}, kwargs={kwargs}",

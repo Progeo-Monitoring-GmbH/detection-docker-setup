@@ -209,7 +209,7 @@ class ProgeoLocationMinSerializer(ProgeoBaseSerializer):
     @staticmethod
     def get_clazz_name(_):
         return "ProgeoLocation"
-    
+
 class LocationSerializer(ProgeoBaseSerializer):
     clazz = serializers.SerializerMethodField("get_clazz_name")
     device_count = serializers.IntegerField(read_only=True)

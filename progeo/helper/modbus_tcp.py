@@ -3,7 +3,7 @@ from typing import Any
 
 from pymodbus.client import ModbusTcpClient
 
-from progeo.helper.basics import elog
+from progeo.helper.basics import elog, wlog
 from progeo.v1.helper import parse_float, parse_int
 
 
@@ -137,8 +137,8 @@ def test_modbus_connection(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
 		if client is not None:
 			try:
 				client.close()
-			except Exception:  # noqa: BLE001, S110 - the connection test reports every failure; closing is best effort
-				pass
+			except Exception as exc:  # noqa: BLE001 - closing is best effort, the test result stands
+				wlog(f"closing the test connection failed: {exc!r}", tag="[MODBUS]")
 
 
 def send_json_over_modbus_tcp(data: dict | list | str, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -182,7 +182,7 @@ def send_json_over_modbus_tcp(data: dict | list | str, cfg: dict[str, Any] | Non
 				raise RuntimeError(f"Modbus write failed at register {cfg['start_address'] + offset}: {response}")
 
 			offset += len(block)
-	except Exception as exc:
+	except Exception as exc:  # logged with the Modbus context - re-raised
 		elog(exc, tag="[MODBUS]")
 		raise
 	finally:
@@ -262,7 +262,7 @@ def receive_json_over_modbus_tcp(start_address: int | None = None, cfg: dict[str
 			read_offset += count
 
 		decoded = _registers_to_json(registers)
-	except Exception as exc:
+	except Exception as exc:  # logged with the Modbus context - re-raised
 		elog(exc, tag="[MODBUS]")
 		raise
 	finally:

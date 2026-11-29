@@ -38,7 +38,7 @@ class FactorySensorForm(ModelForm):
 
     class Meta:
         model = FactorySensor
-        fields = "__all__"
+        fields = "__all__"  # noqa: DJ007 - the admin edits every field; the form only normalizes the sensor
 
     def clean_sensor(self):
         from progeo.werk.manusensor import normalize_sensor

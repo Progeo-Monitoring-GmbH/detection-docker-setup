@@ -65,7 +65,8 @@ def state() -> dict:
     """The last/current fetch: {status: idle|queued|running|done|failed, runs, fetched, error, at}."""
     try:
         return cache.get(STATE_KEY) or {"status": "idle"}
-    except Exception:  # noqa: BLE001 - no cache: nothing known
+    except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable: nothing known
+        wlog(f"[screen_review] fetch state not readable: {exc!r}")
         return {"status": "idle"}
 
 
@@ -195,14 +196,14 @@ def fetch_runs(runs=None) -> dict:
                 partial.rename(local_root / run)
                 done = local_root / run
                 screen_review._own(done, *(path for path in done.iterdir() if path.is_dir()))
-            except Exception:
+            except Exception:  # no half-fetched run left behind - re-raised
                 shutil.rmtree(partial, ignore_errors=True)
                 raise
             fetched.append(run)
             _set_state(status="running", runs=fetched, files=files)
     except FetchError:
         raise
-    except Exception as exc:
+    except Exception as exc:  # SFTP/paramiko errors alike - re-raised as FetchError
         raise FetchError(f"Fetching from the staging server failed: {exc}") from exc
     finally:
         sftp.close()
@@ -240,7 +241,7 @@ def run_fetch(runs=None):
         elog(f"[screen_review] fetch from staging failed: {exc}")
         _set_state(status="failed", error=str(exc))
         return {"error": str(exc)}
-    except Exception as exc:
+    except Exception as exc:  # state first - re-raised
         # Never left at "running": that blocks the button for STATE_TTL.
         _set_state(status="failed", error=f"{type(exc).__name__}: {exc}")
         raise

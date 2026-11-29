@@ -30,7 +30,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 
 from progeo.helper import outbound
-from progeo.helper.basics import ilog
+from progeo.helper.basics import ilog, wlog
 
 DB = "default"
 SCOPES = ("single", "account")
@@ -55,7 +55,8 @@ def take_invite_slot(inviter) -> bool:
     try:
         cache.add(key, 0, RATE_WINDOW_SECONDS)
         count = cache.incr(key)
-    except Exception:  # noqa: BLE001 - cache unavailable: don't block admins
+    except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable: don't block admins
+        wlog(f"invite rate limit of user {inviter.pk} not checked: {exc!r}", tag="[ACCESS]")
         return True
     return count <= limit
 

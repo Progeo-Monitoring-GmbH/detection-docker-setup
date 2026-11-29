@@ -26,7 +26,7 @@ import secrets
 
 from django.conf import settings
 from django.core.cache import cache
-from django.db import DEFAULT_DB_ALIAS, connections
+from django.db import DEFAULT_DB_ALIAS, DatabaseError, connections
 from django.db.models import Count, Max
 from django.utils import timezone
 
@@ -98,7 +98,7 @@ def _database_activity(alias):
     try:
         devices = ProgeoDevice.objects.using(alias).count()
         row = ProgeoMeasurement.objects.using(alias).order_by("-pk").values_list("last_fetched").first()
-    except Exception as exc:  # noqa: BLE001 - one broken database must not hide the others
+    except DatabaseError as exc:  # one broken database must not hide the others
         elog(f"database usage of {alias} failed: {exc!r}", tag="[PROJECT_DB]")
         return 0, None, type(exc).__name__
     return devices, (row[0] if row else None), None
@@ -198,7 +198,7 @@ def build_chunk(build, index) -> dict:
     activity = map_databases(_database_activity, aliases)
 
     rows = []
-    for alias, (db_devices, last, error) in zip(aliases, activity):
+    for alias, (db_devices, last, error) in zip(aliases, activity, strict=False):
         key = project_key_from_alias(alias)
         count, stats_at = plan["stats"].get(key, (None, None))
         device_count = db_devices + plan["default_devices"].get(key, 0)

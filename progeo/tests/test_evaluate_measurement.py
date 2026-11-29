@@ -99,7 +99,6 @@ def test_compute_weighted_spots_isolated_points_create_multiple_spots():
 
     spots = compute_weighted_spots(points, neighbor_distance=0.01)
 
-    print("spots:", spots)
     assert len(spots) == 3
     assert [spot["point_count"] for spot in spots] == [1, 1, 1]
     assert [spot["member_point_ids"] for spot in spots] == [[3], [2], [1]]

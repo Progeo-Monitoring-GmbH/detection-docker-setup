@@ -73,6 +73,9 @@ class UserProfile(models.Model):
     # timestamp, not the key: no second copy of the secret.
     qr_token_created = models.DateTimeField(null=True, blank=True)
 
+    def __str__(self):
+        return f"[{self.pk}] {self.user.username} - {self.mobile or 'no mobile'}"
+
     def messenger_address(self):
         """Where the messenger notifications go, or None when incomplete."""
         if not self.messenger:
@@ -87,9 +90,6 @@ class UserProfile(models.Model):
             self.mobile or self.messenger or self.messenger_id or self.matrix_connected_at
             or self.hide_archived_measurements or self.language
         )
-
-    def __str__(self):
-        return f"[{self.pk}] {self.user.username} - {self.mobile or 'no mobile'}"
 
 
 class LoginLink(models.Model):
@@ -255,7 +255,8 @@ class LimitedToken(ProgeoPolyModel, PolymorphicModel):
 
     def __str__(self):
         _id = f"[{self.pk}] " if settings.DEBUG else ""
-        return f"{_id} 🔑 [{self.account.get_short()}] valid={self.is_valid(False)}, check_counter={self.check_counter}, key={self.raw_hash}"
+        return (f"{_id} 🔑 [{self.account.get_short()}] valid={self.is_valid(False)}, "
+                f"check_counter={self.check_counter}, key={self.raw_hash}")
 
 
 class DemoSession(models.Model):

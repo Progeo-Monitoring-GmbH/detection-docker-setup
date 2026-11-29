@@ -110,8 +110,10 @@ def _stored(key: str) -> dict | None:
         row = SystemConfig.objects.filter(key=key).first()
         if row and isinstance(row.value, dict):
             return row.value
-    except Exception:  # noqa: BLE001, S110 - DB not ready / router issue: no stored config
-        pass
+    except Exception as exc:  # noqa: BLE001 - DB not ready / router issue: no stored config, the defaults apply
+        from progeo.helper.basics import wlog
+
+        wlog(f"stored config {key!r} not readable, using the defaults: {exc!r}", tag="[CONFIG]")
     return None
 
 

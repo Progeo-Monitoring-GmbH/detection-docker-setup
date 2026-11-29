@@ -249,7 +249,7 @@ describe('LageplanKlemmliste', () => {
           { position: 3, mux: 1, pin: 3, sensor: 'D_2', sensor_order: 2, formula: 3, current: 3 },
         ],
         unmapped_inputs: [2],
-        manual_conflicts: [{ position: 4, klemmliste: 3, manual: null }],
+        manual_replaced: [{ position: 4, klemmliste: 3, manual: null }],
       }],
     };
     api.post.mockImplementation((url: string, body: Record<string, unknown>, ok: Ok) => {
@@ -273,7 +273,9 @@ describe('LageplanKlemmliste', () => {
     expect((byTestId('lageplan-wizard-klemmliste-strategy-map') as HTMLInputElement).checked).toBe(true);
     expect(byTestId('lageplan-wizard-klemmliste-mapping', '8')!.textContent).toContain('1 differ from the formula');
     expect(byTestId('lageplan-wizard-klemmliste-unmapped')!.textContent).toContain('2');
-    expect(byTestId('lageplan-wizard-klemmliste-manual-conflicts')!.textContent).toContain('input 4 is sensor none');
+    // Set by hand in step 8 - the list replaces it.
+    expect(byTestId('lageplan-wizard-klemmliste-manual-replaced')!.textContent).toContain(
+      'replaced by the list: input 4 sensor none → 3');
 
     await click('lageplan-wizard-klemmliste-apply');
 

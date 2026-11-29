@@ -10,7 +10,7 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from progeo.authentication import ExpiringTokenAuthentication
 from progeo.helper import login_throttle, two_factor
-from progeo.helper.basics import RequestFailed, RequestSuccess, ilog
+from progeo.helper.basics import RequestFailed, RequestSuccess, ilog, wlog
 from progeo.helper.tokens import valid_drf_token
 
 LANGUAGE_SESSION_KEY = "django_language"
@@ -109,7 +109,8 @@ def _within_request_limit(user) -> bool:
         if cache.add(key, 1, timeout=3600):
             return True
         return cache.incr(key) <= PROJECT_ACCESS_REQUESTS_PER_HOUR
-    except Exception:  # noqa: BLE001 - no cache: the mail limits still hold
+    except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable: the mail limits still hold
+        wlog(f"project access request limit of user {user.pk} not checked: {exc!r}")
         return True
 
 
@@ -315,8 +316,8 @@ class UserProfileViewSet(viewsets.ViewSet):
         try:
             if not cache.add(f"matrix-test:{user.pk}", 1, timeout=60):
                 return _failed("matrix_test_wait", "one test message per minute")
-        except Exception:  # noqa: BLE001, S110 - no cache: the messenger limits still hold
-            pass
+        except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable: the messenger limits still hold
+            wlog(f"[matrix] test message limit not checked: {exc!r}")
         try:
             result = matrix_accounts.send_test_message(user)
         except messenger.MessengerError as exc:
@@ -427,7 +428,8 @@ class UserProfileViewSet(viewsets.ViewSet):
         if not self._is_minimally_strong_password(new_password):
             return _failed(
                 "weak_password",
-                "Password must be at least 8 characters long and include at least three character sets (lowercase, uppercase, digits, special characters)",
+                "Password must be at least 8 characters long and include at least three character sets "
+                "(lowercase, uppercase, digits, special characters)",
             )
 
         try:
@@ -663,7 +665,8 @@ class UserProfileViewSet(viewsets.ViewSet):
         if not self._is_minimally_strong_password(new_password):
             return _failed(
                 "weak_password",
-                "Password must be at least 8 characters long and include at least three character sets (lowercase, uppercase, digits, special characters)",
+                "Password must be at least 8 characters long and include at least three character sets "
+                "(lowercase, uppercase, digits, special characters)",
             )
         try:
             validate_password(new_password, user=user)

@@ -126,7 +126,8 @@ class ProgeoAlarm(ProgeoModel, auto_prefetch.Model):
         else:
             status = f"UNKNOWN({self.status})"
 
-        return f"{_id} {normalized} | {status} - Measurement {self.measurement.id}, sensor-id: {self.sensor_id}, Threshold: {self.threshold}, Max: {self.max_value}"
+        return (f"{_id} {normalized} | {status} - Measurement {self.measurement.id}, sensor-id: {self.sensor_id}, "
+                f"Threshold: {self.threshold}, Max: {self.max_value}")
 
 
 class AlarmDailyReport(ProgeoModel, auto_prefetch.Model):
@@ -232,12 +233,12 @@ class ProgeoEscalation(models.Model):
             ),
         ]
 
+    def __str__(self):
+        return f"🚨 {self.project_id or 'XXXX'} - {self.title} ({self.status})"
+
     @property
     def is_open(self):
         return self.status != self.Status.CLOSED
-
-    def __str__(self):
-        return f"🚨 {self.project_id or 'XXXX'} - {self.title} ({self.status})"
 
 
 class ProgeoEscalationEntry(models.Model):

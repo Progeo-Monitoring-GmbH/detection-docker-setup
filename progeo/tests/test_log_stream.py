@@ -48,7 +48,7 @@ def test_stream_sends_tail_then_appends(log_file):
         first = await communicator.receive_json_from(timeout=3)
         assert (first["type"], first["content"]) == ("log_content", "two\nthree\n")
 
-        with open(log_file, "ab") as handle:  # noqa: ASYNC230 - a test file
+        with open(log_file, "ab") as handle:
             handle.write(b"four\n")
         appended = await communicator.receive_json_from(timeout=3)
         assert (appended["type"], appended["content"]) == ("log_append", "four\n")

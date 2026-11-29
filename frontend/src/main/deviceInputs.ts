@@ -31,9 +31,13 @@ export type DeviceInputsAnswer = {
 export type InputsDraft = {
   deviceId: number;
   label: string;
+  /** Its first sensor number - what Reset counts from. */
+  first: number;
   inputs: (number | null)[];
-  /** Inputs changed by hand - a later Klemmliste keeps them. */
+  /** Inputs changed by hand - marked as such (a later Klemmliste replaces them). */
   edited: number[];
+  /** Reset / Clear: the raster starts over - the inputs marked by hand before are no longer. */
+  replace?: boolean;
 };
 
 /** The devices' colours, in order. */
@@ -52,9 +56,26 @@ export const draftsFrom = (answer: DeviceInputsAnswer): InputsDraft[] =>
   answer.devices.map((device) => ({
     deviceId: device.device_id,
     label: device.label,
+    first: device.first_sensor_order || 1,
     inputs: device.inputs.map((input) => input.sensor_order),
     edited: [],
   }));
+
+/** Reset: the device counts again from its first sensor number, input by input (the formula). */
+export const resetDraft = (draft: InputsDraft): InputsDraft => ({
+  ...draft,
+  inputs: draft.inputs.map((_sensor, index) => draft.first + index),
+  edited: [],
+  replace: true,
+});
+
+/** Clear: every input free. */
+export const clearDraft = (draft: InputsDraft): InputsDraft => ({
+  ...draft,
+  inputs: draft.inputs.map(() => null),
+  edited: [],
+  replace: true,
+});
 
 /** Sensors measured by more than one input (of any device). */
 export const doubledSensors = (drafts: InputsDraft[]) => {
@@ -201,6 +222,11 @@ export const coverage = (drafts: InputsDraft[], sensors: number[]) => {
 export const isDirty = (drafts: InputsDraft[], answer: DeviceInputsAnswer | null) =>
   answer !== null &&
   drafts.some((draft) => {
+    // Reset / Clear drop the marks of inputs set by hand - worth saving even with the same sensors.
+    if (draft.replace && answer.devices.some((device) => device.device_id === draft.deviceId
+      && device.inputs.some((input) => input.source === 'manual'))) {
+      return true;
+    }
     const saved = answer.devices.find((device) => device.device_id === draft.deviceId);
     const before = saved?.inputs.map((input) => input.sensor_order) ?? [];
     return before.length !== draft.inputs.length || before.some((sensor, index) => sensor !== draft.inputs[index]);
@@ -209,5 +235,10 @@ export const isDirty = (drafts: InputsDraft[], answer: DeviceInputsAnswer | null
 /** POST measure_points/device_inputs. */
 export const savePayload = (locationId: number, drafts: InputsDraft[]) => ({
   location_id: locationId,
-  devices: drafts.map((draft) => ({ device_id: draft.deviceId, inputs: draft.inputs, edited: draft.edited })),
+  devices: drafts.map((draft) => ({
+    device_id: draft.deviceId,
+    inputs: draft.inputs,
+    edited: draft.edited,
+    ...(draft.replace ? { replace: true } : {}),
+  })),
 });

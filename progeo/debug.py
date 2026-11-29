@@ -1,3 +1,5 @@
+import contextlib
+
 from debug_toolbar.panels.history import HistoryPanel as ToolbarHistoryPanel
 from django.conf import settings
 
@@ -27,7 +29,5 @@ class HistoryPanel(ToolbarHistoryPanel):
     Keeps the name HistoryPanel: the toolbar finds the panel by it."""
 
     def generate_stats(self, request, response):
-        try:
+        with contextlib.suppress(ValueError):
             super().generate_stats(request, response)
-        except ValueError:
-            pass

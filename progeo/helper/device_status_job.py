@@ -22,6 +22,7 @@ Pings run in a small thread pool (PING_WORKERS) without any database
 connection, all of them within PING_SECONDS - a device not pinged by then is
 reported with "online": None (unknown).
 """
+import contextlib
 import ipaddress
 import threading
 import time
@@ -295,7 +296,7 @@ def start_job(user):
     cache_set(_user_key(user.pk), job_id, LOCK_SECONDS)
     try:
         collect_device_status_detailed.delay(job_id)
-    except Exception as exc:
+    except Exception as exc:  # broker unavailable - re-raised as JobError
         cache_delete(_user_key(user.pk))
         _update_job(job_id, status="failed", error="The job could not be queued")
         raise JobError("The job could not be queued") from exc
@@ -332,10 +333,8 @@ def run_job(job_id, db_names=None):
         import traceback
 
         elog(f"[device-status] job {job_id} failed: {exc!r}", traceback.format_exc())
-        try:
+        with contextlib.suppress(JobError):
             _update_job(job_id, status="failed", error=str(exc) or type(exc).__name__)
-        except JobError:
-            pass
         return None
     finally:
         user_id = job.get("user_id")

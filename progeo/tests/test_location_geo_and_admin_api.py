@@ -257,7 +257,7 @@ def upload_dir(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("url", ["/v1/location/accounts/", "/v1/location/create_object/"])
 def test_anlegen_is_staff_only(api_client, url):
-    api_client.force_authenticate(user=f.make_user(perms=EDIT + ("module_admin_enabled",)))
+    api_client.force_authenticate(user=f.make_user(perms=(*EDIT, "module_admin_enabled")))
     account = f.make_account()
 
     if url.endswith("accounts/"):

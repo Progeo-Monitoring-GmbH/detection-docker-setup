@@ -90,6 +90,23 @@ def test_a_raster_with_a_free_input_and_a_jump_becomes_a_mapping(api_client, sta
     assert (newest.positions, newest.origin) == (None, "formula")
 
 
+def test_a_cleared_raster_starts_over_without_the_inputs_set_by_hand(api_client, staff, location):
+    """Step 8's Clear: every input free - the marks of inputs set by hand go too (replace)."""
+    device = f.make_device(location, first_sensor_order=1, sensor_count=3)
+    sensor_mapping.set_by_hand(device, f.DB, {"2": None})
+
+    api_client.post(URL, {"location_id": location.project_id, "devices": [
+        {"device_id": device.pk, "inputs": [None, None, None], "edited": [], "replace": True}]}, format="json")
+
+    newest = ProgeoSensorMapping.objects.using(f.DB).filter(device=device).order_by("-valid_from", "-id").first()
+    assert (newest.positions, newest.manual) == ({}, [])
+    # Without replace the marks stay - an ordinary edit on top of them.
+    api_client.post(URL, {"location_id": location.project_id, "devices": [
+        {"device_id": device.pk, "inputs": [1, None, None], "edited": [1]}]}, format="json")
+    newest = ProgeoSensorMapping.objects.using(f.DB).filter(device=device).order_by("-valid_from", "-id").first()
+    assert (newest.positions, newest.manual) == ({"1": 1}, [1])
+
+
 def test_a_sensor_on_two_inputs_or_a_foreign_device_is_refused(api_client, staff, location):
     first = f.make_device(location)
     second = f.make_device(location)

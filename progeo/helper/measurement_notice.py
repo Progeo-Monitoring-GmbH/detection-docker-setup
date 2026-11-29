@@ -81,7 +81,7 @@ def notify_measurement_received(measurement, db: str = DEFAULT_DB_ALIAS) -> bool
             # Nothing went out - the next measurement tries again.
             try:
                 ProgeoDevice.objects.using(db).filter(pk=device_id).update(notify_on_measurements=True)
-            except Exception as restore_exc:  # noqa: BLE001
+            except Exception as restore_exc:  # noqa: BLE001 - must never break storing the measurement
                 elog(f"Could not set notify_on_measurements of device {device_id} again: {restore_exc}",
                      tag="[MEASUREMENT_NOTICE]")
         return False

@@ -139,7 +139,7 @@ def create_request(data: dict) -> dict:
         if open_request.status == AccessRequest.Status.UNVERIFIED:
             outbound.dispatch(send_access_verification_task, open_request.pk)
         return {}
-    existing = [user for user in User.objects.using(DB).filter(email__iexact=email, is_active=True)]
+    existing = list(User.objects.using(DB).filter(email__iexact=email, is_active=True))
     if existing:
         # Already has an account: a login link helps more than a second account.
         if len(existing) == 1 and eligible(existing[0]) is None:

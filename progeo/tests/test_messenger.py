@@ -123,7 +123,7 @@ def test_signal_needs_the_matrix_bot_and_a_linked_number(gateway):
         messenger._dispatch("signal", "+4915112345", "Alarm", SIGNAL)
     _store("matrix", MATRIX)
     gateway.answers = [WHOAMI, FakeResponse(400, {"errcode": "FI.MAU.NOT_LOGGED_IN", "error": "Not logged in"})]
-    with pytest.raises(messenger.MessengerError, match="Signal API answered HTTP 400.*Not logged in"):
+    with pytest.raises(messenger.MessengerError, match=r"Signal API answered HTTP 400.*Not logged in"):
         messenger._dispatch("signal", "+4915112345", "Alarm", SIGNAL)
 
 
@@ -219,7 +219,7 @@ def test_missing_config_and_api_errors_raise(gateway):
     with pytest.raises(messenger.MessengerError, match="missing provisioning_secret"):
         messenger._dispatch("signal", "+491", "x", {**SIGNAL, "provisioning_secret": ""})
     gateway.answers = [FakeResponse(400, {"error": {"message": "Invalid recipient"}})]
-    with pytest.raises(messenger.MessengerError, match="HTTP 400.*Invalid recipient"):
+    with pytest.raises(messenger.MessengerError, match=r"HTTP 400.*Invalid recipient"):
         messenger._dispatch("whatsapp", "+491", "x", WHATSAPP)
 
 

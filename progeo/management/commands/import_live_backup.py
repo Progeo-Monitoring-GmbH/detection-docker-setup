@@ -87,7 +87,7 @@ class Command(BaseCommand):
             self._import(name, options)
             if options["apply"]:
                 self._logout_live_logins()
-        except BaseException as exc:
+        except BaseException as exc:  # also KeyboardInterrupt: status written - re-raised
             if options["apply"]:
                 _write_status(ok=False, bundle=name, error=str(exc) or type(exc).__name__,
                               seconds=round(time.monotonic() - started))

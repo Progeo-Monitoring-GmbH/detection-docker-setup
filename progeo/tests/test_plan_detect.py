@@ -118,7 +118,7 @@ def _sensors(bands):
 
 
 def _box(points):
-    xs, ys = zip(*points)
+    xs, ys = zip(*points, strict=False)
     return min(xs) * SIZE[0], min(ys) * SIZE[1], max(xs) * SIZE[0], max(ys) * SIZE[1]
 
 
@@ -128,7 +128,7 @@ def test_every_building_with_sensors_gets_its_outline(plan_path):
     assert detection.sensors == 7 and detection.clustered == 0
     assert [(area.kind, area.sensors) for area in detection.areas] == [("outline", 4), ("outline", 3)]
     # The building outlines - not the frame, not the title block. A's door gap is closed.
-    for area, building in zip(detection.areas, (BUILDING_A, BUILDING_B)):
+    for area, building in zip(detection.areas, (BUILDING_A, BUILDING_B), strict=False):
         assert _box(area.points) == pytest.approx(building, abs=12)
         assert 3 <= len(area.points) <= 200
     assert [area.name for area in detection.areas] == ["Auto 1", "Auto 2"]
@@ -233,7 +233,7 @@ def test_measure_points_stored_as_bands_tell_it_too(tmp_path):
     path = _dots_plan(tmp_path, color=BLACK)
     bands = [((0.1, 0.1 * i), (0.5, 0.1 * i)) for i in range(1, 5)]
 
-    result = plan_detect.detect_dm(plan_detect.load_plan_image(path), bands + [((0.2, 0.2), None)])
+    result = plan_detect.detect_dm(plan_detect.load_plan_image(path), [*bands, ((0.2, 0.2), None)])
 
     assert result.verdict == "dm" and (result.bands, result.points) == (4, 5)
 
@@ -243,7 +243,7 @@ def test_the_legend_table_is_found(tmp_path):
 
     (table,) = tables
     assert (len(table.rows), table.columns) == (len(TABLE_ROWS), 2)
-    left, top, right, bottom = (value * size for value, size in zip(table.box, SIZE * 2))
+    left, top, right, bottom = (value * size for value, size in zip(table.box, SIZE * 2, strict=False))
     assert (left, top, right, bottom) == pytest.approx(TABLE_BOX, abs=6)
 
 
