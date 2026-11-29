@@ -139,6 +139,18 @@ describe('chartLayout', () => {
     expect(chartLayout({ ...layoutOf(res), sensors: [], location: null, imageSize: null, fitPlan: false, fieldMode: false })).toBeNull();
   });
 
+  it('frames the glow tightly - no wide empty band its heat never reaches', () => {
+    const field = layoutOf(res);
+    const glow = layoutOf(res, { spread: 'glow' });
+    expect(field.pad).toBeCloseTo(3 * field.autoSigma);
+    expect(glow.pad).toBeCloseTo(3 * GLOW_SIGMA);
+    const height = (layout: ChartLayout) => layout.bounds.bottom - layout.bounds.top;
+    expect(height(glow)).toBeLessThan(height(field) * 0.7);
+    // The empty blue fades out over the border, in grid cells.
+    expect(glow.rimCells).toBeGreaterThanOrEqual(1);
+    expect(field.rimCells).toBeGreaterThan(glow.rimCells);
+  });
+
   it('places the sensors on a stand-in square without an image', () => {
     const layout = layoutOf(res, { location: { alarm_threshold: 100 } });
     expect(layout.world).toEqual({ width: 1000, height: 1000 });

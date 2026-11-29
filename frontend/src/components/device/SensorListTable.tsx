@@ -44,6 +44,10 @@ const readingClass = (row: SensorListRow, value: number | null, base = '') =>
 
 const byNumber = byNumberNullsLast<SensorListRow>;
 
+/** Rows per page - a page fits below the plan without a long scroll. */
+export const SENSOR_PAGE = 15;
+const SENSOR_PAGE_OPTIONS = [SENSOR_PAGE, 30, 60, 120];
+
 /**
  * "One row per sensor" (Status tab): next to the smartex heatmap - with the
  * values of the timestamp its slider shows - and as the fallback when a
@@ -144,6 +148,14 @@ const SensorListTable = ({ rows, testId = 'sensor-list-table' }: SensorListTable
         defaultSortFieldId="sensor"
         highlightOnHover
         dense
+        // A dm object has hundreds of bands: pages, sorted across all of them.
+        pagination={rows.length > SENSOR_PAGE}
+        paginationPerPage={SENSOR_PAGE}
+        paginationRowsPerPageOptions={SENSOR_PAGE_OPTIONS}
+        paginationComponentOptions={{
+          rowsPerPageText: t('locations_rows_per_page'),
+          rangeSeparatorText: t('locations_range_separator'),
+        }}
       />
     </div>
   );

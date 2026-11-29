@@ -87,6 +87,8 @@ export type ChartLayout = {
   autoSigma: number;
   /** Border of the heat field around the sensors (normalized). */
   pad: number;
+  /** The border in grid cells - the empty field's blue fades out over it. */
+  rimCells: number;
   xAxis: number[];
   yAxis: number[];
   heatRect: WorldRect;
@@ -127,9 +129,11 @@ export const HEAT_FULL_MULTIPLIER = HEAT_RATIO_MAX;
 
 /**
  * Width of the heat field's border around the outermost sensors, in sigmas of
- * the automatic kernel width (from the sensor spacing) - at 3 sigma a kernel
- * has faded to ~1%. Deliberately independent of a manually chosen sigma, so
- * changing the kernel width doesn't change the map's margin.
+ * the automatic kernel width (from the sensor spacing; the glow: its narrow
+ * one) - at 3 sigma a kernel has faded to ~1%. Deliberately independent of a
+ * manually chosen sigma, so changing the kernel width doesn't change the
+ * map's margin. The initial view includes it: with the glow (smartex® dm) the
+ * plan is not framed by a wide empty band its heat never reaches.
  */
 const HEAT_BORDER_SIGMAS = 3;
 
@@ -419,6 +423,7 @@ export const chartLayout = ({
   imageSize,
   fitPlan,
   fieldMode,
+  spread = 'field',
 }: {
   sensors: PlotSensor[];
   resolution: number;
@@ -427,12 +432,14 @@ export const chartLayout = ({
   imageSize: ImageSize | null;
   fitPlan: boolean;
   fieldMode: boolean;
+  /** How far the heat radiates - the border follows it (effectiveSigma). */
+  spread?: HeatSpread;
 }): ChartLayout | null => {
   if (!sensors.length) {
     return null;
   }
   const autoSigma = computeAutoSigma(sensors);
-  const pad = HEAT_BORDER_SIGMAS * autoSigma;
+  const pad = HEAT_BORDER_SIGMAS * effectiveSigma('auto', autoSigma, spread);
   const { toPlotX, toPlotY } = plotTransform(location, imageSize);
   const world: WorldSize = imageSize
     ? { width: imageSize.width, height: imageSize.height }
@@ -444,7 +451,7 @@ export const chartLayout = ({
     sensors.flatMap((sensor) => [sensor.x, sensor.y, ...(sensor.xEnd != null && sensor.yEnd != null ? [sensor.xEnd, sensor.yEnd] : [])]),
   );
   const gridResolution = Math.round((resolution - 1) * (domain.hi - domain.lo)) + 1;
-  const { axis } = gridAxis(gridResolution, pad, domain);
+  const { axis, cell } = gridAxis(gridResolution, pad, domain);
   const xAxis = axis.map(toPlotX);
   const yAxis = axis.map(toPlotY);
   const field = heatRect(xAxis, yAxis, world);
@@ -503,6 +510,7 @@ export const chartLayout = ({
     domain,
     autoSigma,
     pad,
+    rimCells: Math.max(1, Math.round(pad / cell)),
     xAxis,
     yAxis,
     heatRect: field,

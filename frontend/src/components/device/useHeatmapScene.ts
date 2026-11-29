@@ -194,8 +194,9 @@ export const useHeatmapScene = ({
         imageSize,
         fitPlan,
         fieldMode,
+        spread,
       }),
-    [sensors, resolution, location, imageSize, fitPlan, fieldMode],
+    [sensors, resolution, location, imageSize, fitPlan, fieldMode, spread],
   );
 
   const { heatScale, absoluteScale, normalizeForced, scaleMarks } =
@@ -280,8 +281,8 @@ export const useHeatmapScene = ({
       : 'linear';
   const colorTable = useMemo(() => heatColorTable(colorScale), [colorScale]);
   const heatCanvas = useMemo(
-    () => (frame ? heatFieldCanvas(frame, colorTable) : null),
-    [frame, colorTable],
+    () => (frame ? heatFieldCanvas(frame, colorTable, layout?.rimCells ?? 0) : null),
+    [frame, colorTable, layout],
   );
   const { showDots, showLabels, showLines } = display;
   // The names are labels: shown on every sensor, whatever the labels toggle.

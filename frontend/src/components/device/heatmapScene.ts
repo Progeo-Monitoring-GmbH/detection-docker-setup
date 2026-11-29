@@ -12,8 +12,6 @@ import type { ChartFrame, ChartLayout } from './heatmapChart';
 import type { ColorBar } from './heatmapScale';
 import { INK } from '../../styles/chartTheme';
 
-/** The soft rim of the heat field (share of its grid): the empty blue fades out there. */
-const HEAT_EDGE_SHARE = 0.06;
 // 30% smaller than the former 4.5 px - the dots covered too much of the heat.
 const MARKER_RADIUS = 3.15;
 /** Marker of a sensor reading above its threshold. */
@@ -75,8 +73,9 @@ export type SceneOverlay = {
 
 export type SceneSize = { width: number; height: number; dpr: number };
 
-/** The heat field as an image (one pixel per grid cell), smoothed when drawn. */
-export const heatFieldCanvas = (frame: ChartFrame, colorTable: Uint8ClampedArray) => {
+/** The heat field as an image (one pixel per grid cell), smoothed when drawn;
+ * the empty blue fades out over its outer `rimCells` (the layout's border). */
+export const heatFieldCanvas = (frame: ChartFrame, colorTable: Uint8ClampedArray, rimCells = 0) => {
   if (typeof document === 'undefined') {
     return null;
   }
@@ -89,8 +88,9 @@ export const heatFieldCanvas = (frame: ChartFrame, colorTable: Uint8ClampedArray
     return null;
   }
   const image = ctx.createImageData(size, size);
-  // The empty blue ends in a soft rim (field mode fades by its coverage).
-  const edgeCells = frame.coverage ? 0 : Math.max(2, Math.round(size * HEAT_EDGE_SHARE));
+  // The empty blue ends in a soft rim within the border, where the heat has
+  // faded anyway (field mode fades by its coverage).
+  const edgeCells = frame.coverage ? 0 : rimCells;
   image.data.set(heatPixels(frame.grid, colorTable, frame.coverage ?? undefined, edgeCells));
   ctx.putImageData(image, 0, 0);
   return canvas;
