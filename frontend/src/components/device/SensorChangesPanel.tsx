@@ -7,6 +7,7 @@ import { childTestId } from '../../testIds';
 import { byNumberNullsLast } from '../ui/kit/sortNullsLast';
 import './SensorChangesPanel.css';
 import { MUTED, SEMANTIC } from '../../styles/chartTheme';
+import { formatNumber } from '../../main/numberFormat';
 
 /** Rows per page of the table. */
 export const CHANGES_PAGE = 10;
@@ -35,7 +36,7 @@ export const percentChange = (then: number, now: number): number | null =>
   then === 0 ? null : ((now - then) / Math.abs(then)) * 100;
 
 const formatPercent = (value: number) =>
-  `${value > 0 ? '+' : value < 0 ? '−' : '±'}${Math.abs(value).toFixed(1)} %`;
+  `${value > 0 ? '+' : value < 0 ? '−' : '±'}${formatNumber(Math.abs(value), 1)} %`;
 
 /** Ascending, a missing percentage after every number (also when DataTable reverses it). */
 const byPercent = byNumberNullsLast<SensorChange>;
@@ -46,7 +47,7 @@ const epPercent = (change: SensorChange) => percentChange(change.epThen, change.
 /** The percentage, plus green and minus red; without an old value the absolute change as a hint. */
 export const PercentCell = ({ percent, change }: { percent: number | null; change: number }) =>
   percent == null ? (
-    <span className="sensor-changes-muted" title={`${change > 0 ? '+' : ''}${change.toFixed(2)}`}>
+    <span className="sensor-changes-muted" title={`${change > 0 ? '+' : ''}${formatNumber(change, 2)}`}>
       –
     </span>
   ) : (

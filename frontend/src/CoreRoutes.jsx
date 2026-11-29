@@ -64,7 +64,6 @@ const WsDebugView = React.lazy(() => import('./main/WsDebugView'));
 const DockerStatusView = React.lazy(() => import('./main/DockerStatusView'));
 const DeviceListView = React.lazy(() => import('./main/DeviceListView'));
 const LocationsOverview = React.lazy(() => import('./main/LocationsOverview'));
-const AlarmsOverview = React.lazy(() => import('./main/AlarmsOverview.tsx'));
 const AlarmReportView = React.lazy(() => import('./main/AlarmReportView.tsx'));
 
 const LocationPortalLayout = React.lazy(
@@ -267,10 +266,6 @@ const CoreRoutes = () => {
           <Route
             path="/device/overview"
             element={guard('/device/overview', <DeviceListView />)}
-          />
-          <Route
-            path="/alarms/"
-            element={guard('/alarms/', <AlarmsOverview />)}
           />
           <Route
             path="/alarms/report/"

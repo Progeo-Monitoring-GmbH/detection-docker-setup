@@ -27,6 +27,8 @@ import PlotResetButton, { PLOT_CONFIG_NO_MODEBAR } from '../ui/PlotResetButton';
 const PLOT_CONFIG = { ...PLOT_CONFIG_NO_MODEBAR, scrollZoom: true };
 import type { MeasurementCompareRow } from './MeasurementSamplesCompareChart';
 import { childTestId } from '../../testIds';
+import { ratioFactorOf, scaledRow } from './ratioScale';
+import useReadingUnit from './useReadingUnit';
 import './MeasurementComparePlot.css';
 
 type MeasurementComparePlotProps = {
@@ -46,6 +48,10 @@ type MeasurementComparePlotProps = {
   selectedSensors?: number[];
   /** A sensor clicked in the list of changes. */
   onSensorSelect?: (sensor: number) => void;
+  /** The location's threshold and the sensors' own (pair index): the plot
+   * reads in multiples of them (ratioScale.ts) - staff may pick mV. */
+  threshold?: number | null;
+  sensorThresholds?: ReadonlyMap<number, number> | null;
   /** data-testid of the card; its parts are "<testId>-close", "-plot", "-changes", ... */
   testId?: string;
 };
@@ -67,8 +73,8 @@ const PLOT_HEIGHT = 420;
  * change since then - WP (green) and EP (yellow), now minus then.
  */
 const MeasurementComparePlot = ({
-  rows,
-  pastRows,
+  rows: rawRows,
+  pastRows: rawPastRows,
   time,
   offsetMs,
   label,
@@ -76,9 +82,24 @@ const MeasurementComparePlot = ({
   onClose,
   selectedSensors,
   onSensorSelect,
+  threshold = null,
+  sensorThresholds = null,
   testId = 'analyse-compare',
 }: MeasurementComparePlotProps) => {
   const { t } = useTranslation();
+  const { unit } = useReadingUnit();
+  const ratioFactor = React.useMemo(
+    () => (unit === 'ratio' ? ratioFactorOf(threshold, sensorThresholds) : null),
+    [unit, threshold, sensorThresholds],
+  );
+  const rows = React.useMemo(
+    () => (ratioFactor ? rawRows.map((row) => scaledRow(row, ratioFactor)) : rawRows),
+    [rawRows, ratioFactor],
+  );
+  const pastRows = React.useMemo(
+    () => (ratioFactor ? rawPastRows.map((row) => scaledRow(row, ratioFactor)) : rawPastRows),
+    [rawPastRows, ratioFactor],
+  );
   // The sensor hovered in the list of changes - marked in the plot.
   const [hoveredSensor, setHoveredSensor] = React.useState<number | null>(null);
   // The slider's measurement - picked like the measurements chart does.
@@ -285,7 +306,9 @@ const MeasurementComparePlot = ({
                     automargin: false,
                     title: {
                       ...yAxisStyle.title,
-                      text: t('measurement_compare_absolute_delta_axis'),
+                      text: ratioFactor
+                        ? `${t('measurement_compare_absolute_delta_axis')} (${t('measurement_axis_ratio')})`
+                        : t('measurement_compare_absolute_delta_axis'),
                     },
                     zeroline: true,
                     zerolinecolor: AXIS,

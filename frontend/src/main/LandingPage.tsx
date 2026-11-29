@@ -28,11 +28,6 @@ const LANDING_MODULES: LandingModule[] = [
     target: '/location/overview/',
   },
   {
-    route: '/alarms/',
-    labelKey: 'landing_module_alarms',
-    target: '/alarms/',
-  },
-  {
     route: '/backup/overview/',
     labelKey: 'landing_module_backup',
     target: '/backup/overview/',

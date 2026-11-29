@@ -88,6 +88,8 @@ type SensorColumnsPlotProps = {
   yRangeWithSum?: [number, number] | null;
   /** The sensors of several devices: their names and dividers (sensorNaming.ts). */
   naming?: SensorNaming | null;
+  /** The values are multiples of each sensor's threshold (ratioScale.ts): the threshold is 1. */
+  ratioScale?: boolean;
   testId?: string;
 };
 
@@ -118,6 +120,7 @@ const SensorColumnsPlot = ({
   yRange,
   yRangeWithSum = null,
   naming = null,
+  ratioScale = false,
   testId = 'sensor-columns',
 }: SensorColumnsPlotProps) => {
   const { t } = useTranslation();
@@ -160,6 +163,9 @@ const SensorColumnsPlot = ({
   const step = snapStepOf(span);
   const levelAt = (y: number) => Math.max(0, snapped(high - ((y - PLOT_TOP) / PLOT_H) * span, step));
   const ticks = niceTicks(low, high);
+  // Ratios are small numbers: as many decimals as the tick step needs.
+  const tickStep = ticks.length > 1 ? ticks[1] - ticks[0] : 1;
+  const tickDigits = [0, 1, 2, 3].find((digits) => Math.abs(tickStep * 10 ** digits - Math.round(tickStep * 10 ** digits)) < 1e-6) ?? 3;
 
   // -- what a column shows -----------------------------------------------------
   const bars = (['ep', 'wp', 'sum'] as const).filter((key) => parts.has(key) && current);
@@ -345,11 +351,13 @@ const SensorColumnsPlot = ({
             fontSize={10.5}
             fill={COLORS.muted}
           >
-            {t('measurement_compare_absolute_delta_axis')}
+            {ratioScale
+              ? `${t('measurement_compare_absolute_delta_axis')} (${t('measurement_axis_ratio')})`
+              : t('measurement_compare_absolute_delta_axis')}
           </text>
           {ticks.map((tick) => (
             <text key={tick} x={GUTTER - 8} y={toY(tick) + 3} textAnchor="end" fontSize={11} fill={COLORS.muted}>
-              {tick}
+              {formatNumber(tick, tickDigits)}
             </text>
           ))}
           <g
@@ -370,7 +378,7 @@ const SensorColumnsPlot = ({
             <title>{t('measurement_columns_grip_title')}</title>
             <rect x={20} y={toY(level) - 8} width={GUTTER - 22} height={16} rx={8} fill={COLORS.filterLine} />
             <text x={20 + (GUTTER - 22) / 2} y={toY(level) + 3.5} textAnchor="middle" fontSize={9.5} fontWeight={600} fill="#fff">
-              {Math.round(level)}
+              {formatNumber(level, step < 0.1 ? 2 : step < 1 ? 1 : 0)}
             </text>
           </g>
         </svg>

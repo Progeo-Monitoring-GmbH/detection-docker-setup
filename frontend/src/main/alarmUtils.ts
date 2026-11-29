@@ -1,19 +1,5 @@
 import { heatRgb } from '../styles/chartTheme';
 
-export type AlarmLocationLite = {
-  id?: number | null;
-  project_id?: number | null;
-  name?: string | null;
-};
-
-type AlarmDeviceLite = {
-  id?: number | null;
-  mac?: string | null;
-  raw_hash?: string | null;
-  /** mac (custom name), else hardware, else raw_hash - see ProgeoDevice.display_name. */
-  display_name?: string | null;
-};
-
 export type AlarmMaxValueEntry = {
   ts?: string | null;
   value?: number | null;
@@ -36,38 +22,6 @@ export type RainEvent = {
   end?: string | null;
   duration_hours?: number | null;
   amount?: number | null;
-};
-
-/** Identity of a rain event across loads: ids repeat across project databases. */
-export const rainEventKey = (event: RainEvent): string =>
-  `${event.location ?? ''}:${event.start ?? ''}`;
-
-/**
- * Identity of an alarm across locations: alarm ids are only unique within one
- * project database, so lists spanning several locations key them by both.
- */
-export const alarmKey = (alarm: { id: number; location?: AlarmLocationLite | null }): string =>
-  `${alarm.location?.id ?? ''}:${alarm.id}`;
-
-export type TimelineAlarm = {
-  id: number;
-  location?: AlarmLocationLite | null;
-  device?: AlarmDeviceLite | null;
-  triggered_at?: string | null;
-  last_fetched?: string | null;
-  last_updated?: string | null;
-  normalized_at?: string | null;
-  still_active_at?: string | null;
-  evaluated_at?: string | null;
-  evaluated_by?: { id?: number | null; username?: string | null } | null;
-  is_active?: boolean;
-  status?: number;
-  sensor_id?: number | null;
-  max_value?: number | null;
-  threshold?: number | null;
-  max_values?: AlarmMaxValueEntry[];
-  /** Every sensor above the alarm threshold: (sensor_id, max_value) pairs. */
-  sensor_max_values?: AlarmSensorMaxValue[];
 };
 
 /** Format a duration in seconds as "1d 2h 3m 4s" (skips empty units). */
@@ -129,39 +83,6 @@ export const parseTimestamp = (raw?: string | null): number | null => {
   // ISO-8601 (preferred, emitted by ProgeoAlarmSerializer).
   const ms = Date.parse(raw);
   return Number.isNaN(ms) ? null : ms;
-};
-
-/**
- * Effective alarm start time in ms. `triggered_at` is the canonical trigger
- * time, but legacy alarms may lack it - fall back to the alarm row's own
- * `last_fetched`/`last_updated` (set whenever the row is saved) so the alarm
- * always gets a position on the timeline.
- */
-export const alarmStartTime = (alarm: {
-  triggered_at?: string | null;
-  last_fetched?: string | null;
-  last_updated?: string | null;
-}): number | null => {
-  return (
-    parseTimestamp(alarm.triggered_at) ??
-    parseTimestamp(alarm.last_fetched) ??
-    parseTimestamp(alarm.last_updated)
-  );
-};
-
-/**
- * Whether the alarm is still active. Prefers the backend `is_active` flag and
- * falls back to deriving it from `normalized_at` so the UI stays correct even
- * when the payload does not include the flag.
- */
-export const isAlarmActive = (alarm: {
-  is_active?: boolean | null;
-  normalized_at?: string | null;
-}): boolean => {
-  if (typeof alarm.is_active === 'boolean') {
-    return alarm.is_active;
-  }
-  return parseTimestamp(alarm.normalized_at) == null;
 };
 
 /**

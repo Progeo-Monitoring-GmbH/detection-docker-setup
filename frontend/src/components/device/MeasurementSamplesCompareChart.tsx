@@ -40,6 +40,9 @@ import MeasurementCompareTooltip, {
 } from './MeasurementCompareTooltip';
 import { childTestId } from '../../testIds';
 import type { SensorNaming } from './sensorNaming';
+import { formatNumber } from '../../main/numberFormat';
+import { ratioFactorOf, scaledBySensor, scaledRow } from './ratioScale';
+import useReadingUnit from './useReadingUnit';
 import './MeasurementSamplesCompareChart.css';
 
 export type MeasurementCompareRow = {
@@ -66,19 +69,6 @@ type DiffSeries = {
 
 type MeasurementSamplesCompareChartProps = {
   rows: MeasurementCompareRow[];
-  onLoadCurrentYear?: (() => void) | null;
-  isLoadingCurrentYear?: boolean;
-  /**
-   * Alarm start (epoch ms). Marks the measurement at which the alarm started
-   * with a red transparent band on the measurement-time axis (x2).
-   */
-  alarmStartTime?: number | null;
-  /**
-   * Alarm duration (ms). The red band spans from the measurement closest to
-   * `alarmStartTime` to the one closest to `alarmStartTime + alarmDurationMs`
-   * (a single column when the duration is missing or zero).
-   */
-  alarmDurationMs?: number | null;
   /**
    * Time slider over the measurements (as on the heatmap): the selected
    * measurement's EP and WP (optional EP + WP) are drawn on the upper plot,
@@ -224,8 +214,8 @@ const visibility = (shown: ReadonlySet<string>, uid: string) => ({
   visible: shown.has(uid) ? (true as const) : ('legendonly' as const),
 });
 
-const formatValue = (value: number) => value.toFixed(2);
-const formatSigned = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(2)}`;
+const formatValue = (value: number) => formatNumber(value, 2);
+const formatSigned = (value: number) => `${value > 0 ? '+' : ''}${formatNumber(value, 2)}`;
 
 /** A legend swatch of a sensor's line - its colour and its marker. */
 const LineSwatch = ({ style }: { style: SensorStyle }) => (
@@ -377,11 +367,7 @@ const MeasurementSamplesCompareChart = (
   props: MeasurementSamplesCompareChartProps,
 ) => {
   const {
-    rows,
-    onLoadCurrentYear = null,
-    isLoadingCurrentYear = false,
-    alarmStartTime = null,
-    alarmDurationMs = null,
+    rows: rawRows,
     frameSlider = false,
     hideFrameSlider = false,
     onVisibleRangeChange,
@@ -391,13 +377,13 @@ const MeasurementSamplesCompareChart = (
     onTimeChange,
     sensors,
     onSensorsChange,
-    sensorHistoryRows = null,
+    sensorHistoryRows: rawHistoryRows = null,
     onToggleSensorHistory = null,
     isLoadingSensorHistory = false,
-    threshold = null,
-    sensorThresholds = null,
+    threshold: rawThreshold = null,
+    sensorThresholds: rawSensorThresholds = null,
     disabledSensors = null,
-    maskLines = null,
+    maskLines: rawMaskLines = null,
     selectedRange = null,
     onRangeSelect = null,
     sensorNaming = null,
@@ -405,12 +391,38 @@ const MeasurementSamplesCompareChart = (
     testId = 'measurement-compare',
   } = props;
   const { t } = useTranslation();
+  // Customers (and staff by default) read every value as a multiple of its
+  // sensor's threshold - the threshold is 1 (ratioScale.ts). Staff's mV / Ω:
+  // the raw mV (a resistance has no meaningful difference or sum).
+  const { unit } = useReadingUnit();
+  const ratioFactor = React.useMemo(
+    () => (unit === 'ratio' ? ratioFactorOf(rawThreshold, rawSensorThresholds) : null),
+    [unit, rawThreshold, rawSensorThresholds],
+  );
+  const rows = React.useMemo(
+    () => (ratioFactor ? rawRows.map((row) => scaledRow(row, ratioFactor)) : rawRows),
+    [rawRows, ratioFactor],
+  );
+  const sensorHistoryRows = React.useMemo(
+    () => (ratioFactor && rawHistoryRows ? rawHistoryRows.map((row) => scaledRow(row, ratioFactor)) : rawHistoryRows),
+    [rawHistoryRows, ratioFactor],
+  );
+  const maskLines = React.useMemo(
+    () =>
+      ratioFactor && rawMaskLines
+        ? { ep: scaledBySensor(rawMaskLines.ep, ratioFactor), wp: scaledBySensor(rawMaskLines.wp, ratioFactor) }
+        : rawMaskLines,
+    [rawMaskLines, ratioFactor],
+  );
+  const threshold = ratioFactor ? 1 : rawThreshold;
+  const sensorThresholds = ratioFactor ? null : rawSensorThresholds;
+  /** An axis title - "(× threshold)" added on the ratio scale. */
+  const axisTitle = (text: string) => (ratioFactor ? `${text} (${t('measurement_axis_ratio')})` : text);
   const sensorTitle = (sensor: number) =>
     sensorNaming
       ? sensorNaming.name(sensor)
       : `${t('measurement_compare_pair_label')} ${sensorNumber(sensor)}`;
   // Read once on mount - the clock is impure during render.
-  const [currentYear] = React.useState(() => new Date().getFullYear());
 
   const frames: Frame[] = React.useMemo(() => {
     if (!frameSlider) {
@@ -447,20 +459,6 @@ const MeasurementSamplesCompareChart = (
   };
 
   const series: DiffSeries[] = React.useMemo(() => rows.map(toDiffSeries), [rows]);
-
-  // The pair-sum subplot (x2) is a date axis, so the alarm band is positioned
-  // directly by the alarm's own start/end timestamps (no index mapping).
-  const alarmBandX = React.useMemo(() => {
-    if (alarmStartTime == null) {
-      return null;
-    }
-    const hasDuration = alarmDurationMs != null && alarmDurationMs > 0;
-    const end =
-      hasDuration && alarmStartTime + alarmDurationMs > alarmStartTime
-        ? alarmStartTime + alarmDurationMs
-        : alarmStartTime;
-    return { start: alarmStartTime, end };
-  }, [alarmStartTime, alarmDurationMs]);
 
   // Per sensor: mean, deviation and range of WP - EP (measurementBands).
   const meanAndDeviationSeries = React.useMemo(() => signedBands(rows), [rows]);
@@ -844,7 +842,7 @@ const MeasurementSamplesCompareChart = (
         line: { width: 0 },
       });
     });
-    // The alarm and the slider's time on both time plots.
+    // The picked range and the slider's time on both time plots.
     const timePlots: [string, [number, number]][] = [
       ['x3', geometry.sensors],
       ['x2', geometry.sum],
@@ -862,29 +860,6 @@ const MeasurementSamplesCompareChart = (
           line: { color: RANGE_LINE, width: 1.5, dash: 'dash' },
         });
       }
-      if (alarmBandX != null) {
-        result.push(
-          alarmBandX.end > alarmBandX.start
-            ? {
-                ...onPlot,
-                type: 'rect',
-                x0: alarmBandX.start,
-                x1: alarmBandX.end,
-                fillcolor: SEMANTIC.alarmFill,
-                line: { width: 0 },
-              }
-            : {
-                ...onPlot,
-                type: 'line',
-                x0: alarmBandX.start,
-                x1: alarmBandX.start,
-                line: {
-                  color: SEMANTIC.alarmEdge,
-                  width: 2,
-                },
-              },
-        );
-      }
       if (currentFrame) {
         result.push({
           ...onPlot,
@@ -897,7 +872,6 @@ const MeasurementSamplesCompareChart = (
     });
     return result;
   }, [
-    alarmBandX,
     currentFrame,
     historySeries,
     frames,
@@ -985,8 +959,8 @@ const MeasurementSamplesCompareChart = (
       }
       const of = `(${sensorTitle(sensor)})`;
       return [
-        { key: `${uid}-ep`, name: `EP ${of}`, color: 'red', value: formatValue(ep[sensor]) },
-        { key: `${uid}-wp`, name: `WP ${of}`, color: 'blue', value: formatValue(wp[sensor]) },
+        { key: `${uid}-ep`, name: `EP ${of}`, color: SEMANTIC.ep, value: formatValue(ep[sensor]) },
+        { key: `${uid}-wp`, name: `WP ${of}`, color: SEMANTIC.wp, value: formatValue(wp[sensor]) },
       ];
     };
     const rows = points.flatMap((point) => {
@@ -1242,24 +1216,11 @@ const MeasurementSamplesCompareChart = (
             {t('measurement_compare_measurements_included')}: {series.length}
           </small>
           <PlotResetButton graphDiv={graphDiv} testId={childTestId(testId, 'reset-scale')} />
-          {onLoadCurrentYear && (
-            <Button
-              size="sm"
-              variant="outline-primary"
-              onClick={onLoadCurrentYear}
-              disabled={isLoadingCurrentYear}
-              data-testid={childTestId(testId, 'load-year')}
-            >
-              {isLoadingCurrentYear
-                ? `Loading ${currentYear}...`
-                : `Load ${currentYear}`}
-            </Button>
-          )}
         </div>
         <small className="fw-semibold text-dark" data-testid={childTestId(testId, 'summary')}>
           {t('measurement_compare_mean_avg_sigma_summary', {
-            mean: overallMean.toFixed(2),
-            avgSigma: averageSigma.toFixed(2),
+            mean: formatValue(overallMean),
+            avgSigma: formatValue(averageSigma),
           })}
         </small>
       </div>
@@ -1291,6 +1252,7 @@ const MeasurementSamplesCompareChart = (
           masks={maskLines}
           threshold={threshold}
           sensorThresholds={sensorThresholds}
+          ratioScale={ratioFactor != null}
           disabledSensors={disabledSensors}
           selected={selectedSensors}
           colorOf={(sensor) => styleOf(sensor).color}
@@ -1549,7 +1511,9 @@ const MeasurementSamplesCompareChart = (
               ...FIXED_Y_AXIS,
               title: {
                 ...AXIS_TITLE,
-                text: t(sumMode === 'sum' ? 'measurement_compare_pair_sum_axis' : 'measurement_compare_pair_mean_label'),
+                text: axisTitle(
+                  t(sumMode === 'sum' ? 'measurement_compare_pair_sum_axis' : 'measurement_compare_pair_mean_label'),
+                ),
               },
               domain: geometry.sum,
               anchor: 'x2',
@@ -1568,7 +1532,7 @@ const MeasurementSamplesCompareChart = (
             },
             yaxis4: {
               ...FIXED_Y_AXIS,
-              title: { ...AXIS_TITLE, text: t('measurement_compare_absolute_delta_axis') },
+              title: { ...AXIS_TITLE, text: axisTitle(t('measurement_compare_absolute_delta_axis')) },
               domain: geometry.sensors,
               anchor: 'x3',
               rangemode: 'tozero',
@@ -1580,8 +1544,8 @@ const MeasurementSamplesCompareChart = (
               visible: showSumDiff,
               title: {
                 ...AXIS_TITLE,
-                text: t(
-                  sumMode === 'sum' ? 'measurement_compare_pair_sum_diff_label' : 'measurement_compare_pair_mean_diff_label',
+                text: axisTitle(
+                  t(sumMode === 'sum' ? 'measurement_compare_pair_sum_diff_label' : 'measurement_compare_pair_mean_diff_label'),
                 ),
               },
               overlaying: 'y2',

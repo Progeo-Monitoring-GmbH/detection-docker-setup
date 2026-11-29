@@ -5,13 +5,10 @@ const LIGHT = HEAT_STOPS[0][1];
 const DARK = HEAT_STOPS[HEAT_STOPS.length - 1][1];
 import {
   alarmHeatColor,
-  alarmKey,
   alarmPeakValue,
   rainSpans,
   alarmSensors,
-  alarmStartTime,
   formatDuration,
-  isAlarmActive,
   parseTimestamp,
 } from './alarmUtils';
 
@@ -89,53 +86,6 @@ describe('parseTimestamp', () => {
   it('returns null for garbage', () => {
     expect(parseTimestamp('not a date')).toBeNull();
     expect(parseTimestamp('19.08.26, 11:08')).toBeNull();
-  });
-});
-
-describe('alarmStartTime', () => {
-  const triggered = '2026-08-19T10:00:00Z';
-  const fetched = '2026-08-19T11:00:00Z';
-  const updated = '2026-08-19T12:00:00Z';
-
-  it('prefers triggered_at', () => {
-    expect(
-      alarmStartTime({ triggered_at: triggered, last_fetched: fetched, last_updated: updated }),
-    ).toBe(Date.parse(triggered));
-  });
-
-  it('falls back to last_fetched, then last_updated (legacy alarms)', () => {
-    expect(alarmStartTime({ triggered_at: null, last_fetched: fetched, last_updated: updated })).toBe(
-      Date.parse(fetched),
-    );
-    expect(alarmStartTime({ last_updated: updated })).toBe(Date.parse(updated));
-  });
-
-  it('skips unparseable timestamps in the fallback chain', () => {
-    expect(alarmStartTime({ triggered_at: 'garbage', last_fetched: fetched })).toBe(
-      Date.parse(fetched),
-    );
-  });
-
-  it('returns null when nothing is parseable', () => {
-    expect(alarmStartTime({})).toBeNull();
-    expect(alarmStartTime({ triggered_at: 'x', last_fetched: '', last_updated: null })).toBeNull();
-  });
-});
-
-describe('isAlarmActive', () => {
-  it('uses the backend is_active flag when present', () => {
-    expect(isAlarmActive({ is_active: true, normalized_at: '2026-08-19T10:00:00Z' })).toBe(true);
-    expect(isAlarmActive({ is_active: false, normalized_at: null })).toBe(false);
-  });
-
-  it('derives activity from normalized_at when the flag is missing', () => {
-    expect(isAlarmActive({})).toBe(true);
-    expect(isAlarmActive({ is_active: null, normalized_at: null })).toBe(true);
-    expect(isAlarmActive({ normalized_at: '2026-08-19T10:00:00Z' })).toBe(false);
-  });
-
-  it('treats an unparseable normalized_at as still active', () => {
-    expect(isAlarmActive({ normalized_at: 'garbage' })).toBe(true);
   });
 });
 
@@ -306,18 +256,5 @@ describe('alarmHeatColor', () => {
     [0, 10, 35, 99, 105, 150, 195, 250, 299].forEach((value) => {
       expect(alarmHeatColor({ threshold: 100, max_value: value })).toMatch(/^#[0-9a-f]{6}$/);
     });
-  });
-});
-
-describe('alarmKey', () => {
-  it('tells alarms with the same id in different project databases apart', () => {
-    const a = alarmKey({ id: 7, location: { id: 1 } });
-    const b = alarmKey({ id: 7, location: { id: 2 } });
-    expect(a).not.toBe(b);
-    expect(alarmKey({ id: 7, location: { id: 1 } })).toBe(a);
-  });
-
-  it('works without a location', () => {
-    expect(alarmKey({ id: 7 })).toBe(':7');
   });
 });

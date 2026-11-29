@@ -206,7 +206,8 @@ export const savePayloadOf = (changes: ThresholdChange[]) => {
   };
 };
 
-const STEPS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
+// From 0.01: the measurement plots' ratio scale (× threshold) spans about 1.
+const STEPS = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
 
 /** Dragging snaps to this: about 1/200 of the scale, a round number. */
 export const snapStepOf = (scaleMax: number) =>
@@ -215,7 +216,7 @@ export const snapStepOf = (scaleMax: number) =>
 export const snapped = (value: number, step: number) => {
   const rounded = Math.round(value / step) * step;
   // No float dust (0.30000000000000004) in what gets saved.
-  return Math.max(0, Number(rounded.toFixed(step < 1 ? 1 : 0)));
+  return Math.max(0, Number(rounded.toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0)));
 };
 
 /** Every n-th sensor gets an x-axis label - about 40 px apart. */

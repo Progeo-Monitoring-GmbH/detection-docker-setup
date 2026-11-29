@@ -59,7 +59,6 @@ export const APP_ROUTE_ACCESS = {
   // Also the device setup (formerly /device/provision/): staff always (like
   // the backend's require_module_permissions), users with the permission.
   '/device/overview': anyOf(STAFF, permission('module_devices_provision')),
-  '/alarms/': permission('module_alarms_enabled'),
   '/alarms/report/': permission('module_reports_enabled'),
   // Only redirects - its targets are guarded.
   '/device/:id/update/': ANY_USER,

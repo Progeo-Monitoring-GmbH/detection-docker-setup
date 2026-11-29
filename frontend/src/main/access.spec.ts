@@ -41,7 +41,6 @@ describe('APP_ROUTE_ACCESS', () => {
     expect(allowed(PLAIN_WITH_ALL_PERMISSIONS)).toEqual(
       [
         '*',
-        '/alarms/',
         '/alarms/report/',
         '/device/:id/update/',
         '/device/overview',

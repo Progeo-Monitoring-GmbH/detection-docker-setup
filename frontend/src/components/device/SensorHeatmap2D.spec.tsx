@@ -201,8 +201,8 @@ describe('SensorHeatmap2D', () => {
     const tooltip = byId('sensor-heatmap-sensor-tooltip')!.textContent;
     // The sensor's own name (e.g. from the Klemmliste), not just its number.
     expect(tooltip).toContain('Nord (#1)');
-    expect(tooltip).toContain('30');
-    expect(tooltip).toContain('40');
+    // The reading (30) as its ratio to the threshold (40).
+    expect(tooltip).toContain('0.75x');
 
     pointer(canvas(), 'pointerdown', x, y);
     pointer(canvas(), 'pointerup', x, y);

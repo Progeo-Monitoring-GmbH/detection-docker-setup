@@ -103,8 +103,9 @@ describe('LageplanZoneOverlay tooltips', () => {
     render(null, 'lines', [...POINTS.slice(0, 2), point(3, 0.8, 0.7, null, 55)]);
     hover(container.querySelectorAll('[data-testid="zone-point"]')[0]);
     expect(container.textContent).toContain('Sensor #3');
-    expect(container.textContent).toContain('55');
-    expect(container.textContent).toContain('Threshold');
+    // Customers: the reading as its ratio to the threshold (55 of 100), no threshold row.
+    expect(container.textContent).toContain('0.55x');
+    expect(container.textContent).not.toContain('Threshold');
   });
 
   it('shows the line when hovering one of its sensors', () => {

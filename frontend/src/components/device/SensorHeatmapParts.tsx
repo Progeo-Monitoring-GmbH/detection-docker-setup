@@ -315,6 +315,7 @@ const HoveredSensorTooltip = ({
     decimals={fieldScale?.decimals}
     dotColor={readingColor(colorTable, fieldScale?.range, value)}
     threshold={sensor.threshold}
+    pulldown={sensor.pulldown}
     disabled={Boolean(sensor.disabled)}
     cursorX={screen[0]}
     cursorY={screen[1]}

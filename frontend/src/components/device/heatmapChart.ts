@@ -56,6 +56,8 @@ export type PlotSensor = {
   /** Field mode: the device and its name in the climate charts. */
   device: number | null;
   label: string | null;
+  /** The device's pulldown code - staff's readings in Ω. */
+  pulldown?: number | null;
   /** Switched off (disabledSensors.ts): drawn gray, adds no heat. */
   disabled?: boolean;
 };
@@ -295,6 +297,7 @@ export const plotSensors = (
         name: point.name ?? null,
         device: point.device ?? null,
         label: point.label ?? null,
+        ...(point.pulldown != null ? { pulldown: point.pulldown } : {}),
         ...(point.disabled ? { disabled: true } : {}),
       };
     })

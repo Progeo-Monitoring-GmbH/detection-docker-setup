@@ -155,6 +155,8 @@ const AnalyseDeviceSection = ({
           onSensorSelect={(sensor) =>
             changeSensors(toggledSensor(sensors, sensor))
           }
+          threshold={alarmThreshold}
+          sensorThresholds={sensorThresholds}
         />
       )}
 

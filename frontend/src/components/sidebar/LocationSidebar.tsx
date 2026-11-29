@@ -7,7 +7,6 @@ import { useTranslation } from 'react-i18next';
 import { Link, useLocation as useRouterLocation } from 'react-router';
 import {
   Activity,
-  Bell,
   Calendar3,
   ClipboardCheck,
   Database,
@@ -238,13 +237,6 @@ const LocationSidebar = ({
       to: '/checklist/location/',
       visible: can(routeRule('/checklist/location/')),
       carriesLocation: true,
-    },
-    {
-      key: 'alarms',
-      label: t('sidebar_alarms'),
-      icon: Bell,
-      to: '/alarms/',
-      visible: can(routeRule('/alarms/')),
     },
     {
       key: 'alarm-report',
