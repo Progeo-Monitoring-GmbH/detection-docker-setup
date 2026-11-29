@@ -28,7 +28,6 @@ from progeo.v1.models import (
     AlarmDailyReport,
     Backup,
     EMail,
-    MfSLog,
     ProgeoAccess,
     ProgeoAlarm,
     ProgeoDevice,
@@ -349,7 +348,6 @@ class ProgeoLocationMinSerializer(ProgeoBaseSerializer):
 class LocationSerializer(ProgeoBaseSerializer):
     clazz = serializers.SerializerMethodField("get_clazz_name")
     device_count = serializers.IntegerField(read_only=True)
-    has_device = serializers.SerializerMethodField("get_has_device")
     # ISO with offset (format=None), not the project-wide pretty format: the
     # frontend shows these relative ("15 min ago") and the pretty string has
     # no timezone - the browser read it as its own local time.
@@ -476,10 +474,6 @@ class LocationSerializer(ProgeoBaseSerializer):
         else:
             ids = list(obj.child_locations.values_list("id", flat=True))
         return ids or None
-
-    @staticmethod
-    def get_has_device(obj):
-        return 161 #obj.get_device_count() # TODO expensive, should be cached or annotated
 
 
 class ProgeoLageplanSerializer(ProgeoBaseSerializer):
@@ -871,12 +865,6 @@ class EMailSerializer(ProgeoBaseSerializer):
     class Meta:
         model = EMail
         fields = ["id", "location", "created", "sent_to", "subject", "message", "sent", "error"]
-
-
-class MfSLogSerializer(ProgeoBaseSerializer):
-    class Meta:
-        model = MfSLog
-        exclude = ["user", "account", "created"]
 
 
 def user_label(user):

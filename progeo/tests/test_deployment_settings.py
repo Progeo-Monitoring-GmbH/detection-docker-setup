@@ -5,6 +5,7 @@ progeo/tests/settings.py is a separate copy, so the suite never runs the
 real settings: the subprocess tests load them with chosen env values, the
 parity tests keep the copy from drifting away where it matters."""
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -13,7 +14,8 @@ from pathlib import Path
 
 import pytest
 from django.conf import settings as active_settings
-from django.core.checks import registry
+from django.core.checks import INFO, registry
+from django.test import override_settings
 
 import progeo.settings as production
 from progeo import checks
@@ -30,7 +32,7 @@ def _production_settings(**env):
         "'apps': s.INSTALLED_APPS, 'middleware': s.MIDDLEWARE,"
         "'cors_regexes': s.CORS_ALLOWED_ORIGIN_REGEXES, 'csrf': s.CSRF_TRUSTED_ORIGINS,"
         "'signing_is_secret': s.SIMPLE_JWT['SIGNING_KEY'] == s.SECRET_KEY,"
-        "'hosts': s.ALLOWED_HOSTS}))"
+        "'hosts': s.ALLOWED_HOSTS, 'staging_keys': s.STAGING_IMPORT_GPG_KEY_FILES}))"
     )
     result = subprocess.run(
         [sys.executable, "-c", script], cwd=ROOT, capture_output=True, text=True, timeout=120, check=True,
@@ -88,6 +90,12 @@ def test_listed_hosts_get_the_internal_and_legacy_names():
     assert {"progeo-backend", "localhost", "127.0.0.1", "data-progeo.net"} <= set(hosts)
     assert hosts.count("localhost") == 1
     assert _production_settings(DJANGO_ALLOWED_HOSTS="*")["hosts"] == ["*"]
+
+
+def test_staging_loads_only_its_own_private_key_by_default():
+    # The backup private key opens every bundle on the backup server - admin machine only.
+    assert _production_settings(STAGING_IMPORT_GPG_KEY_FILE="")["staging_keys"] == \
+        ["/etc/progeo/backup/staging-private-key.asc"]
 
 
 def test_the_jwt_signing_key_falls_back_to_the_secret_key():
@@ -164,6 +172,10 @@ def test_the_test_settings_authenticate_like_production():
     assert {k: v for k, v in active_settings.SIMPLE_JWT.items() if k not in per_server} == \
         {k: v for k, v in production.SIMPLE_JWT.items() if k not in per_server}
     assert active_settings.SIMPLE_JWT["REFRESH_TOKEN_LIFETIME"] >= timedelta(days=1)
+    # The OIDC provider: only the switch, the signing key and the issuer differ.
+    per_server = ("OIDC_ENABLED", "OIDC_RSA_PRIVATE_KEY", "OIDC_ISS_ENDPOINT")
+    assert {k: v for k, v in active_settings.OAUTH2_PROVIDER.items() if k not in per_server} == \
+        {k: v for k, v in production.OAUTH2_PROVIDER.items() if k not in per_server}
 
 
 def test_the_test_settings_run_the_production_middleware_and_apps():
@@ -182,3 +194,107 @@ def test_the_test_settings_protect_like_production():
     for name in ("X_FRAME_OPTIONS", "SECURE_PROXY_SSL_HEADER", "SECURE_CONTENT_TYPE_NOSNIFF",
                  "SECURE_REDIRECT_EXEMPT", "DATA_UPLOAD_MAX_MEMORY_SIZE", "DATA_UPLOAD_MAX_NUMBER_FIELDS"):
         assert getattr(active_settings, name) == getattr(production, name), name
+
+# -- https settings and key placement (checks.py) --------------------------------
+
+HTTPS_SERVER = {"PROTOCOL": "https", "SERVER_ENV": "live", "SESSION_COOKIE_SECURE": True,
+                "CSRF_COOKIE_SECURE": True, "SECURE_HSTS_SECONDS": 31536000}
+
+
+def _https_ids():
+    return [message.id for message in checks.check_https_settings(None)]
+
+
+def test_the_https_and_key_checks_are_registered():
+    assert checks.check_https_settings in registry.registry.registered_checks
+    assert checks.check_backup_private_key in registry.registry.registered_checks
+
+
+def test_a_safe_https_server_passes():
+    with override_settings(**HTTPS_SERVER):
+        assert _https_ids() == []
+
+
+def test_cookies_without_secure_on_https_warn():
+    with override_settings(**{**HTTPS_SERVER, "SESSION_COOKIE_SECURE": False, "CSRF_COOKIE_SECURE": False}):
+        assert _https_ids() == ["progeo.W011", "progeo.W012"]
+
+
+def test_no_django_hsts_is_only_a_hint_pointing_to_nginx():
+    with override_settings(**{**HTTPS_SERVER, "SECURE_HSTS_SECONDS": 0}):
+        [message] = checks.check_https_settings(None)
+    assert message.id == "progeo.I013"
+    assert message.level == INFO
+    assert "nginx" in message.hint
+    # nginx really sends it - otherwise the hint would be wrong.
+    template = (ROOT / "docker" / "nginx" / "conf.d" / "progeo.conf.template").read_text(encoding="utf-8")
+    assert 'add_header Strict-Transport-Security "max-age=' in template
+
+
+@pytest.mark.parametrize("overrides", [{"PROTOCOL": "http"}, {"SERVER_ENV": "local"}])
+def test_http_and_developer_machines_are_not_checked_for_https(overrides):
+    insecure = {"SESSION_COOKIE_SECURE": False, "CSRF_COOKIE_SECURE": False, "SECURE_HSTS_SECONDS": 0}
+    with override_settings(**{**HTTPS_SERVER, **insecure, **overrides}):
+        assert _https_ids() == []
+
+
+def test_basic_authentication_in_the_api_defaults_warns():
+    basic = "rest_framework.authentication.BasicAuthentication"
+    rest = {**active_settings.REST_FRAMEWORK, "DEFAULT_AUTHENTICATION_CLASSES": [
+        *active_settings.REST_FRAMEWORK["DEFAULT_AUTHENTICATION_CLASSES"], basic]}
+    with override_settings(**HTTPS_SERVER, REST_FRAMEWORK=rest):
+        assert _https_ids() == ["progeo.W014"]
+    with override_settings(**{**HTTPS_SERVER, "PROTOCOL": "http"}, REST_FRAMEWORK=rest):
+        assert _https_ids() == ["progeo.W014"]  # on plain http even more so
+    with override_settings(**{**HTTPS_SERVER, "SERVER_ENV": "local"}, REST_FRAMEWORK=rest):
+        assert _https_ids() == []
+
+
+def test_the_production_api_defaults_have_no_basic_authentication():
+    with override_settings(**HTTPS_SERVER, REST_FRAMEWORK=production.REST_FRAMEWORK):
+        assert "progeo.W014" not in _https_ids()
+
+
+def _key_dir(tmp_path, *names):
+    """A stand-in for /etc/progeo/backup - empty files, never real keys."""
+    for name in names:
+        (tmp_path / name).write_text("not a key")
+    return {"BACKUP_REMOTE_GPG_KEY_FILE": str(tmp_path / "backup-public-key.asc"),
+            "STAGING_IMPORT_GPG_KEY_FILES": [str(tmp_path / "staging-private-key.asc")]}
+
+
+@pytest.mark.parametrize("role", [{"STAGING_REMOTE_HOST": "staging.api.progeo.com"}, {"STAGING_AUTO_IMPORT": True}])
+def test_the_backup_private_key_on_live_or_staging_warns(tmp_path, role):
+    keys = _key_dir(tmp_path, "backup-public-key.asc", "staging-private-key.asc", "backup-private-key.asc")
+    off = {"STAGING_REMOTE_HOST": "", "STAGING_AUTO_IMPORT": False}
+
+    with override_settings(**keys, **{**off, **role}):
+        [warning] = checks.check_backup_private_key(None)
+    assert warning.id == "progeo.W020"
+    assert str(tmp_path / "backup-private-key.asc") in warning.msg
+
+
+def test_the_backup_private_key_check_passes_without_the_file_or_a_role(tmp_path):
+    keys = _key_dir(tmp_path, "backup-public-key.asc", "staging-private-key.asc")
+    with override_settings(**keys, STAGING_REMOTE_HOST="live", STAGING_AUTO_IMPORT=True):
+        assert checks.check_backup_private_key(None) == []
+
+    (tmp_path / "backup-private-key.asc").write_text("not a key")
+    # Neither live nor staging (e.g. the admin's own machine): not checked.
+    with override_settings(**keys, STAGING_REMOTE_HOST="", STAGING_AUTO_IMPORT=False):
+        assert checks.check_backup_private_key(None) == []
+
+
+def test_the_import_logs_a_backup_private_key_next_to_its_keys(tmp_path, caplog):
+    from progeo.helper import backup_import
+
+    staging_key = str(tmp_path / "staging-private-key.asc")
+    _key_dir(tmp_path, "staging-private-key.asc")
+    with caplog.at_level(logging.WARNING, logger=backup_import.__name__):
+        assert backup_import.warn_about_backup_private_keys(staging_key) == []
+    assert not caplog.records
+
+    _key_dir(tmp_path, "backup-private-key.asc")
+    with caplog.at_level(logging.WARNING, logger=backup_import.__name__):
+        assert backup_import.warn_about_backup_private_keys([staging_key]) ==             [str(tmp_path / "backup-private-key.asc")]
+    assert "backup-private-key.asc is on this server" in caplog.text

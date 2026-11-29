@@ -1,7 +1,7 @@
 from django.conf import settings
 from django.urls import include, re_path
 
-from progeo.routers import CustomRouter
+from progeo.drf_router import CustomRouter
 from progeo.v1.viewsets.activity_viewset import ActivityViewSet
 from progeo.v1.viewsets.alarm_report_viewset import AlarmReportViewSet
 from progeo.v1.viewsets.alarm_viewset import AlarmViewSet

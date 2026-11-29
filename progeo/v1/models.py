@@ -15,7 +15,6 @@ from django.utils import timezone
 from jsonfield import JSONField
 from polymorphic.models import PolymorphicModel
 
-from progeo.decorator import has_test_coverage
 from progeo.helper.basics import get_templates
 from progeo.helper.cacher import forget_location_answers, search_clear_cache
 from progeo.v1.helper import calc_hash_from_dict
@@ -166,47 +165,6 @@ class Durations(Enum):
 
     def __str__(self):
         return str(self)
-
-
-# ==============================================================================================
-
-
-@has_test_coverage
-def build_filter(**kwargs):
-    filtr = {}
-    for key, value in kwargs.items():
-        if not value:
-            continue
-        if key == "years":
-            switcher = {
-                list: {"date__year__in": value},
-                int: {"date__year": value},
-                type(None): {}
-            }
-            filtr.update(switcher.get(type(value)))
-
-        elif key == "until" and value:
-            filtr.update({"date__lte": value})
-
-        elif key == "accounts":
-            if len(value) > 0:
-                switcher = {
-                    list: {"iban_from__in": value},
-                    type(None): {}
-                }
-                filtr.update(switcher.get(type(value)))
-
-        # value is truthy here (skipped above).
-        elif key == "amount":
-            filtr.update({"amount__gt": 0})
-
-        elif key == "ignore_source":
-            filtr.update({"ignore_source": False})
-
-    # if len(filtr):
-    #     dlog("Filtr:", filtr)
-
-    return filtr
 
 
 # ==============================================================================================
@@ -474,9 +432,6 @@ class ProgeoLocation(ProgeoModel, auto_prefetch.Model):
     merge_shift = models.IntegerField(
         null=True, blank=True, help_text="Sensor numbers in the main project = own + merge_shift",
     )
-
-    def get_device_count(self):
-        return ProgeoDevice.objects.filter(location=self).count()
 
     def get_lageplans(self):
         """
@@ -1137,17 +1092,6 @@ class ProgeoMeasurePoint(ProgeoModel, auto_prefetch.Model):
     last_value = models.FloatField(null=True, blank=True)
     threshold = models.FloatField(null=True, blank=True)
     disabled = models.BooleanField(default=False)
-
-    def from_device(self, location, data):
-        self.location = location
-        self.sensor_order = data.get("pos")
-        self.x = data.get("x")
-        self.y = data.get("y")
-        self.nx = data.get("nx")
-        self.ny = data.get("ny")
-        self.grid_x = data.get("gx")
-        self.grid_y = data.get("gy")
-        self.save() #TODO using=db
 
     def __str__(self):
         _id = f"[{self.pk}] " if settings.DEBUG else ""

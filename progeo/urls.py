@@ -1,18 +1,6 @@
-"""progeo URL Configuration
-
-The `urlpatterns` list routes URLs to views. For more information please see:
-    https://docs.djangoproject.com/en/2.0/topics/http/urls/
-Examples:
-Function views
-    1. Add an import:  from my_app import views
-    2. Add a URL to urlpatterns:  path("", views.home, name="home")
-Class-based views
-    1. Add an import:  from other_app.views import Home
-    2. Add a URL to urlpatterns:  path("", Home.as_view(), name="home")
-Including another URLconf
-    1. Import the include() function: from django.urls import include, path
-    2. Add a URL to urlpatterns:  path("blog/", include("blog.urls"))
-"""
+"""Root URLconf: the admin (aadmin/), the REST API (v1/), JWT and auth-support
+endpoints (api/), DRF token login and the monitoring auth check (auth/),
+authenticated media, static files and the legacy GPRS PHP endpoint."""
 from django.conf import settings as django_settings
 from django.contrib import admin
 from django.http import HttpResponse
@@ -24,7 +12,7 @@ from rest_framework_simplejwt.views import (
 )
 
 from progeo import views
-from progeo.routers import CustomRouter
+from progeo.drf_router import CustomRouter
 from progeo.v1.legacy.gprs import gprs_php
 from progeo.v1.viewsets.access_viewset import (
     AccessRequestCreateView,
@@ -127,7 +115,7 @@ urlpatterns = [
     re_path(r"^api/", include(base_router.urls)),
 
     re_path(r"^auth/login/", views.extended_obtain_auth_token_view, name="auth_login"),
-    re_path(r"^auth/logout/", views.logout_view, name="auth_login"),
+    re_path(r"^auth/logout/", views.logout_view, name="auth_logout"),
     re_path(r"^auth/monitoring/$", views.monitoring_auth_view, name="monitoring_auth"),
 
     re_path(r"^media/(?P<path>.*)$", AuthenticatedMediaView.as_view(), name="authenticated-media"),
@@ -137,9 +125,6 @@ urlpatterns = [
     # Legacy GPRS controllers: the old PHP endpoint of data-progeo.net (see
     # progeo/v1/legacy/gprs.py; nginx passes it through on plain http).
     re_path(r"^gprs_(?P<script>\d+(?:_h)?)\.php$", gprs_php, name="legacy_gprs"),
-
-    ###re_path(r"^silk/", include("silk.urls", namespace="silk")),
-
 ]
 
 # Debug toolbar: only routed where it is installed (settings: DEBUG on).

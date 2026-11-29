@@ -13,7 +13,6 @@ from progeo.helper import airtable_locations, device_commands
 from progeo.helper import device_provisioning as provisioning
 from progeo.helper.airtable import AirtableHelper
 from progeo.helper.basics import RequestFailed, RequestSuccess, ilog
-from progeo.helper.creator import create_MfS_log
 from progeo.helper.firmware import list_bundles as list_firmware_bundles
 from progeo.helper.location_access import (
     configured_accounts,
@@ -22,6 +21,7 @@ from progeo.helper.location_access import (
     visible_location_filters,
 )
 from progeo.helper.m5_device import M5_MODEL
+from progeo.helper.mfs_log import create_MfS_log
 from progeo.helper.project_dbs import location_db, release_connection
 from progeo.v1.models import (
     ProgeoDevice,

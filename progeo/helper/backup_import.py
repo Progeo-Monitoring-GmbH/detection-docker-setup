@@ -8,13 +8,18 @@ encrypted for the staging server's own key pair:
 
 The bundle is checked against its ".sha256", decrypted with the private keys of
 STAGING_IMPORT_GPG_KEY_FILES (those that exist - gpg takes the one the bundle
-is encrypted for: the staging or the backup key pair's) in a throwaway GnuPG
+is encrypted for - by default the staging key pair's only) in a throwaway GnuPG
 home and unpacked straight from
 gpg's output - no decrypted tar on disk. Only plain dump files are taken from
 the tar, anything else fails the import. When gpg fails (wrong key, damaged
 data) the dumps unpacked so far are deleted again.
+
+The backup key pair's private key (BACKUP_PRIVATE_KEY_NAME) opens every bundle
+on the backup server and belongs on the admin machine only: found next to the
+key files, it is logged as a warning (checks.py reports it on every start too).
 """
 import hashlib
+import logging
 import os
 import shutil
 import subprocess
@@ -36,6 +41,10 @@ from progeo.helper.backup_transfer import (
 from progeo.helper.project_dbs import database_of_backup
 
 _TIMEOUT = 60
+# The backup key pair's private key (README.md, "Backups") - never on a server.
+BACKUP_PRIVATE_KEY_NAME = "backup-private-key.asc"
+
+logger = logging.getLogger(__name__)
 
 
 def bundles(import_dir=None):
@@ -76,11 +85,31 @@ def existing_key_files(key_files):
     return found
 
 
+def backup_private_keys(key_files):
+    """The backup key pair's private key files (BACKUP_PRIVATE_KEY_NAME) that
+    exist in the directories of key_files (one path or several)."""
+    key_files = [key_files] if isinstance(key_files, str) else list(key_files)
+    directories = {os.path.dirname(os.path.abspath(path)) for path in key_files if path}
+    found = (os.path.join(directory, BACKUP_PRIVATE_KEY_NAME) for directory in sorted(directories))
+    return [path for path in found if os.path.isfile(path)]
+
+
+def warn_about_backup_private_keys(key_files):
+    """Logs a warning for every backup private key next to key_files; returns them."""
+    found = backup_private_keys(key_files)
+    for path in found:
+        logger.warning("%s is on this server - it opens every bundle on the backup server. "
+                       "Move it to the admin machine; staging only needs its own "
+                       "staging-private-key.asc (README.md, \"Staging server\")", path)
+    return found
+
+
 @contextmanager
 def private_keyring(key_files, secret):
     """A throwaway GnuPG home holding the private keys of key_files (one path or
     several - those that exist); yields its path."""
     key_files = existing_key_files([key_files] if isinstance(key_files, str) else list(key_files))
+    warn_about_backup_private_keys(key_files)
     home = tempfile.mkdtemp(prefix="progeo-gpg-")
     try:
         # An existing common.conf keeps gpg >= 2.4.1 from switching a new home to keyboxd

@@ -5,7 +5,9 @@
 Run this in an empty directory on a fresh Ubuntu/Debian host to clone the repo there and prepare the system:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Progeo-Monitoring-GmbH/detection-docker-setup/main/scripts/install.sh | sudo bash
+sudo apt-get install -y git   # if missing
+git clone https://github.com/Progeo-Monitoring-GmbH/detection-docker-setup.git .
+sudo bash scripts/install.sh
 ```
 
 Then edit `.env` and `django.env` and build/start all containers:
@@ -14,7 +16,15 @@ Then edit `.env` and `django.env` and build/start all containers:
 sudo bash scripts/finalize-install.sh
 ```
 
-Optional: `| sudo BRANCH=<branch> bash` to use another branch. Re-running the installer inside an existing checkout updates it via `git pull`.
+Optional: `git clone --branch <branch> ...` and `sudo BRANCH=<branch> bash scripts/install.sh` to use another branch. Re-running the installer inside an existing checkout updates it via `git pull`.
+
+Without git on the host, download the installer and **read it before you run it as root**. It clones the repo into the current directory, which must stay empty, so save it elsewhere:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Progeo-Monitoring-GmbH/detection-docker-setup/main/scripts/install.sh -o /tmp/progeo-install.sh
+less /tmp/progeo-install.sh
+sudo bash /tmp/progeo-install.sh && rm /tmp/progeo-install.sh
+```
 
 ## What gets started
 
@@ -56,6 +66,13 @@ The script will:
 docker compose build
 docker compose up -d
 ```
+
+### Release images and signing keys
+
+`scripts/build_push_images.sh` (Windows: `scripts/build_push_images.ps1`) builds the images, tags them and pushes them to Docker Hub with Docker Content Trust. Servers pull them with `docker-compose.prod.yml`.
+
+- The cosign key pair for image signatures lives in `secrets/cosign/` (`cosign.key`, `cosign.pub`), git-ignored like all of `secrets/`. The build scripts don't use it yet.
+- Keep `cosign.key` only on the build machine, or better in the secret store of the CI. It never belongs on a server. A server that verifies images only needs `cosign.pub`.
 
 ## 3) Useful commands
 
@@ -140,7 +157,7 @@ Right after that, `manage.py transfer_backups` sends the newest dump of each dat
    gpg --armor --export backup@progeo.com > backup-public-key.asc
    gpg --armor --export-secret-keys backup@progeo.com > backup-private-key.asc
    ```
-   - Copy **only** `backup-public-key.asc` to `secrets/backup/` on this host. A private key there is refused.
+   - Copy **only** `backup-public-key.asc` to `secrets/backup/` on this host. A private key in that file is refused. `backup-private-key.asc` must not be on any server, staging included (the backend warns with `progeo.W020`).
    - Store `backup-private-key.asc` and its passphrase offline, in two separate places (e.g. password manager and safe). **Without it, no backup can be restored.**
    - Several admins: put all their public keys into the one `.asc` file (`gpg --armor --export <fpr1> <fpr2>`). Any one of them can then decrypt.
 5. In `.env`, fill in `BACKUP_REMOTE_HOST`, `BACKUP_REMOTE_USER`, `BACKUP_REMOTE_HOST_KEY` (the line from step 3) and `BACKUP_REMOTE_PATH`.
@@ -224,7 +241,9 @@ Also check the jobs that talk to the outside world, e.g. the Airtable sync (`AIR
    gpg --batch --pinentry-mode loopback --passphrase "" --armor --export-secret-keys > staging-private-key.asc
    chmod 600 staging-private-key.asc && rm -rf "$GNUPGHOME"
    ```
-   `import_live_backup` loads every private key it finds: `secrets/backup/staging-private-key.asc` and `secrets/backup/backup-private-key.asc`, or the comma-separated list in `STAGING_IMPORT_GPG_KEY_FILE`. gpg takes the one the bundle is encrypted for.
+   `import_live_backup` loads `secrets/backup/staging-private-key.asc`, or every file of the comma-separated list in `STAGING_IMPORT_GPG_KEY_FILE` that exists. gpg takes the one the bundle is encrypted for.
+   - **Never put `backup-private-key.asc` on the staging server** (or any other server). It opens every bundle on the backup server, so a compromised staging server would expose all live backups. It belongs on the admin machine only (see "Backups"). Staging only needs its own key, because live encrypts the staging bundles for it.
+   - If it is there anyway, the backend warns at every start (`progeo.W020`, on live and on staging with `STAGING_AUTO_IMPORT`) and `import_live_backup` logs a warning.
 2. **Staging server**: allow the live server's backup SSH key (`secrets/backup/id_ed25519.pub` on live) for the user `progeo`, restricted to SFTP. Add it as one line to `~progeo/.ssh/authorized_keys`:
    ```text
    restrict,command="/usr/lib/openssh/sftp-server" ssh-ed25519 AAAA... progeo-backup
@@ -241,6 +260,28 @@ Also check the jobs that talk to the outside world, e.g. the Airtable sync (`AIR
    docker exec progeo-backend python manage.py transfer_backups --target staging
    ```
    The result goes to `logs/backend/backup_transfer_staging.json`.
+
+### Remove the backup private key from a server
+
+Older setups put `backup-private-key.asc` on the staging server (it was in the default of `STAGING_IMPORT_GPG_KEY_FILE`). On the staging server **and** the live server:
+
+1. Make sure the admin machine has a working copy first: decrypt one bundle from the backup server with it (see "Restore from the backup server"). Only then delete the server copy.
+2. Look for private keys. Only `staging-private-key.asc` may be on the staging server, none at all on the live server:
+   ```bash
+   ls -l secrets/backup/
+   grep -n "STAGING_IMPORT_GPG_KEY_FILE" .env django.env
+   ```
+3. Delete the backup private key and drop it from `STAGING_IMPORT_GPG_KEY_FILE`. Without the line, the default (`/etc/progeo/backup/staging-private-key.asc`) applies:
+   ```bash
+   shred -u secrets/backup/backup-private-key.asc
+   ```
+4. Recreate the backend and check that `progeo.W020` is gone:
+   ```bash
+   docker compose up -d --force-recreate progeo-backend
+   docker exec progeo-backend python manage.py check
+   ```
+5. Staging: `import_live_backup --list` and the next nightly import must still work. Live encrypts the staging bundles for the staging key only (`transfer_backups --target staging --dry-run` on live shows the key).
+6. If the staging server may have been compromised while the key was there, make a new backup key pair (see "Backups", step 4) and put its public key on the live server. Keep the old private key offline for the bundles already on the backup server.
 
 ### Refresh the staging data
 

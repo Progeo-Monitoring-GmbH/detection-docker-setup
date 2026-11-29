@@ -451,7 +451,7 @@ def test_a_stale_cached_database_is_looked_up_again(world):
 
 # ---------------------------------------------------------------------------- daily report
 
-REPORT_DAY = timezone.localdate() - datetime.timedelta(days=3)
+REPORT_DAY = timezone.now().date() - datetime.timedelta(days=3)
 
 
 def _alarm_on(db, device, report_date, value):
@@ -459,7 +459,7 @@ def _alarm_on(db, device, report_date, value):
     return ProgeoAlarm.objects.using(db).create(
         measurement_id=measurement.pk, sensor_id=4, threshold=100, max_value=value,
         sensor_max_values=[{"sensor_id": 4, "max_value": value}],
-        triggered_at=timezone.make_aware(datetime.datetime.combine(report_date, datetime.time(12))),
+        triggered_at=datetime.datetime.combine(report_date, datetime.time(12)),
     )
 
 

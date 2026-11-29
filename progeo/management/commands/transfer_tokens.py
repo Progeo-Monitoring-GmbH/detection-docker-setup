@@ -80,7 +80,11 @@ class Command(BaseCommand):
             data = token.raw_data if isinstance(token.raw_data, dict) else {}
             name = " / ".join(part for part in (data.get("label"), data.get("device")) if part) or "-"
             kind = "transfer" if token.purpose == TRANSFER_TOKEN_PURPOSE else "legacy"
-            last = f"{timezone.localtime(token.last_fetched):%Y-%m-%d %H:%M}" if token.last_fetched else "never"
+            # Naive on the servers (USE_TZ = False): already local time, localtime() refuses it.
+            fetched = token.last_fetched
+            if fetched is not None and timezone.is_aware(fetched):
+                fetched = timezone.localtime(fetched)
+            last = f"{fetched:%Y-%m-%d %H:%M}" if fetched else "never"
             if token.disabled:
                 status = "disabled"
             elif kind == "transfer" and token.valid_until and token.valid_until <= timezone.now():

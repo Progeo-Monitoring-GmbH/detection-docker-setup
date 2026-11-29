@@ -8,14 +8,6 @@ from progeo.helper.basics import ilog
 from progeo.logging import mask_sensitive
 
 
-def has_test_coverage(wrapped_function):
-    def _wrapper(*args, **kwargs):
-        result = wrapped_function(*args, **kwargs)
-        return result
-
-    return _wrapper
-
-
 def calc_runtime(func):
     @wraps(func)
     def _wrapper(*args, **kwargs):

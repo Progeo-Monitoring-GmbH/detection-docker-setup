@@ -22,8 +22,8 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 from progeo.authentication import ExpiringTokenAuthentication
 from progeo.helper import heatmap_video
 from progeo.helper.basics import RequestFailed, RequestSuccess
-from progeo.helper.creator import create_MfS_log
 from progeo.helper.demo import DEMO_LAGEPLAN_PREFIX, is_demo_user
+from progeo.helper.mfs_log import create_MfS_log
 from progeo.v1.models import DEFAULT_USER_PERMISSIONS, MODULE_PERMISSION_CODES
 from progeo.v1.serializers import ProgeoTokenObtainPairSerializer
 

@@ -203,7 +203,7 @@ def test_the_scoreboard_lists_the_staff_and_the_mean_score(api_client, ready_loc
     # Customers take no part.
     assert all(row["id"] in {staff.pk, idle.pk} or row["total"] == 0 for row in body["users"])
     today = body["mean"][-1]
-    assert today["day"] == timezone.localdate().isoformat()
+    assert today["day"] == timezone.now().date().isoformat()
     assert today["locations"] >= 1
     assert 0 <= today["score"] <= 100
 
@@ -222,13 +222,13 @@ def test_the_mean_score_leaves_out_unchecked_and_purgeable_locations(ready_locat
     checked = ProgeoLocation.objects.using(f.DB).filter(readiness_score__isnull=False).exclude(purgeable=True)
     assert count == checked.count()
     assert mean == pytest.approx(sum(checked.values_list("readiness_score", flat=True)) / count)
-    assert ProgeoReadinessSnapshot.objects.get(day=timezone.localdate()) == snapshot
+    assert ProgeoReadinessSnapshot.objects.get(day=timezone.now().date()) == snapshot
 
 
 def test_the_nightly_refresh_records_the_days_mean(ready_location):
     lr.refresh()
 
-    assert ProgeoReadinessSnapshot.objects.filter(day=timezone.localdate()).exists()
+    assert ProgeoReadinessSnapshot.objects.filter(day=timezone.now().date()).exists()
 
 
 def test_a_burst_of_staff_saves_queues_one_check(ready_location, staff, settings, monkeypatch,

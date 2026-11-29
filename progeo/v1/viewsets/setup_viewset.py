@@ -26,9 +26,9 @@ from progeo.helper.basics import (
 )
 from progeo.helper.cacher import search_clear_cache
 from progeo.helper.controller_wifi import get_controller_wifi
-from progeo.helper.creator import create_MfS_log
 from progeo.helper.emails import send_info_mail
 from progeo.helper.location_access import is_staff_admin
+from progeo.helper.mfs_log import create_MfS_log
 from progeo.helper.tokens import revoke_user_tokens
 from progeo.security import safe_join
 from progeo.tasks import ping

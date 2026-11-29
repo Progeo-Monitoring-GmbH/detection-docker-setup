@@ -50,6 +50,23 @@ def test_a_location_without_devices_counts_zero(api_client, editor_world):
     assert api_client.get(f"/v1/location/{location.pk}/").json()["device_count"] == 0
 
 
+def test_location_list_counts_the_real_devices(api_client, editor_world):
+    """The list carries the annotated count per row - no constant placeholder."""
+    account, location, editor = editor_world
+    empty = f.make_location(account)
+    for _ in range(3):
+        f.make_device(location)
+    api_client.force_authenticate(user=editor)
+
+    rows = api_client.get("/v1/location/").json()
+    rows = rows.get("results", rows) if isinstance(rows, dict) else rows
+    counts = {row["id"]: row["device_count"] for row in rows}
+
+    assert counts[location.pk] == 3
+    assert counts[empty.pk] == 0
+    assert all("has_device" not in row for row in rows)
+
+
 def test_prepare_locations_sets_the_device_count_per_database(editor_world):
     """With PROJECT_DB_SPLIT the stats come from prepare_locations."""
     from progeo.v1.serializers import prepare_locations

@@ -33,7 +33,8 @@ class ExtendedObtainAuthToken(ObtainAuthToken):
         if error:
             login_throttle.raise_if_throttled(request)
             raise TwoFactorRequired(error)
-        # login(request, user)   # TODO fix later
+        # No session on purpose: API clients send the token with every request;
+        # browser sessions come from /api/token/ or /aadmin/login/.
         token, _created = Token.objects.get_or_create(user=user)
         if is_expired_drf_token(token):
             # Expired (ExpiringTokenAuthentication): a new key, not the old one again.

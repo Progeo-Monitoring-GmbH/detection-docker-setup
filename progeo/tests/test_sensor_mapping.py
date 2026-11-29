@@ -7,6 +7,7 @@ import datetime
 import itertools
 
 import pytest
+from django.utils import timezone
 
 from progeo.helper import cad_import, sensor_mapping
 from progeo.helper.alarm_evaluation import evaluate_measurements_db
@@ -22,7 +23,6 @@ from progeo.v1.models import (
 )
 from progeo.v1.viewsets.locations_viewset import _device_starts, _sensor_values
 
-UTC = datetime.UTC
 _windows = itertools.count()
 MAPPING_URL = "/v1/status/measure_points/sensor_mapping/"
 APPLY_URL = "/v1/status/measure_points/klemmliste/apply/"
@@ -31,7 +31,7 @@ APPLY_URL = "/v1/status/measure_points/klemmliste/apply/"
 @pytest.fixture
 def window():
     """(start, at(minutes), end): a private one-day window in 2038."""
-    start = datetime.datetime(2038, 1, 1, tzinfo=UTC) + datetime.timedelta(days=next(_windows))
+    start = datetime.datetime(2038, 1, 1) + datetime.timedelta(days=next(_windows))
     return start, lambda minutes: start + datetime.timedelta(minutes=minutes), start + datetime.timedelta(hours=23)
 
 
@@ -60,7 +60,7 @@ def _map(device, positions, valid_from, origin="klemmliste"):
 # ---------------------------------------------------------------------------- SensorMap
 
 def test_the_formula_holds_until_a_mapping_and_each_version_from_its_time_on():
-    early, late = datetime.datetime(2030, 1, 1, tzinfo=UTC), datetime.datetime(2031, 1, 1, tzinfo=UTC)
+    early, late = datetime.datetime(2030, 1, 1), datetime.datetime(2031, 1, 1)
     sensor_map = SensorMap(first=11, versions=[(early, {1: 11, 3: 12}), (late, None)])
 
     before = early - datetime.timedelta(days=1)
@@ -111,7 +111,7 @@ def test_an_unwired_input_never_alarms_and_a_mapped_one_alarms_as_its_sensor(sit
 def test_maps_of_many_devices_come_with_one_query(site, django_assert_num_queries):
     location, device = site
     other = f.make_device(location, first_sensor_order=5)
-    _map(device, {1: 2}, valid_from=datetime.datetime(2030, 1, 1, tzinfo=UTC))
+    _map(device, {1: 2}, valid_from=datetime.datetime(2030, 1, 1))
 
     with django_assert_num_queries(1):
         maps = load_maps(f.DB, [device, other])
@@ -188,7 +188,7 @@ def test_the_klemmliste_maps_the_inputs_onto_the_points_from_now_on(api_client, 
         _point(location, order, name=f"dm {order}")
     # Measured an hour ago - before the mapping the list writes now.
     old = f.make_measurement(device, pairs=[10, 20, 30, 40],
-                             fetched_at=datetime.datetime.now(UTC) - datetime.timedelta(hours=1))
+                             fetched_at=timezone.now() - datetime.timedelta(hours=1))
     job_id = _done_job(staff, location)
 
     preview = api_client.post(APPLY_URL, {"location_id": location.project_id, "job_id": job_id,

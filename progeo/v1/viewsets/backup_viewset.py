@@ -15,8 +15,8 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 from progeo.authentication import ExpiringTokenAuthentication
 from progeo.decorator import calc_runtime, require_module_permissions
 from progeo.helper.basics import RequestFailed, RequestSuccess, delete_file
-from progeo.helper.creator import create_MfS_log
 from progeo.helper.location_access import is_staff_admin
+from progeo.helper.mfs_log import create_MfS_log
 from progeo.helper.project_dbs import (
     UNKNOWN_PROJECT,
     database_of_backup,

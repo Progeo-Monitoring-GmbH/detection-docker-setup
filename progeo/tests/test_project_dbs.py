@@ -7,7 +7,6 @@ then every test runs inside a rolled-back transaction on them (they are
 listed in the django_db marker).
 """
 import datetime
-from zoneinfo import ZoneInfo
 
 import pytest
 from django.conf import settings as django_settings
@@ -267,11 +266,11 @@ def test_filters_have_one_param_per_placeholder(project_dbs):
 
 # ---------------------------------------------------------------------------- copy / verify / purge
 
-BERLIN = ZoneInfo("Europe/Berlin")
 
 
 def _at(year, month=6, day=1, hour=12):
-    return datetime.datetime(year, month, day, hour, tzinfo=BERLIN)
+    # Naive local (Berlin) time, as the servers store and hand it out.
+    return datetime.datetime(year, month, day, hour)
 
 
 def _measurement(device, pairs, measured, **fields):

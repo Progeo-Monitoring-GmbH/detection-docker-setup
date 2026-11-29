@@ -3,11 +3,10 @@ Django settings for progeo project.
 """
 import os
 import sys
-from datetime import timedelta
 from pathlib import Path
 
+from progeo import drf_config, oauth2_bcp
 from progeo.helper.basics import flog, read_env
-from progeo.oauth2_bcp import OAUTH2_RFC9700
 from progeo.security import effective_debug
 from progeo.sentry import init_sentry
 from progeo.v1.helper import parse_boolean, parse_int, parse_split_str
@@ -321,7 +320,6 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "debug_toolbar.middleware.DebugToolbarMiddleware",
-    # "silk.middleware.SilkyMiddleware",
     "progeo.middlewares.AdminGetParamMiddleware",
     "progeo.middlewares.AccountMiddleware",
     "progeo.middlewares.DemoReadOnlyMiddleware",
@@ -355,61 +353,14 @@ DEBUG_TOOLBAR_PANELS = [
     #'debug_toolbar.panels.profiling.ProfilingPanel',
 ]
 
-REST_FRAMEWORK = {
-    "DATETIME_FORMAT": PRETTY_DATE_FORMAT,
-
-    "DEFAULT_PERMISSION_CLASSES": [
-        "rest_framework.permissions.IsAuthenticated",
-    ],
-    "DEFAULT_AUTHENTICATION_CLASSES": [
-        # DRF tokens (/auth/login/) expire after DRF_TOKEN_MAX_AGE_DAYS.
-        "progeo.authentication.ExpiringTokenAuthentication",
-        # Not rest_framework.authentication.BasicAuthentication: a password on
-        # every request skips the 2FA check and ends up in proxies and logs.
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
-        # Not progeo.authentication.TransferTokenAuthentication: device tokens
-        # (?token= in URLs) only count on the ingest actions that list it.
-        # Last: header-based auth (JWT/Token) must win. The SPA is same-origin, so
-        # the browser also sends the sessionid cookie set at login; if the session
-        # matched first, DRF would enforce CSRF and reject the POST (403).
-        "rest_framework.authentication.SessionAuthentication",
-    ],
-    "DEFAULT_PARSER_CLASSES": [
-        "rest_framework.parsers.JSONParser",
-        "rest_framework.parsers.FormParser",
-        "rest_framework.parsers.MultiPartParser"
-    ],
-}
-
-SIMPLE_JWT = {
-    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=60),
-    "REFRESH_TOKEN_LIFETIME": timedelta(days=JWT_REFRESH_TOKEN_DAYS),
-    "ROTATE_REFRESH_TOKENS": True,
-    "BLACKLIST_AFTER_ROTATION": True,
-    "UPDATE_LAST_LOGIN": True,
-
-    "ALGORITHM": "HS256",
+# DRF and simplejwt: one definition for production and tests (progeo/drf_config.py).
+REST_FRAMEWORK = drf_config.rest_framework(PRETTY_DATE_FORMAT)
+SIMPLE_JWT = drf_config.simple_jwt(
     # Unset: SECRET_KEY, like simplejwt's own default (None would fail on every login).
-    "SIGNING_KEY": os.getenv("SIGNING_KEY") or SECRET_KEY,
-    "VERIFYING_KEY": os.getenv("VERIFYING_KEY", None),
-    "AUDIENCE": None,
-    "ISSUER": None,
-    "JWK_URL": None,
-    "LEEWAY": 0,
-
-    "AUTH_HEADER_TYPES": ("Bearer",),
-    "AUTH_HEADER_NAME": "HTTP_AUTHORIZATION",
-    "AUTH_COOKIE_SAMESITE": "samesite",
-    "USER_ID_FIELD": "id",
-    "USER_ID_CLAIM": "user_id",
-    "USER_AUTHENTICATION_RULE": "rest_framework_simplejwt.authentication.default_user_authentication_rule",
-
-    "AUTH_TOKEN_CLASSES": ("rest_framework_simplejwt.tokens.AccessToken",),
-    "TOKEN_TYPE_CLAIM": "token_type",
-
-    "JTI_CLAIM": "jti",
-
-}
+    signing_key=os.getenv("SIGNING_KEY") or SECRET_KEY,
+    verifying_key=os.getenv("VERIFYING_KEY", None),
+    refresh_token_days=JWT_REFRESH_TOKEN_DAYS,
+)
 
 # ########################################################################
 # Our Matrix server (compose profile "messenger", docker/matrix/README.md)
@@ -439,21 +390,12 @@ PORTAL_OIDC_ENABLED = bool(PORTAL_OIDC_ISSUER and PORTAL_OIDC_PRIVATE_KEY)
 MATRIX_MAS_ADMIN_SECRET = (os.getenv("MATRIX_MAS_ADMIN_SECRET") or "").strip()
 # Validity of the chat login QR code in Mein Konto (helper/matrix_accounts.create_qr_login).
 MATRIX_QR_LOGIN_MINUTES = parse_int(os.getenv("MATRIX_QR_LOGIN_MINUTES"), 10)
-OAUTH2_PROVIDER = {
-    "OIDC_ENABLED": PORTAL_OIDC_ENABLED,
-    "OIDC_RSA_PRIVATE_KEY": PORTAL_OIDC_PRIVATE_KEY,
-    "OIDC_ISS_ENDPOINT": PORTAL_OIDC_ISSUER,
-    "OIDC_RP_INITIATED_LOGOUT_ENABLED": False,
-    "OAUTH2_VALIDATOR_CLASS": "progeo.oidc.ProgeoOIDCValidator",
-    "SCOPES": {"openid": "OpenID Connect", "profile": "Name"},
-    "DEFAULT_SCOPES": ["openid"],
-    "PKCE_REQUIRED": True,
-    "ALLOWED_REDIRECT_URI_SCHEMES": ["https"],
-    "AUTHORIZATION_CODE_EXPIRE_SECONDS": 60,
-    "ACCESS_TOKEN_EXPIRE_SECONDS": 300,
-    # RFC 9700 (OAuth 2.0 Security BCP): see progeo/oauth2_bcp.py.
-    **OAUTH2_RFC9700,
-}
+# One definition for production and tests (progeo/oauth2_bcp.py).
+OAUTH2_PROVIDER = oauth2_bcp.oauth2_provider(
+    enabled=PORTAL_OIDC_ENABLED,
+    private_key=PORTAL_OIDC_PRIVATE_KEY,
+    issuer=PORTAL_OIDC_ISSUER,
+)
 
 ROOT_URLCONF = "progeo.urls"
 ASGI_APPLICATION = "progeo.routing.application"
@@ -477,7 +419,7 @@ TEMPLATES = [
 ]
 
 # Database
-# https://docs.djangoproject.com/en/4.2/ref/settings/#databases
+# https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 DJANGO_DATABASES = parse_split_str(os.getenv("DJANGO_DATABASES", ""), ";")
 if len(DJANGO_DATABASES) == 0:
     flog("DJANGO_DATABASES is empty")
@@ -553,7 +495,7 @@ AUTHENTICATION_BACKENDS = [
 ]
 
 # Password validation
-# https://docs.djangoproject.com/en/4.2/ref/settings/#auth-password-validators
+# https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -638,7 +580,7 @@ CACHES = {
 }
 
 # Internationalization
-# https://docs.djangoproject.com/en/4.2/topics/i18n/
+# https://docs.djangoproject.com/en/6.1/topics/i18n/
 
 LANGUAGE_CODE = "de-DE"
 TIME_ZONE = "Europe/Berlin"
@@ -647,7 +589,7 @@ USE_I18N = False
 USE_L10N = False
 
 # Static files (CSS, JavaScript, Images)
-# https://docs.djangoproject.com/en/4.2/howto/static-files/
+# https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_ROOT = os.path.join(BASE_DIR, "static")
 STATIC_URL = "/static/"
@@ -700,14 +642,16 @@ STAGING_REMOTE_GPG_KEY_FILE = (os.getenv("STAGING_REMOTE_GPG_KEY_FILE", "").stri
                                or "/etc/progeo/backup/staging-public-key.asc")
 # STAGING server: where the live server's bundles arrive (`import_live_backup`) and
 # the private keys that may open them (comma-separated): every one of them that
-# exists is loaded, gpg takes the one the bundle is encrypted for. By default the
-# staging key pair's and the backup key pair's private key (./secrets/backup).
+# exists is loaded, gpg takes the one the bundle is encrypted for. By default only
+# the staging key pair's private key (./secrets/backup). The backup key pair's
+# private key opens every bundle on the backup server: it belongs on the admin
+# machine only, never on a server (checks.py warns, backup_import.py logs it).
 STAGING_IMPORT_DIR = os.path.join(MEDIA_ROOT, os.getenv("STAGING_IMPORT_DIR", "staging"))
 STAGING_IMPORT_GPG_KEY_FILES = [
     path.strip()
     for path in (
         os.getenv("STAGING_IMPORT_GPG_KEY_FILE", "").strip()
-        or "/etc/progeo/backup/staging-private-key.asc,/etc/progeo/backup/backup-private-key.asc"
+        or "/etc/progeo/backup/staging-private-key.asc"
     ).split(",")
     if path.strip()
 ]
@@ -801,10 +745,6 @@ SECURE_CONTENT_TYPE_NOSNIFF = True
 
 DATA_UPLOAD_MAX_MEMORY_SIZE = 25 * 1024 * 1024  # 25MB
 DATA_UPLOAD_MAX_NUMBER_FIELDS = 5000
-
-SHOW_LAST_TAGS = 25
-
-TIME_CALC_OFFSET = parse_int(os.getenv("TIME_CALC_OFFSET", "0"))
 
 # Log directory shared by all backend processes (bind-mounted to ./logs/backend in docker).
 # Falls back to the repo's logs/backend when /var/log/progeo doesn't exist (local dev).

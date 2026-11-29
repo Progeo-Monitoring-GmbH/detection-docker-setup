@@ -7,7 +7,7 @@ acknowledging alarms always failed, and the MfS audit log was never written.
 import pytest
 from django.test import RequestFactory
 
-from progeo.helper.creator import create_MfS_log
+from progeo.helper.mfs_log import create_MfS_log
 from progeo.tests import factories as f
 from progeo.v1.legacy.executor import _as_project_id
 from progeo.v1.models import Account, MfSLog, ProgeoAlarm

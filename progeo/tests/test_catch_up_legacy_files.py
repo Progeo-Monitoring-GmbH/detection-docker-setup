@@ -7,7 +7,6 @@ from io import StringIO
 import pytest
 from django.core.management import call_command
 from django.test import override_settings
-from django.utils import timezone
 
 from progeo.helper.legacy_files import LegacyFile
 from progeo.helper.project_dbs import register_project_db
@@ -34,7 +33,7 @@ register_project_db(ALIAS)
 register_project_db(UNKNOWN)
 
 SPLIT = override_settings(PROJECT_DB_SPLIT=True)
-SINCE = timezone.make_aware(datetime.datetime(2026, 10, 20, 1, 0))
+SINCE = datetime.datetime(2026, 10, 20, 1, 0)  # naive local time, as the files and the servers
 
 
 def _transmission(device_epoch, pairs=(10, 20)):
@@ -72,7 +71,7 @@ def world(project_dbs, tmp_path, monkeypatch):  # noqa: F811 - the imported sess
 
 def _run(*args):
     out = StringIO()
-    call_command("catch_up_legacy_files", "--since", SINCE.replace(tzinfo=None).isoformat(" "),
+    call_command("catch_up_legacy_files", "--since", SINCE.isoformat(" "),
                  "--project", str(PROJECT), *args, stdout=out)
     return out.getvalue()
 

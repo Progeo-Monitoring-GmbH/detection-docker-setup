@@ -13,7 +13,6 @@ from progeo.authentication import ExpiringTokenAuthentication
 from progeo.decorator import require_held_permissions, require_module_permissions
 from progeo.helper.basics import RequestFailed, RequestSuccess, elog
 from progeo.helper.cacher import cache_save_and_return, search_cache
-from progeo.helper.creator import create_MfS_log
 from progeo.helper.location_access import (
     accessible_locations_by_db,
     location_id_db,
@@ -23,6 +22,7 @@ from progeo.helper.location_access import (
     resolve_request_accounts,
     visible_locations_by_db,
 )
+from progeo.helper.mfs_log import create_MfS_log
 from progeo.helper.project_dbs import map_databases, split_enabled
 from progeo.helper.suspicion_clusters import computed_suspicion_points
 from progeo.v1.models import (

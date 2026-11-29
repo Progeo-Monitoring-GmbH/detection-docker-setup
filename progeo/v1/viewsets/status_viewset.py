@@ -37,7 +37,6 @@ from progeo.decorator import (
 from progeo.helper import cad_import, dm_transfer, lageplan_edit, plan_detect
 from progeo.helper.basics import RequestFailed, RequestSuccess, ilog, save_check_dir
 from progeo.helper.cacher import forget_location_answers
-from progeo.helper.creator import create_MfS_log
 from progeo.helper.device_inventory import (
     SECTION_NAMES,
     BuildMissing,
@@ -71,6 +70,7 @@ from progeo.helper.location_access import (
     visible_locations_by_db,
 )
 from progeo.helper.m5_device import is_m5
+from progeo.helper.mfs_log import create_MfS_log
 from progeo.helper.project_dbs import (
     existing_project_aliases,
     location_db,

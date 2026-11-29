@@ -55,7 +55,9 @@ progeo/tests/progeo/tests/_pytest.log
 # Coverage reports (pytest --cov, CI)
 coverage_html_report/
 coverage.xml
-documentation/
+# Attack paths and open findings: only into the repository once fixed or on purpose
+# (install.sh is fetched from raw.githubusercontent.com, so the repository is likely public).
+docs/SECURITY_AUDIT.md
 auto_lageplan_previews/
 cosign.*
 .superpowers/

@@ -1,0 +1,98 @@
+# Frontend routes
+
+This document lists the client-side routes declared by `frontend/src/CoreRoutes.jsx`.
+These are browser URLs served by the frontend, not backend API endpoints. Dynamic
+segments such as `:id`, `:account` and `:token` are path parameters.
+
+## Authentication and public pages
+
+These pages need no sign-in. Pages behind a one-time token never use the token on load: link scanners in mail systems open every link in a mail, so the action always waits for a button click. Every page in the shared sign-in frame has a DE/EN switch; mails triggered from these pages go out in the language chosen there, and a language chosen on the login page is saved to the profile after the sign-in.
+
+| Route | Purpose |
+| --- | --- |
+| `/login` | Sign-in page. Supports a `forward` query parameter so the user can be returned to the page they originally requested. If `forward` is the chat login (`/auth/oidc/authorize/…`), the user name from its `login_hint` is filled in; one-time QR tokens (`progeo-qr:…`) are ignored there. |
+| `/login/link` | Request a one-time sign-in link by e-mail. The answer never reveals whether the address exists. |
+| `/login/link/:token` | Target of a sign-in link from a mail. "Sign in now" redeems the token; users with 2FA enter their code as a second step. |
+| `/forgot-password` | Request a password reset. Only users with 2FA get a reset link; the others get a mail explaining how to get in. |
+| `/password/reset/:token` | Target of a password reset link: the 2FA code plus the new password. |
+| `/access/request` | Public form to request portal access (name, company, e-mail, phone, project, message) with double opt-in. |
+| `/access/verify/:token` | Target of the confirmation mail of an access request: confirms the e-mail address and sets the password. The request then waits for the staff review. |
+| `/account/setup/:token` | Target of the one-time migration info mail ([docs/migration_invites.md](migration_invites.md)). Loading only checks the token. The user of the old platform then chooses a password (plus the 2FA code if they have 2FA) and is signed in right away. Invalid or expired links point to the login link request. |
+| `/notification/:token` | Target of the acknowledge and unsubscribe links in notification mails (`?action=acknowledge` or `?action=unsubscribe`, see [docs/notifications.md](notifications.md)). It shows what the link is about. The button then acknowledges the alarm (an offline case is only noted, its reminders go on) or unsubscribes the address from this kind of notification for the object. No sign-in: the token is the key. Invalid or expired links say so. |
+| `/demo/login/:token` | Demo entry link. Exchanges the demo LimitedToken for a JWT of the read-only `demo` user and redirects to `/demo/` (or `?forward=`, used when an expired demo session logs in again). Print the link with `python manage.py demo_account`. |
+| `/demo/` | Opens the first demo location in the regular portal (`/location/:id/status`). The demo user sees the normal layout (sidebar, top bar with a Demo badge, profile, language) for the demo account's smartex® dm, smartex® is and LoRaWAN locations; every write is refused by `DemoReadOnlyMiddleware`. For checking the customer roles there are also loginable, equally read-only demo users per role (`python manage.py demo_role_users`, sign-in on `/login`). |
+| `/demo/location/:id` | Older demo links: redirects to `/location/:id/status`. |
+| `/privacy` | Public privacy policy page, in German or English (follows the portal language; DE/EN switch on the page). The German version is legally binding; the English one says so. |
+| `/setup/:account/controller/qrcodes/` | Controller QR-code print sheet for the specified account. Rendered outside the application sidebar layouts. |
+
+## Restricted sessions
+
+A signed-in user whose token carries a restriction sees only one page (`PendingGate`). The backend refuses everything else.
+
+| Route | Purpose |
+| --- | --- |
+| `/access/review` | Users whose access request still waits for the staff review (JWT claim `is_pending`). Polls the request status and offers the read-only demo meanwhile. |
+| `/account/two-factor` | Staff who must set up 2FA first (JWT claim `two_factor_setup_required`). Confirming the setup issues tokens without the claim. |
+
+## Location monitoring portal
+
+These routes use the location portal layout, which loads the location identified by `:id` and displays its sidebar. Portal sections check the relevant module permission; a user without access sees an access-denied message.
+
+| Route | Purpose |
+| --- | --- |
+| `/location/overview/` | Overview of locations (objects); the main home page for accounts with the locations module. The search and filters sit in the header of the object list; a click anywhere on a row (except its star) opens the object's status page. Columns: number, name with address, product, state (Online = a measurement within 24 h, Offline, No data), alarms ("2/3 active") and the last measurement; 25 rows per page. The sidebar's "Objektverwaltung" link leads here only for users with more than one location. |
+| `/location/:id/status` | Location status dashboard, including status indicators and suspected issues. The time series plots values as a multiple of their threshold (dotted line at 1,00x, explained in the legend) over a two-row time axis (times of day, then the days); at least one sensor always stays plotted. |
+| `/location/:id/object` | Location/object information and details: master data, contacts (customer contact "Objektmanager"), number of measuring units and the location map. "Online seit" is how long ago the first measurement came in ("Nie" without any). Saving a changed address looks the position up again, so the map marker follows (see [docs/location_access.md](location_access.md)). Staff can also reload the GPS position from the address although one is set (`/v1/location/:id/geocode/` with `force`) and type latitude/longitude in by hand. |
+| `/location/:id/analysis` | Measurement analysis for the location, with the CSV/PDF report export. Staff only for now (staff or superuser plus `module_measurements_enabled`): customer roles and "Show as normal user" see neither the nav item nor the page. |
+| `/location/:id/notifications` | Notification timeline of the location (mails, SMS, messenger messages, alarms) and its recipients. Staff can send a test notification. A click on an event opens `/location/:id/status?at=<ISO time>` (Status → Heatmap at that time). The card "Notifications on your phone" on top takes the mobile number (country code + number, stored as E.164) and the channel: SMS (default, switched on for all of the user's subscriptions) or ProGeo Chat (opens the chat setup dialog). |
+| `/location/:id/permissions` | Everyone with access to the location and how they are notified. Customer admins and staff add people by email address ("Nutzer hinzufügen"): an existing account gets access at once and a notification mail, a new address an invitation with a one-time sign-in link. Customer viewers can't add anyone, but everyone sets their own notification channel and type; ProGeo staff are listed for staff only. See [docs/location_access.md](location_access.md). |
+| `/location/:id/settings` | Configure location settings, including thresholds and system settings, and the location's language: invitations to new users of the location go out in it (their account starts with it). |
+| `/location/:id/detail/` | Retired tab-based location URL; redirects to `/location/:id/status`. |
+
+Mein Konto (user profile) is a drawer opened from the top bar on every page, not a route. The top bar shows the user's first and last name (the login name only when both are empty), and logging out asks for confirmation; the privacy policy link opens in a new tab. The drawer holds the contact data (mobile number with the country code dropdown, stored as E.164) and the language, and buttons for: requesting access to another object (a form mailed to the ProGeo staff, `POST /v1/user/request-access/`), changing the password, setting up two-factor authentication (a dialog with the current-password step) and deleting the own account (a confirmation dialog with the password, `POST /v1/user/delete-account/`; not the demo user, not the last superuser). Messenger and ProGeo Chat are set up on the notifications tab (see [docker/matrix/README.md](../docker/matrix/README.md)).
+
+## Devices, measurements, and alarms
+
+These routes use the general application layout.
+
+| Route | Purpose |
+| --- | --- |
+| `/device/overview` | Devices of one location picked with the location picker (`?location=<pk>`, via `/v1/status/location_devices/`): KPIs (online, ping for staff, new hash pattern), type and hash breakdowns, device table with identification and permitted device actions. |
+| `/device/provision/` | Provision a new smartex mx controller (staff or `module_devices_provision`): pick a project/location, set sensors/interval, generate the config (device hash + transfer token) and confirm to create the device under that location. Existing devices of the selected location can continue their measurement test instead. Staff: "Sync with Airtable" lists the Airtable projects in "Messeinheit und Inbetriebnahme" without a location (select + account → create them) and merge-updates the existing ones. |
+| `/device/statistics/` | Staff-only device/location statistics (`module_devices_enabled`): totals, devices by type, by chip_id, measured in the last 24 h, missing Lageplan, dead devices and unused/dead locations without a Lageplan. |
+| `/device/:id/update/` | Retired device-configuration URL; looks up the device and redirects to its location settings, or to `/device/overview/` if it has no location or cannot be resolved. |
+| `/alarms/` | Overview of alarms. |
+| `/alarms/report/` | Alarm report, with time-based report browsing. |
+| `/location/:id/alarms` | Alarm details for a specific location. |
+| `/location/:id/heatplot` | Location heatplot visualization. |
+| `/locations/:id/heatplot` | Alternate plural-form URL for the location heatplot. |
+
+## Administration and operational tools
+
+| Route | Purpose |
+| --- | --- |
+| `/admin/panel/` | Administrative panel with a live log stream. |
+| `/staff/` | Staff administration: users (with a coloured box per account a user is a member of; the legend above the table names the colours and filters by account on a click), access requests, sending (test modes, circuit breaker, sent messages, suppressed addresses) and **notifications**. The notifications card shows every location's notification case (offline / alarm) with its phase, stage, protocol and the actions mute / release / close (see [docs/notifications.md](notifications.md)). Mini admins (permission `module_mini_admin_enabled`, no staff flag) see only the users table: the customers of their own account(s); they create users in their account and grant the permissions they hold - never the mini admin permission, which only staff grant. No passwords, deleting, second factor or impersonation. |
+| `/insights/databases/` | Staff insights: size and usage of the project databases. |
+| `/insights/activity/` | Staff insights: usage analysis of normal users (with their consent), plus **chat and sign-in links**: Matrix chat accounts (on the server, connected, active, chat as messenger) and one-time links used in the last 24 h / 7 days / 30 days by kind (sign-in, invitation, password reset, chat QR code). |
+| `/interface/` | System-wide interface configuration (`module_interface_enabled`), independent of any location: SMTP, Modbus, SMS and the Signal / WhatsApp / Matrix messenger gateways. Each card checks its own `module_interface_*` permission. |
+| `/escalations/` | Escalations of all projects (staff only): list filtered by open/closed. Superusers open an escalation with "Create Escalation" in the project portal, where they also see whether the project is in escalation. Unanswered notification cases open one automatically. |
+| `/escalations/:id` | One escalation with its protocol (comments and changes); staff comment, change the status, assign it to a staff user and close it. |
+| `/backup/:account/overview/` | View and manage backup information for the specified account. Staff only (the backend refuses everyone else), whatever module permissions a customer holds. |
+| `/developer/` | Developer tools, one tab each; opens `docker/`. |
+| `/developer/docker/` | View Docker container status. |
+| `/developer/legacy-import/` | Import legacy data. |
+| `/developer/ws-debug/` | Inspect WebSocket connection and messages. |
+| `/developer/dev/` | Frontend diagnostics and development information. |
+| `/docker/`, `/legacy/import/`, `/ws-debug`, `/dev` | Former standalone paths; redirect to their `/developer/…` tab. |
+| `/site-plan/wizard/` | Wizard for creating or editing a site plan. `?location=<pk>` selects the location; an anchor opens it at a step (`#wizard-devices`, `#wizard-plans`, `#wizard-points`, `#wizard-align`, `#wizard-dm-transfer`, `#wizard-heat-limits`, `#wizard-klemmliste` - frontend/src/main/lageplanWizardAnchors.ts), as the checklist's "Beheben" links do. The optional step "dm-Transfer" reads the band ends of smartex dm sensors imported as points from the plan's orange lines (`POST /v1/status/measure_points/dm_transfer/` proposes, `.../dm_transfer/apply/` stores; progeo/helper/dm_transfer.py). |
+| `/checklist/location/` | Staff: "is the location ready?" - without `?location=` every location's stored score, lowest first; with it the location's checklist (helper/location_readiness.py), each failed check with a link to where it is fixed (wizard steps by anchor, Objekt/Rechte/Einstellungen tabs). "Beheben" of the Airtable check loads the project by its project number right there (`POST /v1/location/:id/readiness/airtable/`) and lists what it would change (current value -> Airtable's); only the changes the user confirms are saved (`{"accept": {field: value}}`), and none whose value Airtable changed in between. |
+| `/map/` | Map view of locations. |
+| `/management/` | Manage existing locations (superusers): a sortable table loaded in chunks of 200 (`admin_overview?offset=&limit=`), with the readiness score and a toggle to mark a location as purgeable (red stripes). "Berechtigungen" opens a dialog per location: pick any active customer user (filter by name or e-mail; ProGeo staff and demo users are not listed) or invite an e-mail address. A new address gets an invitation to register; an existing one gets access right away plus a notification. |
+| `/create/` | Create a location and enter its related details. Only account and name are required; optional fields are marked. While typing the Objekt-Nr., `/v1/location/nr-check/` says whether it is free or names the objects already using it, and offers the next free number. A used number is a warning, not a block. |
+
+## Fallback
+
+| Route | Purpose |
+| --- | --- |
+| `*` | Any other URL renders the landing page. The landing page sends signed-in users to the locations overview when available, otherwise to an enabled module; unauthenticated users are sent to sign in. |

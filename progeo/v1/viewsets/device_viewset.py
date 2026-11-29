@@ -34,7 +34,6 @@ from progeo.helper.alarm_evaluation import (
 )
 from progeo.helper.basics import RequestFailed, RequestSuccess, elog, ilog
 from progeo.helper.controller_wifi import parse_lua_wifi, request_controller_wifi_update
-from progeo.helper.creator import create_MfS_log
 from progeo.helper.device_utils import CONFIG_TASK_WAIT_SECONDS
 from progeo.helper.location_access import (
     can_see_location,
@@ -48,6 +47,7 @@ from progeo.helper.location_access import (
 from progeo.helper.location_live import is_alarm_flag, notify_location_status
 from progeo.helper.m5_device import is_provisioned_m5
 from progeo.helper.measurement_utils import flatten_numeric_values
+from progeo.helper.mfs_log import create_MfS_log
 from progeo.helper.project_dbs import location_db, release_connection, split_enabled
 from progeo.management.commands.patch_live import fetch_device_locations
 from progeo.tasks import download_device_config as download_device_config_task

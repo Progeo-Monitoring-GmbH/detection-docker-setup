@@ -7,7 +7,6 @@ import datetime
 from types import SimpleNamespace
 
 import pytest
-from django.utils import timezone
 
 from progeo.tests import factories as f
 from progeo.werk import common, production, production_overview
@@ -190,7 +189,7 @@ def test_only_staff_see_the_overview_and_decide(api_client, worker):
 # -- overview ---------------------------------------------------------------------------
 
 def today(hour=9):
-    return timezone.localtime(timezone.now(), common.BERLIN).replace(
+    return common.now_aware().astimezone(common.BERLIN).replace(
         hour=hour, minute=0, second=0, microsecond=0)
 
 

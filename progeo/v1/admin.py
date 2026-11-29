@@ -317,7 +317,7 @@ class AccountDBModelAdmin(MultiDBModelAdmin):
 
 
 class MfSLogAdmin(ReadOnlyAdminMixin, AccountDBModelAdmin):
-    """Log of the requests that changed data (helper/creator.create_MfS_log)."""
+    """Log of the requests that changed data (helper/mfs_log.create_MfS_log)."""
     list_display = ("created", "user", "account", "url", "data_keys")
     list_filter = (("created", admin.DateFieldListFilter), "account")
     search_fields = ("url", "user__username", "user__email")

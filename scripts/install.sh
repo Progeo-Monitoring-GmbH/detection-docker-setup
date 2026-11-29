@@ -3,9 +3,13 @@
 # prepares the system (scripts/setup_system.sh). Containers are not started here,
 # because .env / django.env must be edited first; scripts/finalize-install.sh does that.
 #
-#   curl -fsSL https://raw.githubusercontent.com/Progeo-Monitoring-GmbH/detection-docker-setup/main/scripts/install.sh | sudo bash
+#   git clone https://github.com/Progeo-Monitoring-GmbH/detection-docker-setup.git . && sudo bash scripts/install.sh
 #
-# Optional environment variables (pass them after sudo, e.g. `| sudo BRANCH=dev bash`):
+# or, without git, downloaded and read first (README.md, "TL;DR"):
+#   curl -fsSL https://raw.githubusercontent.com/Progeo-Monitoring-GmbH/detection-docker-setup/main/scripts/install.sh -o /tmp/progeo-install.sh
+#   less /tmp/progeo-install.sh && sudo bash /tmp/progeo-install.sh
+#
+# Optional environment variables (pass them after sudo, e.g. `sudo BRANCH=dev bash ...`):
 #   REPO_URL    git repository to clone (default: Progeo-Monitoring-GmbH/detection-docker-setup)
 #   BRANCH      branch to check out (default: main)
 set -euo pipefail
@@ -82,7 +86,7 @@ own_checkout() {
 
 main() {
   if [[ "${EUID}" -ne 0 ]]; then
-    fatal "Error: run this installer as root (e.g. curl ... | sudo bash)."
+    fatal "Error: run this installer as root (e.g. sudo bash scripts/install.sh)."
   fi
 
   local target_dir

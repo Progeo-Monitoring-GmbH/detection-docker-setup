@@ -416,7 +416,7 @@ def test_measurement_maintenance_is_superuser_only(api_client, demo):
 
     _login(api_client, demo)
     assert api_client.post(f"{base}/clean/").status_code == 403  # read-only demo
-    assert api_client.get(f"{base}/export/").status_code == 400
+    assert api_client.get(f"{base}/export/").status_code == 403
 
     admin = User.objects.using("default").create(username="mm_admin", is_superuser=True, is_staff=True)
     api_client.credentials()
@@ -445,7 +445,7 @@ def test_device_rename_sends_only_changes(api_client, demo):
     url = f"/v1/location/{location.pk}/devices/names/"
 
     _login(api_client, demo)
-    assert api_client.get(url).status_code == 400
+    assert api_client.get(url).status_code == 403
 
     admin = User.objects.using("default").create(username="rn_admin", is_superuser=True, is_staff=True)
     api_client.credentials()

@@ -1,6 +1,7 @@
 from collections import defaultdict
 from itertools import chain
 
+from django.conf import settings
 from django.contrib.auth.models import Permission, User
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
@@ -785,7 +786,9 @@ class StaffUserQrCodesView(APIView):
         if not cards:
             return RequestFailed({"reason": "No QR code possible for the selected users", "skipped": skipped})
 
-        now = timezone.localtime()
+        # localtime() refuses the naive now() of the servers (USE_TZ = False),
+        # where now() already is local time.
+        now = timezone.localtime() if settings.USE_TZ else timezone.now()
         html = render_to_string("qrcode/users.html", {"cards": cards, "generated_at": now})
         ilog(f"{request.user.username} exported login QR codes of {len(cards)} users "
              f"({len(created)} tokens created)", tag="[QR-CODES]")

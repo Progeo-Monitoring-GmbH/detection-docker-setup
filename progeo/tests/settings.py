@@ -2,11 +2,10 @@
 Django settings for testing project.
 """
 import os
-from datetime import timedelta
 from pathlib import Path
 
+from progeo import drf_config, oauth2_bcp
 from progeo.helper.basics import read_env, save_check_dir
-from progeo.oauth2_bcp import OAUTH2_RFC9700
 from progeo.v1.helper import parse_boolean, parse_int, parse_split_str
 
 BASE_DIR = Path(__file__).resolve(strict=True).parent.parent.parent
@@ -102,20 +101,12 @@ PORTAL_OIDC_ENABLED = True
 # Off by default - tests of the account sync switch it on.
 MATRIX_MAS_ADMIN_SECRET = ""
 MATRIX_QR_LOGIN_MINUTES = 10
-OAUTH2_PROVIDER = {
-    "OIDC_ENABLED": True,
-    "OIDC_RSA_PRIVATE_KEY": PORTAL_OIDC_PRIVATE_KEY,
-    "OIDC_ISS_ENDPOINT": PORTAL_OIDC_ISSUER,
-    "OIDC_RP_INITIATED_LOGOUT_ENABLED": False,
-    "OAUTH2_VALIDATOR_CLASS": "progeo.oidc.ProgeoOIDCValidator",
-    "SCOPES": {"openid": "OpenID Connect", "profile": "Name"},
-    "DEFAULT_SCOPES": ["openid"],
-    "PKCE_REQUIRED": True,
-    "ALLOWED_REDIRECT_URI_SCHEMES": ["https"],
-    "AUTHORIZATION_CODE_EXPIRE_SECONDS": 60,
-    "ACCESS_TOKEN_EXPIRE_SECONDS": 300,
-    **OAUTH2_RFC9700,
-}
+# The same definition as production (progeo/oauth2_bcp.py).
+OAUTH2_PROVIDER = oauth2_bcp.oauth2_provider(
+    enabled=PORTAL_OIDC_ENABLED,
+    private_key=PORTAL_OIDC_PRIVATE_KEY,
+    issuer=PORTAL_OIDC_ISSUER,
+)
 ACCESS_REQUEST_NOTIFY = "kontakt@progeo.com"
 PASSWORD_RESET_MINUTES = 30
 # High: the suite shares one cache and one client IP - tests of the lockout
@@ -174,7 +165,6 @@ INSTALLED_APPS = [
     "channels",
 
     "debug_toolbar",
-    # "silk",
     # "django_extensions",
 
     "colorfield",
@@ -196,7 +186,6 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "debug_toolbar.middleware.DebugToolbarMiddleware",
-    # "silk.middleware.SilkyMiddleware",
     "progeo.middlewares.AdminGetParamMiddleware",
     "progeo.middlewares.AccountMiddleware",
     "progeo.middlewares.DemoReadOnlyMiddleware",
@@ -216,60 +205,15 @@ DEBUG_TOOLBAR_CONFIG = {
     "SHOW_TOOLBAR_CALLBACK": "progeo.debug.hide_toolbar",
 }
 
-REST_FRAMEWORK = {
-    "DATETIME_FORMAT": PRETTY_DATE_FORMAT,
-
-    "DEFAULT_PERMISSION_CLASSES": [
-        "rest_framework.permissions.IsAuthenticated",
-    ],
-    "DEFAULT_AUTHENTICATION_CLASSES": [
-        # DRF tokens (/auth/login/) expire after DRF_TOKEN_MAX_AGE_DAYS.
-        "progeo.authentication.ExpiringTokenAuthentication",
-        # Not BasicAuthentication (see progeo/settings.py).
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
-        # Not progeo.authentication.TransferTokenAuthentication (see progeo/settings.py).
-        # Last: header-based auth (JWT/Token) must win. The SPA is same-origin, so
-        # the browser also sends the sessionid cookie set at login; if the session
-        # matched first, DRF would enforce CSRF and reject the POST (403).
-        "rest_framework.authentication.SessionAuthentication",
-    ],
-    "DEFAULT_PARSER_CLASSES": [
-        "rest_framework.parsers.JSONParser",
-        "rest_framework.parsers.FormParser",
-        "rest_framework.parsers.MultiPartParser"
-    ],
-}
-
-SIMPLE_JWT = {
-    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=60),
-    "REFRESH_TOKEN_LIFETIME": timedelta(days=1),
-    "ROTATE_REFRESH_TOKENS": True,
-    "BLACKLIST_AFTER_ROTATION": True,
-    "UPDATE_LAST_LOGIN": True,
-
-    "ALGORITHM": "HS256",
+# The same definition as production (progeo/drf_config.py).
+REST_FRAMEWORK = drf_config.rest_framework(PRETTY_DATE_FORMAT)
+SIMPLE_JWT = drf_config.simple_jwt(
     # As progeo/settings.py: CI has no django.env, so no SIGNING_KEY
     # ("HMAC key must not be empty" on every token that is issued).
-    "SIGNING_KEY": os.getenv("SIGNING_KEY") or SECRET_KEY,
-    "VERIFYING_KEY": os.getenv("VERIFYING_KEY", None),
-    "AUDIENCE": None,
-    "ISSUER": None,
-    "JWK_URL": None,
-    "LEEWAY": 0,
-
-    "AUTH_HEADER_TYPES": ("Bearer",),
-    "AUTH_HEADER_NAME": "HTTP_AUTHORIZATION",
-    "AUTH_COOKIE_SAMESITE": "samesite",
-    "USER_ID_FIELD": "id",
-    "USER_ID_CLAIM": "user_id",
-    "USER_AUTHENTICATION_RULE": "rest_framework_simplejwt.authentication.default_user_authentication_rule",
-
-    "AUTH_TOKEN_CLASSES": ("rest_framework_simplejwt.tokens.AccessToken",),
-    "TOKEN_TYPE_CLAIM": "token_type",
-
-    "JTI_CLAIM": "jti",
-
-}
+    signing_key=os.getenv("SIGNING_KEY") or SECRET_KEY,
+    verifying_key=os.getenv("VERIFYING_KEY", None),
+    refresh_token_days=1,
+)
 
 ROOT_URLCONF = "progeo.urls"
 ASGI_APPLICATION = "progeo.routing.application"
@@ -293,7 +237,7 @@ TEMPLATES = [
 ]
 
 # Database
-# https://docs.djangoproject.com/en/4.2/ref/settings/#databases
+# https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 DJANGO_DATABASES = ["default", "unit_tests"]
 dyn_dbs = {}
 for db in DJANGO_DATABASES:
@@ -349,7 +293,7 @@ AUTHENTICATION_BACKENDS = [
 ]
 
 # Password validation
-# https://docs.djangoproject.com/en/4.2/ref/settings/#auth-password-validators
+# https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -399,16 +343,20 @@ CACHES = {
 }
 
 # Internationalization
-# https://docs.djangoproject.com/en/4.2/topics/i18n/
+# https://docs.djangoproject.com/en/6.1/topics/i18n/
 
 LANGUAGE_CODE = "de-DE"
-TIME_ZONE = "Europe/Istanbul"
+# As the servers (progeo/settings.py): naive local times in Berlin. The suite
+# ran with USE_TZ = True / Istanbul before and missed the crashes of naive
+# datetimes (localtime() on a naive now()) that only the servers hit. Tests
+# of the aware code paths switch USE_TZ on with override_settings.
+TIME_ZONE = "Europe/Berlin"
 USE_I18N = False
 USE_L10N = False
-USE_TZ = True
+USE_TZ = False
 
 # Static files (CSS, JavaScript, Images)
-# https://docs.djangoproject.com/en/4.2/howto/static-files/
+# https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_ROOT = os.path.join(BASE_DIR, "static")
 STATIC_URL = "/static/"
@@ -498,10 +446,4 @@ TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
 
 DATA_UPLOAD_MAX_MEMORY_SIZE = 25 * 1024 * 1024  # 25MB
 DATA_UPLOAD_MAX_NUMBER_FIELDS = 5000
-
-SHOW_LAST_TAGS = 25
-
-TIME_CALC_OFFSET = parse_int(os.getenv("TIME_CALC_OFFSET", "0"))
-
-PRETTY_DATE_FORMAT = "%d.%m.%Y, %H:%M"
 
