@@ -1282,9 +1282,10 @@ class StatusViewSet(ProgeoModalViewSet):
     @action(detail=False, url_path="measure_points/auto_order/apply", methods=["POST"])
     def auto_order_apply(self, request, *args, **kwargs):
         """Stores the Auto-Repair: POST {location_id (project id), lageplan_id,
-        marks: [[nx, ny], ...] in sensor order} - the plan's points, by their
-        number, onto the marks (the numbers with their readings, names and
-        devices stay, the dots move); marks beyond them get new points,
+        marks: [[nx, ny], ...] in sensor order, names: ["<MPLE>-<POS>", ...]
+        (optional, one per mark)} - the plan's points, by their number, onto
+        the marks (the numbers with their readings and devices stay, the dots
+        move), named after their mark; marks beyond them get new points,
         numbered after the location's highest. {moved, created, kept, points}."""
         location, db_name, lageplan, _path, error = self._dm_transfer_plan(request)
         if error:
@@ -1303,9 +1304,17 @@ class StatusViewSet(ProgeoModalViewSet):
             if not all(math.isfinite(value) and abs(value) <= self.PLACE_LIMIT for value in (nx, ny)):
                 return RequestFailed({"reason": f"marks[{index}] lies far off the plan"})
             marks.append((nx, ny))
+        names = request.data.get("names")
+        name_length = ProgeoMeasurePoint._meta.get_field("name").max_length
+        if names is not None and (
+            not isinstance(names, list) or len(names) != len(marks)
+            or not all(isinstance(name, str) and 0 < len(name.strip()) <= name_length for name in names)
+        ):
+            return RequestFailed({"reason": f"names must be one name (up to {name_length} characters) per mark"})
         from progeo.helper import auto_repair
 
-        placed = auto_repair.place_on_marks(location, db_name, lageplan, marks)
+        placed = auto_repair.place_on_marks(location, db_name, lageplan, marks,
+                                            [name.strip() for name in names] if names is not None else None)
         points = sorted(placed.pop("points"), key=lambda point: (point.sensor_order, point.pk))
         return RequestSuccess({
             "location_id": location.id,

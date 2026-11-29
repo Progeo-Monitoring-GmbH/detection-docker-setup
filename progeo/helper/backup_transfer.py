@@ -480,6 +480,8 @@ def transfer_backups(backup_dir=None, now=None, connector=None, status_file=None
     status file) when nothing or not all of it got there. `databases`: the
     existing databases, see latest_dumps."""
     backup_dir = backup_dir or settings.BACKUP_DIR
+    # Local wall clock on purpose (Django sets the process TZ to TIME_ZONE): compared with the
+    # dump names, which dbbackup stamps with datetime.now() too - an aware now would not compare.
     now = now or datetime.datetime.now()
     status_file = status_file or status_path(target)
     config = Target.of(target)

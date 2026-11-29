@@ -13,9 +13,22 @@
 Needs pytesseract and the tesseract binary with "deu" (docker/backend-base);
 ocr_languages() is empty without them and callers report that instead.
 """
+import os
 import re
 
 from PIL import Image, ImageOps
+
+
+def limit_tesseract_threads() -> None:
+    """One core per Tesseract process. The binary is built with OpenMP: without
+    a limit every process starts a thread per core, and those wait spinning on
+    small images - the Auto-Repair's parallel processes took 80 % CPU each
+    and stalled the server. pytesseract hands os.environ to the process; a
+    limit set from outside stays."""
+    os.environ.setdefault("OMP_THREAD_LIMIT", "1")
+
+
+limit_tesseract_threads()
 
 # Below this OCR confidence (0-100, -1 for non-text regions) a token is
 # treated as noise rather than a real word. Lageplan images are often poor

@@ -47,6 +47,7 @@ class Command(BaseCommand):
     )
 
     def handle(self, *args, **options):
+        # Local wall clock on purpose (Django sets the process TZ to TIME_ZONE): console report only.
         run_started = datetime.now()
         target_dir = os.path.join(settings.MEDIA_ROOT, "legacy_fetch")
         os.makedirs(target_dir, exist_ok=True)

@@ -58,6 +58,7 @@ def _tail_docker_logs(container_name: str, lines: int) -> tuple[str, int, str]:
     lines = max(1, min(int(lines), docker_access.ops.LOG_TAIL_MAX))
     _name, content = docker_access.container_logs(container_name, lines)
     size_bytes = len(content.encode("utf-8"))
+    # Naive local time like the files' mtimes below (fromtimestamp), no DB value.
     modified_at = datetime.now().isoformat()
     return content, size_bytes, modified_at
 

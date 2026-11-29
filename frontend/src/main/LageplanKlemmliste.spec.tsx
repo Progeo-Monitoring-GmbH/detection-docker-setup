@@ -328,11 +328,11 @@ describe('LageplanKlemmliste', () => {
     expect(byTestId('lageplan-wizard-klemmliste-line', '1')!.className).toContain('--same');
   });
 
-  it('explains an MPLE list: its sensors are the points of their MPLE order', async () => {
+  it('explains an MPLE list: its sensors are the points of their name', async () => {
     const mple = {
       mode: 'renumber',
       strategy: 'points',
-      mple_order: true,
+      mple_names: true,
       moves: [{ position: 1, mux: 1, pin: 1, from_order: 3, sensor_order: 1, new: '2-1', old: null, points: 1 }],
       conflicts: [],
       changes: [],

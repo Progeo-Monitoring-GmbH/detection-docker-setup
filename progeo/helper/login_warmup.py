@@ -162,7 +162,9 @@ def _parse(value):
     except ValueError:
         return None
     if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=datetime.UTC)
+        # Naive = the servers' Berlin wall-clock time (USE_TZ = False) - the
+        # browser in Berlin reads it as its own local time.
+        moment = moment.replace(tzinfo=PORTAL_TIME_ZONE)
     return moment.timestamp()
 
 

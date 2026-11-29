@@ -57,6 +57,7 @@ def _template_names():
 
 
 def _sample_context(template_name):
+    # Local wall clock on purpose (Django sets the process TZ to TIME_ZONE): shown in the test mail.
     context = {"timestamp": datetime.now().strftime("%d.%m.%Y %H:%M"), **SAMPLE_CONTEXT}
     for key in SAMPLE_LINK_KEYS:
         context[key] = emailhelper.portal_url("/login")

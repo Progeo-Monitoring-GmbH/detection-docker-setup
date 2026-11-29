@@ -1,5 +1,5 @@
 from collections import defaultdict
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 from django.db.models import F, Q
@@ -289,9 +289,14 @@ class AlarmViewSet(ProgeoModalViewSet):
             )
 
         rows = [row for chunk in map_databases(active_rows, groups) for row in chunk]
-        # Newest first over all databases; untriggered rows by their fetch time.
-        oldest = datetime.min.replace(tzinfo=UTC)
-        rows.sort(key=lambda row: (row["triggered_at"] or row["last_fetched"] or oldest, row["id"]), reverse=True)
+        # Newest first over all databases; untriggered rows by their fetch time,
+        # rows without any time last. No datetime stand-in: naive (USE_TZ off)
+        # and aware times don't compare.
+        def newest(row):
+            at = row["triggered_at"] or row["last_fetched"]
+            return at is not None, at, row["id"]
+
+        rows.sort(key=newest, reverse=True)
 
         def iso(value):
             return value.isoformat() if value else None

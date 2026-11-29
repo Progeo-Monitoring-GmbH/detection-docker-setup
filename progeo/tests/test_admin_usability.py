@@ -1,4 +1,4 @@
-"""The Django admin of the progeo models (progeo/v1/admin.py): every page
+"""The Django admin of the progeo models (progeo/v1/admin/): every page
 loads, the list columns cost no query per row, the sidebar filters keep the
 right rows, the "related data" links open filtered lists, secrets stay
 hidden, and a measurement keeps its time when edited."""

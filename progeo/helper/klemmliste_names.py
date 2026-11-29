@@ -14,9 +14,8 @@ The location's points can be numbered in two ways, decided per list (mode):
   import does ("dm 124" -> 124) - most of the list's names end in the number
   of an existing point (D_124 -> point 124). That point moves to the target
   (sensor_order = target) and gets the name, so plan and readings agree.
-  An MPLE list ("149-7") always renumbers: its points are numbered along the
-  MPLE lines by the Auto-Repair, a row's point is the one of its MPLE order
-  (mple_sources).
+  An MPLE list ("149-7") always renumbers: a row's point is the one the
+  Auto-Repair named like it (mple_sources).
   The moves are applied together (numbers may swap); a target taken by a
   point the list doesn't move away is a conflict and left alone.
 
@@ -71,13 +70,13 @@ class KlemmlisteError(ValueError):
 
 # ---------------------------------------------------------------------------- MPLE lists
 # An MPLE list's rows carry "mple" and "point" (the reader names them
-# "<MPLE>-<POS>", "149-7"). The plan's points of such a location are numbered
-# by the Auto-Repair along the MPLE lines (helper/plan_cables.py): MPLE by
-# MPLE in ascending number, each from its head - not in the order the list
-# wires them (MPLE 1, 2, 9, 18, ...). And the MPLE numbers have gaps no MPLE
-# has (52-69, 82-99, ...), which number no points. So a row's point is the
-# point whose rank among the location's numbers is the row's rank among the
-# list's sensors ordered by (MPLE, POS) - the gaps fall out by themselves.
+# "<MPLE>-<POS>", "149-7"). The Auto-Repair (helper/auto_repair.py) names the
+# points it places on a plan's MPLE lines the same way, after their mark. So
+# a row's point is the point of its name - on whatever plan, with whatever
+# number: the list wires the MPLEs in another order (1, 2, 9, 18, ...), the
+# plans are repaired one by one, the MPLE numbers have gaps (52-69, ...). A
+# row without such a point has none (a plan not repaired yet, a mark the plan
+# lacks) - never another one's.
 
 
 def _row_key(row) -> tuple:
@@ -100,26 +99,38 @@ def _mple_order(row):
         return 1, 0, str(mple), point
 
 
-def mple_sources(rows, orders) -> tuple:
-    """({row key (unit, position): sensor_order of its point}, warnings) for
-    the MPLE rows of `rows` - the n-th row by (MPLE, POS) is the point with the
-    n-th lowest of `orders` (the location's point numbers). Empty for a list
-    without MPLE."""
-    ranked = sorted((key, _row_key(row)) for row in rows if (key := _mple_order(row)) is not None)
-    if not ranked:
-        return {}, []
-    numbers = sorted(set(orders))
+def mple_sources(rows, points) -> tuple:
+    """({row key (unit, position): sensor_order of the point named like the
+    row}, warnings) for the MPLE rows of `rows` - `points` {sensor_order:
+    [names]}; (None, []) for a list without MPLE. Rows without a point of
+    their name are left out (and summed up per MPLE in the warnings)."""
+    mple_rows = sorted((row for row in rows if _mple_order(row) is not None), key=_mple_order)
+    if not mple_rows:
+        return None, []
+    orders_of = {}
+    for order, names in points.items():
+        for name in names:
+            if name:
+                orders_of.setdefault(" ".join(name.split()), set()).add(order)
+    sources, without, twice = {}, {}, []
+    for row in mple_rows:
+        orders = orders_of.get(row["sensor"], set())
+        if len(orders) == 1:
+            sources[_row_key(row)] = next(iter(orders))
+        elif orders:
+            twice.append(f"{row['sensor']} ({', '.join(f'#{order}' for order in sorted(orders))})")
+        else:
+            without.setdefault(row["mple"], []).append(row["point"])
     warnings = []
-    if len(ranked) != len(numbers):
-        warnings.append(
-            f"{len(ranked)} sensor(s) on MPLE lines in the list, {len(numbers)} measure point(s) at the location - "
-            "the points are matched in MPLE order (Auto-Repair), so the sensors from the first difference on may "
-            "be off: check the plan")
-    twice = sorted({key[1:] for (key, _row), (other, _o) in pairwise(ranked) if key == other})
+    if not sources:
+        warnings.append("No measure point is named like the list's sensors (<MPLE>-<POS>, e.g. 149-7) - run the "
+                        "Auto-Repair of the plans first: it names the points on the MPLE lines")
+    elif without:
+        count = sum(len(points_) for points_ in without.values())
+        warnings.append(f"{count} sensor(s) of the list have no measure point of their name - MPLE " + ", ".join(
+            f"{mple} ({len(points_)})" for mple, points_ in without.items()))
     if twice:
-        warnings.append("Twice in the list: " + ", ".join(
-            f"{mple if mple_text == '' else mple_text}-{point}" for mple, mple_text, point in twice))
-    sources = {row_key: numbers[rank] for rank, (_key, row_key) in enumerate(ranked) if rank < len(numbers)}
+        warnings.append("Named like a sensor on several measure points - left out: " + ", ".join(twice))
     return sources, warnings
 
 
@@ -354,17 +365,17 @@ def preview(db_name, location, rows, device_id=None, unit_devices=None) -> dict:
     else:
         first = first_sensor_order(db_name, location, device_id)
         targeted = [(row, first + row["position"] - 1) for row in rows]
-    # An MPLE list: the points are numbered along the MPLE lines - they move to their inputs.
+    # An MPLE list: each sensor's point is the one of its name (Auto-Repair) - it moves to its input.
     sources, mple_warnings = mple_sources(rows, points)
-    mode = "renumber" if sources else _mode(targeted, points)
+    mode = "renumber" if sources is not None else _mode(targeted, points)
 
-    # Each row's source point (its number now) - in renumber mode by its MPLE
-    # order or its name's number.
+    # Each row's source point (its number now) - in renumber mode by its name
+    # (MPLE list) or its name's number.
     planned = []
     claimed = set()
     for row, target in targeted:
         number = name_number(row["sensor"])
-        if sources:
+        if sources is not None:
             source = sources.get(_row_key(row))
         elif mode == "renumber" and number in points:
             source = number
@@ -403,7 +414,7 @@ def preview(db_name, location, rows, device_id=None, unit_devices=None) -> dict:
     result["point_orders"] = {"count": len(points), "min": min(points, default=None),
                               "max": max(points, default=None)}
     result["named_like_points"] = _named_like_points(rows, points)
-    result["mple_order"] = bool(sources)
+    result["mple_names"] = sources is not None
     result["units"] = unit_summary
     result["unit_warnings"] = mple_warnings + unit_warnings
     result["unassigned"] = unassigned
@@ -445,7 +456,7 @@ def apply(db_name, location, rows, device_id=None, unit_devices=None) -> dict:
 # The points keep their numbers (the plan's labels) - the device's inputs are
 # mapped onto them instead (helper/sensor_mapping.py), from now on: a row's
 # sensor is the point its name names (D_124 -> point 124, else a point named
-# exactly so) - an MPLE list's row the point of its MPLE order (mple_sources) -
+# exactly so) - an MPLE list's row only the point of its name (mple_sources) -
 # measured at the row's input of its unit's device. Measurements
 # before keep their meaning; first sensor numbers are not changed. Inputs
 # set by hand in the device's current mapping win over the list (conflicts).
@@ -509,11 +520,11 @@ def preview_map(db_name, location, rows, device_id=None, unit_devices=None) -> d
     rows = _valid_rows(rows)
     units, mapping = _map_devices(db_name, location, rows, device_id, unit_devices)
     maps = load_maps(db_name, [device for device in mapping.values() if device])
-    # An MPLE list: each row's point by its MPLE order (the Auto-Repair's numbering), not by its name.
+    # An MPLE list: each row's point is the one of its name (Auto-Repair) - never by the number in it.
     sources, mple_warnings = mple_sources(rows, points)
     result = {"strategy": "map", "mode": "map", "mappings": [], "moves": [], "changes": [], "unchanged": [],
               "missing": [], "conflicts": [], "device_updates": [], "unit_warnings": list(mple_warnings),
-              "mple_order": bool(sources)}
+              "mple_names": sources is not None}
     claimed = set()
     touched = set()
     per_device = {}
@@ -521,7 +532,7 @@ def preview_map(db_name, location, rows, device_id=None, unit_devices=None) -> d
         device = mapping.get(row.get("unit"))
         if device is None:
             continue
-        source = sources.get(_row_key(row)) if sources else _point_of(row, points, by_name)
+        source = sources.get(_row_key(row)) if sources is not None else _point_of(row, points, by_name)
         base = {"position": row["position"], "mux": row.get("mux"), "pin": row.get("pin"), "unit": row.get("unit"),
                 "device_id": device.pk, "sensor": row["sensor"]}
         if source is None:

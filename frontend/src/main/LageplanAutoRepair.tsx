@@ -38,6 +38,7 @@ import {
   newPoints,
   nextOpenLine,
   orderedMarks,
+  orderedNames,
   previewPoints,
   reviewedCables,
   type AutoOrderResult,
@@ -532,7 +533,8 @@ const LageplanAutoRepair = ({
     void axiosConfig.perform_post(
       auth,
       '/v1/status/measure_points/auto_order/apply/',
-      { location_id: locationId, lageplan_id: planId, marks },
+      // Every point named after its mark ("<MPLE>-<POS>") - the Klemmliste finds it by that name.
+      { location_id: locationId, lageplan_id: planId, marks, names: orderedNames(cables) },
       (response) => {
         const moved = Number(response?.data?.moved ?? places.length);
         const made = Number(response?.data?.created ?? created.length);

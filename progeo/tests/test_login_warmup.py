@@ -135,6 +135,14 @@ def test_history_window_follows_the_frontend():
     assert login_warmup._iso(end) == "2026-11-27T09:30:00Z"
 
 
+def test_naive_times_are_berlin_time_like_in_the_browser():
+    """The servers (USE_TZ = False) send the range without an offset: Berlin
+    wall-clock time, which the browser in Berlin reads as its own."""
+    naive = login_warmup.history_window({"first": "2026-11-01T11:17:00", "last": "2026-11-27T10:05:00"})
+    aware = login_warmup.history_window({"first": "2026-11-01T10:17:00Z", "last": "2026-11-27T09:05:00Z"})
+    assert naive == aware
+
+
 def test_a_day_step_starts_at_midnight_in_berlin():
     start, _end, step = login_warmup.history_window({"first": "2019-01-15T10:00:00Z", "last": "2026-11-27T09:00:00Z"})
     assert step == 24 * 60 * 60

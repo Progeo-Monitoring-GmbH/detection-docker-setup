@@ -75,6 +75,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         db_names = [options["db"]] if options.get("db") else list(settings.DATABASES.keys())
+        # Local wall clock on purpose (Django sets the process TZ to TIME_ZONE): report text and folder.
         generated_at = datetime.now().isoformat(timespec="seconds")
 
         report = {

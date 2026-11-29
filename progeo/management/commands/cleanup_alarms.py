@@ -1,7 +1,4 @@
-﻿import datetime
-
-from django.conf import settings
-from django.utils import timezone
+﻿from django.conf import settings
 
 from progeo.helper.basics import elog, ilog
 from progeo.management.commands._base import BaseCommand
@@ -79,8 +76,10 @@ class Command(BaseCommand):
         merged = 0
         deleted = 0
         for device_id, rows in groups.items():
-            # Sort by effective start time so overlaps can be merged in one pass.
-            rows.sort(key=lambda a: (_alarm_start(a) or datetime.datetime.min.replace(tzinfo=timezone.utc), a.pk))
+            # Sort by effective start time so overlaps can be merged in one pass;
+            # alarms without any time first. No datetime stand-in: naive (USE_TZ
+            # off) and aware times don't compare.
+            rows.sort(key=lambda a: (_alarm_start(a) is not None, _alarm_start(a), a.pk))
 
             current = None
             for alarm in rows:

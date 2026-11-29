@@ -186,6 +186,18 @@ def test_active_lists_open_alarms_of_every_location_newest_first(api_client, wor
     assert _ts(row["triggered_at"]) == old.triggered_at
 
 
+def test_active_lists_an_alarm_without_any_time_last(api_client, world):
+    """Regression: the sort's stand-in for a missing time was aware - next to
+    the naive times of the servers (USE_TZ = False) the list crashed (500)."""
+    device, member = world[3], world[4]
+    timeless = f.make_alarm(device, triggered_ago=f.minutes(10))
+    ProgeoAlarm.objects.using(f.DB).filter(pk=timeless.pk).update(triggered_at=None, last_fetched=None)
+    timed = f.make_alarm(device, triggered_ago=f.minutes(20))
+    api_client.force_authenticate(user=member)
+
+    assert [alarm["id"] for alarm in _active(api_client)["alarms"]] == [timed.id, timeless.id]
+
+
 def test_active_is_scoped_for_single_access_users(api_client, world):
     _account, _location, other_location, device, _member = world
     f.make_alarm(device, triggered_ago=f.minutes(30))

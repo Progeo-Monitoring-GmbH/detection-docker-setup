@@ -124,7 +124,7 @@ bash scripts/build_progeo-cad_factory_resilient.sh logs
 
 ## Backups
 
-Every night at 23:53 German time, the cron job `daily` ([docker/backend/cronjobs/daily.sh](docker/backend/cronjobs/daily.sh)) dumps every database into `media/backup`. Its log, `logs/backend/daily.log`, survives container restarts. The job's own timestamps and file names are UTC: only crond runs on Berlin time ([docker/backend/supervisord.conf](docker/backend/supervisord.conf)).
+Every night at 23:53 German time, the cron job `daily` ([docker/backend/cronjobs/daily.sh](docker/backend/cronjobs/daily.sh)) dumps every database into `media/backup`. Its log, `logs/backend/daily.log`, survives container restarts. The job's own log timestamps are UTC: only crond runs on Berlin time ([docker/backend/supervisord.conf](docker/backend/supervisord.conf)). The dump file names are Berlin time all the same: Django sets the process time zone to `TIME_ZONE` ([docs/timezones.md](docs/timezones.md)).
 The created dump files are then registered in the backup models with `manage.py sync_backups`, so the backup list in the UI is current before anything is transferred.
 Right after that, `manage.py transfer_backups` sends the newest dump of each database to a backup server over SFTP:
 

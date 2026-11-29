@@ -8,7 +8,7 @@ from django.utils import timezone
 BULK_BATCH_SIZE = 500
 
 # A database that got an active alarm (new or reopened, post_save of
-# ProgeoAlarm in v1/models.py) - visited by the next check_existing_alarms
+# ProgeoAlarm in v1/models/alarms.py) - visited by the next check_existing_alarms
 # run, which otherwise only visits the databases that still had active
 # alarms (and all of them once an hour, tasks.FULL_SWEEP_SECONDS).
 _FLAG_KEY = "check-existing-alarms:active-alarm:{}"

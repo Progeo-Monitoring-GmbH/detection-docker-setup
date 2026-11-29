@@ -26,7 +26,7 @@ from progeo.v1.models import (
 # Whitelisted models this endpoint can export/import, keyed by the exact
 # class name a caller passes in ?models=... and stored per-row as "clazz"
 # (mirrors the clazz convention already used by several serializers in
-# progeo/v1/serializers.py). Deliberately excludes Account/User/
+# progeo/v1/serializers/). Deliberately excludes Account/User/
 # UserModulePermissions/LimitedToken (identity & auth, not "project data",
 # and cross-database identity handling needs care this generic tool doesn't
 # give it) and anything file-backed (ProgeoLageplan, Backup - their real

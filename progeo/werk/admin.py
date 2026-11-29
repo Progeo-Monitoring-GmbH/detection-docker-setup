@@ -1,6 +1,6 @@
 """Admins of the Werk module. Django loads this module only with the app
 installed (settings.WERK_ENABLED): the admins register themselves here and
-join progeo/v1/admin.py's register_models for its later re-registrations."""
+join progeo/v1/admin's register_models for its later re-registrations."""
 
 from django import forms
 from django.contrib import admin, messages

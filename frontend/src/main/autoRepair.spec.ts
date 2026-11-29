@@ -9,6 +9,7 @@ import {
   newPoints,
   nextOpenLine,
   orderedMarks,
+  orderedNames,
   previewPoints,
   reviewedCables,
   type AutoCable,
@@ -50,6 +51,8 @@ describe('auto-repair order', () => {
     );
 
     expect(orderedMarks(cables)).toEqual([[0.1, 0.1], [0.2, 0.1], [0.3, 0.1], [0.5, 0.1], [0.6, 0.1]]);
+    // Each named "<MPLE>-<POS>" from its head - the Klemmliste finds the point by it.
+    expect(orderedNames(cables)).toEqual(['1-1', '1-2', '1-3', '2-1', '2-2']);
   });
 
   it('puts the points by their number onto the marks in order', () => {

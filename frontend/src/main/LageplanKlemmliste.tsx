@@ -129,8 +129,8 @@ type Preview = {
   point_orders?: { count: number; min: number | null; max: number | null };
   /** Missing rows whose sensor name ends in an existing point's number ("D_124" - point 124). */
   named_like_points?: number;
-  /** An MPLE list: each sensor ("149-7") is the point of its place in the MPLE order (Auto-Repair numbering). */
-  mple_order?: boolean;
+  /** An MPLE list: each sensor ("149-7") is the point the Auto-Repair named so. */
+  mple_names?: boolean;
   updated?: number;
 };
 
@@ -898,15 +898,15 @@ const LageplanKlemmliste = ({
                 )}
               </div>
             )}
-            {preview?.mple_order && (
+            {preview?.mple_names && (
               <div className="lageplan-klemmliste-note" data-testid="lageplan-wizard-klemmliste-mple">
-                An MPLE list: its sensors are named MPLE-POS (e.g. 149-7). The measure points are numbered along the
-                MPLE lines (Auto-Repair) - MPLE by MPLE in ascending number, MPLE numbers the plan doesn&apos;t have
-                are skipped - so each sensor is the point of its place in that order.{' '}
+                An MPLE list: its sensors are named MPLE-POS (e.g. 149-7), and so are the measure points the
+                Auto-Repair placed on the MPLE lines (step 5) - each sensor is the point of its name, on whatever plan.
+                A sensor without such a point gets none: run the Auto-Repair of its plan first.{' '}
                 {preview.strategy === 'map' ? 'Its input is mapped onto that point.' : 'That point moves to its input.'}
               </div>
             )}
-            {preview?.mode === 'renumber' && !preview.mple_order && (preview.moves?.length ?? 0) > 0 && (
+            {preview?.mode === 'renumber' && !preview.mple_names && (preview.moves?.length ?? 0) > 0 && (
               <div className="lageplan-klemmliste-note" data-testid="lageplan-wizard-klemmliste-renumber">
                 The measure points are numbered by their plan label (e.g. D_124 is point 124). Applying moves
                 each one to its input - sensor number (MUX - 1) × 16 + PIN - and names it, so the plan shows the

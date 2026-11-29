@@ -34,6 +34,12 @@ def test_the_marks_are_ordered_by_mple_number_each_from_its_head():
     assert auto_repair.ordered_marks(result) == [[0.1, 0.1], [0.2, 0.1], [0.5, 0.5], [0.9, 0.1]]
 
 
+def test_the_marks_are_named_mple_dash_position_from_the_head():
+    result = _result(_cable(70, [[0.9, 0.1]]), _cable(1, [[0.1, 0.1], [0.2, 0.1]]), _cable(None, [[0.5, 0.5]]))
+
+    assert auto_repair.ordered_names(result) == ["1-1", "1-2", "70-1"]
+
+
 def test_a_line_without_number_or_a_plan_without_marks_needs_the_review():
     assert auto_repair.review_reason(_result(_cable(1, [[0.1, 0.1]]))) is None
     assert "1 MPLE line(s) without a readable number" in auto_repair.review_reason(
@@ -97,6 +103,15 @@ def test_the_points_move_onto_the_marks_by_number_extra_marks_get_new_points(loc
 
 
 @pytest.mark.django_db
+def test_named_marks_name_the_points_old_names_replaced(location, plan):
+    f.make_measure_point(location, 5, lageplan=plan, nx=0.0, ny=0.0, name="A1-149")
+
+    auto_repair.place_on_marks(location, f.DB, plan, [(0.1, 0.1), (0.2, 0.2)], ["149-1", "149-2"])
+
+    assert [(point.sensor_order, point.name) for point in _points(location)] == [(5, "149-1"), (6, "149-2")]
+
+
+@pytest.mark.django_db
 def test_a_new_plan_without_points_gets_them_from_1(location, plan):
     auto_repair.place_on_marks(location, f.DB, plan, [(0.1, 0.1), (0.2, 0.2)])
 
@@ -112,7 +127,8 @@ def test_the_run_places_the_points_when_every_line_has_its_number(location, plan
 
     assert outcome["state"] == auto_repair.APPLIED
     assert outcome["placed"] == {"moved": 0, "created": 2, "kept": 0}
-    assert [(point.sensor_order, point.nx) for point in _points(location)] == [(1, 0.1), (2, 0.5)]
+    assert [(point.sensor_order, point.nx, point.name) for point in _points(location)] == [
+        (1, 0.1, "1-1"), (2, 0.5, "2-1")]
     assert auto_repair.status(f.DB, plan.pk)["state"] == auto_repair.APPLIED
 
 
@@ -173,6 +189,21 @@ def test_apply_places_the_points_on_the_reviewed_marks(editor, location, plan):
     assert response.status_code == 200, response.content
     assert (response.json()["moved"], response.json()["created"]) == (1, 1)
     assert [(point.sensor_order, point.nx, point.ny) for point in _points(location)] == [(1, 0.2, 0.3), (2, 0.4, 0.5)]
+
+
+@pytest.mark.django_db
+def test_apply_names_the_points_after_their_marks(editor, location, plan):
+    body = {"location_id": location.project_id, "lageplan_id": plan.pk, "marks": [[0.2, 0.3], [0.4, 0.5]]}
+
+    response = editor.post("/v1/status/measure_points/auto_order/apply/", {**body, "names": ["3-1", " 3-2 "]},
+                           format="json")
+
+    assert response.status_code == 200, response.content
+    assert [(point.sensor_order, point.name) for point in _points(location)] == [(1, "3-1"), (2, "3-2")]
+    for names in (["3-1"], ["3-1", ""], ["3-1", 7], "3-1"):
+        refused = editor.post("/v1/status/measure_points/auto_order/apply/", {**body, "names": names},
+                              format="json").json()
+        assert refused["reason"].startswith("names must be one name"), names
 
 
 @pytest.mark.django_db

@@ -2,6 +2,7 @@
 Auto-Repair (/v1/status/measure_points/auto_order/): orange lines broken by
 the sensor marks drawn over them, "MPLE <n>" labels at their head (also
 rotated), the marks ordered from the head."""
+import os
 from types import SimpleNamespace
 
 import cv2
@@ -153,9 +154,43 @@ def test_label_words_as_tesseract_reads_them(monkeypatch, words, number):
     monkeypatch.setattr(pytesseract, "image_to_data", lambda *args, **kwargs: data)
     window = SimpleNamespace(image=np.full((40, 200), 255, np.uint8))
 
-    readings = pc._tesseract(window, 0, False, "deu")
+    readings = pc._tesseract_sheet([(0, False)], [window], "deu")
 
     assert [reading.number for reading in readings] == ([number] if number else [])
+
+
+def test_the_windows_are_read_together_on_one_sheet_each_label_in_its_window(monkeypatch):
+    """One Tesseract process for many windows (each loads the language model):
+    a word belongs to the cell its middle lies in, its box is the window's own."""
+    import pytesseract
+
+    calls = []
+    second = 200 + pc.SHEET_GAP  # the second cell's x
+    data = {"text": ["MPLE", "07", "MPLE12"], "conf": [90, 90, 80], "left": [5, 65, second + 15],
+            "top": [10, 10, 12], "width": [50, 30, 90], "height": [20, 20, 20]}
+
+    def image_to_data(image, **kwargs):
+        calls.append((image.size, kwargs.get("nice")))
+        return data
+
+    monkeypatch.setattr(pytesseract, "image_to_data", image_to_data)
+    windows = [SimpleNamespace(image=np.full((40, 200), 255, np.uint8)) for _ in range(2)]
+
+    readings = pc._tesseract_sheet([(0, False), (1, True)], windows, "deu")
+
+    assert calls == [((second + 200, 40), pc.OCR_NICE)]
+    assert [(r.window, r.turned, r.number, r.box) for r in readings] == [
+        (0, False, "07", (5, 10, 90, 20)), (1, True, "12", (15, 12, 90, 20))]
+
+
+def test_tesseract_runs_on_one_core(monkeypatch):
+    monkeypatch.delenv("OMP_THREAD_LIMIT", raising=False)
+    plan_ocr.limit_tesseract_threads()
+    assert os.environ["OMP_THREAD_LIMIT"] == "1"
+    # A limit set from outside stays.
+    monkeypatch.setenv("OMP_THREAD_LIMIT", "2")
+    plan_ocr.limit_tesseract_threads()
+    assert os.environ["OMP_THREAD_LIMIT"] == "2"
 
 
 @pytest.mark.skipif(not plan_ocr.ocr_languages(), reason="needs Tesseract")

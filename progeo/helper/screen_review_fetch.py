@@ -28,10 +28,10 @@ least one screenshot - in pc/, mobile/ or beside them.
 """
 import shutil
 import stat
-from datetime import datetime
 
 from django.conf import settings
 from django.core.cache import cache
+from django.utils import timezone
 
 from progeo.helper import screen_review, screen_review_elements
 from progeo.helper.basics import elog, ilog, wlog
@@ -70,7 +70,7 @@ def state() -> dict:
 
 
 def _set_state(**values):
-    values["at"] = datetime.now().isoformat(timespec="seconds")
+    values["at"] = timezone.now().isoformat(timespec="seconds")
     try:
         cache.set(STATE_KEY, values, STATE_TTL)
     except Exception as exc:  # noqa: BLE001 - the fetch itself goes on

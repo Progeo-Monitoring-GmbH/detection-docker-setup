@@ -5,6 +5,7 @@ import datetime
 from datetime import timedelta
 
 import pytest
+from django.db import connections
 from django.utils import timezone
 
 from progeo.tests import factories as f
@@ -343,3 +344,59 @@ def test_no_offline_time_without_a_send_interval(api_client):
     api_client.force_authenticate(user=f.make_user(perms=PERMS, accounts=[account]))
 
     assert api_client.get(f"/v1/location/{location.id}/measurement-range/").json()["offline_after"] is None
+
+
+# ---------------------------------------------------------------------------- daylight saving time
+# The servers keep USE_TZ = False: naive Berlin wall-clock times go into
+# timestamptz columns, the connection's time zone (TIME_ZONE) makes instants
+# of them (docs/timezones.md).
+
+AUTUMN_DAY = datetime.date(2026, 10, 25)  # 03:00 CEST -> 02:00 CET: 02:00-02:59 twice
+SPRING_DAY = datetime.date(2026, 3, 29)  # 02:00 CET -> 03:00 CEST: 02:00-02:59 missing
+
+
+def _wall_clock(day, hour, minute):
+    return datetime.datetime.combine(day, datetime.time(hour, minute))
+
+
+def _as_utc(measurement):
+    with connections[f.DB].cursor() as cursor:
+        cursor.execute(
+            f"SELECT last_fetched AT TIME ZONE 'UTC' FROM {ProgeoMeasurement._meta.db_table} WHERE id = %s",
+            [measurement.pk],
+        )
+        return cursor.fetchone()[0]
+
+
+def test_the_doubled_autumn_hour_is_ordered_by_pk_not_by_receive_time():
+    """In the doubled hour the naive receive times repeat and even run
+    backwards (02:50 summer time, then 02:10 winter time). Only the pk - one
+    sequence, chronological - still tells the newest measurement."""
+    account = f.make_account()
+    location = f.make_location(account, project_id=4350)
+    device = f.make_device(location, raw_hash=f.unique("dst"))
+    summer = f.make_measurement(device, pairs=[1], fetched_at=_wall_clock(AUTUMN_DAY, 2, 50))  # 00:50 UTC
+    winter = f.make_measurement(device, pairs=[2], fetched_at=_wall_clock(AUTUMN_DAY, 2, 10))  # 01:10 UTC
+    repeated = f.make_measurement(device, pairs=[3], fetched_at=_wall_clock(AUTUMN_DAY, 2, 10))
+
+    measurements = ProgeoMeasurement.objects.using(f.DB).filter(device=device)
+    assert list(measurements.order_by("-pk")) == [repeated, winter, summer]
+    # The receive time alone picks the oldest one as the newest.
+    assert measurements.order_by("-last_fetched").first() == summer
+    assert winter.last_fetched == repeated.last_fetched == _wall_clock(AUTUMN_DAY, 2, 10)
+    # The database reads every naive time of that hour as winter time: the
+    # summer-time measurement is stored an hour late, which no migration can undo.
+    assert _as_utc(summer) == _wall_clock(AUTUMN_DAY, 1, 50)
+
+
+def test_a_time_in_the_spring_gap_comes_back_an_hour_later():
+    """02:30 on the spring day does not exist in Berlin: the database reads it
+    as winter time and hands back 03:30. timezone.now() never yields such a
+    time - only times parsed from text (devices, imports, user input) can."""
+    account = f.make_account()
+    location = f.make_location(account, project_id=4351)
+    device = f.make_device(location, raw_hash=f.unique("dst"))
+
+    measurement = f.make_measurement(device, pairs=[1], fetched_at=_wall_clock(SPRING_DAY, 2, 30))
+
+    assert measurement.last_fetched == _wall_clock(SPRING_DAY, 3, 30)

@@ -12,7 +12,8 @@ that order, the wizard puts the plan's measure points on them.
 - detect_cables: the orange lines. A sensor mark drawn over a line breaks
   it - pieces lying on one straight line with a small gap are one cable.
 - read_labels: at each end of each cable a small window, turned so the cable
-  runs along it, walls taken out. Tesseract reads the windows (in parallel);
+  runs along it, walls taken out. Tesseract reads the windows (put together
+  on a few sheets, read in parallel - one core each, at a lower priority);
   the labels it reads teach the plan's font, and every window is read again
   by template matching ("MPLE", then the digits) - Tesseract alone misses
   labels a wall or a mark touches. A label belongs to the closest parallel
@@ -28,6 +29,7 @@ depend on the resolution.
 """
 import itertools
 import math
+import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -35,6 +37,7 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
+from progeo.helper import plan_ocr
 from progeo.helper.plan_meters import alignment_base_scale
 
 # The orange of the cables (as plan_detect.load_plan_image).
@@ -65,7 +68,17 @@ SLANT_MIN = 3
 # Windows are read enlarged - Tesseract wants letters ~30 px high.
 OCR_SCALE = 2
 OCR_PAD = 20
-OCR_WORKERS = 8
+# Tesseract reads the windows put together on a few sheets - one process per
+# sheet, not per window: every process loads the language model first
+# (~0.25 s), 250 windows of a plan took ~85 s CPU. SHEET_COLUMNS cells side by
+# side, SHEET_CELLS per sheet, SHEET_GAP white between them.
+SHEET_COLUMNS = 4
+SHEET_CELLS = 64
+SHEET_GAP = 60
+# Tesseract processes at once (one core each, plan_ocr.limit_tesseract_threads),
+# at a lower priority than the web and the database.
+OCR_WORKERS = max(1, min(4, (os.cpu_count() or 4) // 4))
+OCR_NICE = 10
 
 LABEL_WORD = "MPLE"
 _NUMBER = r"([0-9Oo][0-9OoIl]{0,2})"
@@ -294,14 +307,51 @@ class _Reading:
     confidence: float
 
 
-def _tesseract(window: _Window, index: int, turned: bool, lang: str) -> list[_Reading]:
+def _sheet(images: list) -> tuple:
+    """(sheet, [(x, y, w, h) of each image on it]): the images in a grid of
+    SHEET_COLUMNS, SHEET_GAP white between the cells."""
+    columns = min(SHEET_COLUMNS, len(images))
+    rows = math.ceil(len(images) / columns)
+    widths = [max(images[i].shape[1] for i in range(column, len(images), columns)) for column in range(columns)]
+    heights = [max(image.shape[0] for image in images[row * columns:(row + 1) * columns]) for row in range(rows)]
+    xs = [sum(widths[:column]) + column * SHEET_GAP for column in range(columns)]
+    ys = [sum(heights[:row]) + row * SHEET_GAP for row in range(rows)]
+    sheet = np.full((ys[-1] + heights[-1], xs[-1] + widths[-1]), 255, dtype=np.uint8)
+    cells = []
+    for position, image in enumerate(images):
+        x, y = xs[position % columns], ys[position // columns]
+        sheet[y:y + image.shape[0], x:x + image.shape[1]] = image
+        cells.append((x, y, image.shape[1], image.shape[0]))
+    return sheet, cells
+
+
+def _tesseract_sheet(jobs: list, windows: list[_Window], lang: str) -> list[_Reading]:
+    """The readings of the windows `jobs` ([(window index, turned)]), read on
+    one sheet - each window's words found by their middle, in its cell."""
     import pytesseract
     from PIL import Image
 
-    image = _upright(window.image, turned)
-    data = pytesseract.image_to_data(Image.fromarray(image), lang=lang, config="--psm 11",
+    sheet, cells = _sheet([_upright(windows[index].image, turned) for index, turned in jobs])
+    data = pytesseract.image_to_data(Image.fromarray(sheet), lang=lang, config="--psm 11", nice=OCR_NICE,
                                      output_type=pytesseract.Output.DICT)
-    words = [i for i in range(len(data["text"])) if (data["text"][i] or "").strip()]
+    words = [[] for _job in jobs]
+    for i in range(len(data["text"])):
+        if not (data["text"][i] or "").strip():
+            continue
+        middle_x, middle_y = data["left"][i] + data["width"][i] / 2, data["top"][i] + data["height"][i] / 2
+        for cell, (x, y, width, height) in enumerate(cells):
+            if x <= middle_x < x + width and y <= middle_y < y + height:
+                words[cell].append(i)
+                break
+    readings = []
+    for (index, turned), (x, y, _w, _h), cell_words in zip(jobs, cells, words, strict=True):
+        readings += _readings(data, cell_words, index, turned, x, y)
+    return readings
+
+
+def _readings(data: dict, words: list, index: int, turned: bool, x: int, y: int) -> list[_Reading]:
+    """The labels among `words` (indexes into Tesseract's `data`) of window
+    `index` - boxes in the window's own image (its cell at x, y)."""
     readings, used = [], set()
     for position, i in enumerate(words):
         if i in used:
@@ -322,7 +372,7 @@ def _tesseract(window: _Window, index: int, turned: bool, lang: str) -> list[_Re
         last = parts[-1]
         left = data["left"][i]
         readings.append(_Reading(index, turned, _digits(match.group(1)),
-                                 (left, data["top"][i], data["left"][last] + data["width"][last] - left,
+                                 (left - x, data["top"][i] - y, data["left"][last] + data["width"][last] - left,
                                   data["height"][i]),
                                  max(_confidence(data, part) for part in parts)))
         used.update(parts)
@@ -540,8 +590,10 @@ def read_labels(rgb: np.ndarray, cables: list[Cable], lang: str) -> dict:
     side = max(text.shape)
     windows = _windows(text, cables)
     jobs = [(index, turned) for index in range(len(windows)) for turned in (False, True)]
+    sheets = [jobs[start:start + SHEET_CELLS] for start in range(0, len(jobs), SHEET_CELLS)]
+    plan_ocr.limit_tesseract_threads()
     with ThreadPoolExecutor(max_workers=OCR_WORKERS) as pool:
-        tesseract = [reading for found in pool.map(lambda job: _tesseract(windows[job[0]], *job, lang), jobs)
+        tesseract = [reading for found in pool.map(lambda sheet: _tesseract_sheet(sheet, windows, lang), sheets)
                      for reading in found]
     font = _learn_font(windows, tesseract)
     readings = list(tesseract)

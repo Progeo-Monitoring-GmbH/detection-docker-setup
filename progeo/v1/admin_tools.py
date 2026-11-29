@@ -1,4 +1,4 @@
-"""Building blocks of the Django admin (progeo/v1/admin.py): sidebar
+"""Building blocks of the Django admin (progeo/v1/admin/): sidebar
 filters, list columns that cost no query per row, read-only mixins, a
 paginator that doesn't count millions of measurements and the delete
 confirmation of the database picked in the header."""

@@ -159,7 +159,13 @@ describe('LageplanAutoRepair', () => {
 
     expect(api.posts[1]).toEqual({
       url: '/v1/status/measure_points/auto_order/apply/',
-      data: { location_id: 7078, lageplan_id: 3, marks: [[0.1, 0.9], [0.3, 0.9], [0.5, 0.9], [0.7, 0.9]] },
+      data: {
+        location_id: 7078,
+        lageplan_id: 3,
+        marks: [[0.1, 0.9], [0.3, 0.9], [0.5, 0.9], [0.7, 0.9]],
+        // Every point named after its mark - the line given MPLE 01 in the review too.
+        names: ['1-1', '1-2', '2-1', '2-2'],
+      },
     });
     expect(onStored).toHaveBeenCalled();
     // Back to the start; the canvas shows the stored points again.

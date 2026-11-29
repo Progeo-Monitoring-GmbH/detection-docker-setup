@@ -182,11 +182,11 @@ def test_points_already_numbered_by_input_are_only_named(location):
     assert [(c["sensor_order"], c["new"]) for c in preview["changes"]] == [(5, "D_5")]
 
 
-def test_an_mple_list_moves_the_points_of_its_mple_order_to_their_inputs(location):
-    # Auto-Repair numbering along the lines: 1 = 1-1, 2 = 2-1, 3 = 2-2, 4 = 40-1
-    # (no MPLE 3-39). The list wires MPLE 2 first, then 40, then 1.
-    for order in (1, 2, 3, 4):
-        _point(location, order)
+def test_an_mple_list_moves_the_points_of_its_names_to_their_inputs(location):
+    # The Auto-Repair named the points after their marks: 1 = 1-1, 2 = 2-1,
+    # 3 = 2-2, 4 = 40-1 (no MPLE 3-39). The list wires MPLE 2 first, then 40, then 1.
+    for order, name in ((1, "1-1"), (2, "2-1"), (3, "2-2"), (4, "40-1")):
+        _point(location, order, name)
     rows = [{"sensor": "2-1", "mux": 1, "pin": 1, "position": 1, "mple": 2, "point": 1},
             {"sensor": "2-2", "mux": 1, "pin": 2, "position": 2, "mple": 2, "point": 2},
             {"sensor": "40-1", "mux": 1, "pin": 3, "position": 3, "mple": 40, "point": 1},
@@ -194,7 +194,7 @@ def test_an_mple_list_moves_the_points_of_its_mple_order_to_their_inputs(locatio
 
     preview = klemmliste_names.preview(f.DB, location, rows)
 
-    assert preview["mode"] == "renumber" and preview["mple_order"] is True
+    assert preview["mode"] == "renumber" and preview["mple_names"] is True
     assert sorted((m["from_order"], m["sensor_order"], m["new"]) for m in preview["moves"]) == [
         (1, 4, "1-1"), (2, 1, "2-1"), (3, 2, "2-2"), (4, 3, "40-1")]
     assert preview["conflicts"] == [] and preview["missing"] == [] and preview["named_like_points"] == 0

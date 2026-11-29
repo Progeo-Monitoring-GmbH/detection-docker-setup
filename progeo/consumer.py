@@ -291,6 +291,7 @@ class LogStreamConsumer(AsyncWebsocketConsumer):
                                 "file": file_key,
                                 "content": appended,
                                 "size_bytes": size,
+                                # Naive local time like the files' mtimes (log_files_helper), no DB value.
                                 "modified_at": datetime.now().isoformat(),
                             })
                             idle_since = time.monotonic()

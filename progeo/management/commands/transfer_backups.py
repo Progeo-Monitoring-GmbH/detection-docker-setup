@@ -61,6 +61,7 @@ class Command(BaseCommand):
             ilog(f"Backup transfer: dumps of deleted databases kept, not sent: {orphaned}")
 
         if options["dry_run"]:
+            # Local wall clock like the dump names it is compared with (backup_transfer.transfer_backups).
             since = datetime.datetime.now() - datetime.timedelta(hours=RECENT_HOURS)
             dumps, stale = latest_dumps(settings.BACKUP_DIR, since, databases)
             for path in dumps.values():

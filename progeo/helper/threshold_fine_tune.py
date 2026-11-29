@@ -246,6 +246,7 @@ def scan(projects=None, days=DEFAULT_DAYS, step=None, buffer=DEFAULT_BUFFER, min
 def export(findings, path=None) -> str:
     if path is None:
         os.makedirs(settings.FINE_TUNE_DIR, exist_ok=True)
+        # Local wall clock on purpose (Django sets the process TZ to TIME_ZONE): a file name stamp.
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         path = os.path.join(settings.FINE_TUNE_DIR, f"{FILE_PREFIX}{stamp}.json")
     with open(path, "w", encoding="utf-8") as handle:
@@ -340,6 +341,7 @@ def _write(entry, threshold):
 
 def _record(source, kind, rows) -> str:
     os.makedirs(settings.FINE_TUNE_DIR, exist_ok=True)
+    # Local wall clock on purpose (Django sets the process TZ to TIME_ZONE): a file name stamp.
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     path = os.path.join(settings.FINE_TUNE_DIR, f"{APPLIED_PREFIX}{stamp}_{kind}.json")
     with open(path, "w", encoding="utf-8") as handle:

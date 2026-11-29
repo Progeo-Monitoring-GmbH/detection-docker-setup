@@ -219,9 +219,8 @@ def test_the_klemmliste_maps_the_inputs_onto_the_points_from_now_on(api_client, 
     assert _sensor_values(new, starts) == {1: 10, 2: 30, 3: 40}
 
 
-# An MPLE list (5955 Memphis): wired MPLE 1, 70, 3 - the Auto-Repair numbered
-# the points along the lines by MPLE number: 1-1, 1-2, 3-1, 3-2, 70-1, 70-2
-# (no MPLE 4-69 - those numbers name no points).
+# An MPLE list (5955 Memphis): wired MPLE 1, 70, 3 (no MPLE 4-69). The
+# Auto-Repair named the points after their marks, "<MPLE>-<POS>".
 MPLE_ROWS = [
     {"sensor": "1-1", "mux": 1, "pin": 1, "position": 1, "mple": 1, "point": 1},
     {"sensor": "1-2", "mux": 1, "pin": 2, "position": 2, "mple": 1, "point": 2},
@@ -232,39 +231,60 @@ MPLE_ROWS = [
 ]
 
 
-@pytest.mark.django_db
-def test_an_mple_list_maps_each_input_onto_the_point_of_its_mple_order(api_client, staff, site):
-    location, _device = site
-    for order in range(11, 17):  # numbered from 11 - the rank counts, not the number
-        _point(location, order)
+def _map_preview(api_client, staff, location, dry_run=True):
     job_id = _done_job(staff, location, rows=MPLE_ROWS)
+    return api_client.post(APPLY_URL, {"location_id": location.project_id, "job_id": job_id, "strategy": "map",
+                                       "dry_run": dry_run}, format="json").json()["result"]
 
-    result = api_client.post(APPLY_URL, {"location_id": location.project_id, "job_id": job_id,
-                                         "strategy": "map"}, format="json").json()["result"]
 
-    assert result["mple_order"] is True and result["conflicts"] == [] and result["missing"] == []
+@pytest.mark.django_db
+def test_an_mple_list_maps_each_input_onto_the_point_of_its_name(api_client, staff, site):
+    location, device = site
+    # Two plans, the one with MPLE 70 repaired first: its points got the low numbers.
+    for order, name in ((11, "70-1"), (12, "70-2"), (13, "1-1"), (14, "1-2"), (15, "3-1"), (16, "3-2")):
+        _point(location, order, name=name)
+
+    result = _map_preview(api_client, staff, location, dry_run=False)
+
+    assert result["mple_names"] is True and result["conflicts"] == [] and result["missing"] == []
     [entry] = result["mappings"]
     assert {row["position"]: row["sensor_order"] for row in entry["positions"]} == {
-        1: 11, 2: 12, 3: 15, 4: 16, 5: 13, 6: 14}
+        1: 13, 2: 14, 3: 11, 4: 12, 5: 15, 6: 16}
     assert entry["unmapped_inputs"] == []
-    assert dict(ProgeoMeasurePoint.objects.using(f.DB).filter(location=location).values_list("sensor_order", "name")) \
-        == {11: "1-1", 12: "1-2", 13: "3-1", 14: "3-2", 15: "70-1", 16: "70-2"}
-    assert not any("MPLE order" in warning for warning in result["unit_warnings"])
+    assert ProgeoSensorMapping.objects.using(f.DB).get(device=device).positions == {
+        "1": 13, "2": 14, "3": 11, "4": 12, "5": 15, "6": 16}
+    assert not any("measure point" in warning and "name" in warning for warning in result["unit_warnings"])
 
 
 @pytest.mark.django_db
-def test_an_mple_list_with_more_sensors_than_points_warns(api_client, staff, site):
+def test_an_mple_sensor_without_its_point_takes_no_other(api_client, staff, site):
+    """5955 Memphis: one plan repaired (its points 1, 2 - MPLE 70), the other
+    not yet. The sensors of the other have no point - they took the first plan's
+    points by their rank before, and its own sensors found none left."""
     location, _device = site
-    for order in range(1, 5):
-        _point(location, order)
-    job_id = _done_job(staff, location, rows=MPLE_ROWS)
+    _point(location, 1, name="70-1")
+    _point(location, 2, name="70-2")
 
-    result = api_client.post(APPLY_URL, {"location_id": location.project_id, "job_id": job_id,
-                                         "strategy": "map", "dry_run": True}, format="json").json()["result"]
+    result = _map_preview(api_client, staff, location)
 
-    assert result["unit_warnings"][0].startswith("6 sensor(s) on MPLE lines in the list, 4 measure point(s)")
-    # 70-1 and 70-2 are beyond the points: no point.
-    assert sorted(row["sensor"] for row in result["missing"]) == ["70-1", "70-2"]
+    [entry] = result["mappings"]
+    assert {row["position"]: row["sensor_order"] for row in entry["positions"]} == {3: 1, 4: 2}
+    assert sorted(row["sensor"] for row in result["missing"]) == ["1-1", "1-2", "3-1", "3-2"]
+    assert result["conflicts"] == []
+    assert result["unit_warnings"][0] == (
+        "4 sensor(s) of the list have no measure point of their name - MPLE 1 (2), 3 (2)")
+
+
+@pytest.mark.django_db
+def test_an_mple_list_needs_the_points_named_by_the_auto_repair(api_client, staff, site):
+    location, _device = site
+    for order in range(1, 7):
+        _point(location, order, name=f"dm {order}")  # numbers in the names - never taken for MPLE rows
+
+    result = _map_preview(api_client, staff, location)
+
+    assert result["mappings"] == [] and len(result["missing"]) == 6
+    assert result["unit_warnings"][0].startswith("No measure point is named like the list's sensors")
 
 
 @pytest.mark.django_db

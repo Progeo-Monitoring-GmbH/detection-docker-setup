@@ -20,6 +20,7 @@ def collect_storage_info_to_file(output_dir: str, project_root: str) -> dict:
     ]
     script_path = next((path for path in script_candidates if os.path.isfile(path)), None)
     output_dir = save_check_dir(output_dir)
+    # Local wall clock on purpose (Django sets the process TZ to TIME_ZONE): the folder is named by the local date.
     date_folder = datetime.now().strftime("%Y-%m-%d")
     output_path = os.path.join(output_dir, date_folder, "storage_info.json")
     os.makedirs(os.path.dirname(output_path), exist_ok=True)

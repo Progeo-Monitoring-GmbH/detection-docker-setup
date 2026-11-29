@@ -136,6 +136,14 @@ export const orderedMarks = (cables: ReviewedCable[]): Coordinates[] =>
     .sort((a, b) => Number(a.number) - Number(b.number))
     .flatMap((cable) => cable.marks);
 
+/** The names of orderedMarks, mark by mark: "<MPLE>-<POS>" ("149-7", the 7th
+ * from the line's head) - the Klemmliste finds a sensor's point by it. */
+export const orderedNames = (cables: ReviewedCable[]): string[] =>
+  cables
+    .filter((cable) => cable.number != null && cable.marks.length > 0)
+    .sort((a, b) => Number(a.number) - Number(b.number))
+    .flatMap((cable) => cable.marks.map((_mark, index) => `${cable.number}-${index + 1}`));
+
 export type AutoPlace = { id: number; sensor_order: number; nx: number; ny: number };
 
 /** The plan's points by their number onto the marks in order - the first

@@ -41,6 +41,7 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        # Local wall clock on purpose (Django sets the process TZ to TIME_ZONE): report text and folder.
         generated_at = datetime.now().isoformat(timespec="seconds")
         accounts = list(Account.objects.using("default").order_by("id"))
         db_aliases = list(settings.DATABASES.keys())

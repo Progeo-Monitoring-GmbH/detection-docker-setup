@@ -305,6 +305,7 @@ def pretty_date(_date: datetime):
 
 
 def pretty_now():
+    # Local wall clock on purpose: a display string.
     return pretty_date(datetime.now())
 
 

@@ -4,10 +4,12 @@ plan): the sensor marks of the MPLE lines become the plan's measure points,
 numbered line by line - MPLE 1 from its head, then MPLE 2, ...
 
 - place_on_marks: the plan's points, by their number, onto the marks in that
-  order - the numbers (readings, names, devices) stay, the dots move; a mark
+  order - the numbers (readings, devices) stay, the dots move; a mark
   beyond the plan's points gets a new point (numbered after the location's
-  highest). No alignment is needed: the positions are read from the image
-  and stored under the plan's alignment.
+  highest). Every placed point is named "<MPLE>-<POS>" after its mark - the
+  Klemmliste finds a sensor's point by that name, whatever plan it is on and
+  whatever its number. No alignment is needed: the positions are read from
+  the image and stored under the plan's alignment.
 - run_for_plan: the whole of it for one plan, without anyone to review it -
   applied only when every line with marks has its number; otherwise the
   analysis waits in the cache for the wizard's Auto-Repair to finish.
@@ -45,11 +47,28 @@ def _set_status(db_name: str, lageplan_id: int, state: str, **values) -> dict:
     return entry
 
 
+def _numbered(result: dict) -> list:
+    numbered = [cable for cable in result["cables"] if cable["number"] is not None and cable["marks"]]
+    return sorted(numbered, key=lambda cable: cable["number"])
+
+
 def ordered_marks(result: dict) -> list:
     """The marks of an analysis (plan_cables.auto_order) in sensor order: the
     numbered lines by number, each from its head."""
-    numbered = [cable for cable in result["cables"] if cable["number"] is not None and cable["marks"]]
-    return [mark for cable in sorted(numbered, key=lambda cable: cable["number"]) for mark in cable["marks"]]
+    return [mark for cable in _numbered(result) for mark in cable["marks"]]
+
+
+def mark_name(mple, position) -> str:
+    """The name of a sensor on an MPLE line: "<MPLE>-<POS>" ("149-7", the 7th
+    from the line's head) - as the Klemmliste names it (docker/cad_factory/
+    klemmliste.py), which finds the point by it (klemmliste_names.mple_sources)."""
+    return f"{int(mple)}-{int(position)}"
+
+
+def ordered_names(result: dict) -> list:
+    """The names of ordered_marks(result), mark by mark."""
+    return [mark_name(cable["number"], position) for cable in _numbered(result)
+            for position in range(1, len(cable["marks"]) + 1)]
 
 
 def review_reason(result: dict) -> str | None:
@@ -62,11 +81,15 @@ def review_reason(result: dict) -> str | None:
     return None
 
 
-def place_on_marks(location, db_name: str, lageplan, marks: list) -> dict:
+def place_on_marks(location, db_name: str, lageplan, marks: list, names: list | None = None) -> dict:
     """The plan's points (by number) onto `marks` ([nx, ny] in sensor order);
     marks beyond them get new points, numbered after the location's highest.
-    Points beyond the marks stay where they are. Returns {moved, created, kept,
-    points (the placed ones)}."""
+    Points beyond the marks stay where they are. With `names` (one per mark,
+    "<MPLE>-<POS>") every placed point is named after its mark - the name the
+    Klemmliste finds it by; a name it had before is replaced. Returns {moved,
+    created, kept, points (the placed ones)}."""
+    if names is not None and len(names) != len(marks):
+        raise ValueError("one name per mark")
     from django.db.models import Max
 
     from progeo.helper import cad_import
@@ -78,9 +101,12 @@ def place_on_marks(location, db_name: str, lageplan, marks: list) -> dict:
             cad_import.points_on_plan(location, db_name, lageplan).select_for_update().order_by("sensor_order", "pk")
         )
         placed = []
-        for point, (nx, ny) in zip(points, marks, strict=False):
+        fields = ["nx", "ny", "lageplan"] + (["name"] if names is not None else [])
+        for index, (point, (nx, ny)) in enumerate(zip(points, marks, strict=False)):
             point.nx, point.ny, point.lageplan = round(float(nx), 6), round(float(ny), 6), lageplan
-            point.save(using=db_name, update_fields=["nx", "ny", "lageplan"])
+            if names is not None:
+                point.name = names[index]
+            point.save(using=db_name, update_fields=fields)
             placed.append(point)
         extra = marks[len(points):]
         created = []
@@ -90,6 +116,7 @@ def place_on_marks(location, db_name: str, lageplan, marks: list) -> dict:
             created = [
                 ProgeoMeasurePoint(
                     location=location, lageplan=lageplan, sensor_order=highest + index,
+                    name=names[len(points) + index - 1] if names is not None else None,
                     # As points placed by hand: x/y the normalized position, no grid.
                     x=round(float(nx), 6), y=round(float(ny), 6), nx=round(float(nx), 6), ny=round(float(ny), 6),
                     grid_x=0, grid_y=0,
@@ -146,7 +173,7 @@ def run_for_plan(db_name: str, lageplan_id: int) -> dict:
     if reason:
         ilog(f"[AUTO-REPAIR] Lageplan {lageplan_id}: left for review - {reason}")
         return _set_status(db_name, lageplan_id, REVIEW, message=reason, result=result)
-    placed = place_on_marks(location, db_name, lageplan, ordered_marks(result))
+    placed = place_on_marks(location, db_name, lageplan, ordered_marks(result), ordered_names(result))
     placed.pop("points")
     return _set_status(db_name, lageplan_id, APPLIED, result=result, placed=placed,
                        message=f"{placed['moved'] + placed['created']} measure point(s) placed on the plan's marks")
