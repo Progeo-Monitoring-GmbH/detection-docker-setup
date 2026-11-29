@@ -4,6 +4,7 @@
  * the initial view (the layout - the same for every frame), the heat field
  * of one frame, and what the cursor points at.
  */
+import { HEAT_RATIO_MAX } from '../../styles/chartTheme';
 import { alignmentBaseScale } from '../ui/ImageCanvasStage';
 import {
   containsPoint,
@@ -118,10 +119,11 @@ export type HoverTarget =
 
 /**
  * Multiplier applied to the location's alarm threshold to define the heat
- * value at which the field saturates (heat = 1). Sensors must read well
- * above the alarm threshold before the heatmap turns fully "hot".
+ * value at which the field saturates (heat = 1) - the top of the colour
+ * scale's logarithmic range above the threshold (chartTheme HEAT_RATIO_MAX),
+ * so strong exceedances stay apart.
  */
-export const HEAT_FULL_MULTIPLIER = 3;
+export const HEAT_FULL_MULTIPLIER = HEAT_RATIO_MAX;
 
 /**
  * Width of the heat field's border around the outermost sensors, in sigmas of

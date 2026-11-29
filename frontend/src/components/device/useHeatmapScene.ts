@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { heatColorTable } from './heatmapCanvas';
+import { heatColorTable, type HeatColorScale } from './heatmapCanvas';
 import {
   chartFrame,
   chartLayout,
@@ -17,8 +17,8 @@ import {
   heatNormalization,
   scaleTitle,
   sensorTexter,
+  colorBarOf,
   thresholdMarks,
-  tickLabeler,
 } from './heatmapScale';
 import { gridBarriers, heatAreas, wholeField } from './heatAreas';
 import { barrierLines, cutoutPolygons, limitPolygons } from './heatLimitations';
@@ -271,7 +271,14 @@ export const useHeatmapScene = ({
     [suspicions, layout, location, imageSize, flipY],
   );
 
-  const colorTable = useMemo(() => heatColorTable(), []);
+  // A multiple of the alarm threshold: logarithmic above it; a normalized or
+  // relative heat linear; field mode its readings, without the empty blue.
+  const colorScale: HeatColorScale = fieldMode
+    ? 'field'
+    : absoluteScale == null && heatScale != null
+      ? 'ratio'
+      : 'linear';
+  const colorTable = useMemo(() => heatColorTable(colorScale), [colorScale]);
   const heatCanvas = useMemo(
     () => (frame ? heatFieldCanvas(frame, colorTable) : null),
     [frame, colorTable],
@@ -297,7 +304,7 @@ export const useHeatmapScene = ({
               absoluteScale,
               t,
             }),
-            tickLabel: tickLabeler(fieldScale, absoluteScale),
+            colorBar: colorBarOf(colorScale, fieldScale, absoluteScale),
             scaleMarks,
             limits,
             cutouts,
@@ -312,6 +319,7 @@ export const useHeatmapScene = ({
       image,
       heatCanvas,
       colorTable,
+      colorScale,
       fieldMode,
       fieldScale,
       t,

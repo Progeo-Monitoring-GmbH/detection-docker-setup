@@ -1,5 +1,6 @@
 import { seriesRange } from './heatmapGrid';
-import { heatColorAt } from './heatmapCanvas';
+import { heatColorAt, type HeatColorScale } from './heatmapCanvas';
+import { heatPositionRatio, heatRatioPosition } from '../../styles/chartTheme';
 import {
   absoluteTick,
   type ChartLayout,
@@ -119,19 +120,49 @@ export const scaleTitle = ({
   return absoluteScale != null ? t('heatmap_scale_unit') : t('heatmap_ratio_title');
 };
 
-/** The label of a tick on the colour scale (0..1 of it). */
-export const tickLabeler =
-  (fieldScale: FieldScale | null, absoluteScale: number | null) =>
-  (value: number): string => {
+/**
+ * The colour bar: which heat (0..1 of the scale) each point of it (0 bottom
+ * .. 1 top) shows, and its ticks there. On the threshold's scale the bar runs
+ * along the colours - linear up to the threshold, logarithmic above it, so
+ * 2x, 5x and 10x get room of their own; every other scale is linear.
+ */
+export type ColorBar = {
+  heatAt: (bar: number) => number;
+  ticks: Array<{ at: number; label: string }>;
+};
+
+/** Multiples of the threshold marked on its colour bar. */
+const RATIO_TICKS = [0, 1, 2, 5, 10];
+
+export const colorBarOf = (
+  colorScale: HeatColorScale,
+  fieldScale: FieldScale | null,
+  absoluteScale: number | null,
+): ColorBar => {
+  if (colorScale === 'ratio') {
+    return {
+      heatAt: (bar) => heatPositionRatio(bar) / HEAT_FULL_MULTIPLIER,
+      ticks: RATIO_TICKS.filter((ratio) => ratio <= HEAT_FULL_MULTIPLIER).map((ratio) => ({
+        at: heatRatioPosition(ratio),
+        label: `${formatNumber(ratio, 0)}x`,
+      })),
+    };
+  }
+  const label = (value: number) => {
     if (fieldScale) {
       return formatNumber(fieldReading(fieldScale, value), fieldScale.decimals);
     }
     if (absoluteScale != null) {
       return absoluteTick(value * absoluteScale);
     }
-    // The default scale: 1 = HEAT_FULL_MULTIPLIER x the threshold.
-    return `${formatNumber(value * HEAT_FULL_MULTIPLIER, 1)}x`;
+    // Relative to the period's top (no threshold to scale against).
+    return `${formatNumber(value * 100, 0)} %`;
   };
+  return {
+    heatAt: (bar) => bar,
+    ticks: [0, 1, 2, 3, 4, 5].map((tick) => ({ at: tick / 5, label: label(tick / 5) })),
+  };
+};
 
 /** The text next to a sensor's marker: in field mode the sensors are devices,
  * named like their lines in the climate charts; otherwise the sensor number -

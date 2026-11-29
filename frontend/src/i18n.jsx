@@ -294,7 +294,7 @@ i18n
             'Back to the full view after zooming or panning (drag a box: zoom, drag an axis: pan, Ctrl + mouse wheel: zoom)',
           plot_help_heatmap_title: 'Heatmap',
           plot_help_heatmap_what:
-            "All sensors on the site plan at the frame picker's time - the warmer, the higher (default |WP − EP|). Red dots or lines: above their threshold. Lila ring: the sensors in the second plot; white ring: the one picked last. While comparing: each sensor's change since then.",
+            "All sensors on the site plan at the frame picker's time - the warmer, the higher (default |WP − EP|). The colour scale is linear up to the threshold and logarithmic above it up to 10× - so 2×, 5× and 10× stay clearly apart. Red dots or lines: above their threshold. Lila ring: the sensors in the second plot; white ring: the one picked last. While comparing: each sensor's change since then.",
           plot_help_heatmap_actions:
             'Space / ▶::play the frames\n← / →::one frame back / forward (↑ / ↓: ten)\nClick a sensor::follow it in the second measurement plot\nShift + drag (or "Area")::select every sensor in the area\nCtrl + mouse wheel::zoom - dragging moves the plan\nButtons top left::show / hide dots and lines',
           plot_help_heatmap_workflows:
@@ -329,7 +329,7 @@ i18n
             'What changed since then?::pick a comparison → look for green lines outside the bands → click the top entry of the list → follow it over time',
           plot_help_status_plan_title: 'Site plan',
           plot_help_status_plan_what:
-            "The sensors on the site plan at the frame picker's time - as heat, lines or points depending on the product. Red marks on the frame picker: alarm periods.",
+            "The sensors on the site plan at the frame picker's time - as heat, lines or points depending on the product. Up to the threshold the colours rise linearly, above it logarithmically up to 10× - the darker, the stronger the exceedance. Red marks on the frame picker: alarm periods.",
           plot_help_status_plan_actions:
             'Space / ▶::play the frames\nClick a red alarm mark::jump to its start\nPeriod above, step beside ▶::what the frame picker covers\nClick a sensor::select it - it comes first in the time series\nPoints / Labels::show the sensor dots / their numbers\nCtrl + mouse wheel::zoom - dragging moves the plan',
           plot_help_status_plan_workflows:
@@ -3817,7 +3817,7 @@ i18n
             'Nach Zoomen oder Verschieben zurück zur Gesamtansicht (Rahmen ziehen: zoomen, Achse ziehen: verschieben, Strg + Mausrad: zoomen)',
           plot_help_heatmap_title: 'Wärmekarte',
           plot_help_heatmap_what:
-            'Alle Sensoren auf dem Lageplan zum Zeitpunkt des Zeitreglers - je wärmer, desto höher (standardmäßig |WP − EP|). Rote Punkte oder Linien: über ihrem Schwellwert. Lila Ring: die Sensoren im zweiten Diagramm; weißer Ring: der zuletzt gewählte. Beim Vergleich: die Änderung jedes Sensors seit damals.',
+            'Alle Sensoren auf dem Lageplan zum Zeitpunkt des Zeitreglers - je wärmer, desto höher (standardmäßig |WP − EP|). Die Farbskala steigt bis zum Schwellwert linear, darüber logarithmisch bis 10× - so bleiben 2×, 5× und 10× deutlich unterscheidbar. Rote Punkte oder Linien: über ihrem Schwellwert. Lila Ring: die Sensoren im zweiten Diagramm; weißer Ring: der zuletzt gewählte. Beim Vergleich: die Änderung jedes Sensors seit damals.',
           plot_help_heatmap_actions:
             'Leertaste / ▶::Bilder abspielen\n← / →::ein Bild zurück / vor (↑ / ↓: zehn)\nKlick auf einen Sensor::im zweiten Messdiagramm verfolgen\nShift + Ziehen (oder "Bereich")::alle Sensoren im Bereich auswählen\nStrg + Mausrad::zoomen - Ziehen verschiebt den Plan\nSchalter oben links::Punkte und Linien ein- / ausblenden',
           plot_help_heatmap_workflows:
@@ -3852,7 +3852,7 @@ i18n
             'Was hat sich seitdem verändert?::Vergleich wählen → grüne Linien außerhalb der Bänder suchen → obersten Listeneintrag anklicken → im Verlauf verfolgen',
           plot_help_status_plan_title: 'Lageplan',
           plot_help_status_plan_what:
-            'Die Sensoren auf dem Lageplan zum Zeitpunkt des Zeitreglers - je nach Produkt als Wärme, Linien oder Punkte. Rote Marken auf dem Zeitregler: Alarmzeiträume.',
+            'Die Sensoren auf dem Lageplan zum Zeitpunkt des Zeitreglers - je nach Produkt als Wärme, Linien oder Punkte. Bis zum Schwellwert steigen die Farben linear, darüber logarithmisch bis 10× - je dunkler, desto stärker die Überschreitung. Rote Marken auf dem Zeitregler: Alarmzeiträume.',
           plot_help_status_plan_actions:
             'Leertaste / ▶::Bilder abspielen\nKlick auf eine rote Alarmmarke::zu ihrem Beginn springen\nZeitraum oben, Schrittweite neben ▶::was der Zeitregler abdeckt\nKlick auf einen Sensor::auswählen - er steht in der Zeitreihe an erster Stelle\nPunkte / Beschriftung::Sensorpunkte / ihre Nummern zeigen\nStrg + Mausrad::zoomen - Ziehen verschiebt den Plan',
           plot_help_status_plan_workflows:

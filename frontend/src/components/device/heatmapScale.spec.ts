@@ -7,12 +7,12 @@ import {
   fieldScaleOf,
   formatReading,
   heatNormalization,
+  colorBarOf,
   heatReadout,
   readingColor,
   scaleTitle,
   sensorTexter,
   thresholdMarks,
-  tickLabeler,
   type FieldScale,
 } from './heatmapScale';
 
@@ -160,12 +160,26 @@ describe('scaleTitle', () => {
   });
 });
 
-describe('tickLabeler', () => {
-  it('labels field ticks with readings, absolute ticks with mV, else the ratio to the threshold', () => {
-    expect(tickLabeler(HUMIDITY, 300)(0.5)).toBe('50.0');
-    expect(tickLabeler(null, 300)(0.5)).toBe('150');
-    // The default scale's top is 3x the threshold.
-    expect(tickLabeler(null, null)(0.5)).toBe('1.5x');
+describe('colorBarOf', () => {
+  it('runs the threshold scale along its colours - 1x low, 2x, 5x and 10x above it, logarithmic', () => {
+    const bar = colorBarOf('ratio', null, null);
+    expect(bar.ticks.map((tick) => tick.label)).toEqual(['0x', '1x', '2x', '5x', '10x']);
+    const at = bar.ticks.map((tick) => tick.at);
+    expect(at[0]).toBe(0);
+    expect(at[1]).toBeCloseTo(0.2);
+    expect(at[4]).toBe(1);
+    // Logarithmic above the threshold: 2x to 5x gets more room than 1x to 2x would linearly.
+    expect(at[3] - at[2]).toBeGreaterThan(at[2] - at[1]);
+    // The bar shows the heat of its tick there (heat 1 = 10x).
+    expect(bar.heatAt(at[1])).toBeCloseTo(0.1);
+    expect(bar.heatAt(at[3])).toBeCloseTo(0.5);
+  });
+
+  it('labels the linear scales with readings, mV, or the share of the top', () => {
+    expect(colorBarOf('linear', HUMIDITY, null).ticks[1]).toEqual({ at: 0.2, label: '44.0' });
+    expect(colorBarOf('linear', null, 300).ticks[5]).toEqual({ at: 1, label: '300' });
+    expect(colorBarOf('linear', null, null).ticks[2].label).toBe('40 %');
+    expect(colorBarOf('linear', null, null).heatAt(0.3)).toBe(0.3);
   });
 });
 
@@ -178,7 +192,7 @@ describe('heatReadout', () => {
       '<heatmap_heat> 150 <heatmap_scale_unit>',
     );
     expect(
-      heatReadout(0.456, { fieldScale: null, absoluteScale: null, t }),
+      heatReadout(0.137, { fieldScale: null, absoluteScale: null, t }),
     ).toBe('1.37x <heatmap_ratio_readout>');
   });
 });

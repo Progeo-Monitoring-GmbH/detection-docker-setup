@@ -7,6 +7,7 @@ import {
   heatColorTable,
   heatPixels,
   heatRect,
+  HEAT_TABLE_SIZE,
   nearestPoint,
   panBy,
   plotToWorld,
@@ -15,6 +16,7 @@ import {
   worldToPlot,
   zoomAt,
 } from './heatmapCanvas';
+import { HEAT_EMPTY_OPACITY, HEAT_MAX_OPACITY } from '../../styles/chartTheme';
 
 const world = { width: 1600, height: 1200 };
 
@@ -71,39 +73,87 @@ describe('zoom and pan', () => {
 });
 
 describe('heat colours', () => {
-  it('runs from light to dark brand orange', () => {
-    const table = heatColorTable();
-    expect(Array.from(table.slice(0, 3))).toEqual([0xf2, 0x9a, 0x74]);
-    expect(Array.from(table.slice(255 * 3, 255 * 3 + 3))).toEqual([0x55, 0x19, 0x0a]);
+  const N = HEAT_TABLE_SIZE - 1;
+  const rgbaAt = (table: Uint8ClampedArray, heat: number) => {
+    const index = Math.round(heat * N) * 4;
+    return Array.from(table.slice(index, index + 4));
+  };
+  const LIMIT = Math.round(HEAT_MAX_OPACITY * 255);
+
+  const BLUE = [0x8f, 0xb5, 0xdc, Math.round(HEAT_EMPTY_OPACITY * 255)];
+
+  it('runs from light orange to an orange red - never brown or black', () => {
+    const table = heatColorTable('field');
+    expect(rgbaAt(table, 0).slice(0, 3)).toEqual([0xf2, 0x9a, 0x74]);
+    expect(rgbaAt(table, 1).slice(0, 3)).toEqual([0x9c, 0x24, 0x16]);
   });
 
-  it('gets darker with every step (lightness only falls)', () => {
-    const table = heatColorTable();
-    const lightness = (index: number) => table[index * 3] + table[index * 3 + 1] + table[index * 3 + 2];
-    for (let index = 1; index < 256; index += 1) {
-      expect(lightness(index)).toBeLessThanOrEqual(lightness(index - 1));
-    }
+  it('gets darker with every step once the heat shows (lightness only falls)', () => {
+    const check = (table: Uint8ClampedArray, from: number) => {
+      const lightness = (index: number) => table[index * 4] + table[index * 4 + 1] + table[index * 4 + 2];
+      for (let index = Math.round(from * N) + 1; index <= N; index += 1) {
+        expect(lightness(index)).toBeLessThanOrEqual(lightness(index - 1));
+      }
+    };
+    check(heatColorTable('field'), 0);
+    // From 90 % of the threshold (heat 0.09) and 30 % of a relative top on: no blue left.
+    check(heatColorTable('ratio'), 0.09);
+    check(heatColorTable('linear'), 0.3);
   });
 
-  it('damps low heat: transparent at the bottom, opaque from the fade end', () => {
-    expect(heatAlphaAt(0)).toBe(0);
-    expect(heatAlphaAt(0.04)).toBe(0);
-    // Half the threshold (heat 1/6 on the default scale): half transparent.
-    expect(heatAlphaAt(1 / 6)).toBeGreaterThan(0.3);
-    expect(heatAlphaAt(1 / 6)).toBeLessThan(0.7);
-    // From about 90 % of the threshold (heat 0.3) on: opaque.
-    expect(heatAlphaAt(0.3)).toBe(1);
-    expect(heatAlphaAt(1)).toBe(1);
+  it('puts the threshold on the brand orange and 2x, 4x, 10x on their own steps (logarithmic)', () => {
+    const table = heatColorTable('ratio');
+    // Heat 1 = 10x the threshold.
+    expect(rgbaAt(table, 0.1).slice(0, 3)).toEqual([0xeb, 0x63, 0x3b]);
+    expect(rgbaAt(table, 0.2).slice(0, 3)).toEqual([0xd0, 0x4f, 0x27]);
+    expect(rgbaAt(table, 0.4).slice(0, 3)).toEqual([0xb0, 0x3d, 0x18]);
+    expect(rgbaAt(table, 1).slice(0, 3)).toEqual([0x9c, 0x24, 0x16]);
+  });
+
+  it('lays a soft transparent blue where there is no heat - it fades as the heat comes', () => {
+    (['ratio', 'linear'] as const).forEach((scale) => {
+      const table = heatColorTable(scale);
+      expect(rgbaAt(table, 0)).toEqual(BLUE);
+      // The strongest heat: its own colour, no blue mixed in.
+      expect(rgbaAt(table, 1)).toEqual([0x9c, 0x24, 0x16, LIMIT]);
+    });
+    // Field mode (climate readings): a low reading is no empty field.
+    expect(rgbaAt(heatColorTable('field'), 0)[3]).toBe(0);
+  });
+
+  it('damps low heat and never covers the plan completely', () => {
+    const ratio = heatColorTable('ratio');
+    // Up to 15 % of the threshold only the blue, from 90 % on the heat at its limit.
+    expect(heatAlphaAt(ratio, 0.01)).toBeCloseTo(HEAT_EMPTY_OPACITY, 2);
+    expect(heatAlphaAt(ratio, 0.05)).toBeGreaterThan(HEAT_EMPTY_OPACITY);
+    expect(heatAlphaAt(ratio, 0.05)).toBeLessThan(HEAT_MAX_OPACITY);
+    expect(heatAlphaAt(ratio, 0.09)).toBeCloseTo(HEAT_MAX_OPACITY, 2);
+    expect(heatAlphaAt(ratio, 1)).toBeCloseTo(HEAT_MAX_OPACITY, 2);
+    const field = heatColorTable('field');
+    expect(heatAlphaAt(field, 0.04)).toBe(0);
+    expect(heatAlphaAt(field, 0.3)).toBeCloseTo(HEAT_MAX_OPACITY, 2);
   });
 
   it('puts the highest grid row (top of the plan) first', () => {
-    const table = heatColorTable();
+    const table = heatColorTable('ratio');
     const grid = [Float64Array.from([0, 0]), Float64Array.from([1, 1])];
     const pixels = heatPixels(grid, table);
-    // First pixel = grid[1][0] = heat 1 = dark orange, fully opaque.
-    expect(Array.from(pixels.slice(0, 4))).toEqual([0x55, 0x19, 0x0a, 255]);
-    // Heat 0: the light end, faded out completely.
-    expect(Array.from(pixels.slice(8, 12))).toEqual([0xf2, 0x9a, 0x74, 0]);
+    // First pixel = grid[1][0] = heat 1 = the orange red, at the opacity limit.
+    expect(Array.from(pixels.slice(0, 4))).toEqual([0x9c, 0x24, 0x16, LIMIT]);
+    // Heat 0: the empty field's blue.
+    expect(Array.from(pixels.slice(8, 12))).toEqual(BLUE);
+  });
+
+  it('softens the rim of the grid - the blue ends without a hard edge', () => {
+    const table = heatColorTable('ratio');
+    const grid = Array.from({ length: 9 }, () => new Float64Array(9));
+    const pixels = heatPixels(grid, table, undefined, 4);
+    const alphaAt = (row: number, column: number) => pixels[(row * 9 + column) * 4 + 3];
+    expect(alphaAt(4, 0)).toBeLessThan(alphaAt(4, 2));
+    expect(alphaAt(4, 2)).toBeLessThan(alphaAt(4, 4));
+    expect(alphaAt(4, 4)).toBe(BLUE[3]);
+    // The corner is as soft as the edge beside it.
+    expect(alphaAt(0, 0)).toBeLessThanOrEqual(alphaAt(4, 0));
   });
 });
 

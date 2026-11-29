@@ -1,4 +1,4 @@
-import { heatRgb } from '../styles/chartTheme';
+import { heatRatioRgb } from '../styles/chartTheme';
 
 export type AlarmMaxValueEntry = {
   ts?: string | null;
@@ -165,10 +165,9 @@ const toHex = (rgb: [number, number, number]): string =>
   `#${rgb.map((c) => Math.round(c).toString(16).padStart(2, '0')).join('')}`;
 
 /**
- * Interpolate along the same colorscale the 2D heatmap uses
- * (light -> dark brand orange, chartTheme HEAT_STOPS) based on how far the peak value is
- * above the alarm threshold. `heat` 0 = at threshold, 1 = HEAT_FULL_MULTIPLIER
- * times the threshold (matching SensorHeatmap2D's saturation point).
+ * The colour of the peak value on the heatmap's scale (chartTheme
+ * heatRatioRgb): by its ratio to the alarm threshold - light up to it, the
+ * brand orange at it, logarithmically darker above it (2x, 4x, 10x).
  */
 export const alarmHeatColor = (alarm: {
   threshold?: number | null;
@@ -179,9 +178,5 @@ export const alarmHeatColor = (alarm: {
   const threshold =
     Number.isFinite(rawThreshold) && rawThreshold > 0 ? rawThreshold : 100;
   const peak = alarmPeakValue(alarm);
-  const heat =
-    peak == null ? 0 : Math.min(1, Math.max(0, peak / (threshold * 3)));
-
-  // The heat scale of the heatmap (opaque - a marker never fades).
-  return toHex(heatRgb(heat));
+  return toHex(heatRatioRgb(peak == null ? 0 : peak / threshold));
 };

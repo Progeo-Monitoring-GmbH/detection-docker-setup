@@ -222,19 +222,22 @@ describe('alarmHeatColor', () => {
     expect(alarmHeatColor({})).toBe(LIGHT);
   });
 
-  it('is the light end at or below zero heat', () => {
+  it('is the light end at or below zero', () => {
     expect(alarmHeatColor({ threshold: 100, max_value: 0 })).toBe(LIGHT);
     expect(alarmHeatColor({ threshold: 100, max_value: -50 })).toBe(LIGHT);
   });
 
-  it('saturates at the dark end from 3x the threshold upwards', () => {
-    expect(alarmHeatColor({ threshold: 100, max_value: 300 })).toBe(DARK);
-    expect(alarmHeatColor({ threshold: 100, max_value: 10_000 })).toBe(DARK);
+  it('is the brand orange at the threshold and darker step by step above it (2x, 4x, 10x)', () => {
+    expect(alarmHeatColor({ threshold: 100, max_value: 100 })).toBe('#eb633b');
+    expect(alarmHeatColor({ threshold: 100, max_value: 200 })).toBe('#d04f27');
+    expect(alarmHeatColor({ threshold: 100, max_value: 400 })).toBe('#b03d18');
+    expect(alarmHeatColor({ threshold: 100, max_value: 1000 })).toBe(DARK);
   });
 
-  it('interpolates between the colour stops (with the emphasis)', () => {
-    // heat 0.5 -> scale position 0.5^1.2 = 0.44: between #eb633b (0.25) and #c2461f (0.5)
-    expect(alarmHeatColor({ threshold: 100, max_value: 150 })).toBe('#cd4e26');
+  it('keeps strong exceedances apart - saturating only at 10x', () => {
+    const colors = [150, 300, 600, 900].map((value) => alarmHeatColor({ threshold: 100, max_value: value }));
+    expect(new Set(colors).size).toBe(4);
+    expect(alarmHeatColor({ threshold: 100, max_value: 10_000 })).toBe(DARK);
   });
 
   it('defaults to a threshold of 100 when the threshold is missing or not positive', () => {
@@ -245,15 +248,15 @@ describe('alarmHeatColor', () => {
   });
 
   it('scales with the threshold', () => {
-    expect(alarmHeatColor({ threshold: 50, max_value: 75 })).toBe('#cd4e26');
+    expect(alarmHeatColor({ threshold: 50, max_value: 75 })).toBe(alarmHeatColor({ threshold: 100, max_value: 150 }));
   });
 
   it('uses the max_values history peak over the max_value snapshot', () => {
-    expect(alarmHeatColor({ threshold: 100, max_value: 0, max_values: [{ value: 300 }] })).toBe(DARK);
+    expect(alarmHeatColor({ threshold: 100, max_value: 0, max_values: [{ value: 1000 }] })).toBe(DARK);
   });
 
   it('always returns a 7-character hex colour', () => {
-    [0, 10, 35, 99, 105, 150, 195, 250, 299].forEach((value) => {
+    [0, 10, 35, 99, 105, 150, 195, 250, 299, 5000].forEach((value) => {
       expect(alarmHeatColor({ threshold: 100, max_value: value })).toMatch(/^#[0-9a-f]{6}$/);
     });
   });

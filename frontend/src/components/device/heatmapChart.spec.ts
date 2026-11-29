@@ -59,9 +59,9 @@ const layoutOf = (
   }) as ChartLayout;
 
 describe('thresholds', () => {
-  it('only takes a positive alarm threshold, saturating at three times it', () => {
+  it('only takes a positive alarm threshold, saturating at ten times it (the top of the logarithmic range)', () => {
     expect(locationThreshold({ alarm_threshold: 200 })).toBe(200);
-    expect(heatReference({ alarm_threshold: 200 })).toBe(600);
+    expect(heatReference({ alarm_threshold: 200 })).toBe(2000);
     expect(locationThreshold({ alarm_threshold: 0 })).toBeNull();
     expect(locationThreshold({ alarm_threshold: null })).toBeNull();
     expect(heatReference(null)).toBeNull();
