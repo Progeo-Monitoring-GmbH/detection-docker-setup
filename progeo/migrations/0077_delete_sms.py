@@ -6,6 +6,7 @@ import django.utils.timezone
 from django.conf import settings
 from django.db import migrations, models
 
+from progeo.helper.basics import wlog
 
 # Copied from 0084_move_to_werk: the factory tables, children first (the
 # foreign keys point at the later ones).
@@ -51,7 +52,7 @@ def drop_outside_default(apps, schema_editor):
             has_rows = cursor.fetchone()[0]
         if has_rows:
             # Never expected (the rows live in "default") - kept, not lost.
-            print(f"\n  {connection.alias}: {table} has rows - kept, drop it by hand once checked")
+            wlog(f"{connection.alias}: {table} has rows - kept, drop it by hand once checked", tag="[MIGRATE]")
             continue
         schema_editor.execute(f"DROP TABLE {name} CASCADE")
         _forget_deferred_sql(schema_editor, table)

@@ -48,9 +48,17 @@ right after it, when that one has no PIN of its own but is labelled where
 MUX and PIN stand ("block" / "GE") - a sum or a heading leaves them empty.
 
 MPLE lists (Messpunktleisten) number their Messpunkte per MPLE (A1, A2, ...
-in every one): with an "MPLE" column the name is <Messpunkt>-<MPLE>, the
-MPLE carried down its merged cell. They also have two "PIN" columns, the
-LSA strip's and the MUX card's - the rightmost one is the input.
+in every one): with an "MPLE" column the name is <MPLE>-<POS> ("149-7" for
+Messpunkt A7 of MPLE 149), the MPLE carried down its merged cell; the row
+also carries "mple" (149) and "point" (7) - the backend finds the measure
+point by them (helper/klemmliste_names.mple_sources). They also have two
+"PIN" columns, the LSA strip's and the MUX card's - the rightmost one is the
+input. Their inputs run on one after the other down the list (MPLE by MPLE,
+in the order they are wired - not by MPLE number, which has gaps of numbers
+no MPLE has, e.g. 52-69), so a typo shows: an input taken twice whose row
+breaks that run while the next row goes on as if it weren't there is read as
+the free input of the run (warned). Inputs the run leaves free are warned
+too.
 """
 import re
 import unicodedata
@@ -236,6 +244,32 @@ def clean_name(text) -> str:
     return " ".join(str(text or "").split())
 
 
+def mple_name(messpunkt, mple) -> tuple:
+    """(name, mple, point) of an MPLE list's row: "A7" of MPLE "149" ->
+    ("149-7", 149, 7). A Messpunkt without a number keeps its text
+    ("149-Reserve", point None); a MPLE that is no number stays text."""
+    number = first_number(mple)
+    mple_value = number if number is not None and str(number) == mple else mple
+    point = first_number(messpunkt)
+    return f"{mple}-{point if point is not None else messpunkt}", mple_value, point
+
+
+def _input(position) -> tuple:
+    """(mux, pin) of a measuring position."""
+    return (position - 1) // PINS_PER_MUX + 1, (position - 1) % PINS_PER_MUX + 1
+
+
+def _ranges(positions) -> list:
+    """[(first, last)] of the runs in the sorted `positions`."""
+    runs = []
+    for position in positions:
+        if runs and position == runs[-1][1] + 1:
+            runs[-1][1] = position
+        else:
+            runs.append([position, position])
+    return [tuple(run) for run in runs]
+
+
 class RowCollector:
     """Turns table rows ({role: text}) into Klemmliste entries."""
 
@@ -243,7 +277,8 @@ class RowCollector:
         self.rows = []
         self.warnings = []
         self.units = []  # in the order of the list
-        self._positions = {}
+        # Every row with an input, in the list's order - checked and made unique by finish().
+        self._entries = []
         self._last_mux = None
         self._unit = None
         # The MPLE of the rows - merged over them, carried down (and across
@@ -272,8 +307,10 @@ class RowCollector:
         mple_text = clean_name(cells.get("mple"))
         if mple_text:
             self._mple = mple_text
+        mple = None
         if name and "mple" in cells and self._mple and name != self._mple:
-            name = f"{name}-{self._mple}"
+            name, mple, point = mple_name(name, self._mple)
+            mple = {"mple": mple, "point": point}
         pin = first_number(pin_text)
         mux = first_number(mux_text) if mux_text else self._last_mux
         if mux_text:
@@ -284,7 +321,7 @@ class RowCollector:
             # a sum or a heading (nothing there), and not its own "GE" label.
             second_wire = bool(pin_text or mux_text)
             if name and self._pending and second_wire and name not in (pin_text, mux_text):
-                self._store(self._pending, name)
+                self._store(self._pending, name, mple)
                 self._pending = None
             return
         self._flush()
@@ -292,11 +329,68 @@ class RowCollector:
         if not name:
             self._pending = entry
             return
-        self._store(entry, name)
+        self._store(entry, name, mple)
 
     def finish(self):
-        """The end of the list: a PIN row still waiting for its name has none."""
+        """The end of the list: a PIN row still waiting for its name has none.
+        Then the MPLE runs are checked and every input kept once (the first)."""
         self._flush()
+        units = list(dict.fromkeys(entry["unit"] for entry in self._entries))
+        for unit in units:
+            entries = [entry for entry in self._entries if entry["unit"] == unit]
+            if any("mple" in entry for entry in entries):
+                self._repair_run(entries)
+        positions = {}
+        for entry in self._entries:
+            key = (entry["unit"], entry["position"])
+            if key in positions:
+                if positions[key] != entry["sensor"]:
+                    self.warnings.append(
+                        f"Page {entry['page']}: position {entry['position']} ({self._where(entry)}) twice: "
+                        f"'{positions[key]}' and '{entry['sensor']}' - the first is kept")
+                continue
+            positions[key] = entry["sensor"]
+            self.rows.append(entry)
+        for unit in units:
+            if any("mple" in entry for entry in self._entries if entry["unit"] == unit):
+                self._warn_free_inputs(unit, {position for (key_unit, position) in positions if key_unit == unit})
+        self._entries = []
+
+    def _repair_run(self, entries):
+        """An input taken twice whose row breaks the run (the input before + 1)
+        while the next row goes on from the input before + 2 - and that input
+        is free: a typo, read as the free input."""
+        taken = {}
+        for entry in entries:
+            taken[entry["position"]] = taken.get(entry["position"], 0) + 1
+        for before, entry, after in zip(entries, entries[1:], entries[2:]):
+            expected = before["position"] + 1
+            if (entry["position"] == expected or taken[entry["position"]] < 2 or taken.get(expected)
+                    or after["position"] != expected + 1):
+                continue
+            unit = f"{entry['unit']}: " if entry["unit"] else ""
+            was = f"MUX {entry['mux']} PIN {entry['pin']}"
+            taken[entry["position"]] -= 1
+            taken[expected] = 1
+            entry["mux"], entry["pin"] = _input(expected)
+            entry["position"] = expected
+            self.warnings.append(
+                f"Page {entry['page']}: {unit}{entry['sensor']}: {was} is taken twice and breaks the run "
+                f"(MUX {before['mux']} PIN {before['pin']} before, MUX {after['mux']} PIN {after['pin']} after) - "
+                f"read as MUX {entry['mux']} PIN {entry['pin']}, check the list")
+
+    def _warn_free_inputs(self, unit, positions):
+        """The inputs an MPLE list's run leaves free (up to its last one)."""
+        free = sorted(set(range(1, max(positions, default=0) + 1)) - positions)
+        if not free:
+            return
+
+        def name(position):
+            return "MUX {} PIN {}".format(*_input(position))
+
+        runs = [name(first) if first == last else f"{name(first)} - {name(last)}" for first, last in _ranges(free)]
+        prefix = f"{unit}: " if unit else ""
+        self.warnings.append(f"{prefix}{len(free)} input(s) without a sensor: {', '.join(runs)}")
 
     def _flush(self):
         if self._pending:
@@ -309,24 +403,15 @@ class RowCollector:
         unit = f"{entry['unit']}: " if entry["unit"] else ""
         return f"{unit}MUX {entry['mux']} PIN {entry['pin']}"
 
-    def _store(self, entry, name):
+    def _store(self, entry, name, mple=None):
         mux, pin, page = entry["mux"], entry["pin"], entry["page"]
         if not 1 <= pin <= PINS_PER_MUX or mux < 1:
             self.warnings.append(
                 f"Page {page}: {name}: {self._where(entry)} is no valid input (PIN 1-{PINS_PER_MUX}) - skipped")
             return
         position = (mux - 1) * PINS_PER_MUX + pin
-        key = (entry["unit"], position)
-        if key in self._positions:
-            earlier = self._positions[key]
-            if earlier != name:
-                self.warnings.append(
-                    f"Page {page}: position {position} ({self._where(entry)}) twice: "
-                    f"'{earlier}' and '{name}' - the first is kept")
-            return
-        self._positions[key] = name
-        self.rows.append({"sensor": name, "mux": mux, "pin": pin, "position": position, "page": page,
-                          "unit": entry["unit"]})
+        self._entries.append({"sensor": name, "mux": mux, "pin": pin, "position": position, "page": page,
+                              "unit": entry["unit"], **(mple or {})})
 
 
 # -- 1. ruled tables ----------------------------------------------------------

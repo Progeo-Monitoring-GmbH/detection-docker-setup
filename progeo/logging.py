@@ -106,6 +106,44 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(data, ensure_ascii=False, default=str)
 
 
+# Colours of ConsoleFormatter, as the old print() helpers had them (dlog white, ilog blue, ...).
+_LEVEL_COLORS = {
+    logging.DEBUG: "\x1b[37m",
+    logging.INFO: "\x1b[34m",
+    logging.WARNING: "\x1b[33m",
+    logging.ERROR: "\x1b[31m",
+    logging.CRITICAL: "\x1b[31m",
+}
+_RESET_COLOR = "\x1b[0m"
+
+
+class ConsoleFormatter(logging.Formatter):
+    """The line of the stdout/stderr handlers: "[time] [LEVEL] [logger] path [TAG] message".
+
+    Coloured by level only while `stream` ("stdout" or "stderr") is a terminal, i.e. a
+    developer's shell. Supervisor's log files, the cron logs and pipes get the plain line,
+    without escape sequences.
+    """
+
+    def __init__(self, fmt=None, datefmt=None, style="%", validate=True, *, stream="stdout", defaults=None):
+        # cleaned_path comes from SanitizeURLFilter; "-" where a handler runs without it.
+        super().__init__(fmt, datefmt, style, validate, defaults={"cleaned_path": "-", **(defaults or {})})
+        self.stream = stream
+
+    def use_color(self) -> bool:
+        stream = getattr(sys, self.stream, None)
+        try:
+            return bool(stream is not None and stream.isatty())
+        except (AttributeError, ValueError):  # replaced by an object without isatty, or closed
+            return False
+
+    def format(self, record):
+        line = super().format(record)
+        if self.use_color():
+            return f"{_LEVEL_COLORS.get(record.levelno, '')}{line}{_RESET_COLOR}"
+        return line
+
+
 SHARED_FILE_MODE = 0o666
 
 

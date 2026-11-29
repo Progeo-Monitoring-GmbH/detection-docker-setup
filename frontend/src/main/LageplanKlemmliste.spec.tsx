@@ -316,6 +316,7 @@ describe('LageplanKlemmliste', () => {
     expect(move.querySelectorAll('td')[1].textContent).toBe('1 / 1');
     expect(byTestId('lageplan-wizard-klemmliste-line', '17')!.className).toContain('--conflict');
     expect(byTestId('lageplan-wizard-klemmliste-renumber')).not.toBeNull();
+    expect(byTestId('lageplan-wizard-klemmliste-mple')).toBeNull();
     expect(byTestId('lageplan-wizard-klemmliste-conflicts')!.textContent).toContain('1 sensor(s)');
     // In renumber mode the numbers are explained above - no "no measure point" hint.
     expect(byTestId('lageplan-wizard-klemmliste-mismatch')).toBeNull();
@@ -325,6 +326,33 @@ describe('LageplanKlemmliste', () => {
 
     expect(onNamesApplied).toHaveBeenCalledTimes(1);
     expect(byTestId('lageplan-wizard-klemmliste-line', '1')!.className).toContain('--same');
+  });
+
+  it('explains an MPLE list: its sensors are the points of their MPLE order', async () => {
+    const mple = {
+      mode: 'renumber',
+      strategy: 'points',
+      mple_order: true,
+      moves: [{ position: 1, mux: 1, pin: 1, from_order: 3, sensor_order: 1, new: '2-1', old: null, points: 1 }],
+      conflicts: [],
+      changes: [],
+      unchanged: [],
+      missing: [],
+      without_name: [],
+      point_orders: { count: 3, min: 1, max: 3 },
+      named_like_points: 0,
+    };
+    api.post.mockImplementation((_url: string, _body: Record<string, unknown>, ok: Ok) => ok({ data: { result: mple } }));
+    await render();
+
+    await act(async () =>
+      api.finishUpload!({ rows: [{ sensor: '2-1', mux: 1, pin: 1, position: 1, page: 1 }], warnings: [] },
+        { job_id: 'job-mple', status: 'done', result: null, log: [], error: null }),
+    );
+
+    expect(byTestId('lageplan-wizard-klemmliste-mple')!.textContent).toContain('That point moves to its input.');
+    // The plan-label explanation (D_124 is point 124) is not for MPLE lists.
+    expect(byTestId('lageplan-wizard-klemmliste-renumber')).toBeNull();
   });
 
   it('puts the measuring units on the devices, checks their sensor counts and lets one be changed', async () => {

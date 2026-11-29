@@ -14,8 +14,6 @@ from datetime import date, datetime, timedelta
 from json import JSONDecodeError
 from time import gmtime, strftime
 
-from colorama import Fore, Style
-from colorama.ansi import AnsiFore
 from rest_framework.response import Response
 
 from progeo.helper.exceptions import MissingEnvironmentVariableError
@@ -53,81 +51,61 @@ def _cleaned_msg(*msg):
     return _msg
 
 
-# Besides the colored print, the log helpers emit a record on "progeo.console" (see LOGGING in
-# settings): WARNING+ ends up in errors.jsonl, ERROR+ in Sentry, INFO as Sentry breadcrumbs.
-_console_logger = logging.getLogger("progeo.console")
+# The log helpers only create records; LOGGING in settings decides where they go:
+# DEBUG/INFO to stdout, WARNING+ to stderr and errors.jsonl, ERROR+ to Sentry (INFO+ as
+# breadcrumbs). The record's logger is the calling module's (e.g. "progeo.helper.cacher"),
+# its message "[TAG] text" - Grafana/Loki queries and greps match on the tag.
 
 
-def _emit(level: int, msg: str, tag: str):
+def _emit(level: int, msg: tuple, tag: str, logger=None):
+    # Frames: 0 = _emit, 1 = dlog/ilog/..., 2 = their caller.
+    if logger is None:
+        logger = logging.getLogger(sys._getframe(2).f_globals.get("__name__") or "progeo")
+    if not logger.isEnabledFor(level):
+        return  # dlog's arguments are often large - don't even turn them into a string
     # Called from inside an `except` block -> attach the traceback (Sentry groups by it).
     exc_info = level >= logging.ERROR and sys.exc_info()[0] is not None
-    # stacklevel=3: record the caller of elog/wlog/..., not this helper.
-    _console_logger.log(level, f"{tag} {msg}", exc_info=exc_info, stacklevel=3)
-
-
-def _log(*msg, color: AnsiFore, tag):
-    """
-    blue console-output
-    :param msg: message to be printed
-    :param color: color of output
-    :param tag: leading tag for the print line
-    """
-    _now = time.time()
-    time_with_ms = f"{time.strftime('%X', time.localtime(_now))}.{int(_now % 1 * 1000):03d}"
-    print(color, time_with_ms, f"{tag: <15}", *msg, Style.RESET_ALL)
+    # Pre-formatted on purpose: Sentry groups by the message template, "%s %s" would be one issue.
+    # stacklevel=3: module/lineno of the caller of elog/wlog/..., not of this helper.
+    logger.log(level, f"{tag} {_cleaned_msg(*msg)}", exc_info=exc_info, stacklevel=3)
 
 
 def dlog(*msg, tag: str = "[DEBUG]", active=True, logger=None):
     if active:
-        _msg = _cleaned_msg(*msg)
-        if logger:
-            logger.debug(f"{tag: <15} {_msg}")
-        else:
-            _log(_msg, color=Fore.WHITE, tag=tag)
+        _emit(logging.DEBUG, msg, tag, logger)
 
 
 def ilog(*msg, tag: str = "[INFO]", active=True):
     if active:
-        _msg = _cleaned_msg(*msg)
-        _log(_msg, color=Fore.BLUE, tag=tag)
-        _emit(logging.INFO, _msg, tag)
+        _emit(logging.INFO, msg, tag)
 
 
 def elog(*msg, tag: str = "[ERROR]", active=True):
     if active:
-        _msg = _cleaned_msg(*msg)
-        _log(_msg, color=Fore.RED, tag=tag)
-        _emit(logging.ERROR, _msg, tag)
+        _emit(logging.ERROR, msg, tag)
 
 
 def flog(*msg, tag: str = "[FATAL]", active=True):
+    """Missing configuration and the like (settings: DJANGO_DATABASES) - CRITICAL."""
     if active:
-        _msg = _cleaned_msg(*msg)
-        _log(_msg, color=Fore.RED, tag=tag)
-        _emit(logging.CRITICAL, _msg, tag)
+        _emit(logging.CRITICAL, msg, tag)
 
 
 def okaylog(*msg, tag: str = "[OK]", active=True):
     if active:
-        _msg = _cleaned_msg(*msg)
-        _log(_msg, color=Fore.GREEN, tag=tag)
-        _emit(logging.INFO, _msg, tag)
+        _emit(logging.INFO, msg, tag)
 
 
 def wlog(*msg, tag: str = "[???]", active=True):
     if active:
-        _msg = _cleaned_msg(*msg)
-        _log(_msg, color=Fore.YELLOW, tag=tag)
-        _emit(logging.WARNING, _msg, tag)
+        _emit(logging.WARNING, msg, tag)
 
 
 def breaklog(show_time=False):
-    """
-    blue console-output
-    """
+    """A separator line in the log (INFO)."""
     if show_time:
-        _log(f'{strftime("%Y-%m-%d %H:%M:%S", gmtime())}\n', color=Fore.BLUE, tag="#")
-    _log("=====================================================\n\n", color=Fore.BLUE, tag="#")
+        _emit(logging.INFO, (strftime("%Y-%m-%d %H:%M:%S", gmtime()),), "#")
+    _emit(logging.INFO, ("=====================================================",), "#")
 
 
 # ######################################################################## #

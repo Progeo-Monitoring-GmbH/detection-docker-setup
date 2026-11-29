@@ -113,7 +113,8 @@ docker exec progeo-prometheus wget -qO- --header 'Content-Type: application/json
 - **Overview:** [overview.json](grafana/dashboards/overview.json) combines API, Celery, cron jobs, Alertmanager notifications, log warnings/errors, Docker/host and PostgreSQL on one page.
 - **Log files:** [alloy/config.alloy](alloy/config.alloy) tails `logs/backend/*.log` and `errors.jsonl` (mounted read-only) and labels each line with `file` and `level`.
   - `level` comes from `[INFO]`, `INFO ...` or the JSON `level`; lines without one (shell output, other console tags) get `level="unknown"`.
-  - `[RUNTIME]` lines (one per timed request, most of `backend.log`) get `level="RUNTIME"`, so they can be filtered out.
+  - `[RUNTIME]` lines (one per timed request; only with `REQUEST_RUNTIME_LOG=1`, otherwise DEBUG records) get `level="RUNTIME"`, so they can be filtered out.
+  - Backend lines look like `[2026-11-29 13:27:00] [INFO] [progeo.helper.cacher] - [CACHE] ...`: the log helpers (`ilog`, `wlog`, `elog`, ...) log through `logging` on their module's logger, the `[TAG]` starts the message. Colour codes only on a terminal, never in the log files.
   - `token=...` values are masked before a line is sent to Loki. The backend masks them in its own log lines too (`mask_sensitive` in `progeo/logging.py`); Alloy catches what slips through.
   - In `backend*.log` and `celery*.log` a traceback and the other follow-up lines of a record are one entry with its first line, and carry its level.
   - [errors.json](grafana/dashboards/errors.json) ("Errors and warnings") groups warnings and errors by message: numbers and ids become `N`, each message has its count, first and last occurrence, and a click shows its lines. "New messages" are those that did not occur in the 7 days before the selected range.

@@ -542,7 +542,7 @@ describe('ImageCanvasStage alignment and scale', () => {
     const Y = [169.8, 256.6, 343.4];
     const NY = [0.8, 0.6, 0.4];
     // The Klemmliste names the inputs along the cables: 1-3 MPLE 1, 4-6 MPLE 2.
-    const NAMES = ['', 'A1-1', 'A2-1', 'A3-1', 'A1-2', 'A2-2', 'A3-2'];
+    const NAMES = ['', '1-1', '1-2', '1-3', '2-1', '2-2', '2-3'];
     const points = [0, 1].flatMap((cable) =>
       [0, 1, 2].map((row) => {
         const order = row * 2 + cable + 1;
@@ -586,8 +586,8 @@ describe('ImageCanvasStage alignment and scale', () => {
       expect(container.textContent).toContain('Click the start of a line');
 
       line(0);
-      expect(container.textContent).toContain('3 / 6 numbered (50 %) · next 4 A1-2');
-      expect(container.textContent).toContain('✓ Line 1: MPLE 1 · A1-1 … A3-1');
+      expect(container.textContent).toContain('3 / 6 numbered (50 %) · next 4 2-1');
+      expect(container.textContent).toContain('✓ Line 1: MPLE 1 · 1-1 … 1-3');
       expect(container.textContent).toContain('No line yet for MPLE 2');
 
       line(1);
@@ -622,11 +622,11 @@ describe('ImageCanvasStage alignment and scale', () => {
       act(() => button('Repair order').click());
       dragArea();
 
-      // Row 0 across both cables: numbers 1, 2 - A1-1 and A2-1, but only 2 of MPLE 1's 3.
+      // Row 0 across both cables: numbers 1, 2 - 1-1 and 1-2, but only 2 of MPLE 1's 3.
       clickAt(X[0], Y[0]);
       clickAt(X[1], Y[0]);
       expect(container.textContent).toContain('⚠ Line 1: MPLE 1 has 3 sensors, the line 2');
-      // Clicked one by one, row 1 continues with 3 and 4: A3-1 and A1-2.
+      // Clicked one by one, row 1 continues with 3 and 4: 1-3 and 2-1.
       key('keydown', 'c');
       clickAt(X[0], Y[1]);
       clickAt(X[1], Y[1]);

@@ -36,7 +36,7 @@ import type {
 export type HeatmapDisplay = {
   showDots: boolean;
   showLabels: boolean;
-  /** Staff: every sensor labelled with its name ("A2-15") instead of its number. */
+  /** Staff: every sensor labelled with its name ("15-2") instead of its number. */
   showNames: boolean;
   showLines: boolean;
   /** Staff: the absolute scale (to the period's highest value). */

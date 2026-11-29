@@ -47,7 +47,7 @@ const KlemmlisteCheck = ({ repair, testId }: { repair: SensorOrderRepair; testId
     return (
       <div className="image-canvas-muted" data-testid={childTestId(testId, 'check-off')}>
         Klemmliste check off: the points of the area carry no Klemmliste names
-        (“Messpunkt-MPLE”, e.g. A11-3) - apply the Klemmliste (step 8) first to
+        (“MPLE-POS”, e.g. 3-11) - apply the Klemmliste (step 8) first to
         get it.
       </div>
     );

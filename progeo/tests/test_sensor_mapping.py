@@ -219,6 +219,54 @@ def test_the_klemmliste_maps_the_inputs_onto_the_points_from_now_on(api_client, 
     assert _sensor_values(new, starts) == {1: 10, 2: 30, 3: 40}
 
 
+# An MPLE list (5955 Memphis): wired MPLE 1, 70, 3 - the Auto-Repair numbered
+# the points along the lines by MPLE number: 1-1, 1-2, 3-1, 3-2, 70-1, 70-2
+# (no MPLE 4-69 - those numbers name no points).
+MPLE_ROWS = [
+    {"sensor": "1-1", "mux": 1, "pin": 1, "position": 1, "mple": 1, "point": 1},
+    {"sensor": "1-2", "mux": 1, "pin": 2, "position": 2, "mple": 1, "point": 2},
+    {"sensor": "70-1", "mux": 1, "pin": 3, "position": 3, "mple": 70, "point": 1},
+    {"sensor": "70-2", "mux": 1, "pin": 4, "position": 4, "mple": 70, "point": 2},
+    {"sensor": "3-1", "mux": 1, "pin": 5, "position": 5, "mple": 3, "point": 1},
+    {"sensor": "3-2", "mux": 1, "pin": 6, "position": 6, "mple": 3, "point": 2},
+]
+
+
+@pytest.mark.django_db
+def test_an_mple_list_maps_each_input_onto_the_point_of_its_mple_order(api_client, staff, site):
+    location, _device = site
+    for order in range(11, 17):  # numbered from 11 - the rank counts, not the number
+        _point(location, order)
+    job_id = _done_job(staff, location, rows=MPLE_ROWS)
+
+    result = api_client.post(APPLY_URL, {"location_id": location.project_id, "job_id": job_id,
+                                         "strategy": "map"}, format="json").json()["result"]
+
+    assert result["mple_order"] is True and result["conflicts"] == [] and result["missing"] == []
+    [entry] = result["mappings"]
+    assert {row["position"]: row["sensor_order"] for row in entry["positions"]} == {
+        1: 11, 2: 12, 3: 15, 4: 16, 5: 13, 6: 14}
+    assert entry["unmapped_inputs"] == []
+    assert dict(ProgeoMeasurePoint.objects.using(f.DB).filter(location=location).values_list("sensor_order", "name")) \
+        == {11: "1-1", 12: "1-2", 13: "3-1", 14: "3-2", 15: "70-1", 16: "70-2"}
+    assert not any("MPLE order" in warning for warning in result["unit_warnings"])
+
+
+@pytest.mark.django_db
+def test_an_mple_list_with_more_sensors_than_points_warns(api_client, staff, site):
+    location, _device = site
+    for order in range(1, 5):
+        _point(location, order)
+    job_id = _done_job(staff, location, rows=MPLE_ROWS)
+
+    result = api_client.post(APPLY_URL, {"location_id": location.project_id, "job_id": job_id,
+                                         "strategy": "map", "dry_run": True}, format="json").json()["result"]
+
+    assert result["unit_warnings"][0].startswith("6 sensor(s) on MPLE lines in the list, 4 measure point(s)")
+    # 70-1 and 70-2 are beyond the points: no point.
+    assert sorted(row["sensor"] for row in result["missing"]) == ["70-1", "70-2"]
+
+
 @pytest.mark.django_db
 def test_inputs_set_by_hand_win_over_a_later_klemmliste(api_client, staff, site):
     location, device = site

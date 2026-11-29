@@ -21,6 +21,16 @@ def run_location_merge(job_id: str):
 
 
 @shared_task
+def collect_device_status_detailed(job_id: str):
+    """Status of every device of every database (status devices/detailed):
+    read them all, then ping them - minutes with many devices, so in the
+    background; the page polls the job (helper/device_status_job.py)."""
+    from progeo.helper.device_status_job import run_job
+
+    return run_job(job_id)
+
+
+@shared_task
 def download_device_config(device_ip: str, path: str | None = None):
     """Download the device config file from a private IPv4 device."""
     import logging

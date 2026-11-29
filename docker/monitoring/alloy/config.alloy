@@ -38,7 +38,9 @@ loki.process "progeo" {
     values = ["filename"]
   }
 
-  // Colour codes of the console formatter ("\e[34m 13:27:00 [INFO] ... \e[0m").
+  // Colour codes of the old print() helpers ("\e[34m 13:27:00 [INFO] ... \e[0m"). The backend
+  // colours lines only on a terminal now (progeo.logging.ConsoleFormatter); this cleans old
+  // lines and anything else that writes colours into a log file.
   stage.replace {
     expression = "(\\x1b\\[[0-9;]*m)"
     replace    = ""
@@ -84,12 +86,18 @@ loki.process "progeo" {
     expression = "^(?:\\S+ \\S+ )?(?P<lvl_plain>DEBUG|INFO|WARNING|ERROR|CRITICAL|CRIT|ERRO|WARN|DEBG|TRAC|BLAT):? |\\[(?P<lvl_bracket>DEBUG|INFO|WARNING|ERROR|CRITICAL|RUNTIME)\\]"
   }
 
-  // "[RUNTIME]" (calc_runtime: one line per timed request, most of
-  // backend.log) is a level of its own, so it can be filtered out.
+  // "[RUNTIME]" (calc_runtime: one line per timed request with
+  // REQUEST_RUNTIME_LOG=1) is a level of its own, so it can be filtered out.
+  // The tag comes after the record's level: "[2026-11-29 13:27:00] [INFO]
+  // [progeo.decorator] - [RUNTIME] 0.0047s ...", so it is matched on its own.
+  stage.regex {
+    expression = "\\[(?P<lvl_runtime>RUNTIME)\\]"
+  }
+
   // Lines without a level (shell output, other console tags): level="unknown".
   stage.template {
     source   = "level"
-    template = "{{ $l := or .lvl_json .lvl_bracket .lvl_plain \"unknown\" }}{{ if eq $l \"CRIT\" }}CRITICAL{{ else if eq $l \"ERRO\" }}ERROR{{ else if eq $l \"WARN\" }}WARNING{{ else if eq $l \"DEBG\" \"TRAC\" \"BLAT\" }}DEBUG{{ else }}{{ $l }}{{ end }}"
+    template = "{{ $l := or .lvl_json .lvl_runtime .lvl_bracket .lvl_plain \"unknown\" }}{{ if eq $l \"CRIT\" }}CRITICAL{{ else if eq $l \"ERRO\" }}ERROR{{ else if eq $l \"WARN\" }}WARNING{{ else if eq $l \"DEBG\" \"TRAC\" \"BLAT\" }}DEBUG{{ else }}{{ $l }}{{ end }}"
   }
 
   stage.labels {

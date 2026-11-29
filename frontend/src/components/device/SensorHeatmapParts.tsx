@@ -282,7 +282,7 @@ export const PlotDisplayControls = ({
   />
 );
 
-/** The tooltip of the hovered sensor, titled with its name (e.g. "A2-15"
+/** The tooltip of the hovered sensor, titled with its name (e.g. "15-2"
  * from the Klemmliste) - in field mode the sensors are devices, named as in
  * the climate charts, with the reading's colour. */
 const HoveredSensorTooltip = ({

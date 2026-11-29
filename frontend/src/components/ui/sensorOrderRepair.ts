@@ -11,7 +11,7 @@
  *   point near it, in order from the first click; Swap (S) exchanges the
  *   numbers of two points anywhere.
  * - The Klemmliste check: the names on the points (the Klemmliste's,
- *   "<Messpunkt>-<MPLE>", e.g. "A11-3") belong to the numbers - a line should
+ *   "<MPLE>-<POS>", e.g. "3-11") belong to the numbers - a line should
  *   catch exactly one MPLE (one cable), its Messpunkte in a row, all of them.
  *
  * Stored with measure_points/reorder: the dots stay, the numbers (with their
@@ -186,10 +186,17 @@ export const pointsOnLine = (
 
 // ---------------------------------------------------------------------------- the Klemmliste check
 
-/** A Klemmliste name "<Messpunkt>-<MPLE>" ("A11-3": Messpunkt 11 of MPLE 3), else null. */
+/** A Klemmliste name "<MPLE>-<POS>" ("3-11": position 11 of MPLE 3), else null.
+ * Points named before by the old "<Messpunkt>-<MPLE>" ("A11-3") are read too,
+ * until the Klemmliste is applied again. */
 export const parseSensorName = (name: string | null | undefined): { point: number; line: string } | null => {
-  const match = /^(?:.*\D)?(\d+)\s*-\s*([^-\s]+)$/.exec(String(name ?? '').trim());
-  return match ? { point: Number(match[1]), line: match[2] } : null;
+  const text = String(name ?? '').trim();
+  const match = /^(\d+)\s*-\s*(\d+)$/.exec(text);
+  if (match) {
+    return { point: Number(match[2]), line: String(Number(match[1])) };
+  }
+  const legacy = /^[A-Za-z]\s*(\d+)\s*-\s*(\d+)$/.exec(text);
+  return legacy ? { point: Number(legacy[1]), line: String(Number(legacy[2])) } : null;
 };
 
 /** The Klemmliste as the points carry it: name by number, points per MPLE. */

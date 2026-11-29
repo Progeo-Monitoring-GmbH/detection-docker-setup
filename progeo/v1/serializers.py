@@ -20,6 +20,7 @@ from rest_framework_simplejwt.serializers import (
     TokenObtainSerializer,
 )
 
+from progeo.helper.basics import dlog
 from progeo.helper.demo import is_demo_user
 from progeo.helper.project_dbs import backup_project_key, database_of_backup
 from progeo.v1.helper import pretty_sizeof
@@ -54,7 +55,7 @@ class FileSerializer(serializers.Serializer):
     meta = serializers.SerializerMethodField("get_meta")
 
     def update(self, instance, validated_data):
-        print("UPDATE", instance, validated_data)
+        dlog("UPDATE", instance, validated_data, tag="[FILE]")
         return instance
 
     @staticmethod

@@ -110,3 +110,53 @@ def test_shutdown_handler_without_previous_handler_restores_default_and_reraises
 
     assert (signal.SIGTERM, signal.SIG_DFL) in restored
     assert raised == [(sentry.os.getpid(), signal.SIGTERM)]
+
+
+def test_elog_reaches_sentry_as_an_event_with_breadcrumbs(monkeypatch):
+    """The log helpers log through `logging` (no own console logger): the LoggingIntegration
+    that init_sentry sets up turns elog into an event and ilog/wlog into breadcrumbs."""
+    import sentry_sdk
+    from sentry_sdk.integrations.logging import LoggingIntegration
+    from sentry_sdk.transport import Transport
+
+    from progeo.helper.basics import elog, ilog, wlog
+
+    events = []
+
+    class CaptureTransport(Transport):
+        def capture_envelope(self, envelope):
+            event = envelope.get_event()
+            if event is not None:
+                events.append(event)
+
+    real_init = sentry_sdk.init
+
+    def init(**options):
+        # Only the logging integration - Django/Celery/Redis would patch those libraries for
+        # the rest of the test run.
+        options["integrations"] = [i for i in options["integrations"] if isinstance(i, LoggingIntegration)]
+        return real_init(**options, default_integrations=False, transport=CaptureTransport)
+
+    monkeypatch.setenv("SENTRY_DSN", "https://public@sentry.invalid/1")
+    monkeypatch.setattr(sentry_sdk, "init", init)
+    monkeypatch.setattr(sentry, "_install_shutdown_handlers", lambda: None)
+    monkeypatch.setattr(sentry, "_shutting_down", False)
+    try:
+        assert sentry.init_sentry(server_role="test") is True
+
+        ilog("sync started", tag="[SYNC]")
+        wlog("slow answer", tag="[SYNC]")
+        try:
+            raise ValueError("connection refused")
+        except ValueError:
+            elog("sync failed", tag="[SYNC]")
+    finally:
+        sentry_sdk.get_client().close()
+        sentry_sdk.get_global_scope().set_client(None)
+
+    (event,) = events
+    assert event["logger"] == __name__
+    assert event["logentry"]["message"] == "[SYNC] sync failed"
+    assert event["exception"]["values"][-1]["type"] == "ValueError"
+    crumbs = [crumb["message"] for crumb in event["breadcrumbs"]["values"]]
+    assert "[SYNC] sync started" in crumbs and "[SYNC] slow answer" in crumbs

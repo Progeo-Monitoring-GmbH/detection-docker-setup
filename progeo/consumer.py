@@ -7,6 +7,7 @@ from datetime import datetime
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 
+from progeo.helper.basics import dlog
 from progeo.helper.cad_import import get_job, job_group, public_job
 from progeo.v1.log_files_helper import (
     allowed_log_files,
@@ -164,14 +165,14 @@ class CommandConsumer(AsyncWebsocketConsumer):
     async def receive(self, **kwargs):
         kwargs.update({"type": "command_result"})
 
-        print("forward", kwargs)
+        dlog("forward", kwargs, tag="[WS]")
         await self.channel_layer.group_send(
             self.group_name, kwargs
         )
 
     # Receive message from test group
     async def command_result(self, event):
-        print("command_result event", event)
+        dlog("command_result event", event, tag="[WS]")
         # Send message to WebSocket
         await self._deliver(event)
 

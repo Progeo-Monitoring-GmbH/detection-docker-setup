@@ -27,11 +27,13 @@ import {
 import PanelCard from '../components/ui/kit/PanelCard';
 import PillButton from '../components/ui/kit/PillButton';
 import PillSelect from '../components/ui/kit/PillSelect';
+import DeviceStatusSection from './admin/DeviceStatusSection';
 import useLogStream, { type LogStreamStatus } from './admin/useLogStream';
 import usePermissions from '../../hooks/usePermissions';
 import { formatDate } from './dateFormat';
 import { repeatedTestId } from '../testIds';
 import { useRequest } from '../hooks/useRequest';
+import { staffFlags } from './access';
 import './AdminPanel.css';
 
 type DiskInfo = {
@@ -635,16 +637,21 @@ const LogsSection = () => {
 
 /** Admin Panel (/admin/panel/, module_admin_enabled): host storage, the
  * Lageplan export and the live log viewer - each with its own permission
- * (module_admin_storage / _lageplan_export / _logs; the backend checks the same). */
+ * (module_admin_storage / _lageplan_export / _logs; the backend checks the same).
+ * The status of all devices (status/devices/detailed): staff or superuser
+ * (is_staff_admin; require_module_permissions lets both pass anyway). */
 const AdminPanelView = () => {
   const { t } = useTranslation();
+  const auth = useAuth();
   const { hasPermission } = usePermissions();
+  const isStaff = staffFlags(auth?.user).isStaffOrSuperuser;
   const sections = [
     hasPermission('module_admin_storage') && <StorageSection key="storage" />,
     hasPermission('module_admin_lageplan_export') && (
       <LageplanExportSection key="lageplan" />
     ),
     hasPermission('module_admin_logs') && <LogsSection key="logs" />,
+    isStaff && <DeviceStatusSection key="device-status" />,
   ].filter(Boolean);
   return (
     <div className="admin-panel" data-testid="page-admin-panel">

@@ -1,8 +1,15 @@
 #!/bin/bash
+# Coloured only on a terminal: under supervisor the lines go to backend.log.
 function pprint() {
-   printf "\n\033[0;36m "
-   printf "${1}"
-   printf " \033[0m\n"
+   if [ -t 1 ]; then
+      printf "\n\033[0;36m "
+      printf "${1}"
+      printf " \033[0m\n"
+   else
+      printf "\n "
+      printf "${1}"
+      printf " \n"
+   fi
 }
 
 # Left by "--prepare-only" (scripts/deploy.sh runs it with the new image while

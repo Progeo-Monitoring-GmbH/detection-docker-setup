@@ -1,4 +1,3 @@
-from django.conf import settings
 from django.db import DEFAULT_DB_ALIAS, connections
 
 from progeo.helper.account_db import account_db
@@ -38,7 +37,7 @@ class AdminGetParamMiddleware:
     def __call__(self, request):
         if request.path.startswith("/aadmin/"):
             request.using_db = self._admin_db(request)
-            dlog(f"AdminGetParamMiddleware using_db={request.using_db}", tag="[MIDDLE]", active=settings.DEBUG)
+            dlog(f"AdminGetParamMiddleware using_db={request.using_db}", tag="[MIDDLE]")
         return self.get_response(request)
 
     @staticmethod

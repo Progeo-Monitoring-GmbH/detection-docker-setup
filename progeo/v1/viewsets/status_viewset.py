@@ -106,8 +106,6 @@ from progeo.v1.serializers import (
 from progeo.v1.viewsets.progeo_model_viewset import ProgeoModalViewSet
 from progeo.v1.viewsets.setup_viewset import (
     _get_controller_account,
-    get_latest_alarm_measurement,
-    get_latest_measurement,
     ping_host_quick,
 )
 
@@ -2253,63 +2251,36 @@ class StatusViewSet(ProgeoModalViewSet):
 
     @calc_runtime
     @require_module_permissions("module_devices_enabled")
-    @action(detail=False, url_path="devices/detailed", methods=["GET"])
-    # TODO extremly slow...
+    @action(detail=False, url_path="devices/detailed", methods=["GET", "POST"])
     def list_device_status_detailed(self, request, *args, **kwargs):
-        # Every device of every database, pinged one by one - staff only.
+        """Staff: starts the status of every device of every database (read,
+        then pinged) as a background job -> {"job_id", "status", "reused"};
+        poll devices/detailed/<job_id>/. A job of the user still queued or
+        running is answered again (reused) - helper/device_status_job.py."""
+        from progeo.helper import device_status_job
+
         if not is_staff_admin(request.user):
             return RequestFailed({"reason": "Staff access required"}, status=403)
+        try:
+            job_id, reused = device_status_job.start_job(request.user)
+        except device_status_job.JobError as exc:
+            return RequestFailed({"reason": str(exc)}, status=503)
+        job = device_status_job.get_job(job_id) or {}
+        return RequestSuccess({"job_id": job_id, "status": job.get("status", "queued"), "reused": reused})
 
-        db_name = "default"
-        success, connected_devices = get_connected_devices()
-        if not success:
-            connected_devices = []
+    @calc_runtime
+    @require_module_permissions("module_devices_enabled")
+    @action(detail=False, url_path=r"devices/detailed/(?P<job_id>[0-9a-f]{32})", methods=["GET"])
+    def device_status_detailed_job(self, request, job_id=None, *args, **kwargs):
+        """Staff: {"job": {job_id, status: queued|running|done|failed, progress,
+        result (once done: {"devices": [{device, model, location, ip, online, last_alarm}],
+        databases, ping_limit_reached}), error, created, updated, stale}} -
+        the user's own jobs only."""
+        from progeo.helper import device_status_job
 
-        connected_by_ip = {device.get("ip"): device for device in connected_devices if device.get("ip")}
-        connected_by_mac = {device.get("mac"): device for device in connected_devices if device.get("mac")}
-        connected_by_hostname = {device.get("hostname"): device for device in connected_devices if device.get("hostname")}
-
-        # (device, latest measurement, latest alarm measurement) - with the split on
-        # from every project database too, read before the slow pings below so
-        # no connection stays open meanwhile.
-        rows = []
-        databases = [db_name, *existing_project_aliases()] if split_enabled() else [db_name]
-        for database in databases:
-            if database != db_name:
-                register_project_db(database)
-            try:
-                for device in ProgeoDevice.objects.using(database).select_related("location").order_by("id"):
-                    dlog("Evaluating status for device", device.id, device.raw_hash)
-                    rows.append((device, get_latest_measurement(device, database),
-                                 get_latest_alarm_measurement(device, database), DeviceSerializer(device).data))
-            finally:
-                release_connection(database)
-
-        statuses = []
-        for device, latest_measurement, latest_alarm, device_data in rows:
-            latest_data = latest_measurement.raw_data if latest_measurement and isinstance(latest_measurement.raw_data, dict) else {}
-            ip_address = latest_data.get("ip")
-            mac_address = latest_data.get("mac")
-            hostname = latest_data.get("hostname") or getattr(device.location, "address", None)
-            connected = connected_by_ip.get(ip_address) or connected_by_mac.get(mac_address) or connected_by_hostname.get(hostname)
-            candidate_ip = ip_address or (connected or {}).get("ip") or device.device_ip
-            online = ping_host_quick(candidate_ip, timeout_seconds=1)
-
-            last_alarm_payload = None
-            if latest_alarm and isinstance(latest_alarm.raw_data, dict):
-                alarm_data = latest_alarm.raw_data.get("alarm") or {}
-                last_alarm_payload = {
-                    "triggered": alarm_data.get("triggered", False),
-                    "evaluated_at": alarm_data.get("evaluated_at") or latest_alarm.raw_data.get("evaluated_at"),
-                    "max_value": alarm_data.get("max_value"),
-                    "exceeding_values": alarm_data.get("exceeding_values", []),
-                    "threshold": latest_alarm.raw_data.get("threshold"),
-                }
-
-            statuses.append({
-                "device": device_data,
-                "online": online,
-                "last_alarm": last_alarm_payload
-            })
-
-        return RequestSuccess({"devices": statuses})
+        if not is_staff_admin(request.user):
+            return RequestFailed({"reason": "Staff access required"}, status=403)
+        job = device_status_job.get_job(job_id)
+        if job is None or job.get("user_id") != request.user.pk:
+            return RequestFailed({"reason": "Job not found"}, status=404)
+        return RequestSuccess({"job": device_status_job.public_job(job)})

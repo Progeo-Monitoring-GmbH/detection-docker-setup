@@ -14,6 +14,9 @@ The location's points can be numbered in two ways, decided per list (mode):
   import does ("dm 124" -> 124) - most of the list's names end in the number
   of an existing point (D_124 -> point 124). That point moves to the target
   (sensor_order = target) and gets the name, so plan and readings agree.
+  An MPLE list ("149-7") always renumbers: its points are numbered along the
+  MPLE lines by the Auto-Repair, a row's point is the one of its MPLE order
+  (mple_sources).
   The moves are applied together (numbers may swap); a target taken by a
   point the list doesn't move away is a conflict and left alone.
 
@@ -66,6 +69,60 @@ class KlemmlisteError(ValueError):
     pass
 
 
+# ---------------------------------------------------------------------------- MPLE lists
+# An MPLE list's rows carry "mple" and "point" (the reader names them
+# "<MPLE>-<POS>", "149-7"). The plan's points of such a location are numbered
+# by the Auto-Repair along the MPLE lines (helper/plan_cables.py): MPLE by
+# MPLE in ascending number, each from its head - not in the order the list
+# wires them (MPLE 1, 2, 9, 18, ...). And the MPLE numbers have gaps no MPLE
+# has (52-69, 82-99, ...), which number no points. So a row's point is the
+# point whose rank among the location's numbers is the row's rank among the
+# list's sensors ordered by (MPLE, POS) - the gaps fall out by themselves.
+
+
+def _row_key(row) -> tuple:
+    """A row's identity after the reader: its unit and input."""
+    return row.get("unit"), row["position"]
+
+
+def _mple_order(row):
+    """The sort key of an MPLE row - (MPLE, POS) - else None."""
+    mple, point = row.get("mple"), row.get("point")
+    if mple in (None, "") or point is None:
+        return None
+    try:
+        point = int(point)
+    except (TypeError, ValueError):
+        return None
+    try:
+        return 0, int(mple), "", point
+    except (TypeError, ValueError):
+        return 1, 0, str(mple), point
+
+
+def mple_sources(rows, orders) -> tuple:
+    """({row key (unit, position): sensor_order of its point}, warnings) for
+    the MPLE rows of `rows` - the n-th row by (MPLE, POS) is the point with the
+    n-th lowest of `orders` (the location's point numbers). Empty for a list
+    without MPLE."""
+    ranked = sorted((key, _row_key(row)) for row in rows if (key := _mple_order(row)) is not None)
+    if not ranked:
+        return {}, []
+    numbers = sorted(set(orders))
+    warnings = []
+    if len(ranked) != len(numbers):
+        warnings.append(
+            f"{len(ranked)} sensor(s) on MPLE lines in the list, {len(numbers)} measure point(s) at the location - "
+            "the points are matched in MPLE order (Auto-Repair), so the sensors from the first difference on may "
+            "be off: check the plan")
+    twice = sorted({key[1:] for (key, _row), (other, _o) in pairwise(ranked) if key == other})
+    if twice:
+        warnings.append("Twice in the list: " + ", ".join(
+            f"{mple if mple_text == '' else mple_text}-{point}" for mple, mple_text, point in twice))
+    sources = {row_key: numbers[rank] for rank, (_key, row_key) in enumerate(ranked) if rank < len(numbers)}
+    return sources, warnings
+
+
 def first_sensor_order(db_name, location, device_id) -> int:
     """1 without a device, else the device's first_sensor_order (it has to be one of the location's)."""
     if device_id in (None, ""):
@@ -106,6 +163,12 @@ def _implicit_units(rows) -> list:
         seen.add(row["position"])
         units.append({**row, "unit": f"Unit {number}"})
     return units if number > 1 else rows
+
+
+def _named_like_points(rows, points) -> int:
+    """Rows naming an existing point by their number ("D_124") - an MPLE
+    row's number is its position on the MPLE, no point number."""
+    return sum(1 for row in rows if _mple_order(row) is None and name_number(row["sensor"]) in points)
 
 
 def _mode(targeted, points) -> str:
@@ -291,14 +354,19 @@ def preview(db_name, location, rows, device_id=None, unit_devices=None) -> dict:
     else:
         first = first_sensor_order(db_name, location, device_id)
         targeted = [(row, first + row["position"] - 1) for row in rows]
-    mode = _mode(targeted, points)
+    # An MPLE list: the points are numbered along the MPLE lines - they move to their inputs.
+    sources, mple_warnings = mple_sources(rows, points)
+    mode = "renumber" if sources else _mode(targeted, points)
 
-    # Each row's source point (its number now) - in renumber mode by its name's number.
+    # Each row's source point (its number now) - in renumber mode by its MPLE
+    # order or its name's number.
     planned = []
     claimed = set()
     for row, target in targeted:
         number = name_number(row["sensor"])
-        if mode == "renumber" and number in points:
+        if sources:
+            source = sources.get(_row_key(row))
+        elif mode == "renumber" and number in points:
             source = number
         else:
             source = target if target in points else None
@@ -334,9 +402,10 @@ def preview(db_name, location, rows, device_id=None, unit_devices=None) -> dict:
     result["without_name"] = sorted(order for order in points if order not in touched)
     result["point_orders"] = {"count": len(points), "min": min(points, default=None),
                               "max": max(points, default=None)}
-    result["named_like_points"] = sum(1 for row in rows if name_number(row["sensor"]) in points)
+    result["named_like_points"] = _named_like_points(rows, points)
+    result["mple_order"] = bool(sources)
     result["units"] = unit_summary
-    result["unit_warnings"] = unit_warnings
+    result["unit_warnings"] = mple_warnings + unit_warnings
     result["unassigned"] = unassigned
     result["device_updates"] = device_updates
     result["rows_total"] = len(rows)
@@ -376,7 +445,8 @@ def apply(db_name, location, rows, device_id=None, unit_devices=None) -> dict:
 # The points keep their numbers (the plan's labels) - the device's inputs are
 # mapped onto them instead (helper/sensor_mapping.py), from now on: a row's
 # sensor is the point its name names (D_124 -> point 124, else a point named
-# exactly so), measured at the row's input of its unit's device. Measurements
+# exactly so) - an MPLE list's row the point of its MPLE order (mple_sources) -
+# measured at the row's input of its unit's device. Measurements
 # before keep their meaning; first sensor numbers are not changed. Inputs
 # set by hand in the device's current mapping win over the list (conflicts).
 
@@ -439,8 +509,11 @@ def preview_map(db_name, location, rows, device_id=None, unit_devices=None) -> d
     rows = _valid_rows(rows)
     units, mapping = _map_devices(db_name, location, rows, device_id, unit_devices)
     maps = load_maps(db_name, [device for device in mapping.values() if device])
+    # An MPLE list: each row's point by its MPLE order (the Auto-Repair's numbering), not by its name.
+    sources, mple_warnings = mple_sources(rows, points)
     result = {"strategy": "map", "mode": "map", "mappings": [], "moves": [], "changes": [], "unchanged": [],
-              "missing": [], "conflicts": [], "device_updates": [], "unit_warnings": []}
+              "missing": [], "conflicts": [], "device_updates": [], "unit_warnings": list(mple_warnings),
+              "mple_order": bool(sources)}
     claimed = set()
     touched = set()
     per_device = {}
@@ -448,7 +521,7 @@ def preview_map(db_name, location, rows, device_id=None, unit_devices=None) -> d
         device = mapping.get(row.get("unit"))
         if device is None:
             continue
-        source = _point_of(row, points, by_name)
+        source = sources.get(_row_key(row)) if sources else _point_of(row, points, by_name)
         base = {"position": row["position"], "mux": row.get("mux"), "pin": row.get("pin"), "unit": row.get("unit"),
                 "device_id": device.pk, "sensor": row["sensor"]}
         if source is None:
@@ -509,7 +582,7 @@ def preview_map(db_name, location, rows, device_id=None, unit_devices=None) -> d
     result["unassigned"] = sum(1 for row in rows if row.get("unit") and mapping.get(row["unit"]) is None)
     result["without_name"] = sorted(order for order in points if order not in touched)
     result["point_orders"] = {"count": len(points), "min": min(points, default=None), "max": max(points, default=None)}
-    result["named_like_points"] = sum(1 for row in rows if name_number(row["sensor"]) in points)
+    result["named_like_points"] = _named_like_points(rows, points)
     result["rows_total"] = len(rows)
     return result
 

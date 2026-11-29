@@ -22,6 +22,11 @@ SECRET_KEY = os.getenv("SECRET_KEY")
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
+# Logging (see progeo/settings.py). No LOGGING here: pytest captures the records itself
+# (log_file in setup.cfg); calc_runtime stays quiet as on the servers.
+LOG_LEVEL = "INFO"
+REQUEST_RUNTIME_LOG = False
+
 ALLOWED_HOSTS = [os.getenv("DJANGO_ALLOWED_HOSTS")]
 
 PRETTY_DATE_FORMAT = "%d.%m.%Y, %H:%M"

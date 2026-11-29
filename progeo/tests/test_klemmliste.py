@@ -316,10 +316,11 @@ MPLE_COLUMNS = [(30, 60, "Einführungs\npunkt"), (90, 35, "MPLE"), (125, 55, "Me
                 (250, 50, "LSA Leiste"), (300, 25, "PIN"), (325, 50, "MUX Karte"), (375, 25, "PIN")]
 
 
-def test_an_mple_list_takes_the_rightmost_pin_and_names_messpunkt_dash_mple(klemmliste, tmp_path):
+def test_an_mple_list_takes_the_rightmost_pin_and_names_mple_dash_position(klemmliste, tmp_path):
     """Two PIN columns - the LSA strip's (1-19 per MPLE) and the MUX card's: the
     rightmost one is the input. "A1" repeats in every MPLE - the name is
-    <Messpunkt>-<MPLE>, the MPLE cell merged over its rows."""
+    <MPLE>-<POS>, the MPLE cell merged over its rows. The inputs the run
+    leaves free are warned."""
     def build(doc):
         rows = [("EP 1", "1", "A1", "rot ohne", 1, 1, "MUX 1", 1),
                 ("", "", "A2", "rot einfach", 1, 2, "MUX 1", 2),
@@ -333,8 +334,46 @@ def test_an_mple_list_takes_the_rightmost_pin_and_names_messpunkt_dash_mple(klem
 
     result = klemmliste.read_klemmliste(_pdf(tmp_path / "Klemmliste_MPLE.pdf", build))
 
-    assert result["warnings"] == []
-    assert _positions(result) == {1: "A1-1", 2: "A2-1", 3: "A1-2", 4: "A2-2", 16: "A1-3", 17: "A17-3", 19: "A19-3"}
+    assert result["warnings"] == ["12 input(s) without a sensor: MUX 1 PIN 5 - MUX 1 PIN 15, MUX 2 PIN 2"]
+    assert _positions(result) == {1: "1-1", 2: "1-2", 3: "2-1", 4: "2-2", 16: "3-1", 17: "3-17", 19: "3-19"}
+    assert result["rows"][5] == {"sensor": "3-17", "mux": 2, "pin": 1, "position": 17, "page": 1, "unit": None,
+                                 "mple": 3, "point": 17}
+
+
+def test_an_mple_list_reads_an_input_typo_that_breaks_the_run_as_the_free_input(klemmliste, tmp_path):
+    """5955 Memphis, page 13: A7 of MPLE 149 says MUX 2 PIN 16 (taken by A2 of
+    MPLE 152) between MUX 1 PIN 15 and MUX 2 PIN 1 - MUX 1 PIN 16 stays free.
+    It is read as MUX 1 PIN 16 (warned), A2 of MPLE 152 keeps its input. MPLE
+    numbers with gaps between them (no MPLE 3-69) change nothing."""
+    def build(doc):
+        rows = [("EP 1", "1", "A1", "rot", 1, 1, "MUX 1", 1)]
+        rows += [("", "", f"A{point}", "rot", 1, point, "", point) for point in range(2, 16)]
+        rows += [("", "70", "A1", "rot", 1, 1, "MUX 2", 16),  # the typo: MUX 1 PIN 16
+                 ("", "", "A2", "rot", 1, 2, "MUX 2", 1),
+                 ("", "71", "A1", "rot", 1, 1, "MUX 2", 2)]
+        rows += [("", "", f"A{point}", "rot", 1, point, "", point + 1) for point in range(2, 14)]
+        rows += [("", "72", "A1", "rot", 1, 1, "MUX 2", 15), ("", "", "A2", "rot", 1, 2, "MUX 2", 16)]
+        _text_table(doc.new_page(), 40, MPLE_COLUMNS, rows, ruled=True, row_height=12)
+
+    result = klemmliste.read_klemmliste(_pdf(tmp_path / "Klemmliste_MPLE_typo.pdf", build))
+
+    assert result["warnings"] == [
+        ("Page 1: 70-1: MUX 2 PIN 16 is taken twice and breaks the run (MUX 1 PIN 15 before, MUX 2 PIN 1 after) - "
+         "read as MUX 1 PIN 16, check the list")]
+    positions = _positions(result)
+    assert sorted(positions) == list(range(1, 33))
+    assert (positions[15], positions[16], positions[17], positions[32]) == ("1-15", "70-1", "70-2", "72-2")
+
+
+def test_a_list_without_mple_keeps_the_first_of_an_input_taken_twice(klemmliste, tmp_path):
+    def build(doc):
+        _text_table(doc.new_page(), 40, [(40, 120, "Sensor"), (160, 60, "MUX Karte"), (220, 40, "PIN")],
+                    [("dm 001", 1, 1), ("dm 002", 1, 3), ("dm 003", 1, 3), ("dm 004", 1, 4)], ruled=True)
+
+    result = klemmliste.read_klemmliste(_pdf(tmp_path / "twice.pdf", build))
+
+    assert _positions(result) == {1: "dm 001", 3: "dm 002", 4: "dm 004"}
+    assert result["warnings"] == ["Page 1: position 3 (MUX 1 PIN 3) twice: 'dm 002' and 'dm 003' - the first is kept"]
 
 
 @pytest.mark.parametrize("cells, roles", [

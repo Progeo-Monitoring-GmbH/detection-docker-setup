@@ -130,7 +130,7 @@ export const tickLabeler =
 
 /** The text next to a sensor's marker: in field mode the sensors are devices,
  * named like their lines in the climate charts; otherwise the sensor number -
- * with `names` (staff) its name ("A2-15"), the number when it has none. */
+ * with `names` (staff) its name ("15-2"), the number when it has none. */
 export const sensorTexter =
   (layout: ChartLayout, fieldMode: boolean, names = false) => (index: number) => {
     const sensor = layout.sensors[index];

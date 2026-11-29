@@ -26,8 +26,8 @@ const broken = () =>
       [0, 1, 2].map((cable) => ({
         id: 100 + cable * 3 + row,
         sensor_order: row * 3 + cable + 1,
-        // The Klemmliste names the inputs: input n is Messpunkt A<row> of its MPLE, along the cables.
-        name: `A${((row * 3 + cable) % 3) + 1}-${Math.floor((row * 3 + cable) / 3) + 1}`,
+        // The Klemmliste names the inputs: input n is <MPLE>-<POS>, along the cables.
+        name: `${Math.floor((row * 3 + cable) / 3) + 1}-${((row * 3 + cable) % 3) + 1}`,
         nx: 0.1 * (cable + 1),
         ny: 0.1 * (row + 1),
       })),
@@ -150,21 +150,26 @@ describe('pointsOnLine', () => {
 });
 
 describe('the Klemmliste check', () => {
-  it('reads "<Messpunkt>-<MPLE>" names', () => {
-    expect(parseSensorName('A11-3')).toEqual({ point: 11, line: '3' });
-    expect(parseSensorName(' MP 4 - 12 ')).toEqual({ point: 4, line: '12' });
+  it('reads "<MPLE>-<POS>" names', () => {
+    expect(parseSensorName('3-11')).toEqual({ point: 11, line: '3' });
+    expect(parseSensorName(' 149 - 7 ')).toEqual({ point: 7, line: '149' });
     expect(parseSensorName('D_124')).toBeNull();
     expect(parseSensorName('')).toBeNull();
   });
 
+  it('still reads the old "<Messpunkt>-<MPLE>" names', () => {
+    expect(parseSensorName('A11-3')).toEqual({ point: 11, line: '3' });
+    expect(parseSensorName('MP 4 - 12')).toBeNull();
+  });
+
   it('is off without enough Klemmliste names', () => {
-    const points = repairPointsOf(markerItems([1, 2, 3].map((order) => ({ id: order, sensor_order: order, nx: 0, ny: 0, name: order === 1 ? 'A1-1' : '' }))));
+    const points = repairPointsOf(markerItems([1, 2, 3].map((order) => ({ id: order, sensor_order: order, nx: 0, ny: 0, name: order === 1 ? '1-1' : '' }))));
     expect(klemmlisteOf(points)).toBeNull();
   });
 
   it('passes one whole MPLE in a row, either direction', () => {
     const list = klemmlisteOf(repairPointsOf(broken()))!;
-    expect(lineVerdict([1, 2, 3], list)).toEqual({ ok: true, line: '1', text: 'MPLE 1 · A1-1 … A3-1' });
+    expect(lineVerdict([1, 2, 3], list)).toEqual({ ok: true, line: '1', text: 'MPLE 1 · 1-1 … 1-3' });
     expect(lineVerdict([6, 5, 4], list).ok).toBe(true);
   });
 

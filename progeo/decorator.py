@@ -1,11 +1,15 @@
+import logging
 import time
 from functools import wraps
 
+from django.conf import settings
 from rest_framework import status
 from rest_framework.response import Response
 
-from progeo.helper.basics import ilog
+from progeo.helper.basics import dlog, ilog
 from progeo.logging import mask_sensitive
+
+_logger = logging.getLogger(__name__)
 
 
 def calc_runtime(func):
@@ -15,8 +19,15 @@ def calc_runtime(func):
         result = func(*args, **kwargs)
         end_time = time.perf_counter()
         total_time = end_time - start_time
+        # Quiet by default: INFO only with REQUEST_RUNTIME_LOG, else a DEBUG record (LOG_LEVEL=DEBUG).
+        if getattr(settings, "REQUEST_RUNTIME_LOG", False):
+            log = ilog
+        elif _logger.isEnabledFor(logging.DEBUG):
+            log = dlog
+        else:
+            return result  # skip building the repr of every request
         # args holds the request, whose repr shows the URL with the device's token.
-        ilog(mask_sensitive(f"{total_time:.4f}s\t\trequest='{func.__name__}{args}' kwargs={kwargs}"), tag="[RUNTIME]")
+        log(mask_sensitive(f"{total_time:.4f}s\t\trequest='{func.__name__}{args}' kwargs={kwargs}"), tag="[RUNTIME]")
         return result
 
     return _wrapper

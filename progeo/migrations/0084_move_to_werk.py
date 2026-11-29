@@ -10,6 +10,8 @@ ProjectRouter.DEFAULT_ONLY_APPS)."""
 
 from django.db import migrations
 
+from progeo.helper.basics import wlog
+
 # Children first (the foreign keys point at the later ones).
 TABLES = [
     "progeo_progeorollphoto",
@@ -39,7 +41,7 @@ def drop_outside_default(apps, schema_editor):
             has_rows = cursor.fetchone()[0]
         if has_rows:
             # Never expected (the rows live in "default") - kept, not lost.
-            print(f"\n  {connection.alias}: {table} has rows - kept, drop it by hand once checked")
+            wlog(f"{connection.alias}: {table} has rows - kept, drop it by hand once checked", tag="[MIGRATE]")
             continue
         schema_editor.execute(f"DROP TABLE {name} CASCADE")
 

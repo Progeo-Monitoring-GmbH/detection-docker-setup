@@ -15,7 +15,7 @@ type HeatmapDisplayControlsProps = {
   area?: Toggle | null;
   /** smartex® dm: the band lines - null without lines. */
   lines?: Toggle | null;
-  /** Staff: the sensors' names ("A2-15") as their labels - null: not offered. */
+  /** Staff: the sensors' names ("15-2") as their labels - null: not offered. */
   names?: Toggle | null;
   /** Staff: the absolute scale - the heat scaled to the period's highest
    * value, its ticks in mV - `forced` while the profile has no threshold to

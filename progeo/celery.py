@@ -205,18 +205,25 @@ def configure_logging(*args, **kwargs):
     from logging.config import dictConfig
 
     from django.conf import settings
+
+    from progeo.logging import SharedRotatingFileHandler, open_shared
     dictConfig(settings.LOGGING)
-    
-    # Ensure celery and progeo logs are written to file for persistence
-    for logger_name in ['celery', 'progeo', 'progeo.tasks']:
+
+    # Ensure celery and progeo logs are written to file for persistence. Since the log helpers
+    # (dlog/ilog/...) log on their module's "progeo.*" logger, their records land here too: the
+    # level follows LOG_LEVEL, and the file is size-rotated like errors.jsonl. "progeo.tasks"
+    # propagates to "progeo" - a handler of its own would write its lines twice.
+    for logger_name in ['celery', 'progeo']:
         log = logging.getLogger(logger_name)
-        log.setLevel(logging.DEBUG)
-        
+        log.setLevel(settings.LOG_LEVEL)
+
         # Add file handler if not already present
         if not any(isinstance(h, logging.FileHandler) for h in log.handlers):
             try:
-                fh = logging.FileHandler('/var/log/progeo/celery.log')
-                fh.setLevel(logging.DEBUG)
+                path = os.path.join(settings.LOG_DIR, 'celery.log')
+                open_shared(path).close()  # the handler opens lazily - fail here, not on every record
+                fh = SharedRotatingFileHandler(path)
+                fh.setLevel(settings.LOG_LEVEL)
                 formatter = logging.Formatter(
                     '[%(asctime)s] [%(name)s] [%(levelname)s] %(message)s',
                     datefmt='%Y-%m-%d %H:%M:%S'

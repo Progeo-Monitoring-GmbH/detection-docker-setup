@@ -964,7 +964,7 @@ def fetch_legacy_data(target_dir=None, dry_run=True):
     }
 
     if not os.path.isdir(target_dir):
-        print(f"Legacy target directory does not exist: {target_dir}")
+        wlog(f"Legacy target directory does not exist: {target_dir}", tag="[LEGACY]")
         return report
 
     for root, _, files in os.walk(target_dir):
@@ -1028,30 +1028,31 @@ def fetch_legacy_data(target_dir=None, dry_run=True):
             _broadcast_legacy_location(project_id)
 
     projects_found_count = len(report["projects_found"])
-    print()
-    print("=" * 72)
-    print("LEGACY DATA IMPORT REPORT")
-    print("=" * 72)
-    print(f"Mode               : {'DRY-RUN' if dry_run else 'WRITE'}")
-    print(f"Target folder      : {report['target_dir']}")
-    print("-" * 72)
-    print(f"Files total        : {report['files_total']}")
-    print(f"Files with Y=      : {report['files_with_y']}")
-    print(f"Read errors        : {report['file_read_errors']}")
-    print(f"Total lines        : {report['lines_total']}")
-    print(f"Y= lines           : {report['y_lines_total']}")
-    print("-" * 72)
-    print(f"Parsed ok          : {report['parsed_total']}")
-    print(f"Parse errors       : {report['parse_errors']}")
-    print(f"Saved              : {report['saved_total']}")
-    print(f"Save errors        : {report['save_errors']}")
-    print(f"Projects found     : {projects_found_count}")
-    print(f"Input data size    : {report['input_bytes']} bytes")
-    print("=" * 72)
+    # One record, so the report stays together in the log (and in Loki).
+    lines = [
+        "LEGACY DATA IMPORT REPORT",
+        "=" * 72,
+        f"Mode               : {'DRY-RUN' if dry_run else 'WRITE'}",
+        f"Target folder      : {report['target_dir']}",
+        "-" * 72,
+        f"Files total        : {report['files_total']}",
+        f"Files with Y=      : {report['files_with_y']}",
+        f"Read errors        : {report['file_read_errors']}",
+        f"Total lines        : {report['lines_total']}",
+        f"Y= lines           : {report['y_lines_total']}",
+        "-" * 72,
+        f"Parsed ok          : {report['parsed_total']}",
+        f"Parse errors       : {report['parse_errors']}",
+        f"Saved              : {report['saved_total']}",
+        f"Save errors        : {report['save_errors']}",
+        f"Projects found     : {projects_found_count}",
+        f"Input data size    : {report['input_bytes']} bytes",
+        "=" * 72,
+    ]
     if report["error_examples"]:
-        print("Error samples:")
-        for msg in report["error_examples"]:
-            print(f"  - {msg}")
+        lines.append("Error samples:")
+        lines.extend(f"  - {msg}" for msg in report["error_examples"])
+    ilog("\n".join(lines), tag="[LEGACY]")
 
     report["projects_found"] = sorted(report["projects_found"])
     return report

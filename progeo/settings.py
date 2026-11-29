@@ -25,6 +25,7 @@ SECRET_KEY = os.getenv("SECRET_KEY")
 SERVER_ENV = (os.getenv("SERVER_ENV") or "").strip().lower()
 DEBUG = effective_debug(os.getenv("DEBUG"), SERVER_ENV)
 if parse_boolean(os.getenv("DEBUG")) and not DEBUG:
+    # print, not a log helper: LOGGING is not configured while the settings are imported.
     print("DEBUG=1 ignored: only with SERVER_ENV=local (developer machines).", file=sys.stderr)
 
 _raw_allowed_hosts = parse_split_str(os.getenv("DJANGO_ALLOWED_HOSTS", ""), ",")
@@ -379,6 +380,7 @@ except OSError as _oidc_error:
     PORTAL_OIDC_PRIVATE_KEY = ""
     if PORTAL_OIDC_ISSUER:
         # Without the key /auth/oidc/ isn't routed - MAS then only sees a 404.
+        # print, not a log helper: LOGGING is not configured while the settings are imported.
         import sys
 
         print(f"PORTAL_OIDC_ISSUER is set, but the signing key {PORTAL_OIDC_KEY_FILE} can't be read "
@@ -753,10 +755,25 @@ if not (os.path.isdir(LOG_DIR) and os.access(LOG_DIR, os.W_OK)):
 # read at scrape time by progeo.metrics.CronJobCollector.
 CRON_STATUS_DIR = os.getenv("CRON_STATUS_DIR", os.path.join(LOG_DIR, "cron"))
 
-# stdout -> backend.log (INFO), stderr -> backend.err.log (WARNING+: 4xx/5xx requests, exceptions, security).
-# Supervisor splits the two streams; see docker/backend/supervisord.conf.
+# Level of the root logger and the stdout handler: DEBUG shows dlog() and the other debug records
+# (developers, django.env). django.* stays at INFO either way. Unknown values fall back to INFO.
+LOG_LEVEL = (os.getenv("LOG_LEVEL") or "INFO").strip().upper()
+if LOG_LEVEL not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
+    # print, not a log helper: LOGGING is not configured while the settings are imported.
+    print(f"LOG_LEVEL={LOG_LEVEL!r} unknown - using INFO.", file=sys.stderr)
+    LOG_LEVEL = "INFO"
+
+# One "[RUNTIME]" line per request timed by @calc_runtime (progeo/decorator.py). Off: the lines
+# are DEBUG records (visible with LOG_LEVEL=DEBUG); on: INFO records in backend.log.
+REQUEST_RUNTIME_LOG = parse_boolean(os.getenv("REQUEST_RUNTIME_LOG", "False"))
+
+# stdout -> backend.log (DEBUG/INFO), stderr -> backend.err.log (WARNING+: 4xx/5xx requests,
+# exceptions, security, elog/wlog). Supervisor splits the two streams; see docker/backend/supervisord.conf.
+# Both use the "[time] [LEVEL] [logger] path message" line of ConsoleFormatter (colours only on a terminal).
 # errors.jsonl: WARNING+ of every process (web, celery, cron commands, elog/wlog) as JSON lines,
 # size-rotated and kept across container restarts.
+# The log helpers (dlog/ilog/wlog/elog/flog in progeo.helper.basics) log on the calling module's
+# logger, so their records take the same way as every other record.
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
@@ -773,8 +790,16 @@ LOGGING = {
     },
     "formatters": {
         "default": {
-            "format": "[%(asctime)s] [%(levelname)s] [%(name)s] %(cleaned_path)s %(message)s",
+            "()": "progeo.logging.ConsoleFormatter",
+            "fmt": "[%(asctime)s] [%(levelname)s] [%(name)s] %(cleaned_path)s %(message)s",
             "datefmt": "%Y-%m-%d %H:%M:%S",
+            "stream": "stdout",
+        },
+        "default_stderr": {
+            "()": "progeo.logging.ConsoleFormatter",
+            "fmt": "[%(asctime)s] [%(levelname)s] [%(name)s] %(cleaned_path)s %(message)s",
+            "datefmt": "%Y-%m-%d %H:%M:%S",
+            "stream": "stderr",
         },
         "json": {
             "()": "progeo.logging.JsonFormatter",
@@ -782,7 +807,7 @@ LOGGING = {
     },
     "handlers": {
         "stdout": {
-            "level": "INFO",
+            "level": LOG_LEVEL,
             "class": "logging.StreamHandler",
             "stream": "ext://sys.stdout",
             "formatter": "default",
@@ -792,7 +817,7 @@ LOGGING = {
             "level": "WARNING",
             "class": "logging.StreamHandler",
             "stream": "ext://sys.stderr",
-            "formatter": "default",
+            "formatter": "default_stderr",
             "filters": ["sanitize_url"],
         },
         "errors_file": {
@@ -807,16 +832,9 @@ LOGGING = {
     },
     "root": {
         "handlers": ["stdout", "stderr", "errors_file"],
-        "level": "INFO",
+        "level": LOG_LEVEL,
     },
     "loggers": {
-        # elog/wlog/flog/ilog (progeo.helper.basics) already print to the console themselves;
-        # their records only feed errors.jsonl and Sentry (breadcrumbs from INFO, events from ERROR).
-        "progeo.console": {
-            "handlers": ["errors_file"],
-            "level": "INFO",
-            "propagate": False,
-        },
         # Django's defaults only print to the console when DEBUG=True; route through root instead.
         "django": {
             "handlers": [],
