@@ -1,5 +1,5 @@
 import React from 'react';
-import { Navigate, Route, Routes, useParams } from 'react-router';
+import { Navigate, Route, Routes, useLocation, useParams } from 'react-router';
 import { WebSocketProvider } from './components/ws/websocketContext';
 import { routeRule } from './main/access';
 import { PORTAL_NAV_ITEMS } from './main/portalNav';
@@ -17,6 +17,13 @@ const guard = (path, element) => (
 const RedirectToStatus = () => {
   const { projectId, id } = useParams();
   return <Navigate to={projectId ? `/project/${projectId}/status` : `/location/${id}/status`} replace />;
+};
+
+// Old links with the account id the API path used to carry
+// (/backup/1/overview/?project=...) - the query string comes along.
+const DropAccountSegment = ({ to }) => {
+  const { search } = useLocation();
+  return <Navigate to={`${to}${search}`} replace />;
 };
 
 const AppLayout = React.lazy(() => import('./main/AppLayout.tsx'));
@@ -176,8 +183,12 @@ const CoreRoutes = () => {
       <Route path="/privacy" element={<PrivacyPolicyPage />} />
       {/* Print sheet - deliberately outside the layouts (no sidebar). */}
       <Route
-        path="/setup/:account/controller/qrcodes/"
+        path="/setup/controller/qrcodes/"
         element={<ControllerQrCodePrintView />}
+      />
+      <Route
+        path="/setup/:account/controller/qrcodes/"
+        element={<DropAccountSegment to="/setup/controller/qrcodes/" />}
       />
 
       {/* Users awaiting the review of their access request see only /access/review. */}
@@ -330,8 +341,12 @@ const CoreRoutes = () => {
             element={guard('/review/screens/', <ScreenReviewView />)}
           />
           <Route
+            path="/backup/overview/"
+            element={guard('/backup/overview/', <BackupView />)}
+          />
+          <Route
             path="/backup/:account/overview/"
-            element={guard('/backup/:account/overview/', <BackupView />)}
+            element={<DropAccountSegment to="/backup/overview/" />}
           />
           <Route
             path="/site-plan/wizard/"

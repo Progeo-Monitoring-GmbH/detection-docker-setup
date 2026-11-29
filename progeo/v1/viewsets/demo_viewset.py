@@ -16,6 +16,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
+from progeo.helper.account_db import account_db
 from progeo.helper.basics import RequestFailed, RequestSuccess
 from progeo.helper.demo import (
     DEMO_PERMISSION,
@@ -150,7 +151,7 @@ class DemoViewSet(viewsets.ViewSet):
         locations = []
         for account in user_accounts(request.user):
             queryset = (
-                ProgeoLocation.objects.using(account.db_name)
+                ProgeoLocation.objects.using(account_db(account))
                 .filter(location_q(request.user, account))
                 .order_by("id")
             )

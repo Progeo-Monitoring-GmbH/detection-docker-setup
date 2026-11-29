@@ -18,6 +18,8 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
+from progeo.helper.account_db import account_db
+
 logger = logging.getLogger(__name__)
 
 OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
@@ -154,8 +156,8 @@ def rain_check_locations(location_id=None):
     accounts = {account.pk: account for account in configured_accounts()}
     own_databases = {}
     for account in accounts.values():
-        if account.db_name != DEFAULT_DB_ALIAS:
-            own_databases.setdefault(account.db_name, set()).add(account.pk)
+        if account_db(account) != DEFAULT_DB_ALIAS:
+            own_databases.setdefault(account_db(account), set()).add(account.pk)
 
     sources = [(DEFAULT_DB_ALIAS, None), *own_databases.items()]
     found = []

@@ -574,12 +574,14 @@ def location_db(location, account=None):
     measure points, access, mails, measurements, alarms) for the views:
     its project database once PROJECT_DB_SPLIT is on ("default" while the
     project has none yet), before that the account's database - so the views
-    behave exactly as before until the switch. Accounts with their own
-    database (not "default") keep it: only "default" was split."""
-    account_db = account.db_name if account is not None else DEFAULT_DB_ALIAS
-    if location is not None and split_enabled() and account_db == DEFAULT_DB_ALIAS:
+    behave exactly as before until the switch. The demo account keeps its
+    own database (helper/account_db.py): only "default" was split."""
+    from progeo.helper.account_db import account_db
+
+    database = account_db(account)
+    if location is not None and split_enabled() and database == DEFAULT_DB_ALIAS:
         return project_db_for(location)
-    return account_db
+    return database
 
 
 def locations_by_db(locations, account=None):

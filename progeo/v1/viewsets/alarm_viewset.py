@@ -11,6 +11,7 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from progeo.authentication import ExpiringTokenAuthentication
 from progeo.decorator import require_held_permissions, require_module_permissions
+from progeo.helper.account_db import account_db
 from progeo.helper.basics import RequestFailed, RequestSuccess, elog
 from progeo.helper.cacher import cache_save_and_return, search_cache
 from progeo.helper.location_access import (
@@ -136,17 +137,17 @@ class AlarmViewSet(ProgeoModalViewSet):
             return RequestFailed({"reason": f"chunk {chunk} out of range (0..0)"})
         data = self.get_serializer(self.get_queryset(), many=True).data
         location_id = self._location_id(request)
-        account_db = self._db_for(account, location_id) if account else None
+        rows_db = self._db_for(account, location_id) if account else None
         # One location's view: its rain even without an alarm in the window -
         # if the user sees the location (like its alarms, location_q).
         shown = (
             {location_id}
             if account and location_id is not None
-            and ProgeoLocation.objects.using(account.db_name)
+            and ProgeoLocation.objects.using(account_db(account))
             .filter(location_q(request.user, account), pk=location_id).exists()
             else set()
         )
-        rain = self._rain_events(account_db, data, shown) if account_db else []
+        rain = self._rain_events(rows_db, data, shown) if rows_db else []
         chunk_info = {"chunk": 0, "chunks": 1} if chunk is not None else {}
         return cache_save_and_return(cache_key, {"alarms": data, "rain_events": rain, **chunk_info})
 

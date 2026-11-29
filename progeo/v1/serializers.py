@@ -534,9 +534,8 @@ class AlarmDailyReportSerializer(ProgeoBaseSerializer):
     # Machine-readable timestamps for the frontend graph.
     last_fetched = serializers.DateTimeField(format=None, read_only=True)
     last_updated = serializers.DateTimeField(format=None, read_only=True)
-    # The third-party jsonfield.fields.JSONField would be emitted as raw JSON
-    # *strings*; declare explicit JSON fields so the frontend receives real
-    # objects/arrays.
+    # Explicit JSON fields so the frontend receives real objects/arrays (the
+    # former jsonfield.JSONField was emitted as raw JSON *strings*).
     projects = serializers.JSONField(read_only=True)
     locations = serializers.JSONField(read_only=True)
     sensors = serializers.JSONField(read_only=True)
@@ -725,10 +724,9 @@ class ProgeoAlarmSerializer(ProgeoBaseSerializer):
     evaluated_by = serializers.SerializerMethodField("get_evaluated_by")
     severity = serializers.SerializerMethodField("get_severity")
 
-    # The third-party jsonfield.fields.JSONField is not recognized by DRF's
-    # ModelSerializer, which would emit these as raw JSON *strings*. Declare
-    # explicit JSON fields so the frontend receives real arrays/objects
-    # (required e.g. for the sensor pair list).
+    # Explicit JSON fields so the frontend receives real arrays/objects
+    # (required e.g. for the sensor pair list; the former jsonfield.JSONField
+    # was emitted as raw JSON *strings*).
     max_values = serializers.JSONField(read_only=True)
     sensor_max_values = serializers.JSONField(read_only=True)
 

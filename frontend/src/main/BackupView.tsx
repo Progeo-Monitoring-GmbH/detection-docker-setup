@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import DataTable, { type TableColumn } from 'react-data-table-component';
-import { useParams, useSearchParams } from 'react-router';
+import { useSearchParams } from 'react-router';
 import { useSnackbar } from 'notistack';
 import { Trans, useTranslation } from 'react-i18next';
 import { useAuth } from '../../hooks/CoreAuthProvider.tsx';
@@ -75,7 +75,6 @@ const dataTableStyles = {
 
 const BackupView = () => {
   const auth = useAuth();
-  const { account } = useParams();
   const { t } = useTranslation();
   const { enqueueSnackbar } = useSnackbar();
   const { hasPermission } = usePermissions();
@@ -100,13 +99,13 @@ const BackupView = () => {
   const listQuery = backupListQuery({ project: projectFilter, date: dateFilter, latest: latestOnly });
   const hasFilter = Boolean(projectFilter || dateFilter || latestOnly);
 
-  // The list - read again when the filters or the account change.
+  // The list - read again when the filters change.
   const {
     data: loadedBackups,
     loading,
     reload: reloadList,
     setData: setBackups,
-  } = useRequest<BackupRow[]>(`/v1/${account}/backup/?${listQuery}`, {
+  } = useRequest<BackupRow[]>(`/v1/backup/?${listQuery}`, {
     auth,
     transform: (body) => (body?.elements || []) as BackupRow[],
     onError: (error) =>
@@ -117,7 +116,7 @@ const BackupView = () => {
 
   // The project suggestions - none when they can't be read.
   const { data: loadedProjects, error: projectsError } = useRequest<BackupProjectOption[]>(
-    `/v1/${account}/backup/projects/`,
+    `/v1/backup/projects/`,
     { auth, transform: (body) => (body?.projects || []) as BackupProjectOption[] },
   );
   const projects = useMemo(
@@ -213,7 +212,7 @@ const BackupView = () => {
   const reloadBackups = () =>
     runAction(
       'reload',
-      `/v1/${account}/backup/reload/`,
+      `/v1/backup/reload/`,
       t('backup_reloaded'),
       'backup_reload_error',
     );
@@ -223,7 +222,7 @@ const BackupView = () => {
   const createBackup = () =>
     runAction(
       'create',
-      `/v1/${account}/backup/create/`,
+      `/v1/backup/create/`,
       t('backup_created'),
       'backup_create_error',
       createBackupBody(projectFilter),
@@ -237,7 +236,7 @@ const BackupView = () => {
     setConfirmOpen(false);
     runAction(
       'delete-all',
-      `/v1/${account}/backup/deleteAll/`,
+      `/v1/backup/deleteAll/`,
       t('backup_deleted_all'),
       'backup_delete_all_error',
     );
@@ -253,7 +252,7 @@ const BackupView = () => {
           new Promise<void>((resolve) => {
             void axiosConfig.perform_post(
               auth,
-              `/v1/${account}/backup/${backup.id}/delete/`,
+              `/v1/backup/${backup.id}/delete/`,
               {},
               () => resolve(),
               (error) => {
@@ -282,7 +281,7 @@ const BackupView = () => {
   const deleteBackup = (backup: BackupRow) =>
     runAction(
       `delete-${backup.id}`,
-      `/v1/${account}/backup/${backup.id}/delete/`,
+      `/v1/backup/${backup.id}/delete/`,
       t('backup_deleted'),
       'backup_delete_error',
     );
@@ -290,7 +289,7 @@ const BackupView = () => {
   const restoreBackup = (backup: BackupRow) =>
     runAction(
       `restore-${backup.id}`,
-      `/v1/${account}/backup/${backup.id}/restore/`,
+      `/v1/backup/${backup.id}/restore/`,
       t('backup_restored', { name: backup.name }),
       'backup_restore_error',
     );
@@ -301,13 +300,13 @@ const BackupView = () => {
     new Promise<void>((resolve) => {
       void axiosConfig.perform_get(
         auth,
-        `/v1/${account}/backup/${backup.id}/download/`,
+        `/v1/backup/${backup.id}/download/`,
         (response) => {
           const token = response?.data?.token as string | undefined;
           if (token) {
             const link = document.createElement('a');
             link.href = axiosConfig.holder.getUri({
-              url: `/v1/${account}/backup/download/file/`,
+              url: `/v1/backup/download/file/`,
               params: { token },
             });
             link.download = backup.name;

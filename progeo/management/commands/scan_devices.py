@@ -6,6 +6,7 @@ from django.conf import settings
 from django.core.management.base import CommandError
 from django.utils import timezone
 
+from progeo.helper.account_db import account_db
 from progeo.helper.alarm_evaluation import evaluate_measurement_instantly
 from progeo.helper.basics import dlog, elog, ilog
 from progeo.management.commands._base import BaseCommand
@@ -90,7 +91,7 @@ class Command(BaseCommand):
         root_location_id = (os.getenv("CONTROLLER_ROOT_LOCATION_ID") or "").strip()
         if not root_location_id:
             raise CommandError("CONTROLLER_ROOT_LOCATION_ID is not set")
-        location = ProgeoLocation.objects.using(account.db_name).filter(pk=root_location_id).first()
+        location = ProgeoLocation.objects.using(account_db(account)).filter(pk=root_location_id).first()
         if not location:
             raise CommandError(f"Root location {root_location_id} (CONTROLLER_ROOT_LOCATION_ID) does not exist")
 
@@ -157,7 +158,7 @@ class Command(BaseCommand):
             measurement, created = create_progeo_measurement_safe(
                 device=device,
                 raw_data=measurement_data,
-                db=account.db_name,
+                db=account_db(account),
             )
             if not measurement:
                 dlog(f"Failed to store measurement for {device.raw_hash}")
@@ -172,7 +173,7 @@ class Command(BaseCommand):
             if samples:
                 measurement.raw_data = ProgeoMeasurement.without_samples(measurement.raw_data)
             measurement.save()
-            evaluate_measurement_instantly(measurement, account.db_name)
+            evaluate_measurement_instantly(measurement, account_db(account))
 
             if settings.PROGEO_CONFIG_HAS_ROOT_SERVER:
                 try:

@@ -9,6 +9,7 @@ from django.core.files.storage import FileSystemStorage
 from django.db.models import Max, Q
 from django.utils import timezone
 
+from progeo.helper.account_db import account_db
 from progeo.helper.basics import elog, okaylog, save_check_dir
 from progeo.v1.helper import calc_hash_from_dict
 from progeo.v1.models import (
@@ -45,7 +46,8 @@ def _calc_hash(payload: dict) -> str:
 
 def create_account_safe(name: str, db_name: str | None = None, raw_hash: str | None = None,
 						  db: str | None = None) -> tuple[Account | None, bool]:
-	target_db = db or db_name or "default"
+	# Accounts live in "default"; db_name is only stored (no longer read to pick a database).
+	target_db = db or "default"
 	if db_name is None:
 		db_name = target_db
 	if not raw_hash:
@@ -61,7 +63,7 @@ def create_account_safe(name: str, db_name: str | None = None, raw_hash: str | N
 
 def create_progeo_location_safe(account: Account, address: str, latitude: float | None = None,
 											longitude: float | None = None, db: str | None = None) -> tuple[ProgeoLocation | None, bool]:
-	db_name = db or getattr(account, "db_name", None) or "default"
+	db_name = db or account_db(account)
 	return _safe_get_or_create(
 		ProgeoLocation,
 		db_name,
@@ -73,7 +75,7 @@ def create_progeo_location_safe(account: Account, address: str, latitude: float 
 def create_progeo_device_safe(location: ProgeoLocation, hardware: str | None = None, version: str | None = None,
 							  has_internet: bool = False, data_interval: int = 3600,
 							  raw_hash: str | None = None, db: str | None = None) -> tuple[ProgeoDevice | None, bool]:
-	db_name = db or getattr(getattr(location, "account", None), "db_name", None) or "default"
+	db_name = db or account_db(getattr(location, "account", None))
 	if not raw_hash:
 		raw_hash = _calc_hash({
 			"location_id": location.pk,
@@ -99,7 +101,7 @@ def create_progeo_device_safe(location: ProgeoLocation, hardware: str | None = N
 
 def create_progeo_measurement_safe(device: ProgeoDevice, raw_data: dict | None = None,
 									   db: str | None = None) -> tuple[ProgeoMeasurement | None, bool]:
-	db_name = db or getattr(getattr(getattr(device, "location", None), "account", None), "db_name", None) or "default"
+	db_name = db or account_db(getattr(getattr(device, "location", None), "account", None))
 	payload = raw_data or {}
 	return _safe_get_or_create(
 		ProgeoMeasurement,
@@ -112,7 +114,7 @@ def create_progeo_measurement_safe(device: ProgeoDevice, raw_data: dict | None =
 def create_progeo_measure_point_safe(location: ProgeoLocation, sensor_order: int, x: float, y: float, nx: float, ny: float,
 									  grid_x: float | None = None, grid_y: float | None = None,
 									  db: str | None = None) -> tuple[ProgeoMeasurePoint | None, bool]:
-	db_name = db or getattr(getattr(location, "account", None), "db_name", None) or "default"
+	db_name = db or account_db(getattr(location, "account", None))
 	return _safe_get_or_create(
 		ProgeoMeasurePoint,
 		db_name,
@@ -426,7 +428,7 @@ def create_email_safe(sent_to: str, message: str, files: str = "", subject: str 
 def create_limited_token_safe(account: Account, user: User | None = None, purpose: str = "",
 							  raw_data: dict | None = None, valid_until=None,
 							  raw_hash: str | None = None, db: str | None = None) -> tuple[LimitedToken | None, bool]:
-	db_name = db or getattr(account, "db_name", None) or "default"
+	db_name = db or account_db(account)
 	payload = raw_data or {}
 	if not raw_hash:
 		raw_hash = _calc_hash({"account_id": account.pk, "purpose": purpose, "raw_data": payload})
@@ -449,7 +451,7 @@ def create_limited_token_safe(account: Account, user: User | None = None, purpos
 
 def create_backup_safe(account: Account, name: str, user: User | None = None,
 					   db: str | None = None) -> tuple[Backup | None, bool]:
-	_db = db or account.db_name
+	_db = db or account_db(account)
 	return _safe_get_or_create(
 		Backup,
 		_db,
@@ -460,7 +462,7 @@ def create_backup_safe(account: Account, name: str, user: User | None = None,
 
 def create_mfs_log_safe(account: Account, url: str, data: dict | None = None, user: User | None = None,
 						created=None, db: str | None = None) -> tuple[MfSLog | None, bool]:
-	_db = db or account.db_name
+	_db = db or account_db(account)
 	payload = data or {}
 	if created is None:
 		created = timezone.now()

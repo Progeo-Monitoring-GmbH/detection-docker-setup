@@ -110,11 +110,11 @@ def test_upload_delete_stays_inside_the_tmp_folder(client, tmp_path, monkeypatch
     client.force_authenticate(user=f.make_user())
 
     for path in ("tmp/../../victim.txt", "tmp/../tmp/../../victim.txt", f"tmp/{victim}"):
-        response = client.post("/v1/1/setup/upload/delete/", {"path": path}, format="json")
+        response = client.post("/v1/setup/upload/delete/", {"path": path}, format="json")
         assert response.status_code == 400, path
     assert victim.exists()
 
-    assert client.post("/v1/1/setup/upload/delete/", {"path": "tmp/file.csv"}, format="json").status_code == 200
+    assert client.post("/v1/setup/upload/delete/", {"path": "tmp/file.csv"}, format="json").status_code == 200
     assert not inside.exists()
 
 
@@ -126,7 +126,7 @@ def test_generate_csv_uses_only_the_file_name_and_writes_nothing(client, tmp_pat
     client.force_authenticate(user=f.make_user())
 
     def generate(name):
-        return client.post("/v1/1/setup/generate/csv/", {"header": ["a"], "lines": ["1"], "filename": name},
+        return client.post("/v1/setup/generate/csv/", {"header": ["a"], "lines": ["1"], "filename": name},
                            format="json")
 
     assert generate("evil.py").status_code == 400
@@ -142,11 +142,11 @@ def test_change_pw_is_staff_only_and_never_reaches_superusers(client):
     target = _user()
     superuser = _user(is_superuser=True)
     client.force_authenticate(user=f.make_user(perms=("module_admin_enabled",)))
-    assert client.post("/v1/1/setup/change_pw/", {"user": target.username}, format="json").status_code == 403
+    assert client.post("/v1/setup/change_pw/", {"user": target.username}, format="json").status_code == 403
 
     client.force_authenticate(user=f.make_user(staff=True))
-    assert client.post("/v1/1/setup/change_pw/", {"user": superuser.username}, format="json").status_code == 403
-    response = client.post("/v1/1/setup/change_pw/", {"user": target.username}, format="json")
+    assert client.post("/v1/setup/change_pw/", {"user": superuser.username}, format="json").status_code == 403
+    response = client.post("/v1/setup/change_pw/", {"user": target.username}, format="json")
     assert response.status_code == 200 and response.data["pw"]
 
 
@@ -155,12 +155,12 @@ def test_inherited_model_writes_are_staff_only(client):
     member = f.make_user(accounts=[account], perms=("module_measurements_enabled",))
     client.force_authenticate(user=member)
 
-    assert client.delete(f"/v1/1/account/{account.pk}/").status_code == 403
-    assert client.patch(f"/v1/1/account/{account.pk}/", {"name": "x"}, format="json").status_code == 403
+    assert client.delete(f"/v1/account/{account.pk}/").status_code == 403
+    assert client.patch(f"/v1/account/{account.pk}/", {"name": "x"}, format="json").status_code == 403
     assert client.post("/v1/alarm-report/", {"account": account.pk}, format="json").status_code == 403
     assert client.post("/v1/status/", {}, format="json").status_code == 403
     assert client.post("/v1/alarm/", {}, format="json").status_code == 403
-    assert client.post("/v1/1/account/csv/", {}, format="json").status_code == 403
+    assert client.post("/v1/account/csv/", {}, format="json").status_code == 403
     assert account.users.filter(pk=member.pk).exists()
 
 
@@ -214,8 +214,8 @@ def test_backups_and_controller_tools_are_staff_only(client):
     customer = f.make_user(perms=("module_backup_enabled", "module_devices_enabled"))
     client.force_authenticate(user=customer)
 
-    assert client.get("/v1/1/backup/").status_code == 403
-    assert client.post("/v1/1/backup/create/", {}, format="json").status_code == 403
+    assert client.get("/v1/backup/").status_code == 403
+    assert client.post("/v1/backup/create/", {}, format="json").status_code == 403
     assert client.get("/v1/status/devices/detailed/").status_code == 403
     assert client.get("/v1/status/list_connected/").status_code == 403
     assert client.post("/v1/device/legacy/fetch/", {"project_id": 1}, format="json").status_code == 403
@@ -297,13 +297,13 @@ def test_media_only_serves_customers_their_lageplaene(client, tmp_path, monkeypa
 
 
 def _transfer_token(**fields):
-    """A LimitedToken in the database TransferTokenAuthentication reads (account 1's)."""
+    """A LimitedToken of account 1 in "default", where TransferTokenAuthentication reads it."""
     from progeo.v1.models import Account
 
     account = Account.objects.using(f.DB).get(pk=1)
     if "user" in fields:
         fields["user_id"] = fields.pop("user").pk  # *_id: the routers check instance relations
-    return LimitedToken.objects.using(account.db_name).create(
+    return LimitedToken.objects.using(f.DB).create(
         raw_hash=f.unique("tok"), raw_data={}, account_id=account.pk, **fields,
     )
 
@@ -328,7 +328,7 @@ def test_transfer_tokens_have_no_authority_anywhere_else(client):
 
     assert client.post(f"/v1/device/sample/debug/?token={token.raw_hash}", {"x": 1}, format="json").status_code == 200
     for url in ("/api/auth-support/staff/users/", "/v1/location/", "/v1/device/", "/v1/user/profile/",
-                "/v1/1/backup/", "/v1/status/devices/"):
+                "/v1/backup/", "/v1/status/devices/"):
         assert client.get(f"{url}?token={token.raw_hash}").status_code in (401, 403), url
         response = client.get(url, HTTP_AUTHORIZATION=f"Token {token.raw_hash}")
         assert response.status_code in (401, 403), url

@@ -77,7 +77,7 @@ const openBackups = async (page: Page) => {
   for (const project of demoProjects().slice(0, 1)) {
     await openOrSkip(
       page,
-      `/backup/1/overview/?project=${project}`,
+      `/backup/overview/?project=${project}`,
       'page-backup',
     );
     await waitForList(rows, page.getByTestId('backup-empty'));
@@ -85,7 +85,7 @@ const openBackups = async (page: Page) => {
       return;
     }
   }
-  await openOrSkip(page, '/backup/1/overview/', 'page-backup');
+  await openOrSkip(page, '/backup/overview/', 'page-backup');
   await waitForList(rows, page.getByTestId('backup-empty'));
 };
 

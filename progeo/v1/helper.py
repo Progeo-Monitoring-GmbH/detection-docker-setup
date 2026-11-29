@@ -308,16 +308,6 @@ def pretty_now():
     return pretty_date(datetime.now())
 
 
-def get_account_id_from_url(url):
-    try:
-        _part = url[10:]
-        _index = _part.index('/')
-        dlog("get_account_id_from_url", _part[:_index])
-        return int(_part[:_index])
-    except ValueError:
-        return 0
-
-
 def _has_valid(txt, regex):
     result = re.search(regex, txt)
     if result:

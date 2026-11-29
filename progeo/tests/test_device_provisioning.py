@@ -17,7 +17,7 @@ _project_ids = itertools.count(940001)
 
 @pytest.fixture
 def location():
-    # The request account (AccountMiddleware) - staff see its locations.
+    # The default account (helper/account_db.py) - staff see its locations.
     account = Account.objects.using(f.DB).get(pk=1)
     return f.make_location(account, project_id=next(_project_ids))
 

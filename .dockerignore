@@ -10,6 +10,10 @@ seafile
 
 docker-compose.yml
 
+# Keys (backup/staging GPG, SSH, OIDC, cosign): never in the build context.
+secrets
+cosign.*
+
 # Secrets: never in the build context, the images are public. The backend
 # reads them at runtime (docker/backend/start-supervisord.sh).
 .env

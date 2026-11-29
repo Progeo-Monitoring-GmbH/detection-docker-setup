@@ -1,5 +1,6 @@
 ﻿from django.db.models import Q
 
+from progeo.helper.account_db import account_db
 from progeo.helper.basics import dlog, elog, ilog
 from progeo.helper.legacy.geo import GeoHelper
 from progeo.management.commands._base import BaseCommand
@@ -26,7 +27,7 @@ def _location_databases():
     from progeo.helper.location_access import configured_accounts
     from progeo.helper.project_dbs import is_project_alias
 
-    return sorted({account.db_name for account in configured_accounts() if not is_project_alias(account.db_name)})
+    return sorted({account_db(account) for account in configured_accounts() if not is_project_alias(account_db(account))})
 
 
 class Command(BaseCommand):

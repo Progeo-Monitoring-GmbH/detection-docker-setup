@@ -321,7 +321,6 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "debug_toolbar.middleware.DebugToolbarMiddleware",
     "progeo.middlewares.AdminGetParamMiddleware",
-    "progeo.middlewares.AccountMiddleware",
     "progeo.middlewares.DemoReadOnlyMiddleware",
     "progeo.middlewares.PendingAccessMiddleware",
     "progeo.middlewares.ImpersonationMiddleware",
@@ -586,7 +585,6 @@ LANGUAGE_CODE = "de-DE"
 TIME_ZONE = "Europe/Berlin"
 USE_TZ = False
 USE_I18N = False
-USE_L10N = False
 
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
@@ -740,7 +738,6 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 X_FRAME_OPTIONS = "DENY"
 
 # Additional security settings
-SECURE_BROWSER_XSS_FILTER = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
 
 DATA_UPLOAD_MAX_MEMORY_SIZE = 25 * 1024 * 1024  # 25MB

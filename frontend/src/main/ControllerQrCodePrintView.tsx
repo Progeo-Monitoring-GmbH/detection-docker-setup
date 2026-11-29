@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Printer } from 'react-bootstrap-icons';
 import axiosConfig from '../axiosConfig';
@@ -26,12 +25,11 @@ const PRINT_CSS = `
 
 /**
  * Printable sheet with the controller QR codes from
- * /v1/<account>/setup/controller/qrcodes/: one joins the controller Wi-Fi,
+ * /v1/setup/controller/qrcodes/: one joins the controller Wi-Fi,
  * one opens its frontend. Rendered outside the app layout (no sidebar) so
  * the browser's print output only contains the codes.
  */
 const ControllerQrCodePrintView = () => {
-  const { account } = useParams();
   const auth = useAuth();
   const { t } = useTranslation();
   const [codes, setCodes] = useState<ControllerQrCodes | null>(null);
@@ -40,13 +38,13 @@ const ControllerQrCodePrintView = () => {
   useEffect(() => {
     void axiosConfig.perform_get(
       auth,
-      `/v1/${account}/setup/controller/qrcodes/`,
+      '/v1/setup/controller/qrcodes/',
       (response) => setCodes(response.data as ControllerQrCodes),
       (err) =>
         setError(err?.response?.data?.reason || t('qrprint_load_failed')),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [account]);
+  }, []);
 
   const card = (kind: 'wifi' | 'frontend', title: string, caption: string, code: QrCode) => (
     <figure className="qr-print-card" {...repeatedTestId('controller-qrcodes-card', kind)}>

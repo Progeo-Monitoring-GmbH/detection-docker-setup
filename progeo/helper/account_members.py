@@ -14,6 +14,7 @@ notifications they had set.
 """
 from django.contrib.auth.models import User
 
+from progeo.helper.account_db import account_db
 from progeo.helper.basics import ilog
 from progeo.v1.models import CUSTOMER_ADMIN_PERMISSION
 
@@ -88,7 +89,7 @@ def remove_member(account, member, by=None) -> int:
     from progeo.v1.models import ProgeoAccess, ProgeoLocation
 
     account.users.remove(member)
-    locations = ProgeoLocation.objects.using(account.db_name).filter(account=account).only(
+    locations = ProgeoLocation.objects.using(account_db(account)).filter(account=account).only(
         "pk", "project_id", "account_id"
     )
     rules = 0

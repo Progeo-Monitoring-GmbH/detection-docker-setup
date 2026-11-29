@@ -3,6 +3,7 @@ from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.contrib.auth.backends import ModelBackend
 from django.core.exceptions import PermissionDenied
+from django.db import DEFAULT_DB_ALIAS
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from rest_framework import exceptions
@@ -167,8 +168,8 @@ class TransferTokenAuthentication(BaseAuthentication):
     def authenticate_credentials(self, request, key):
         from progeo.helper.demo import DEMO_TOKEN_PURPOSE
 
-        account = getattr(request, "account", None)
-        using = account.db_name if account and getattr(account, "db_name", None) else "default"
+        # Every LimitedToken lives in "default" (transfer tokens and demo links).
+        using = DEFAULT_DB_ALIAS
         token = LimitedToken.objects.using(using).filter(raw_hash=key).first()
         if token is None:
             raise exceptions.AuthenticationFailed(_("Invalid token."))

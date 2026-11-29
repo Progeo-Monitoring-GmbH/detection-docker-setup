@@ -9,6 +9,12 @@ DEMO_ACCOUNT_HASH = "demo-account"
 # The one demo account - "Demo", "Demo Partner" and "testing" were merged into
 # it (demo_account, LEGACY_PARTNER_HASH / --merge-account).
 DEMO_ACCOUNT_NAME = "DemoDB"
+# The former "Demo Partner" account: its people are members of the demo
+# account now; every demo_account run merges it away if it is still there.
+# Until then its rows live in the demo database as well.
+LEGACY_PARTNER_HASH = "demo-partner-account"
+# Accounts whose rows live in the demo database (helper/account_db.py).
+DEMO_ACCOUNT_HASHES = (DEMO_ACCOUNT_HASH, LEGACY_PARTNER_HASH)
 DEMO_USERNAME = "demo"
 # Demo users' mail addresses: always in a domain we control - an
 # example.com / invented address could reach someone else's mailbox.

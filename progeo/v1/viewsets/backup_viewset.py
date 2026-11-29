@@ -14,6 +14,7 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from progeo.authentication import ExpiringTokenAuthentication
 from progeo.decorator import calc_runtime, require_module_permissions
+from progeo.helper.account_db import default_account
 from progeo.helper.basics import RequestFailed, RequestSuccess, delete_file
 from progeo.helper.location_access import is_staff_admin
 from progeo.helper.mfs_log import create_MfS_log
@@ -92,9 +93,9 @@ def _picked_backup_ids(backups, day=None, latest=False):
     return picked if not latest else [pk for _, pk in newest.values()]
 
 
-def _dump_names(account_db, database=None):
-    """Names of the dump files in BACKUP_DIR the account lists - of its own
-    database and of every project database; only `database`'s if given."""
+def _dump_names(database=None):
+    """Names of the dump files in BACKUP_DIR the list shows - of "default"
+    and of every project database; only `database`'s if given."""
     names = set()
     for name in os.listdir(settings.BACKUP_DIR):
         if not name.endswith((".psql", f".psql{Backup.COMPRESSED_SUFFIX}")):
@@ -102,7 +103,7 @@ def _dump_names(account_db, database=None):
         db = database_of_backup(name)
         if database and db != database:
             continue
-        if db == account_db or is_project_alias(db):
+        if db == DEFAULT_DB_ALIAS or is_project_alias(db):
             names.add(name)
     return names
 
@@ -140,9 +141,8 @@ class BackupViewSet(ProgeoModalViewSet):
         return super().retrieve(request, *args, pk=pk, **kwargs)
 
     def get_queryset(self):
-        queryset = Backup.objects.using(self.request.account.db_name)\
-                                 .filter(account=self.request.account)\
-                                 .order_by("-id")
+        # The Backup rows hang off the default account, in "default".
+        queryset = Backup.objects.using(DEFAULT_DB_ALIAS).filter(account=default_account()).order_by("-id")
         # ?project=<project_id|unknown|default> - dbbackup names the files
         # "<database>-<server>-<datetime>.psql[.gz]".
         database = _requested_database(self.request.query_params.get("project"))
@@ -182,18 +182,18 @@ class BackupViewSet(ProgeoModalViewSet):
         ?project= database's if given. BACKUP_DIR holds ~10 dumps of each of
         ~1000 databases, so this is set-based (one listing, one query, one
         bulk insert/delete) instead of a get_or_create per file."""
-        db_name = request.account.db_name
+        account = default_account()
         database = _requested_database(request.query_params.get("project"))
-        on_disk = _dump_names(db_name, database)
+        on_disk = _dump_names(database)
 
-        rows = Backup.objects.using(db_name).filter(account=request.account)
+        rows = Backup.objects.using(DEFAULT_DB_ALIAS).filter(account=account)
         if database:
             rows = rows.filter(name__startswith=f"{database}-")
         known = set(rows.values_list("name", flat=True))
 
-        Backup.objects.using(db_name).bulk_create(
+        Backup.objects.using(DEFAULT_DB_ALIAS).bulk_create(
             # user by id - see the database router
-            [Backup(name=name, account=request.account, user_id=request.user.pk) for name in sorted(on_disk - known)],
+            [Backup(name=name, account=account, user_id=request.user.pk) for name in sorted(on_disk - known)],
             batch_size=1000,
         )
         # Rows whose file is gone (clean_old_dumps keeps only the newest
@@ -215,7 +215,7 @@ class BackupViewSet(ProgeoModalViewSet):
         backup = self.get_object()
         if not _backup_path(backup):
             return RequestFailed({"reason": "Backup file not found"})
-        token = signing.TimestampSigner(salt=DOWNLOAD_SALT).sign(f"{request.account.db_name}:{backup.pk}")
+        token = signing.TimestampSigner(salt=DOWNLOAD_SALT).sign(str(backup.pk))
         create_MfS_log(request)
         # The client opens <backup base>/download/file/?token=<token>.
         return RequestSuccess({"token": token})
@@ -234,10 +234,10 @@ class BackupViewSet(ProgeoModalViewSet):
             value = signing.TimestampSigner(salt=DOWNLOAD_SALT).unsign(
                 request.query_params.get("token", ""), max_age=DOWNLOAD_TOKEN_MAX_AGE
             )
-            db_name, backup_id = value.rsplit(":", 1)
+            backup_id = int(value)
         except (signing.BadSignature, ValueError):
             return RequestFailed({"reason": "Download link invalid or expired"})
-        backup = Backup.objects.using(db_name).filter(pk=backup_id).first()
+        backup = Backup.objects.using(DEFAULT_DB_ALIAS).filter(pk=backup_id).first()
         path = _backup_path(backup) if backup else None
         if not path:
             return RequestFailed({"reason": "Backup file not found"})
@@ -249,7 +249,7 @@ class BackupViewSet(ProgeoModalViewSet):
     def delete_backup(self, request, pk, *args, **kwargs):
         backup = self.get_object()
         delete_file(backup.get_file_path(), True)
-        backup.delete(using=request.account.db_name)
+        backup.delete(using=DEFAULT_DB_ALIAS)
         create_MfS_log(request)
 
         return self.list(request)
@@ -261,7 +261,7 @@ class BackupViewSet(ProgeoModalViewSet):
         backups = self.get_queryset()
         for backup in backups:
             delete_file(backup.get_file_path(), True)
-            backup.delete(using=request.account.db_name)
+            backup.delete(using=DEFAULT_DB_ALIAS)
 
         create_MfS_log(request)
 
@@ -285,7 +285,8 @@ class BackupViewSet(ProgeoModalViewSet):
         if database != DEFAULT_DB_ALIAS and not _known_database(database):
             return RequestFailed({"reason": f"Database {database} does not exist"})
         # In the worker: a dump of "default" takes minutes, nginx gives up after 60s (504).
-        create_database_backup.delay(database, request.account.db_name, request.account.pk, request.user.pk)
+        account = default_account()
+        create_database_backup.delay(database, account.pk if account else None, request.user.pk)
         create_MfS_log(request)
 
         return self.list(request)
@@ -294,7 +295,7 @@ class BackupViewSet(ProgeoModalViewSet):
     @require_module_permissions("module_backup_enabled")
     @action(detail=True, url_path="restore", methods=["POST"])
     def restore_backup(self, request, pk, *args, **kwargs):
-        backup = Backup.objects.using(request.account.db_name).get(pk=pk)
+        backup = Backup.objects.using(DEFAULT_DB_ALIAS).get(pk=pk)
         # Restore into the database the dump was taken from - a project dump
         # must never land in "default".
         database = database_of_backup(backup.name)
@@ -313,7 +314,6 @@ class BackupViewSet(ProgeoModalViewSet):
     @require_module_permissions("module_backup_enabled")
     @action(detail=True, url_path="sanitize", methods=["POST"])
     def sanitize_backup(self, request, pk, *args, **kwargs):
-        #Backup.objects.using(request.account.db_name).get(pk=pk)
         # TODO
         create_MfS_log(request)
 

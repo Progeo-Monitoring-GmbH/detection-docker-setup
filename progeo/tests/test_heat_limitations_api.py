@@ -10,7 +10,7 @@ SQUARE = [[0.1, 0.1], [0.5, 0.1], [0.5, 0.5], [0.1, 0.5]]
 
 @pytest.fixture
 def setup(api_client):
-    # The request account (AccountMiddleware) - staff see its locations.
+    # The default account (helper/account_db.py) - staff see its locations.
     account = Account.objects.using(f.DB).get(pk=1)
     location = f.make_location(account)
     lageplan = ProgeoLageplan.objects.using(f.DB).create(location=location, name="EG")

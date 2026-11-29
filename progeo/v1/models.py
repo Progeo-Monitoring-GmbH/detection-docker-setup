@@ -12,11 +12,11 @@ from django.db import connections, models, transaction
 from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 from django.utils import timezone
-from jsonfield import JSONField
 from polymorphic.models import PolymorphicModel
 
 from progeo.helper.basics import get_templates
 from progeo.helper.cacher import forget_location_answers, search_clear_cache
+from progeo.helper.json_encoder import LegacyJSONEncoder
 from progeo.v1.helper import calc_hash_from_dict
 
 # ==============================================================================================
@@ -218,7 +218,7 @@ class RootModel(auto_prefetch.Model):
         return []
 
     def get_base(self, _model):
-        return f"/v1/{self.account.pk}/{_model._meta.object_name.lower()}/"
+        return f"/v1/{_model._meta.object_name.lower()}/"
 
 
 class ProgeoModel(RootModel):
@@ -231,7 +231,7 @@ class ProgeoModel(RootModel):
 
     def save(self, clear_cache=False, *args, **kwargs):
         if clear_cache and hasattr(self, "account") and self.account:
-            search_clear_cache(f"/v1/{self.account.pk}/{self.get_class_name()}/*")
+            search_clear_cache(f"/v1/{self.get_class_name()}/*")
 
             for conn_model_name, _ in self.get_connected_models():
                 _model = getattr(self, conn_model_name)
@@ -266,7 +266,7 @@ class ProgeoPolyModel(RootModel):
 
     def save(self, clear_cache=False, *args, **kwargs):
         if clear_cache and hasattr(self, "account") and self.account:
-            search_clear_cache(f"/v1/{self.account.pk}/{self.get_class_name()}/*")
+            search_clear_cache(f"/v1/{self.get_class_name()}/*")
 
             for conn_model_name, _ in self.get_connected_models():
                 _model = getattr(self, conn_model_name)
@@ -880,7 +880,7 @@ class ProgeoMeasurement(ProgeoModel, auto_prefetch.Model):
     # two (0043_heat_limitations_escalations_drop_samples).
     eigenpotenzial = ArrayField(models.IntegerField(), null=True, blank=True)
     wirkpotenzial = ArrayField(models.IntegerField(), null=True, blank=True)
-    raw_data = JSONField(blank=True)
+    raw_data = models.JSONField(default=dict, blank=True, encoder=LegacyJSONEncoder)
     # last_fetched (receive time) is the measurement time and the partition
     # key of the yearly partitions in the project databases; last_updated is
     # the device's own clock (m_date), kept to deduplicate imports.
@@ -1163,11 +1163,11 @@ class ProgeoAlarm(ProgeoModel, auto_prefetch.Model):
     # "max_value": float}. Unlike `sensor_id`/`max_value` (single strongest
     # sensor), this keeps every over-threshold sensor of the alarm so the UI
     # can show which sensors triggered together.
-    sensor_max_values = JSONField(default=list, blank=True)
+    sensor_max_values = models.JSONField(default=list, blank=True, encoder=LegacyJSONEncoder)
     # Development of the alarm: one entry per evaluated measurement, so the
     # timeline can color-code the alarm's progress over time like the heatmap.
     # Each entry: {"ts": iso, "value": float, "sensor_id": int}
-    max_values = JSONField(default=list, blank=True)
+    max_values = models.JSONField(default=list, blank=True, encoder=LegacyJSONEncoder)
 
     evaluated_at = models.DateTimeField(null=True, blank=True)
     evaluated_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
@@ -1270,21 +1270,21 @@ class AlarmDailyReport(ProgeoModel, auto_prefetch.Model):
     #   "start_of_day_measurements": int, "end_of_day_measurements": int,
     #   "first_measurement_at": iso|null, "last_measurement_at": iso|null,
     #   "emailed_disconnect": bool}
-    projects = JSONField(default=dict, blank=True)
+    projects = models.JSONField(default=dict, blank=True, encoder=LegacyJSONEncoder)
     online_count = models.IntegerField(default=0)
     disconnected_count = models.IntegerField(default=0)
     dead_count = models.IntegerField(default=0)
 
     # Bundled payloads (kept as JSON for flexibility)
     # {location_id: {"name": str, "project_id": int, "count": int, "active": int}}
-    locations = JSONField(default=dict, blank=True)
+    locations = models.JSONField(default=dict, blank=True, encoder=LegacyJSONEncoder)
     # {sensor_id: {"count": int, "max_value": float}}
-    sensors = JSONField(default=dict, blank=True)
+    sensors = models.JSONField(default=dict, blank=True, encoder=LegacyJSONEncoder)
     # [{"hour": 0..23, "count": int}, ...]
-    hourly = JSONField(default=list, blank=True)
+    hourly = models.JSONField(default=list, blank=True, encoder=LegacyJSONEncoder)
     # [{"id": int, "location_id": int, "location_name": str, "sensor_ids": [int],
     #   "max_value": float, "triggered_at": iso, "status": int, "active": bool}, ...]
-    top_alarms = JSONField(default=list, blank=True)
+    top_alarms = models.JSONField(default=list, blank=True, encoder=LegacyJSONEncoder)
 
     class Meta:
         unique_together = [("account", "date")]
@@ -2102,7 +2102,7 @@ class NotificationOptOut(models.Model):
 
 class LimitedToken(ProgeoPolyModel, PolymorphicModel):
     raw_hash = models.CharField(max_length=KEY_LEN, null=False, unique=True)
-    raw_data = JSONField(blank=True)
+    raw_data = models.JSONField(default=dict, blank=True, encoder=LegacyJSONEncoder)
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, null=True)
     account = models.ForeignKey(Account, on_delete=models.CASCADE)

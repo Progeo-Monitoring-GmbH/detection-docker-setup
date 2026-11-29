@@ -87,7 +87,7 @@ export const APP_ROUTE_ACCESS = {
   '/staff/production/': STAFF,
   '/escalations/:id': staffPermission('module_escalations_enabled'),
   // Staff only (as the backend's BackupViewSet), whatever a customer holds.
-  '/backup/:account/overview/': allOf(
+  '/backup/overview/': allOf(
     STAFF,
     permission('module_backup_enabled'),
   ),

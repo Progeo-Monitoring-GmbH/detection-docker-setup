@@ -5,6 +5,7 @@ from django.contrib.auth.models import Permission, User
 from django.core.management.base import CommandError
 from django.db import connections, transaction
 
+from progeo.helper.account_db import account_db
 from progeo.helper.demo import DEMO_ACCOUNT_HASH, DEMO_PERMISSION, demo_email
 from progeo.management.commands._base import BaseCommand
 from progeo.management.commands.demo_account import _same_database
@@ -73,8 +74,8 @@ class Command(BaseCommand):
             return
         if account is None:
             raise CommandError("No demo account - run 'manage.py demo_account' first.")
-        if account.db_name not in connections.databases:
-            raise CommandError(f"The demo database '{account.db_name}' is not configured here.")
+        if account_db(account) not in connections.databases:
+            raise CommandError(f"The demo database '{account_db(account)}' is not configured here.")
 
         codes = {code for *_, perms in ROLE_USERS for code in perms}
         permissions = {
@@ -102,9 +103,9 @@ class Command(BaseCommand):
                 user.user_permissions.set([permissions[code] for code in perms])
                 user.groups.clear()
                 account.users.add(user)
-                if not _same_database(account.db_name):
+                if not _same_database(account_db(account)):
                     # The demo database references users too (ProgeoAccess, ...).
-                    User.objects.using(account.db_name).update_or_create(
+                    User.objects.using(account_db(account)).update_or_create(
                         pk=user.pk,
                         defaults={"username": username, "email": user.email, "first_name": first,
                                   "last_name": last, "password": user.password, "is_active": True},

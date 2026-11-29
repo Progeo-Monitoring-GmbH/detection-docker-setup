@@ -11,6 +11,7 @@ from progeo.decorator import (
 )
 from progeo.helper import airtable_locations, device_commands
 from progeo.helper import device_provisioning as provisioning
+from progeo.helper.account_db import default_account
 from progeo.helper.airtable import AirtableHelper
 from progeo.helper.basics import RequestFailed, RequestSuccess, ilog
 from progeo.helper.firmware import list_bundles as list_firmware_bundles
@@ -219,7 +220,9 @@ class DeviceProvisioningMixin:
                 return RequestFailed({"reason": reason})
             # Checked again: the user may have lost access since the preview.
             location, db_name = self._provision_location(request, plan["location"])
-            device, token = provisioning.create_device(plan, location, db_name, request.account, request.user)
+            # The transfer token belongs to the default account, like every
+            # token of transfer_tokens (ingestion files the data by it).
+            device, token = provisioning.create_device(plan, location, db_name, default_account(), request.user)
             device_data = DeviceSerializer(device).data
         except provisioning.ProvisionError as exc:
             return RequestFailed({"reason": str(exc)})

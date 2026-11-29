@@ -12,6 +12,7 @@ import os
 import time
 
 from django.conf import settings
+from django.db import DEFAULT_DB_ALIAS
 from django.http import HttpResponse
 from prometheus_client import (
     CONTENT_TYPE_LATEST,
@@ -306,14 +307,10 @@ def _view_label(request):
 
 
 def _write_database_label(request):
-    """Account database of a write request; "default" for auth/global calls.
-    This is one low-cardinality label per account database, not per query."""
-    try:
-        account = getattr(request, "account", None)
-        database = getattr(account, "db_name", None) if account is not None else None
-    except Exception:  # noqa: BLE001 - a metrics label must never break the request
-        database = None
-    return str(database or "default")
+    """Database label of a write request. Requests are no longer bound to an
+    account database (docs/account_db_routing.md) - always "default"; the
+    label stays so the dashboards' queries keep working."""
+    return DEFAULT_DB_ALIAS
 
 
 class MetricsMiddleware:

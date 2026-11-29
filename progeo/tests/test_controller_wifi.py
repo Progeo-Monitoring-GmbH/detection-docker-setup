@@ -100,6 +100,6 @@ def test_qrcode_route_uses_the_override(api_client):
     # The Wi-Fi password is for whoever sets up devices.
     api_client.force_authenticate(user=f.make_user(perms=("module_devices_enabled", "module_devices_edit")))
 
-    body = api_client.get("/v1/1/setup/controller/qrcodes/").json()
+    body = api_client.get("/v1/setup/controller/qrcodes/").json()
 
     assert body["wifi"]["payload"] == "WIFI:T:WPA;S:New-Net;P:new-password;;"

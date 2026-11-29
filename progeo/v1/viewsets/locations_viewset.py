@@ -54,6 +54,7 @@ from progeo.helper import (
     plan_detect,
     plan_meters,
 )
+from progeo.helper.account_db import account_db, default_account
 from progeo.helper.basics import (
     RequestFailed,
     RequestSuccess,
@@ -585,8 +586,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         """All accounts the current user has access to (a user can belong to
         several accounts, each backed by its own database) - via membership
         or single-access ProgeoAccess rows, see helper/location_access.py."""
-        account = getattr(request, "account", None)
-        return resolve_request_accounts(request, fallback_account=account or _get_controller_account())
+        return resolve_request_accounts(request, fallback_account=default_account() or _get_controller_account())
 
     @classmethod
     def _primary_account(cls, request):
@@ -603,7 +603,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
 
         user = getattr(request, "user", None)
         for account in cls._resolve_request_accounts(request):
-            qs = ProgeoLocation.objects.using(account.db_name).filter(location_q(user, account))
+            qs = ProgeoLocation.objects.using(account_db(account)).filter(location_q(user, account))
             # By number: the project's main location (numbers aren't unique).
             location = qs.filter(pk=pk).first() if pk is not None else main_location(qs.filter(project_id=project_id))
             if location:
@@ -614,7 +614,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         # dashboard's permissions modal, reusing access/access_delete as-is).
         if user and _is_staff_admin(user):
             for account in configured_accounts():
-                qs = ProgeoLocation.objects.using(account.db_name).filter(account=account)
+                qs = ProgeoLocation.objects.using(account_db(account)).filter(account=account)
                 location = (
                     qs.filter(pk=pk).first() if pk is not None else main_location(qs.filter(project_id=project_id))
                 )
@@ -639,7 +639,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
             if not missing:
                 return
             rows = (
-                ProgeoLocation.objects.using(account.db_name)
+                ProgeoLocation.objects.using(account_db(account))
                 .filter(scope, project_id__in=missing).order_by("project_id", *MAIN_ORDER)
             )
             for location in rows:
@@ -727,10 +727,10 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         # Two aliases of one physical database (the test settings) list it once.
         seen = set()
         for account, scope in listed_locations(request.user):
-            config = connections.settings[account.db_name]
+            config = connections.settings[account_db(account)]
             physical = (config.get("HOST"), config.get("PORT"), config.get("NAME"))
             locations = [
-                location for location in ProgeoLocation.objects.using(account.db_name).filter(scope)
+                location for location in ProgeoLocation.objects.using(account_db(account)).filter(scope)
                 .only(*fields, *extra_fields)
                 if (physical, location.pk) not in seen
             ]
@@ -743,7 +743,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
             # apart (merged_count), the main project is a plain project.
             parts, merged = {}, {}
             for parent_id, is_merged, count in (
-                ProgeoLocation.objects.using(account.db_name)
+                ProgeoLocation.objects.using(account_db(account))
                 .filter(parent_location_id__in=[location.pk for location in locations])
                 .annotate(is_merged=ExpressionWrapper(Q(merged_at__isnull=False), output_field=BooleanField()))
                 .values("parent_location_id", "is_merged").annotate(count=Count("pk"))
@@ -780,7 +780,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         if not account:
             return [], []
         locations = list(
-            ProgeoLocation.objects.using(account.db_name)
+            ProgeoLocation.objects.using(account_db(account))
             .filter(location_q(request.user, account))
             .only(*self.MAP_FIELDS)
             .order_by("id")
@@ -869,7 +869,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
             return RequestFailed({"reason": f"At most {self.FLAGS_MAX_IDS} ids per request"})
         fields = ("pk", "notifications_disabled", "purgeable", "readiness_score")
         found = {}
-        databases = ["default", *dict.fromkeys(account.db_name for account in configured_accounts())]
+        databases = ["default", *dict.fromkeys(account_db(account) for account in configured_accounts())]
         for database in dict.fromkeys(databases):
             missing = ids - set(found)
             if not missing:
@@ -926,7 +926,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         if accept is not None and not isinstance(accept, dict):
             return RequestFailed({"reason": "accept must be an object {field: value}"})
         try:
-            linked = link_location(location, account.db_name if account is not None else "default", accept=accept)
+            linked = link_location(location, account_db(account), accept=accept)
         except AirtableSyncError as exc:
             return RequestFailed({"reason": str(exc)})
         if accept is None:
@@ -950,7 +950,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         if not _is_staff_admin(getattr(request, "user", None)):
             return RequestFailed({"reason": "Staff access required"}, status=403)
         rows = {}
-        for database in dict.fromkeys(account.db_name for account in configured_accounts()):
+        for database in dict.fromkeys(account_db(account) for account in configured_accounts()):
             for location in ProgeoLocation.objects.using(database).only(
                 "id", "project_id", "name", "city", "purgeable", "readiness_score", "readiness_checks", "readiness_at",
             ):
@@ -999,7 +999,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         qa = None
         if location.purgeable != value:
             location.purgeable = value
-            location.save(using=account.db_name, update_fields=["purgeable"])
+            location.save(using=account_db(account), update_fields=["purgeable"])
             ilog(f"[locations] location {location.pk} ({location.name}) purgeable={value} "
                  f"by {request.user.username}")
             # The readiness scoreboard: marking gains points, taking back one's own mark returns them.
@@ -1030,7 +1030,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
             return RequestFailed({"reason": "Location not found"})
         if location.customer_project_nr != value:
             location.customer_project_nr = value
-            location.save(using=account.db_name, update_fields=["customer_project_nr"])
+            location.save(using=account_db(account), update_fields=["customer_project_nr"])
             forget_location_answers()
             ilog(f"[locations] location {location.pk} ({location.name}) customer_project_nr={value!r} "
                  f"by {request.user.username}")
@@ -1228,7 +1228,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
                 "account": {
                     "id": account.pk,
                     "name": account.name,
-                    "location_count": ProgeoLocation.objects.using(account.db_name).filter(account=account).count(),
+                    "location_count": ProgeoLocation.objects.using(account_db(account)).filter(account=account).count(),
                 },
             })
 
@@ -1765,7 +1765,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
 
         if not account or not user:
             return RequestFailed({"reason": "User not found in any of your accounts"})
-        db_name = account.db_name
+        db_name = account_db(account)
 
         email = request.data.get("email")
         if email is not None and str(email).strip():
@@ -1953,7 +1953,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
                     point.save(using=db_name, update_fields=list(update))
                 saved.append(points[0])
         # The controllers that check thresholds themselves get the new ones.
-        device_thresholds.sync_location_on_commit(location, account.db_name if account else "default",
+        device_thresholds.sync_location_on_commit(location, account_db(account),
                                                   user=request.user)
 
         serialized = ProgeoMeasurePointSerializer(saved, many=True).data
@@ -2164,7 +2164,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         rows = []
         for account in accounts:
             rows.extend(
-                ProgeoLocation.objects.using(account.db_name)
+                ProgeoLocation.objects.using(account_db(account))
                 .filter(location_q(request.user, account))
                 .order_by("id")
                 .values(*LOCATION_GEO_CSV_FIELDS)
@@ -2210,7 +2210,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         by_project_id = {}
         by_id = {}
         for account in accounts:
-            for loc in ProgeoLocation.objects.using(account.db_name).filter(location_q(request.user, account)):
+            for loc in ProgeoLocation.objects.using(account_db(account)).filter(location_q(request.user, account)):
                 if loc.project_id is not None:
                     by_project_id[loc.project_id] = (loc, account)
                 by_id[loc.pk] = (loc, account)
@@ -2266,9 +2266,9 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
                 update_fields.append(field)
             else:
                 if update_fields:
-                    location.save(using=account.db_name, update_fields=update_fields)
+                    location.save(using=account_db(account), update_fields=update_fields)
                     if "alarm_threshold" in update_fields:
-                        device_thresholds.sync_location_on_commit(location, account.db_name, user=request.user)
+                        device_thresholds.sync_location_on_commit(location, account_db(account), user=request.user)
                     updated.append({"row": index, "id": location.pk, "project_id": location.project_id, "fields": update_fields})
                 else:
                     skipped.append({"row": index, "id": location.pk, "reason": "no geo/address fields to update"})
@@ -2307,7 +2307,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
             return RequestFailed({"reason": "No position found for the address"})
         location.latitude = latitude
         location.longitude = longitude
-        location.save(using=account.db_name, update_fields=["latitude", "longitude"])
+        location.save(using=account_db(account), update_fields=["latitude", "longitude"])
         return RequestSuccess({"latitude": latitude, "longitude": longitude})
 
     def perform_create(self, serializer):
@@ -2720,14 +2720,14 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         if split_enabled():
             # The measurements live in the project databases - list, details
             # and retrieve add the counts per database (prepare_locations).
-            return ProgeoLocation.objects.using(account.db_name).filter(
+            return ProgeoLocation.objects.using(account_db(account)).filter(
                 location_q(self.request.user, account)
             ).order_by("id")
 
         # Annotate measurement availability so the frontend can color rows:
         # green = has measurements, gray = no measurements at all.
         return with_measurement_stats(
-            ProgeoLocation.objects.using(account.db_name).filter(location_q(self.request.user, account))
+            ProgeoLocation.objects.using(account_db(account)).filter(location_q(self.request.user, account))
         ).order_by("id")
 
     @action(detail=True, url_path="measurements/archive", methods=["GET", "POST"])
@@ -3795,10 +3795,10 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         for account in configured_accounts():
             if account.raw_hash == DEMO_ACCOUNT_HASH:
                 continue
-            config = connections.settings[account.db_name]
+            config = connections.settings[account_db(account)]
             physical = (config.get("HOST"), config.get("PORT"), config.get("NAME"))
             rows = (
-                ProgeoLocation.objects.using(account.db_name)
+                ProgeoLocation.objects.using(account_db(account))
                 .filter(account=account, project_id__isnull=False)
                 .filter(match)
                 .values_list("id", "project_id", "name", "city")
@@ -3841,12 +3841,12 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         # Account rows live in "default" - no join across databases.
         account_names = dict(Account.objects.using("default").values_list("id", "name"))
         for account in configured_accounts():
-            config = connections.settings[account.db_name]
+            config = connections.settings[account_db(account)]
             physical = (config.get("HOST"), config.get("PORT"), config.get("NAME"))
             if physical in seen:
                 continue
             seen.add(physical)
-            locations = ProgeoLocation.objects.using(account.db_name)
+            locations = ProgeoLocation.objects.using(account_db(account))
             highest = max(highest, locations.aggregate(top=Max("project_id"))["top"] or 0)
             if nr is not None:
                 for location_id, name, account_id in locations.filter(project_id=nr).values_list(
@@ -3894,7 +3894,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         # only the columns of the list - location_db needs project_id.
         accounts_by_db = {}
         for account in accounts:
-            accounts_by_db.setdefault(account.db_name, []).append(account)
+            accounts_by_db.setdefault(account_db(account), []).append(account)
         locations_by_account = {}
         for db_name, db_accounts in accounts_by_db.items():
             for location in (
@@ -3978,7 +3978,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         account = Account.objects.using("default").filter(pk=account_id).first()
         if not account:
             return RequestFailed({"reason": "Account not found"})
-        db_name = account.db_name
+        db_name = account_db(account)
 
         name = (request.data.get("name") or "").strip()
         if not name:

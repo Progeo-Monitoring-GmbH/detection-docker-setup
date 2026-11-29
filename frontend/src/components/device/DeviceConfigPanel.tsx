@@ -39,10 +39,6 @@ type DeviceConfigForm = {
 
 const CONFIG_PATH = 'config/device_config.lua';
 
-// The backend middleware currently resolves every request to account 1
-// (progeo/middlewares.py), and the frontend has no account id of its own.
-const QR_ACCOUNT_ID = 1;
-
 const initialForm = (
   device: ConfigDevice,
   peSwitched: boolean,
@@ -436,7 +432,7 @@ const DeviceConfigPanel = ({
           />
         )}
         <Link
-          to={`/setup/${QR_ACCOUNT_ID}/controller/qrcodes/`}
+          to="/setup/controller/qrcodes/"
           target="_blank"
           rel="noopener"
           className="device-config-qr-link"

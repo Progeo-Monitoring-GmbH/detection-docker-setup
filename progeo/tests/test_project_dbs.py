@@ -801,7 +801,7 @@ def test_stats_land_on_every_location_of_the_project(project_dbs):
 @pytest.fixture
 def backups(tmp_path, monkeypatch):
     monkeypatch.setattr(django_settings, "BACKUP_DIR", str(tmp_path))
-    account = Account.objects.using(f.DB).get(pk=1)  # the request's account (middleware)
+    account = Account.objects.using(f.DB).get(pk=1)  # the default account (helper/account_db.py)
     location = f.make_location(account, project_id=PROJECT, name="Halle Nord")
     names = [
         "default-host-2026-01-01-000000.psql.gz",
@@ -825,10 +825,10 @@ def staff_client(api_client):
 def test_backup_list_filters_by_project_and_names_it(staff_client, backups):
     rows, _ = backups
 
-    everything = staff_client.get("/v1/1/backup/", {"page_size": 1000}).json()["elements"]
-    only_project = staff_client.get("/v1/1/backup/", {"page_size": 1000, "project": PROJECT}).json()["elements"]
-    only_unknown = staff_client.get("/v1/1/backup/", {"page_size": 1000, "project": "unknown"}).json()["elements"]
-    only_default = staff_client.get("/v1/1/backup/", {"page_size": 1000, "project": "default"}).json()["elements"]
+    everything = staff_client.get("/v1/backup/", {"page_size": 1000}).json()["elements"]
+    only_project = staff_client.get("/v1/backup/", {"page_size": 1000, "project": PROJECT}).json()["elements"]
+    only_unknown = staff_client.get("/v1/backup/", {"page_size": 1000, "project": "unknown"}).json()["elements"]
+    only_default = staff_client.get("/v1/backup/", {"page_size": 1000, "project": "default"}).json()["elements"]
 
     ours = {row["id"] for row in everything}
     assert {backup.pk for backup in rows.values()} <= ours
@@ -845,7 +845,7 @@ def test_backup_list_filters_by_project_and_names_it(staff_client, backups):
 
 @LOCMEM_CACHE
 def test_backup_list_rejects_unknown_project_values(staff_client, backups):
-    response = staff_client.get("/v1/1/backup/", {"project": "drop table"})
+    response = staff_client.get("/v1/backup/", {"project": "drop table"})
     assert response.status_code == 400
 
 
@@ -853,8 +853,8 @@ def test_backup_list_rejects_unknown_project_values(staff_client, backups):
 def test_backup_list_filters_by_day(staff_client, backups):
     rows, _ = backups
 
-    day = staff_client.get("/v1/1/backup/", {"page_size": 1000, "date": "2026-01-02"}).json()["elements"]
-    invalid = staff_client.get("/v1/1/backup/", {"date": "02.01.2026"})
+    day = staff_client.get("/v1/backup/", {"page_size": 1000, "date": "2026-01-02"}).json()["elements"]
+    invalid = staff_client.get("/v1/backup/", {"date": "02.01.2026"})
 
     assert [row["id"] for row in day] == [rows[ALIAS].pk]
     assert invalid.status_code == 400
@@ -868,9 +868,9 @@ def test_backup_list_keeps_only_the_latest_per_database(staff_client, backups, t
     (tmp_path / older).write_bytes(b"dump")
     older = Backup.objects.using(f.DB).create(name=older, account=account)
 
-    latest = staff_client.get("/v1/1/backup/", {"page_size": 1000, "latest": 1}).json()["elements"]
-    of_project = staff_client.get("/v1/1/backup/", {"page_size": 1000, "latest": 1, "project": PROJECT}).json()["elements"]
-    of_day = staff_client.get("/v1/1/backup/", {"page_size": 1000, "latest": 1, "date": "2026-01-01"}).json()["elements"]
+    latest = staff_client.get("/v1/backup/", {"page_size": 1000, "latest": 1}).json()["elements"]
+    of_project = staff_client.get("/v1/backup/", {"page_size": 1000, "latest": 1, "project": PROJECT}).json()["elements"]
+    of_day = staff_client.get("/v1/backup/", {"page_size": 1000, "latest": 1, "date": "2026-01-01"}).json()["elements"]
 
     ids = {row["id"] for row in latest}
     assert {rows[ALIAS].pk, rows[UNKNOWN].pk} <= ids
@@ -884,7 +884,7 @@ def test_backup_list_keeps_only_the_latest_per_database(staff_client, backups, t
 def test_delete_all_only_deletes_the_filtered_project(staff_client, backups):
     rows, _ = backups
 
-    response = staff_client.post(f"/v1/1/backup/deleteAll/?project={PROJECT}")
+    response = staff_client.post(f"/v1/backup/deleteAll/?project={PROJECT}")
 
     assert response.status_code == 200, response.content
     assert not Backup.objects.using(f.DB).filter(pk=rows[ALIAS].pk).exists()
@@ -897,7 +897,7 @@ def test_restore_targets_the_database_of_the_dump(staff_client, backups, project
     calls = []
     monkeypatch.setattr(backup_viewset, "call_command", lambda *args, **kwargs: calls.append(args))
 
-    response = staff_client.post(f"/v1/1/backup/{rows[ALIAS].pk}/restore/")
+    response = staff_client.post(f"/v1/backup/{rows[ALIAS].pk}/restore/")
 
     assert response.status_code == 200, response.content
     assert calls[0][0] == "dbrestore"
@@ -909,8 +909,8 @@ def test_create_backup_of_a_project_database(staff_client, backups, project_dbs,
     queued = []
     monkeypatch.setattr(backup_viewset.create_database_backup, "delay", lambda *args: queued.append(args))
 
-    response = staff_client.post("/v1/1/backup/create/", {"project": PROJECT}, format="json")
-    missing = staff_client.post("/v1/1/backup/create/", {"project": 424242}, format="json")
+    response = staff_client.post("/v1/backup/create/", {"project": PROJECT}, format="json")
+    missing = staff_client.post("/v1/backup/create/", {"project": 424242}, format="json")
 
     assert response.status_code == 200, response.content
     assert [args[0] for args in queued] == [ALIAS]
@@ -919,7 +919,7 @@ def test_create_backup_of_a_project_database(staff_client, backups, project_dbs,
 
 @LOCMEM_CACHE
 def test_projects_endpoint_lists_default_and_project_databases(staff_client, backups, project_dbs):
-    projects = staff_client.get("/v1/1/backup/projects/").json()["projects"]
+    projects = staff_client.get("/v1/backup/projects/").json()["projects"]
 
     assert projects[0]["database"] == DEFAULT_DB_ALIAS
     by_database = {project["database"]: project for project in projects}

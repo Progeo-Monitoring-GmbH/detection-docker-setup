@@ -32,6 +32,8 @@ from progeo.v1.viewsets.threshold_fine_tune_viewset import ThresholdFineTuneView
 from progeo.v1.viewsets.user_profile_viewset import UserProfileViewSet
 
 progeo_router = CustomRouter()
+# Mounted directly under /v1/ - no API root view there.
+progeo_router.include_root_view = False
 progeo_router.register(r'account', AccountViewSet, basename='account')
 progeo_router.register(r'setup', SetupViewSet, basename='setup')
 progeo_router.register(r'backup', BackupViewSet, basename='backup')
@@ -94,7 +96,7 @@ threshold_fine_tune_router = CustomRouter()
 threshold_fine_tune_router.register(r'', ThresholdFineTuneViewSet, basename='threshold-fine-tune')
 
 urlpatterns = [
-    re_path(r'^(?P<account_id>\d+)/', include(progeo_router.urls)),
+    re_path(r'^', include(progeo_router.urls)),
     re_path(r'^device/', include(device_router.urls)),
     re_path(r'^location/', include(location_router.urls)),
     re_path(r'^status/', include(status_router.urls)),

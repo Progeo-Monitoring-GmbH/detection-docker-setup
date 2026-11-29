@@ -309,7 +309,7 @@ def test_generate_csv_neutralizes_formulas_in_memory(api_client, tmp_path, monke
     monkeypatch.setattr(django_settings, "UPLOAD_DIR", str(uploads))
     api_client.force_authenticate(user=f.make_user())
 
-    response = api_client.post("/v1/1/setup/generate/csv/", {
+    response = api_client.post("/v1/setup/generate/csv/", {
         "header": ["Name", "=Kopf"],
         # A ";"-separated string as well as a list of cells.
         "lines": ["=SUM(A1);Keller", ["@A1", "Dach"]],
@@ -329,12 +329,12 @@ def test_table_csv_and_ods_exports_neutralize_formulas(api_client):
     account = f.make_account(name="=HYPERLINK(\"https://progeo.com\")")
     api_client.force_authenticate(user=f.make_user(staff=True, accounts=[account]))
 
-    response = api_client.post("/v1/1/account/csv/")
+    response = api_client.post("/v1/account/csv/")
     assert response.status_code == 200
     rows = list(csv.reader(io.StringIO(response.content.decode("utf-8"))))
     assert "'=HYPERLINK(\"https://progeo.com\")" in rows[1]
 
-    response = api_client.post("/v1/1/account/ods/")
+    response = api_client.post("/v1/account/ods/")
     assert response.status_code == 200
     dataset = Dataset().load(response.content, format="ods")
     assert dataset["name"] == ["'=HYPERLINK(\"https://progeo.com\")"]

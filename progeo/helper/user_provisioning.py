@@ -14,6 +14,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import transaction
 
+from progeo.helper.account_db import account_db
 from progeo.helper.basics import ilog
 
 DB = "default"
@@ -79,7 +80,7 @@ def find_project_locations(project_ids) -> dict[int, list]:
     for account in configured_accounts():
         if account.raw_hash == DEMO_ACCOUNT_HASH:
             continue
-        locations = ProgeoLocation.objects.using(account.db_name).filter(account=account, project_id__in=project_ids)
+        locations = ProgeoLocation.objects.using(account_db(account)).filter(account=account, project_id__in=project_ids)
         for location in locations:
             found[location.project_id].append((location, account))
     return found

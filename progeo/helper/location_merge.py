@@ -34,6 +34,7 @@ from django.db.models import F, Max
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
+from progeo.helper.account_db import account_db
 from progeo.helper.basics import ilog, wlog
 from progeo.helper.project_dbs import location_db, release_connection, split_enabled
 
@@ -58,12 +59,12 @@ def project_id_in_use(project_id) -> bool:
 
     seen = set()
     for account in configured_accounts():
-        config = connections.settings[account.db_name]
+        config = connections.settings[account_db(account)]
         physical = (config.get("HOST"), config.get("PORT"), config.get("NAME"))
         if physical in seen:
             continue
         seen.add(physical)
-        if ProgeoLocation.objects.using(account.db_name).filter(project_id=project_id).exists():
+        if ProgeoLocation.objects.using(account_db(account)).filter(project_id=project_id).exists():
             return True
     return False
 
@@ -75,7 +76,7 @@ def next_free_project_id() -> int:
 
     highest = 0
     for account in configured_accounts():
-        top = ProgeoLocation.objects.using(account.db_name).aggregate(top=Max("project_id"))["top"]
+        top = ProgeoLocation.objects.using(account_db(account)).aggregate(top=Max("project_id"))["top"]
         highest = max(highest, top or 0)
     return highest + 1
 
@@ -124,7 +125,7 @@ def create_main(account, project_id, name, first):
         raise MergeError("project_id must be positive")
     if project_id_in_use(project_id):
         raise MergeError(f"Project number {project_id} is already in use")
-    return ProgeoLocation.objects.using(account.db_name).create(
+    return ProgeoLocation.objects.using(account_db(account)).create(
         account=account,
         project_id=project_id,
         name=(name or "").strip()[:255] or first.name,
@@ -159,7 +160,7 @@ def highest_sensor(location, db) -> int:
 def main_database(main, account):
     """The database the main project's rows live in - with the split on its
     project database, created when it has none yet (a new main project)."""
-    if split_enabled() and account.db_name == DEFAULT_DB_ALIAS and main.project_id is not None:
+    if split_enabled() and account_db(account) == DEFAULT_DB_ALIAS and main.project_id is not None:
         from progeo.helper.project_db_move import target_database
 
         return target_database(main.project_id)
@@ -199,7 +200,7 @@ def _merge_part(main, account, main_db, part, progress):
     if part.merge_shift is None or part.parent_location_id != main.pk:
         part.merge_shift = highest_sensor(main, main_db)
         part.parent_location = main
-        part.save(using=account.db_name, update_fields=["merge_shift", "parent_location"])
+        part.save(using=account_db(account), update_fields=["merge_shift", "parent_location"])
     shift = part.merge_shift
     result = {"id": part.pk, "project_id": part.project_id, "shift": shift, "devices": 0,
               "measurements": 0, "alarms": 0}
@@ -237,7 +238,7 @@ def _merge_part(main, account, main_db, part, progress):
         _hand_over_cases(part, part_db, main, main_db, moved)
         part.merged_at = timezone.now()
         part.notifications_disabled = True
-        part.save(using=account.db_name, update_fields=["merged_at", "notifications_disabled"])
+        part.save(using=account_db(account), update_fields=["merged_at", "notifications_disabled"])
     finally:
         release_connection(part_db)
     return result
@@ -415,7 +416,7 @@ def run_job(job_id):
         return None
     try:
         account = Account.objects.using(DEFAULT_DB_ALIAS).get(pk=job["account"])
-        locations = ProgeoLocation.objects.using(account.db_name)
+        locations = ProgeoLocation.objects.using(account_db(account))
         main = locations.get(pk=job["main"])
         by_id = {location.pk: location for location in locations.filter(pk__in=job["parts"])}
         parts = [by_id[pk] for pk in job["parts"] if pk in by_id]
@@ -451,7 +452,7 @@ def dissolve(user, parent, account):
     A merge that moved the devices can't be undone here."""
     from progeo.v1.models import ProgeoDevice, ProgeoLocation
 
-    db_name = account.db_name
+    db_name = account_db(account)
     parts = list(ProgeoLocation.objects.using(db_name).filter(parent_location=parent))
     if not parts:
         raise MergeError("This location is no merged project")
@@ -484,7 +485,7 @@ def group_of(request, location, account):
             # The parent is not visible to this user: no group for them.
             return None
     part_ids = list(
-        ProgeoLocation.objects.using(account.db_name)
+        ProgeoLocation.objects.using(account_db(account))
         .filter(parent_location_id=parent.pk, merged_at__isnull=True)
         .order_by("project_id", "pk").values_list("pk", flat=True)
     )

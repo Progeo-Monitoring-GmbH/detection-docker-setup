@@ -270,10 +270,13 @@ def test_fix_locations_apply_saves_the_positions(lost_locations):
 # -- demo users per customer role -----------------------------------------------------------
 
 @pytest.fixture
-def demo_account():
+def demo_account(settings):
     from progeo.helper.demo import DEMO_ACCOUNT_HASH
     from progeo.v1.models import Account
 
+    # The demo account's rows live in settings.DEMO_DATABASE (helper/account_db.py) -
+    # here the test database itself, so the factories can build its location.
+    settings.DEMO_DATABASE = f.DB
     # Another test's demo account steps aside (the test transaction undoes it).
     Account.objects.using(f.DB).filter(raw_hash=DEMO_ACCOUNT_HASH).update(raw_hash=f.unique("old-demo"))
     account = Account.objects.using(f.DB).create(raw_hash=DEMO_ACCOUNT_HASH, name="Demo", db_name=f.DB)

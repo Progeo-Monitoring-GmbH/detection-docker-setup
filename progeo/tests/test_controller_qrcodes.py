@@ -1,4 +1,4 @@
-"""/v1/<account>/setup/controller/qrcodes/: a QR code that joins the controller
+"""/v1/setup/controller/qrcodes/: a QR code that joins the controller
 Wi-Fi (CONTROLLER_SSID / CONTROLLER_PASSWORD) and one that opens the frontend.
 """
 import base64
@@ -6,7 +6,7 @@ import base64
 from progeo.tests import factories as f
 from progeo.v1.viewsets.setup_viewset import build_wifi_payload
 
-URL = "/v1/1/setup/controller/qrcodes/"
+URL = "/v1/setup/controller/qrcodes/"
 # The Wi-Fi password is for whoever sets up devices.
 DEVICE_PERMS = ("module_devices_enabled", "module_devices_edit")
 

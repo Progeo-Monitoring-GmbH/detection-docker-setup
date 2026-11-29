@@ -27,6 +27,7 @@ from django.contrib.auth.models import Permission, User
 from django.db import transaction
 from django.utils import timezone
 
+from progeo.helper.account_db import account_db
 from progeo.helper.demo import DEMO_ACCOUNT_HASH, demo_email
 
 # Usernames of demo_account's DEMO_PEOPLE (prefix "demo.") per test role.
@@ -65,9 +66,9 @@ def demo_account():
     from progeo.v1.models import Account
 
     account = Account.objects.using("default").filter(raw_hash=DEMO_ACCOUNT_HASH).first()
-    if account is not None and account.db_name not in connections.databases:
+    if account is not None and account_db(account) not in connections.databases:
         register_demo_db()
-    if account is None or account.db_name not in connections.databases:
+    if account is None or account_db(account) not in connections.databases:
         return None
     return account
 
@@ -100,7 +101,7 @@ def apply_roles(stdout=None) -> dict:
         if stdout:
             stdout.write("E2E: no demo account - run 'manage.py demo_account' first.")
         return {}
-    db = account.db_name
+    db = account_db(account)
     password = settings.E2E_DEMO_PASSWORD
     with transaction.atomic(using="default"), transaction.atomic(using=db):
         users = {}
@@ -154,7 +155,7 @@ def info() -> dict:
     account = demo_account()
     if account is None:
         return {}
-    db = account.db_name
+    db = account_db(account)
     locations = {
         location.project_id: location
         for location in ProgeoLocation.objects.using(db).filter(account_id=account.pk)
@@ -168,7 +169,7 @@ def info() -> dict:
         if other.pk == account.pk:
             continue
         foreign = (
-            ProgeoLocation.objects.using(other.db_name).filter(account_id=other.pk)
+            ProgeoLocation.objects.using(account_db(other)).filter(account_id=other.pk)
             .order_by("pk").values_list("pk", flat=True).first()
         )
         if foreign:
@@ -208,17 +209,17 @@ def notification_link(role, location_id, action="unsubscribe") -> str | None:
     if account is None or username is None:
         return None
     user = User.objects.using("default").filter(username=username).first()
-    location = ProgeoLocation.objects.using(account.db_name).filter(account_id=account.pk, pk=location_id).first()
+    location = ProgeoLocation.objects.using(account_db(account)).filter(account_id=account.pk, pk=location_id).first()
     if user is None or location is None:
         return None
     now = timezone.now()
     case = NotificationCase.objects.using(cases.DB).filter(
-        kind=NotificationCase.Kind.ALARM, db=account.db_name, location_id=location.pk,
+        kind=NotificationCase.Kind.ALARM, db=account_db(account), location_id=location.pk,
         state=NotificationCase.State.RESOLVED, resolution=NotificationCase.Resolution.MANUAL,
     ).first()
     if case is None:
         case = NotificationCase.objects.using(cases.DB).create(
-            kind=NotificationCase.Kind.ALARM, db=account.db_name, location_id=location.pk,
+            kind=NotificationCase.Kind.ALARM, db=account_db(account), location_id=location.pk,
             project_id=location.project_id, location_name=location.name,
             state=NotificationCase.State.RESOLVED, resolution=NotificationCase.Resolution.MANUAL,
             resolved_at=now, opened_at=now - timedelta(minutes=1),

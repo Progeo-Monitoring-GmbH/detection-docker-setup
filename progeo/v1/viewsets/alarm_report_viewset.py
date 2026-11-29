@@ -7,6 +7,7 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from progeo.authentication import ExpiringTokenAuthentication
 from progeo.decorator import require_held_permissions, require_module_permissions
+from progeo.helper.account_db import account_db, default_account
 from progeo.helper.basics import RequestFailed, RequestSuccess
 from progeo.helper.location_access import is_account_member, is_staff_admin
 from progeo.v1.models import AlarmDailyReport
@@ -28,7 +29,7 @@ class AlarmReportViewSet(ProgeoModalViewSet):
     def _resolve_request_account(request):
         # Daily reports aggregate a whole account, so only staff and account
         # members get one - single-access users (ProgeoAccess) don't.
-        account = getattr(request, "account", None)
+        account = default_account()
         user = getattr(request, "user", None)
         if not user or is_staff_admin(user):
             return account or _get_controller_account()
@@ -80,7 +81,7 @@ class AlarmReportViewSet(ProgeoModalViewSet):
         account = self._resolve_request_account(request)
         if not account:
             return RequestFailed({"reason": "No account found"})
-        db_name = account.db_name if account else "default"
+        db_name = account_db(account)
 
         date_a_raw = request.query_params.get("date_a") or request.query_params.get("from")
         date_b_raw = request.query_params.get("date_b") or request.query_params.get("to")
@@ -124,7 +125,7 @@ class AlarmReportViewSet(ProgeoModalViewSet):
         account = self._resolve_request_account(request)
         if not account:
             return RequestFailed({"reason": "No account found"})
-        db_name = account.db_name if account else "default"
+        db_name = account_db(account)
 
         date_raw = request.data.get("date") if isinstance(request.data, dict) else None
         try:
@@ -149,7 +150,7 @@ class AlarmReportViewSet(ProgeoModalViewSet):
             return AlarmDailyReport.objects.none()
 
         return (
-            AlarmDailyReport.objects.using(account.db_name)
+            AlarmDailyReport.objects.using(account_db(account))
             .filter(account=account)
             .order_by("-date")
         )

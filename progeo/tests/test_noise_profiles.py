@@ -40,7 +40,7 @@ def _world(account):
 
 @pytest.fixture
 def world():
-    # The request account (AccountMiddleware) - staff see its locations.
+    # The default account (helper/account_db.py) - staff see its locations.
     return _world(Account.objects.using(f.DB).get(pk=1))
 
 

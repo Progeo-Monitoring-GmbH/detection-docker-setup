@@ -1,7 +1,7 @@
 """Baseline rows the test suite relies on, so a freshly created unit_tests
 database works without restoring a dump (`manage.py recreate_test_db`):
 
-- Account pk=1 (db_name "default"): AccountMiddleware binds every request to it.
+- Account pk=1 (db_name "default"): the default account (helper/account_db.py).
 - A superuser as the first user, and the "unit_tests" account/user
   (api_client_with_credentials in conftest.py).
 - The controller account named by CONTROLLER_DEFAULT_ACCOUNT, which legacy
@@ -40,8 +40,8 @@ def seed_baseline(db_alias="default"):
     seed_content_types(db_alias)
     accounts = Account.objects.using(db_alias)
 
-    # The request account (AccountMiddleware), bound to the default database
-    # like in production - e.g. backup download tokens carry "default:<pk>".
+    # The default account (helper/account_db.py: default_account) - backups,
+    # the MfS log and transfer tokens hang off it, like in production.
     if not accounts.filter(pk=1).exists():
         accounts.create(pk=1, name="default", raw_hash="default-account", db_name="default")
         # An explicit pk doesn't advance the sequence - the next create would get 1 too.

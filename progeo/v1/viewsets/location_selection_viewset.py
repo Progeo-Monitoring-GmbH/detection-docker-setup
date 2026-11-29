@@ -11,6 +11,7 @@ from progeo.decorator import (
     missing_held_permissions,
     permission_denied_response,
 )
+from progeo.helper.account_db import account_db
 from progeo.helper.basics import RequestFailed, RequestSuccess
 from progeo.helper.project_dbs import location_db
 from progeo.v1.models import ProgeoAccess
@@ -168,7 +169,7 @@ class LocationSelectionViewSet(viewsets.ViewSet):
         result = list(selected)
         known = {location.pk for location, _account in result}
         for location, account in selected:
-            part_ids = ProgeoLocation.objects.using(account.db_name).filter(
+            part_ids = ProgeoLocation.objects.using(account_db(account)).filter(
                 parent_location_id=location.pk, merged_at__isnull=True,
             ).values_list("pk", flat=True)
             for part_id in part_ids:

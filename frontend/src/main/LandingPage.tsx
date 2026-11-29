@@ -33,9 +33,9 @@ const LANDING_MODULES: LandingModule[] = [
     target: '/alarms/',
   },
   {
-    route: '/backup/:account/overview/',
+    route: '/backup/overview/',
     labelKey: 'landing_module_backup',
-    target: '/backup/1/overview/',
+    target: '/backup/overview/',
   },
   {
     route: '/developer',

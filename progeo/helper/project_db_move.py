@@ -378,15 +378,18 @@ def _move_children(raw, source, device_pk, target_pk, sensor_shift=0):
 
 def shifted_sensor_ids(column):
     """SQL of the JSON list `column` (sensor_max_values / max_values of an
-    alarm: [{"sensor_id": n, ...}], a text column - jsonfield.JSONField) with
-    every numeric sensor_id moved by the next %s parameter - anything else
-    kept as it is."""
+    alarm: [{"sensor_id": n, ...}]) with every numeric sensor_id moved by the
+    next %s parameter - anything else kept as it is.
+
+    A jsonb expression that works on the jsonb column and on the text column
+    of a database not yet migrated off jsonfield (jsonb is assigned to text
+    implicitly; there an invalid JSON value fails instead of being kept)."""
     return sql.SQL(
-        "CASE WHEN left(ltrim({col}), 1) = '[' THEN COALESCE((SELECT jsonb_agg(CASE"
+        "CASE WHEN left(ltrim(({col})::text), 1) = '[' THEN COALESCE((SELECT jsonb_agg(CASE"
         " WHEN jsonb_typeof(e -> 'sensor_id') = 'number'"
         " THEN jsonb_set(e, '{{sensor_id}}', to_jsonb((e ->> 'sensor_id')::numeric + %s))"
         " ELSE e END ORDER BY i) FROM jsonb_array_elements(({col})::jsonb) WITH ORDINALITY AS t(e, i)),"
-        " '[]'::jsonb)::text ELSE {col} END"
+        " '[]'::jsonb) ELSE ({col})::jsonb END"
     ).format(col=column)
 
 

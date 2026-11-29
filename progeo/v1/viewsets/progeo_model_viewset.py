@@ -1,5 +1,6 @@
 import csv
 
+from django.db import DEFAULT_DB_ALIAS
 from django.http import HttpResponse
 from django.utils.decorators import method_decorator
 from django.views.decorators.vary import vary_on_cookie
@@ -90,7 +91,7 @@ class ProgeoModalViewSet(viewsets.ModelViewSet):
 
         queryset = self.filter_queryset(self.get_queryset())
         use_detailed_cache = kwargs.get("use_detailed_cache", False)
-        db = request.account.db_name if hasattr(request, "account") else "default"
+        db = DEFAULT_DB_ALIAS
         if use_detailed_cache:
             _ids = self.get_queryset_ids(queryset)
             _result = []

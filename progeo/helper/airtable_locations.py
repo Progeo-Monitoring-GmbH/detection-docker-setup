@@ -25,6 +25,7 @@ import re
 from django.conf import settings
 from django.core import signing
 
+from progeo.helper.account_db import account_db
 from progeo.helper.airtable import AirtableHelper
 from progeo.helper.airtable_documents import project_records
 from progeo.helper.basics import ilog, wlog
@@ -450,7 +451,7 @@ def create_locations(rows, account):
         if row["project_id"] in existing:
             skipped.append(row["project_id"])
             continue
-        created.append(ProgeoLocation.objects.using(account.db_name).create(
+        created.append(ProgeoLocation.objects.using(account_db(account)).create(
             account=account,
             name=row["name"] or str(row["project_id"]),
             project_id=row["project_id"],

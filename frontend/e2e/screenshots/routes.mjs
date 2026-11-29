@@ -604,7 +604,7 @@ export const ROUTES = [
   { action: 'interface', path: '/interface/', roles: ['staff'] },
   {
     action: 'backup',
-    path: '/backup/1/overview/',
+    path: '/backup/overview/',
     roles: ['staff'],
     modals: [
       { testId: 'backup-delete-confirm', open: ['backup-delete-bulk'] },

@@ -7,6 +7,7 @@ from rest_framework.response import Response
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from progeo.authentication import ExpiringTokenAuthentication
+from progeo.helper.account_db import account_db
 from progeo.helper.basics import RequestFailed, RequestSuccess, ilog
 from progeo.helper.demo import DEMO_ACCOUNT_HASH, is_demo_user
 from progeo.helper.location_access import (
@@ -39,10 +40,10 @@ def _demo_rows(user):
     point to), and the read-only demo user can't pin anything itself."""
     rows = []
     for account in user.accounts.filter(raw_hash=DEMO_ACCOUNT_HASH).order_by("id"):
-        if account.db_name not in connections.databases:
+        if account_db(account) not in connections.databases:
             continue
         rows.extend(
-            ProgeoLocation.objects.using(account.db_name)
+            ProgeoLocation.objects.using(account_db(account))
             .filter(account_id=account.pk)
             .order_by("id")
             .values_list("id", "name", "project_id", "city")[: FAVORITES_MAX - len(rows)]

@@ -2,7 +2,7 @@
 a location from its project database (helper/project_dbs.py: location_db),
 not from "default" - and with the split off exactly as before.
 
-Scenario: a location of the request's account (pk=1) copied into its project
+Scenario: a location of the default account (pk=1) copied into its project
 database like split_project_dbs does, then rows that exist only there - what
 the app sees once ingestion writes into the project databases.
 """
@@ -47,7 +47,7 @@ SPLIT = override_settings(PROJECT_DB_SPLIT=True)
 
 @pytest.fixture
 def world(project_dbs):  # noqa: F811 - the imported session fixture
-    account = Account.objects.using(f.DB).get(pk=1)  # the request's account (middleware)
+    account = Account.objects.using(f.DB).get(pk=1)  # the default account (helper/account_db.py)
     location = f.make_location(account, project_id=PROJECT, name="Halle Nord")
     device = f.make_device(location)
     f.make_measurement(device, pairs=[1])

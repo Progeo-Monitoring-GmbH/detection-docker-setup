@@ -14,11 +14,10 @@ from progeo.v1.models import (
 from progeo.v1.viewsets.locations_viewset import LocationViewSet
 
 
-def _fake_request(user=None, account=None, query_params=None):
+def _fake_request(user=None, query_params=None):
     """Enough of a DRF request for _find_location/_resolve_request_accounts/
-    the actions under test - they only ever read .user, .account and
-    .query_params."""
-    return SimpleNamespace(user=user, account=account, query_params=query_params or {})
+    the actions under test - they only ever read .user and .query_params."""
+    return SimpleNamespace(user=user, query_params=query_params or {})
 
 
 # -- _worst_open_severity --------------------------------------------------
@@ -189,13 +188,11 @@ def test_find_location_staff_fallback_reaches_other_accounts():
     )
     location = ProgeoLocation.objects.using("default").create(account=other_account, name="Objekt C")
 
-    # request.account is bound to `own_account` (as it would be for a real
-    # staff SPA session) - the direct-account-scoped lookup only searches
-    # that one account and won't find `location`, so only the staff-wide
+    own_account.users.add(staff_user)
+    # The direct lookup only searches the default account and the staff
+    # member's own one and won't find `location`, so only the staff-wide
     # fallback (looping every Account) can reach it.
-    found, found_account = LocationViewSet._find_location(
-        _fake_request(user=staff_user, account=own_account), pk=location.pk,
-    )
+    found, found_account = LocationViewSet._find_location(_fake_request(user=staff_user), pk=location.pk)
 
     assert found is not None
     assert found.pk == location.pk
@@ -208,6 +205,6 @@ def test_find_location_denies_non_staff_outside_their_accounts():
     account = Account.objects.using("default").create(name="Kunde D", raw_hash="acct-d-findloc", db_name="default")
     location = ProgeoLocation.objects.using("default").create(account=account, name="Objekt D")
 
-    found, _ = LocationViewSet._find_location(_fake_request(user=other_user, account=None), pk=location.pk)
+    found, _ = LocationViewSet._find_location(_fake_request(user=other_user), pk=location.pk)
 
     assert found is None

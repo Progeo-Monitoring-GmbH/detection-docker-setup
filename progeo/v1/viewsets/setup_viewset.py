@@ -17,6 +17,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from progeo.decorator import calc_runtime, require_module_permissions
+from progeo.helper.account_db import default_account
 from progeo.helper.basics import (
     RequestFailed,
     RequestSuccess,
@@ -162,7 +163,9 @@ class SetupViewSet(viewsets.ViewSet):
     @require_module_permissions("module_admin_enabled")
     @action(detail=False, url_path="cache/clear", methods=["POST"])
     def clear_cache(self, request, *args, **kwargs):
-        search_clear_cache(f"/v1/{request.account.pk}/*")
+        # The cached answers of this router family (v1/urls.py: progeo_router).
+        for prefix in ("account", "setup", "backup"):
+            search_clear_cache(f"/v1/{prefix}/*")
         return RequestSuccess()
 
     @require_module_permissions("module_admin_enabled")
@@ -271,8 +274,8 @@ class AccountViewSet(ProgeoModalViewSet):
     @calc_runtime
     @action(detail=False, url_path="templates", methods=["GET"])
     def get_available_templates(self, request, *args, **kwargs):
-        # request.account is the default account for everyone (AccountMiddleware).
+        # The template folder of the default account - the same for everyone.
         if not is_staff_admin(request.user):
             return RequestFailed({"reason": "Staff access required"}, status=403)
-        templates, _ = request.account.get_templates()
+        templates, _ = default_account().get_templates()
         return RequestSuccess({"templates": FileSerializer(templates, many=True).data})

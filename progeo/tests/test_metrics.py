@@ -3,7 +3,6 @@
 import asyncio
 import io
 import json
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.http import HttpResponse
@@ -77,12 +76,12 @@ def test_middleware_does_not_count_the_scrapes_and_labels_unresolved_requests():
     assert _sample("progeo_http_requests_total", view="unresolved", method="GET", status="200") == 0
 
 
-def test_middleware_counts_write_requests_by_account_database():
+def test_middleware_counts_write_requests_in_the_default_database():
+    # Requests are no longer bound to an account database - the label stays "default".
     request = RequestFactory().post("/some/write")
-    request.account = SimpleNamespace(db_name="customer_42")
     before = _sample(
         "progeo_http_write_requests_total",
-        database="customer_42",
+        database="default",
         method="POST",
         status="204",
     )
@@ -91,7 +90,7 @@ def test_middleware_counts_write_requests_by_account_database():
 
     assert _sample(
         "progeo_http_write_requests_total",
-        database="customer_42",
+        database="default",
         method="POST",
         status="204",
     ) == before + 1

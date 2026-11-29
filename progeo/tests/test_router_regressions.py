@@ -10,7 +10,7 @@ from django.test import RequestFactory
 from progeo.helper.mfs_log import create_MfS_log
 from progeo.tests import factories as f
 from progeo.v1.legacy.executor import _as_project_id
-from progeo.v1.models import Account, MfSLog, ProgeoAlarm
+from progeo.v1.models import MfSLog, ProgeoAlarm
 
 
 def test_acknowledge_records_who_and_when(api_client):
@@ -52,7 +52,6 @@ def test_mfs_log_is_written_without_credentials(payload):
     user = f.make_user()
     request = RequestFactory().post("/v1/alarm/1/acknowledge/", payload)
     request.user = user
-    request.account = Account.objects.using(f.DB).get(pk=1)
     request.data = payload
     before = MfSLog.objects.using(f.DB).count()
 

@@ -5,6 +5,7 @@ from datetime import datetime
 
 from django.conf import settings
 
+from progeo.helper.account_db import account_db
 from progeo.helper.basics import elog, ilog, save_check_dir
 from progeo.management.commands._base import BaseCommand
 from progeo.v1.models import Account, ProgeoDevice, ProgeoLocation, ProgeoMeasurement
@@ -12,20 +13,21 @@ from progeo.v1.models import Account, ProgeoDevice, ProgeoLocation, ProgeoMeasur
 
 class Command(BaseCommand):
     help = (
-        "Audit the Account <-> database-alias assignment.\n\n"
-        "Account rows live only on the 'default' database (see AccountRouter / "
-        "progeo/router.py); every other progeo model lives in the database named "
-        "by Account.db_name, and Account.get_or_create keys on a hash of "
-        "(name, db_name) - so the same customer created twice with a different "
-        "db_name (typo, renamed alias, ...) silently becomes two Account rows "
-        "with the same display name, each pointing at a different physical "
-        "database. This command reports, for every Account, how many "
-        "ProgeoLocation/ProgeoDevice/ProgeoMeasurement rows exist in its own "
-        "db_name database, then scans every configured database alias for "
-        "account_id values that don't belong there - the tell-tale sign of a "
-        "location/device saved under the wrong Account. A JSON report is "
-        "written under media/export and a human-readable summary (including "
-        "every detected problem) is printed to stdout.\n\n"
+        "Audit the Account <-> database assignment.\n\n"
+        "Account rows live only on the 'default' database. The rows of an "
+        "account (locations, devices, measurements, ...) live in 'default' too - "
+        "only the demo account's live in the demo database (account_db() in "
+        "progeo/helper/account_db.py). Account.db_name is no longer read to pick "
+        "a database; an account whose stored db_name disagrees is reported, "
+        "because its rows may still sit where db_name pointed (check this before "
+        "the field is dropped, docs/account_db_routing.md). This command "
+        "reports, for every Account, how many ProgeoLocation/ProgeoDevice/"
+        "ProgeoMeasurement rows exist in its database, then scans every "
+        "configured database alias for account_id values that don't belong "
+        "there - the tell-tale sign of a location/device saved under the wrong "
+        "Account. A JSON report is written under media/export and a "
+        "human-readable summary (including every detected problem) is printed "
+        "to stdout.\n\n"
         "Examples:\n"
         "  python manage.py audit_accounts\n"
         "  python manage.py audit_accounts --output /tmp/audit_accounts.json"
@@ -44,20 +46,20 @@ class Command(BaseCommand):
         db_aliases = list(settings.DATABASES.keys())
         accounts_by_pk = {account.pk: account for account in accounts}
 
-        accounts_by_db_name = defaultdict(list)
+        accounts_by_db = defaultdict(list)
         accounts_by_name = defaultdict(list)
         for account in accounts:
-            accounts_by_db_name[account.db_name].append(account)
+            accounts_by_db[account_db(account)].append(account)
             accounts_by_name[account.name].append(account)
 
         account_reports = [self._audit_account(account, db_aliases) for account in accounts]
 
         problems = []
         problems.extend(self._duplicate_name_problems(accounts_by_name))
-        problems.extend(self._shared_db_name_problems(accounts_by_db_name))
+        problems.extend(self._stale_db_name_problems(accounts))
         problems.extend(self._unconfigured_db_problems(accounts, db_aliases))
 
-        db_reports, mismatch_problems = self._audit_databases(db_aliases, accounts_by_db_name, accounts_by_pk)
+        db_reports, mismatch_problems = self._audit_databases(db_aliases, accounts_by_db, accounts_by_pk)
         problems.extend(mismatch_problems)
 
         report = {
@@ -82,7 +84,7 @@ class Command(BaseCommand):
 
     @staticmethod
     def _audit_account(account, db_aliases) -> dict:
-        db_name = account.db_name
+        db_name = account_db(account)
         db_name_configured = db_name in db_aliases
 
         if not db_name_configured:
@@ -91,6 +93,7 @@ class Command(BaseCommand):
                 "id": account.pk,
                 "name": account.name,
                 "db_name": db_name,
+                "stored_db_name": account.db_name,
                 "db_name_configured": False,
                 "user_count": account.users.count(),
                 "location_count": None,
@@ -113,6 +116,7 @@ class Command(BaseCommand):
             "id": account.pk,
             "name": account.name,
             "db_name": db_name,
+            "stored_db_name": account.db_name,
             "db_name_configured": True,
             "user_count": account.users.count(),
             "location_count": location_count,
@@ -130,10 +134,10 @@ class Command(BaseCommand):
                 "type": "duplicate_account_name",
                 "name": name,
                 "account_ids": [account.pk for account in group],
-                "db_names": [account.db_name for account in group],
+                "db_names": [account_db(account) for account in group],
                 "detail": (
                     f"{len(group)} accounts are named '{name}' (ids={[a.pk for a in group]}, "
-                    f"db_names={[a.db_name for a in group]}). Any code path that looks an "
+                    f"databases={[account_db(a) for a in group]}). Any code path that looks an "
                     f"account up by name instead of id can silently pick the wrong one and "
                     f"attach new locations/devices to it."
                 ),
@@ -141,21 +145,23 @@ class Command(BaseCommand):
         return problems
 
     @staticmethod
-    def _shared_db_name_problems(accounts_by_db_name) -> list:
+    def _stale_db_name_problems(accounts) -> list:
+        """Accounts whose stored db_name (no longer read) names another
+        database than the one their rows are read from now."""
         problems = []
-        for db_name, group in accounts_by_db_name.items():
-            if len(group) <= 1:
+        for account in accounts:
+            if account.db_name == account_db(account):
                 continue
             problems.append({
-                "type": "shared_db_name",
-                "db_name": db_name,
-                "account_ids": [account.pk for account in group],
-                "names": [account.name for account in group],
+                "type": "stale_db_name",
+                "account_id": account.pk,
+                "name": account.name,
+                "db_name": account_db(account),
+                "stored_db_name": account.db_name,
                 "detail": (
-                    f"{len(group)} accounts all point at db_name='{db_name}' "
-                    f"(ids={[a.pk for a in group]}, names={[a.name for a in group]}). "
-                    f"Their location/device/measurement rows physically live in the same "
-                    f"database and are only distinguished by the account_id column."
+                    f"Account {account.pk} ('{account.name}') has db_name='{account.db_name}', but its "
+                    f"rows are read from '{account_db(account)}'. Rows still in '{account.db_name}' are "
+                    f"no longer found - move them before Account.db_name is dropped."
                 ),
             })
         return problems
@@ -164,15 +170,15 @@ class Command(BaseCommand):
     def _unconfigured_db_problems(accounts, db_aliases) -> list:
         problems = []
         for account in accounts:
-            if account.db_name in db_aliases:
+            if account_db(account) in db_aliases:
                 continue
             problems.append({
                 "type": "db_name_not_configured",
                 "account_id": account.pk,
                 "name": account.name,
-                "db_name": account.db_name,
+                "db_name": account_db(account),
                 "detail": (
-                    f"Account {account.pk} ('{account.name}') has db_name='{account.db_name}', "
+                    f"Account {account.pk} ('{account.name}') lives in '{account_db(account)}', "
                     f"which is not among the configured database aliases {db_aliases}. Every "
                     f"query scoped to this account will fail or silently return nothing."
                 ),
@@ -180,7 +186,7 @@ class Command(BaseCommand):
         return problems
 
     @staticmethod
-    def _audit_databases(db_aliases, accounts_by_db_name, accounts_by_pk):
+    def _audit_databases(db_aliases, accounts_by_db, accounts_by_pk):
         db_reports = []
         problems = []
 
@@ -196,7 +202,7 @@ class Command(BaseCommand):
                 elog(f"[audit_accounts] db={db_name} failed: {exc}")
                 continue
 
-            expected_ids = {account.pk for account in accounts_by_db_name.get(db_name, [])}
+            expected_ids = {account.pk for account in accounts_by_db.get(db_name, [])}
             mismatches = []
 
             for account_id in sorted(found_ids - expected_ids):
@@ -215,11 +221,11 @@ class Command(BaseCommand):
                         "account_id": account_id,
                         "issue": "wrong_database",
                         "owner_name": owner.name,
-                        "owner_db_name": owner.db_name,
+                        "owner_db_name": account_db(owner),
                         "detail": (
                             f"db='{db_name}' has ProgeoLocation rows with account_id="
-                            f"{account_id} ('{owner.name}'), but that account's db_name is "
-                            f"'{owner.db_name}' - this data is sitting in the wrong database."
+                            f"{account_id} ('{owner.name}'), but that account's rows are read from "
+                            f"'{account_db(owner)}' - this data is sitting in the wrong database."
                         ),
                     })
 

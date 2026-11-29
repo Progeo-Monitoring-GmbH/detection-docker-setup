@@ -272,8 +272,9 @@ def generate_daily_report_db(db: str, report_date) -> bool:
     on, the report of "default" reads the alarms, devices and measurements of
     its locations from their project databases (report_sources). Returns
     whether a row was written."""
+    from progeo.helper.account_db import database_account
     from progeo.helper.project_dbs import map_databases
-    from progeo.v1.models import Account, AlarmDailyReport
+    from progeo.v1.models import AlarmDailyReport
 
     sources = report_sources(db)
 
@@ -293,7 +294,7 @@ def generate_daily_report_db(db: str, report_date) -> bool:
         for status, count in source_counts.items():
             connectivity_counts[status] += count
 
-    account = Account.objects.using(db).filter(db_name=db).first()
+    account = database_account(db)
 
     # No mails from here (it runs at 00:37): offline notifications are the
     # NotificationCases of helper/notification_cases.py, sent inside the window.

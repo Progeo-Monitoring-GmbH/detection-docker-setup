@@ -2,16 +2,17 @@ import secrets
 from datetime import timedelta
 
 from django.core.management.base import CommandError
+from django.db import DEFAULT_DB_ALIAS
 from django.utils import timezone
 
 from progeo.authentication import TRANSFER_TOKEN_PURPOSE
+from progeo.helper.account_db import DEFAULT_ACCOUNT_ID
 from progeo.helper.demo import DEMO_TOKEN_PURPOSE
 from progeo.management.commands._base import BaseCommand
 from progeo.v1.models import Account, LimitedToken
 
-# AccountMiddleware gives every request this account - TransferTokenAuthentication
-# looks tokens up in its database.
-DEFAULT_ACCOUNT_ID = 1
+# Tokens belong to the default account (helper/account_db.py) unless --account
+# says otherwise; TransferTokenAuthentication looks every token up in "default".
 
 
 class Command(BaseCommand):
@@ -61,7 +62,7 @@ class Command(BaseCommand):
             raise CommandError("--create needs a --label (which device / sender).")
         account = self._account(options["account"])
         valid_until = timezone.now() + timedelta(days=options["valid_days"]) if options["valid_days"] > 0 else None
-        token = LimitedToken.objects.using(account.db_name).create(
+        token = LimitedToken.objects.using(DEFAULT_DB_ALIAS).create(
             raw_hash=secrets.token_urlsafe(24),
             raw_data={"label": label, **({"device": options["device"].strip()} if options["device"].strip() else {})},
             account_id=account.pk,
@@ -72,7 +73,7 @@ class Command(BaseCommand):
         self.stdout.write(f"  e.g. POST /v1/device/sample/query/?token={token.raw_hash}")
 
     def _list(self):
-        tokens = LimitedToken.objects.using(self._account(DEFAULT_ACCOUNT_ID).db_name).exclude(
+        tokens = LimitedToken.objects.using(DEFAULT_DB_ALIAS).exclude(
             purpose=DEMO_TOKEN_PURPOSE,
         ).order_by("-last_fetched", "-id")
         self.stdout.write(f"{'id':>5}  {'label / device':<40}  {'kind':<8}  {'uses':>9}  {'last used':<16}  status")
@@ -94,7 +95,7 @@ class Command(BaseCommand):
             self.stdout.write(f"{token.pk:>5}  {name[:40]:<40}  {kind:<8}  {token.check_counter:>9}  {last:<16}  {status}")
 
     def _set_disabled(self, token_id, disabled):
-        db_name = self._account(DEFAULT_ACCOUNT_ID).db_name
+        db_name = DEFAULT_DB_ALIAS
         token = LimitedToken.objects.using(db_name).filter(pk=token_id).exclude(purpose=DEMO_TOKEN_PURPOSE).first()
         if token is None:
             raise CommandError(f"Token {token_id} not found (demo links: demo_account command).")

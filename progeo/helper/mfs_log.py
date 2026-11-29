@@ -1,11 +1,13 @@
 """The MfS log (MfSLog): which request changed data, by whom, with what."""
+from django.db import DEFAULT_DB_ALIAS
+
+from progeo.helper.account_db import default_account
 from progeo.helper.basics import elog
 from progeo.v1.models import MfSLog
 
 
 def create_MfS_log(request):
     try:
-        db = request.account.db_name
         url = request.get_full_path()
         files = []
         for file in request.FILES:
@@ -21,10 +23,10 @@ def create_MfS_log(request):
         data.pop("password", None)
 
         user = getattr(request, "user", None)
-        MfSLog.objects.using(db).create(
-            account=request.account,
-            # By id: the router forbids assigning a User instance (default
-            # DB) to a model of an account database.
+        MfSLog.objects.using(DEFAULT_DB_ALIAS).create(
+            # The log of every request hangs off the default account.
+            account=default_account(),
+            # By id, like every user reference of a logged row.
             user_id=user.pk if user is not None and user.is_authenticated else None,
             url=url,
             data=data,

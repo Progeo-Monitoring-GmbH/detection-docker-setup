@@ -9,7 +9,7 @@ Two ways to get access to a location:
   the account's own database) and sees only those locations.
 
 Staff/superusers see everything. A user with neither kind of access sees
-nothing - there is deliberately no fallback to the request's default account.
+nothing - there is deliberately no fallback to the default account.
 """
 from django.contrib.auth import get_user_model
 from django.db import DEFAULT_DB_ALIAS, connections
@@ -17,6 +17,7 @@ from django.db.models import Q
 from django.db.models.signals import post_delete, post_save, pre_save
 from django.dispatch import receiver
 
+from progeo.helper.account_db import account_db, default_account
 from progeo.helper.project_dbs import split_enabled
 from progeo.v1.models import Account, ProgeoAccess
 
@@ -26,24 +27,23 @@ def is_staff_admin(user) -> bool:
 
 
 def configured_accounts():
-    """Every Account whose database this deployment actually configures -
-    an Account can reference a database (e.g. "main_db") that only exists
-    elsewhere, and querying it would crash."""
+    """Every Account whose database (account_db) this deployment has
+    configured - the demo account's only once the demo database exists."""
     return [
         account
         for account in Account.objects.using("default").order_by("id")
-        if account.db_name in connections.databases
+        if account_db(account) in connections.databases
     ]
 
 
 def location_databases() -> list[str]:
     """Where locations are stored: "default" and every configured account's
-    database - one alias per physical database (the test settings'
-    "default" and "unit_tests" are the same one, and would list its
-    locations twice). A save there reaches the project database too
+    database (account_db: the demo's) - one alias per physical database
+    (the test settings' "default" and "unit_tests" are the same one, and
+    would list its locations twice). A save there reaches the project database too
     (project_db_signals)."""
     databases = {}
-    for alias in [DEFAULT_DB_ALIAS, *(account.db_name for account in configured_accounts())]:
+    for alias in [DEFAULT_DB_ALIAS, *(account_db(account) for account in configured_accounts())]:
         config = connections.settings[alias]
         databases.setdefault((config.get("HOST"), config.get("PORT"), config.get("NAME")), alias)
     return list(databases.values())
@@ -66,13 +66,13 @@ def single_access_location_ids(user, account) -> set[int]:
         # locations - and the lookup would query every project database
         # (split on) for the one user all demo visitors share.
         return set()
-    # Accounts can reference databases this deployment doesn't configure.
-    if account.db_name not in connections.databases:
+    # The demo database is only configured once it exists.
+    if account_db(account) not in connections.databases:
         return set()
-    if split_enabled() and account.db_name == DEFAULT_DB_ALIAS:
+    if split_enabled() and account_db(account) == DEFAULT_DB_ALIAS:
         return set(_split_single_access_by_account(user.pk).get(account.pk, ()))
     return set(
-        ProgeoAccess.objects.using(account.db_name)
+        ProgeoAccess.objects.using(account_db(account))
         .filter(user_id=user.pk, location__account=account)
         .values_list("location_id", flat=True)
     )
@@ -231,10 +231,11 @@ def location_id_db(account, location_id):
     from progeo.helper.project_dbs import location_db
     from progeo.v1.models import ProgeoLocation
 
+    database = account_db(account)
     if location_id is None or not split_enabled():
-        return account.db_name
-    location = ProgeoLocation.objects.using(account.db_name).filter(pk=location_id).first()
-    return location_db(location, account) if location else account.db_name
+        return database
+    location = ProgeoLocation.objects.using(database).filter(pk=location_id).first()
+    return location_db(location, account) if location else database
 
 
 def visible_location_filters(user, accounts) -> dict:
@@ -245,11 +246,12 @@ def visible_location_filters(user, accounts) -> dict:
     filters = {}
     for account in accounts:
         visible = location_q(user, account)
-        if account.db_name in filters:
-            first, previous = filters[account.db_name]
-            filters[account.db_name] = (first, previous | visible)
+        database = account_db(account)
+        if database in filters:
+            first, previous = filters[database]
+            filters[database] = (first, previous | visible)
         else:
-            filters[account.db_name] = (account, visible)
+            filters[database] = (account, visible)
     return filters
 
 
@@ -330,7 +332,7 @@ def user_accounts(user) -> list[Account]:
     for account in configured_accounts():
         if account.pk in member_ids:
             continue
-        if split_enabled() and account.db_name == DEFAULT_DB_ALIAS:
+        if split_enabled() and account_db(account) == DEFAULT_DB_ALIAS:
             if split_rows is None:
                 split_rows = _split_single_access_by_account(user.pk) if not _is_demo(user) else {}
             granted = split_rows.get(account.pk)
@@ -354,17 +356,17 @@ def sees_every_location(user) -> bool:
 
 
 def resolve_request_accounts(request, fallback_account=None) -> list[Account]:
-    """All accounts relevant for the request's user, the request's (or the
-    controller) account first:
+    """All accounts relevant for the request's user, the default account
+    (helper/account_db.py; else `fallback_account`) first:
 
     - superusers: every configured account;
     - staff: that account plus the ones they belong to or hold single
       accesses in - staff act on every location of these (location_q), the
       staff tools (provisioning, statistics, firmware) rely on it;
     - customers: their memberships and single-access accounts.
-    Internal calls without a user keep the request's account."""
+    Internal calls without a user keep the default account."""
     user = getattr(request, "user", None)
-    first = getattr(request, "account", None) or fallback_account
+    first = default_account() or fallback_account
     if not user or not is_staff_admin(user):
         if not user:
             return [first] if first else []
@@ -376,10 +378,10 @@ def resolve_request_accounts(request, fallback_account=None) -> list[Account]:
 
 
 def resolve_request_account(request, fallback_account=None):
-    """Single-account variant: prefers the request's account when the user
+    """Single-account variant: prefers the default account when the user
     can see anything of it, else the user's first accessible account."""
     user = getattr(request, "user", None)
-    account = getattr(request, "account", None)
+    account = default_account()
     if not user or is_staff_admin(user):
         return account or fallback_account
     if account and (is_account_member(user, account) or single_access_location_ids(user, account)):

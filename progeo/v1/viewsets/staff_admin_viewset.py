@@ -11,6 +11,7 @@ from rest_framework.views import APIView
 
 from progeo.decorator import staff_permissions_denied
 from progeo.helper import account_members
+from progeo.helper.account_db import account_db
 from progeo.helper.basics import RequestFailed, RequestSuccess
 from progeo.helper.password_rules import (
     WEAK_REASON,
@@ -86,8 +87,8 @@ def _accounts_with_locations(accounts) -> set:
 
     found, by_db = set(), defaultdict(list)
     for account in accounts:
-        if account.db_name in connections.databases:
-            by_db[account.db_name].append(account.pk)
+        if account_db(account) in connections.databases:
+            by_db[account_db(account)].append(account.pk)
         else:
             found.add(account.pk)
     for db_name, pks in by_db.items():

@@ -10,6 +10,7 @@ from django.conf import settings
 from django.core.management import call_command
 
 from conftest import TEST_DATABASES
+from progeo.helper.account_db import account_db
 from progeo.helper.demo import DEMO_TOKEN_PURPOSE
 from progeo.management.commands.demo_account import DM_BANDS, SMARTEX_LEAK
 from progeo.v1.models import LimitedToken, ProgeoLocation
@@ -426,7 +427,7 @@ def test_measurement_maintenance_is_superuser_only(api_client, demo):
     payload = exported.json()
     assert payload["count"] > 0
 
-    db = demo.account.db_name
+    db = account_db(demo.account)
     cleaned = api_client.post(f"{base}/clean/")
     assert cleaned.status_code == 200, cleaned.content
     assert not ProgeoMeasurement.objects.using(db).filter(device__location=location).exists()
@@ -460,7 +461,7 @@ def test_device_rename_sends_only_changes(api_client, demo):
     response = api_client.post(url, {"devices": [{"id": first["id"], "name": " Neu "}]}, format="json")
     assert response.status_code == 200, response.content
     assert response.json()["updated"] == 1
-    db = demo.account.db_name
+    db = account_db(demo.account)
     assert ProgeoDevice.objects.using(db).get(pk=first["id"]).mac == "Neu"
     assert ProgeoDevice.objects.using(db).get(pk=second["id"]).mac == second["name"] or not second["name"]
 
@@ -478,7 +479,7 @@ def test_demo_link_works_while_an_old_demo_session_is_sent(api_client, demo):
 
 def test_demo_access_never_searches_the_project_databases(demo, monkeypatch, settings):
     """Single-access lookups query every project database with the split on -
-    also for the request's account (pk=1, AccountMiddleware) in the views."""
+    also for the default account (pk=1, helper/account_db.py) in the views."""
     from django.contrib.auth.models import User
 
     from progeo.helper import location_access

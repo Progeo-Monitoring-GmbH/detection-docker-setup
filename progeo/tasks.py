@@ -656,10 +656,10 @@ def activate_project_database(project_id: int | None = None):
 
 
 @shared_task
-def create_database_backup(database: str, account_db: str, account_id: int, user_id: int | None = None):
+def create_database_backup(database: str, account_id: int | None, user_id: int | None = None):
     """The "Create backup" button: dumps one database (minutes for "default" -
     far longer than the proxy waits for a request) and lists the new file as a
-    Backup of the account."""
+    Backup of the account (the default account; Backup rows live in "default")."""
     import os
 
     from django.conf import settings
@@ -681,7 +681,7 @@ def create_database_backup(database: str, account_db: str, account_id: int, user
         release_connection(database)
     created = sorted(set(os.listdir(settings.BACKUP_DIR)) - before)
     for name in created:
-        backup, new = Backup.objects.using(account_db).get_or_create(name=name, account_id=account_id)
+        backup, new = Backup.objects.using("default").get_or_create(name=name, account_id=account_id)
         if new and user_id:
             backup.user_id = user_id  # by id - see the database router
             backup.save()

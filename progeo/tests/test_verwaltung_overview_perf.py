@@ -11,6 +11,7 @@ from django.db import connections
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
+from progeo.helper.account_db import account_db
 from progeo.helper.cacher import clear_cache_pattern
 from progeo.helper.location_access import configured_accounts
 from progeo.tests import factories as f
@@ -24,7 +25,7 @@ HISTORY = 400  # max_values entries of a long-open alarm
 
 
 def _request(user):
-    return SimpleNamespace(user=user, account=None, query_params={})
+    return SimpleNamespace(user=user, query_params={})
 
 
 def _open_alarm(device, peak, status=ProgeoAlarm.Status.NEU):
@@ -90,7 +91,7 @@ def test_the_overview_costs_a_fixed_number_of_queries(overview_data):
     # The accounts, then one location query per account database and one
     # alarm query per location database - not one per account (the test
     # database has several) or per location. Before: 8 here.
-    databases = {account.db_name for account in configured_accounts()}
+    databases = {account_db(account) for account in configured_accounts()}
     assert len(queries) <= 1 + 2 * len(databases), queries
     alarm_sql = [sql for sql in queries if "progeo_progeoalarm" in sql]
     assert alarm_sql, queries

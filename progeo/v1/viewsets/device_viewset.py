@@ -28,6 +28,7 @@ from progeo.decorator import (
     require_module_permissions,
 )
 from progeo.helper import device_commands, device_sms, firmware_update
+from progeo.helper.account_db import account_db, default_account
 from progeo.helper.alarm_evaluation import (
     evaluate_live_sample,
     evaluate_measurement_instantly,
@@ -223,8 +224,8 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
             request.user, "module_devices_enabled"
         ):
             return permission_denied_response(["module_devices_enabled"])
-        account = getattr(request, "account", None) or _get_controller_account()
-        db_name = account.db_name if account else "default"
+        account = default_account() or _get_controller_account()
+        db_name = account_db(account)
 
         payload = request.data if isinstance(request.data, dict) else {}
         data = payload.get("data") if isinstance(payload.get("data"), dict) else None
@@ -782,7 +783,7 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
     @action(detail=False, url_path="imei/display", methods=["GET"])
     def measurements_imei_display(self, request, *args, **kwargs):
         account = self._resolve_request_account(request)
-        db_name = account.db_name if account else "default"
+        db_name = account_db(account)
         now = timezone.now()
         min_valid_updated = now.replace(
             year=2026,
@@ -1006,8 +1007,7 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
         #if not account:
         #    return RequestFailed({"reason": "No account configured"})
 
-        #db_name = account.db_name or "default"
-        db_name = "default"  # TODO hardcoded for now, needs refactor
+        db_name = account_db(account)
         location, _ = ProgeoLocation.objects.using(db_name).get_or_create(
             account=account,
             address="unknown",

@@ -1,6 +1,7 @@
 import pytest
 from django.contrib.auth.models import User
 
+from progeo.helper.account_db import default_account
 from progeo.helper.location_access import (
     location_q,
     resolve_request_account,
@@ -10,9 +11,8 @@ from progeo.v1.models import Account, ProgeoAccess, ProgeoLocation
 
 
 class _Request:
-    def __init__(self, user, account=None):
+    def __init__(self, user):
         self.user = user
-        self.account = account
 
 
 @pytest.fixture
@@ -47,7 +47,7 @@ def test_single_access_user_sees_only_granted_location(setup_account):
 
     assert _visible(single, account) == {first.id}
     assert account in resolve_request_accounts(_Request(single))
-    assert resolve_request_account(_Request(single, account)) == account
+    assert resolve_request_account(_Request(single)) == account
 
 
 @pytest.mark.django_db(databases=["unit_tests", "default"])
@@ -56,40 +56,49 @@ def test_user_without_any_access_sees_nothing(setup_account):
     outsider = User.objects.using("default").create(username="outsider")
 
     assert _visible(outsider, account) == set()
-    # No fallback to the request's default account anymore.
-    assert account not in resolve_request_accounts(_Request(outsider, account))
-    assert resolve_request_account(_Request(outsider, account)) is None
+    # No fallback to the default account.
+    assert resolve_request_accounts(_Request(outsider)) == []
+    assert resolve_request_account(_Request(outsider)) is None
 
 
 @pytest.mark.django_db(databases=["unit_tests", "default"])
-def test_staff_sees_everything_of_the_request_account(setup_account):
+def test_staff_sees_everything_of_the_default_account_first(setup_account):
     account, first, second = setup_account
     staff = User.objects.using("default").create(username="staff", is_staff=True)
+    account.users.add(staff)
 
     assert _visible(staff, account) == {first.id, second.id}
-    assert resolve_request_accounts(_Request(staff, account)) == [account]
+    assert resolve_request_accounts(_Request(staff)) == [default_account(), account]
+    assert resolve_request_account(_Request(staff)) == default_account()
 
 
 # -- configured_accounts / location_q prefixes / controller account --------
 
 @pytest.mark.django_db(databases=["unit_tests", "default"])
-def test_configured_accounts_skips_unconfigured_databases():
+def test_configured_accounts_ignore_the_stored_db_name(settings):
+    from progeo.helper.demo import DEMO_ACCOUNT_HASH
     from progeo.helper.location_access import configured_accounts
 
-    reachable = Account.objects.using("default").create(name="reachable", raw_hash="cfg-ok", db_name="default")
-    unreachable = Account.objects.using("default").create(name="elsewhere", raw_hash="cfg-missing", db_name="no_such_db")
+    # Account.db_name is no longer read: every account but the demo lives in "default".
+    stale = Account.objects.using("default").create(name="elsewhere", raw_hash="cfg-stale", db_name="no_such_db")
+    Account.objects.using("default").filter(raw_hash=DEMO_ACCOUNT_HASH).update(raw_hash="cfg-old-demo")
+    demo = Account.objects.using("default").create(name="Demo", raw_hash=DEMO_ACCOUNT_HASH, db_name="default")
+    # The demo database is only configured once it exists.
+    settings.DEMO_DATABASE = "no_such_db"
 
     ids = {account.pk for account in configured_accounts()}
-    assert reachable.pk in ids
-    assert unreachable.pk not in ids
+    assert stale.pk in ids
+    assert demo.pk not in ids
 
 
 @pytest.mark.django_db(databases=["unit_tests", "default"])
-def test_single_access_to_unconfigured_database_does_not_crash():
+def test_single_access_to_unconfigured_database_does_not_crash(settings):
+    from progeo.helper.demo import DEMO_ACCOUNT_HASH
     from progeo.helper.location_access import single_access_location_ids
 
     user = User.objects.using("default").create(username="nowhere")
-    account = Account(name="elsewhere", db_name="no_such_db")
+    settings.DEMO_DATABASE = "no_such_db"
+    account = Account(name="Demo", raw_hash=DEMO_ACCOUNT_HASH)
 
     assert single_access_location_ids(user, account) == set()
 

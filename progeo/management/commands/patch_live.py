@@ -369,7 +369,7 @@ def _is_lageplan_copy(lageplan, kept, project_id):
 
 
 # How many of a device's newest measurements are searched for a reported
-# sensor count (raw_data is a text column: parsed here, not queried).
+# sensor count (raw_data is parsed here, not queried).
 SENSOR_COUNT_LOOKBACK = 20
 
 

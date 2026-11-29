@@ -35,6 +35,8 @@ from django.conf import settings
 from django.db import DEFAULT_DB_ALIAS, connections
 from django.utils import timezone
 
+from progeo.helper.account_db import account_db
+
 FILE_KIND = "progeo-threshold-fine-tune"
 FILE_VERSION = 1
 FILE_PREFIX = "fine_tune_"
@@ -177,12 +179,12 @@ def _locations(projects):
 
     seen = set()
     for account in configured_accounts():
-        config = connections.settings[account.db_name]
+        config = connections.settings[account_db(account)]
         physical = (config.get("HOST"), config.get("PORT"), config.get("NAME"))
         if physical in seen:
             continue
         seen.add(physical)
-        locations = ProgeoLocation.objects.using(account.db_name).order_by("project_id", "id")
+        locations = ProgeoLocation.objects.using(account_db(account)).order_by("project_id", "id")
         if projects:
             locations = locations.filter(project_id__in=projects)
         for location in locations:
@@ -191,7 +193,7 @@ def _locations(projects):
 
 def _release(alias, account):
     # ~1000 project databases: outside a request nobody closes their connections.
-    if alias not in (None, account.db_name, DEFAULT_DB_ALIAS):
+    if alias not in (None, account_db(account), DEFAULT_DB_ALIAS):
         connections[alias].close()
 
 
@@ -214,7 +216,7 @@ def scan(projects=None, days=DEFAULT_DAYS, step=None, buffer=DEFAULT_BUFFER, min
             decision = {"action": ACTIVE_ALARM, "proposed": None, "change_percent": None}
         entry = {
             "location_id": location.pk, "project_id": location.project_id, "name": location.name,
-            "account_db": account.db_name, "db": db, "current_threshold": location.alarm_threshold,
+            "account_db": account_db(account), "db": db, "current_threshold": location.alarm_threshold,
             "max_value": peak["value"] if peak else None, "max_at": peak, **decision,
             **{key: found[key] for key in ("measurements", "devices", "excluded_sensors", "active_alarms",
                                            "alarms_in_window", "rain_events")},

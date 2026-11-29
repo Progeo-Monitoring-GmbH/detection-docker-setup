@@ -1,8 +1,7 @@
 from django.conf import settings
 from django.db import DEFAULT_DB_ALIAS, connections
-from django.utils.functional import SimpleLazyObject
 
-from progeo.decorator import calc_runtime
+from progeo.helper.account_db import account_db
 from progeo.helper.basics import dlog
 from progeo.v1.models import Account
 
@@ -55,7 +54,7 @@ class AdminGetParamMiddleware:
             chosen = request.GET.get("db") or request.GET.get("using_db")
             if not chosen and request.GET.get("using_account"):
                 account = Account.objects.using(DEFAULT_DB_ALIAS).filter(pk=request.GET.get("using_account")).first()
-                chosen = account.db_name if account else None
+                chosen = account_db(account) if account else None
             # The admin's change lists treat unknown parameters as filters (and refuse them).
             cleaned = request.GET.copy()
             for param in ADMIN_DB_PARAMS:
@@ -74,40 +73,6 @@ class AdminGetParamMiddleware:
         if is_project_alias(alias):
             register_project_db(alias)
         return alias
-
-
-class AccountMiddleware:
-    """Binds every request to the default account (request.account). It is
-    loaded lazily, on first access: requests that never read it - bot scans
-    answered with a 404, static files - cost no database access."""
-
-    def __init__(self, get_response):
-        self.get_response = get_response
-
-    @calc_runtime
-    def __call__(self, request):
-        '''
-        _path = request.path
-        if _path.startswith("/v1/device/"):
-            #TODO
-            pass
-        elif _path.startswith("/v1/status/"):
-            #TODO
-            pass
-        elif _path.startswith("/v1/"):
-            account_id = get_account_id_from_url(_path)
-            if account_id is None:
-                return HttpResponse(f"Invalid Account-ID: {account_id}", status=403)
-            try:
-                account = Account.objects.get(id=account_id)
-            except Account.DoesNotExist:
-                return self.get_response(request)
-
-            setattr(request, "account", account)
-        '''
-        db_name = "default" #TODO
-        request.account = SimpleLazyObject(lambda: Account.objects.using(db_name).get(pk=1))
-        return self.get_response(request)
 
 
 class DemoReadOnlyMiddleware:

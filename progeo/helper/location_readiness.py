@@ -27,6 +27,7 @@ from django.db import DEFAULT_DB_ALIAS
 from django.db.models import OuterRef, Subquery
 from django.utils import timezone
 
+from progeo.helper.account_db import account_db
 from progeo.helper.basics import elog
 
 PASS, FAIL, NA = "pass", "fail", "na"
@@ -534,7 +535,7 @@ def check_location(location, account=None, save=True, now=None, airtable=True, p
     from progeo.v1.models import ProgeoLocation
 
     now = now or timezone.now()
-    db = account.db_name if account is not None else DEFAULT_DB_ALIAS
+    db = account_db(account)
     # The stored result - what the new one is compared with (readiness_qa).
     previous = (location.readiness_checks, location.readiness_score, location.readiness_at)
     only = checks_reading(parts) if parts else None
@@ -576,25 +577,25 @@ def refresh(location_ids=None, databases=None, progress=None) -> dict:
     def release(alias, account):
         # ~1000 project databases: outside a request nobody closes their
         # connections, one open each exceeds Postgres' max_connections.
-        if alias not in (None, account.db_name, DEFAULT_DB_ALIAS):
+        if alias not in (None, account_db(account), DEFAULT_DB_ALIAS):
             connections[alias].close()
 
     now = timezone.now()
     summary = {"checked": 0, "levels": {name: 0 for _limit, name in LEVELS}}
     seen = set()
     for account in configured_accounts():
-        if databases and account.db_name not in databases:
+        if databases and account_db(account) not in databases:
             continue
         # Two aliases can point at the same physical database (the test
         # settings map "default" and "unit_tests" to one): check it once.
-        config = connections.settings[account.db_name]
+        config = connections.settings[account_db(account)]
         physical = (config.get("HOST"), config.get("PORT"), config.get("NAME"))
         if physical in seen:
             continue
         seen.add(physical)
         # By project: the locations of one project database one after the
         # other, its connection closed once they are done.
-        locations = ProgeoLocation.objects.using(account.db_name).order_by("project_id", "id")
+        locations = ProgeoLocation.objects.using(account_db(account)).order_by("project_id", "id")
         if location_ids is not None:
             locations = locations.filter(pk__in=location_ids)
         current = None

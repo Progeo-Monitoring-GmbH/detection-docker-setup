@@ -35,6 +35,7 @@ from progeo.decorator import (
     require_staff_permissions,
 )
 from progeo.helper import cad_import, dm_transfer, lageplan_edit, plan_detect
+from progeo.helper.account_db import account_db, default_account
 from progeo.helper.basics import RequestFailed, RequestSuccess, ilog, save_check_dir
 from progeo.helper.cacher import forget_location_answers
 from progeo.helper.device_inventory import (
@@ -114,9 +115,9 @@ from progeo.v1.viewsets.setup_viewset import (
 
 
 def _request_accounts(request):
-    """Accounts whose data the request's user may see (staff: the request's
+    """Accounts whose data the request's user may see (staff: the default
     account; others: their memberships and single-access accounts)."""
-    fallback = getattr(request, "account", None) or _get_controller_account()
+    fallback = default_account() or _get_controller_account()
     return resolve_request_accounts(request, fallback_account=fallback)
 
 
@@ -453,7 +454,7 @@ class StatusViewSet(ProgeoModalViewSet):
                     finally:
                         release_connection(db_name)
             else:
-                serialized.extend(account_measurements(account, account.db_name))
+                serialized.extend(account_measurements(account, account_db(account)))
 
         grouped = {}
         for item in serialized:
@@ -1921,7 +1922,7 @@ class StatusViewSet(ProgeoModalViewSet):
         if not account:
             return RequestFailed({"reason": "No account configured"})
 
-        db_name = account.db_name or "default"
+        db_name = account_db(account)
         success, data = get_connected_devices()
         if not success:
             return RequestFailed(data)
@@ -1964,10 +1965,9 @@ class StatusViewSet(ProgeoModalViewSet):
     @require_module_permissions("module_devices_enabled")
     @action(detail=False, url_path="devices", methods=["GET"])
     def list_device_status(self, request, *args, **kwargs):
-        db_name = "default"
         user = request.user
         data = []
-        # Staff: the request's account; everyone else: the devices of their visible locations.
+        # Staff: the default account; everyone else: the devices of their visible locations.
         for account in _request_accounts(request):
             if split_enabled():
                 # The account's devices are spread over the project databases.
@@ -1980,7 +1980,7 @@ class StatusViewSet(ProgeoModalViewSet):
 
                 data.extend(device for chunk in map_databases(devices_of, groups) for device in chunk)
                 continue
-            devices = ProgeoDevice.objects.using(account.db_name or db_name).select_related("location").filter(
+            devices = ProgeoDevice.objects.using(account_db(account)).select_related("location").filter(
                 location_q(user, account, "location__")
             ).order_by("id")
             data.extend(DeviceSerializer(devices, many=True).data)
@@ -2089,7 +2089,7 @@ class StatusViewSet(ProgeoModalViewSet):
                     skipped.append({"kind": kind, "id": None, "reason": "invalid id"})
                     continue
                 database = str(ref.get("database") or "")
-                if database != account.db_name and database not in known_databases:
+                if database != account_db(account) and database not in known_databases:
                     skipped.append({"kind": kind, "id": row_id, "reason": "unknown database"})
                     continue
                 groups.setdefault(database, set()).add(row_id)
@@ -2122,7 +2122,7 @@ class StatusViewSet(ProgeoModalViewSet):
         }
         locations = {
             location.pk: location
-            for location in ProgeoLocation.objects.using(account.db_name).filter(
+            for location in ProgeoLocation.objects.using(account_db(account)).filter(
                 pk__in=location_ids, account=account
             )
         }
@@ -2145,8 +2145,8 @@ class StatusViewSet(ProgeoModalViewSet):
 
         deleted_locations = 0
         if deletable_locations:
-            with transaction.atomic(using=account.db_name):
-                ProgeoLocation.objects.using(account.db_name).filter(
+            with transaction.atomic(using=account_db(account)):
+                ProgeoLocation.objects.using(account_db(account)).filter(
                     pk__in=deletable_locations
                 ).delete()
             deleted_locations = len(deletable_locations)

@@ -13,6 +13,7 @@ from django.db import connections, transaction
 from django.utils import timezone
 
 from progeo.helper import e2e
+from progeo.helper.account_db import account_db
 from progeo.helper.demo import (
     DEMO_ACCOUNT_HASH,
     DEMO_ACCOUNT_NAME,
@@ -20,6 +21,7 @@ from progeo.helper.demo import (
     DEMO_TOKEN_PURPOSE,
     DEMO_USER_PERMISSIONS,
     DEMO_USERNAME,
+    LEGACY_PARTNER_HASH,
     demo_email,
 )
 from progeo.helper.project_db_signals import _delete_in_project_db
@@ -257,9 +259,6 @@ IO_SENSORS = {
 # see every demo location, `rule` their notification rule there (none: no
 # notifications). "single:<kind>": access to that one location only.
 DEMO_PEOPLE_PREFIX = "demo."
-# The former "Demo Partner" account: its people are members of the demo
-# account now; every run merges it away if it is still there (_merge_account).
-LEGACY_PARTNER_HASH = "demo-partner-account"
 _ALARM = ProgeoAccess.NotifiTypes.ALARM
 _ALARM_TIMEOUT = ProgeoAccess.NotifiTypes.ALARM | ProgeoAccess.NotifiTypes.TIMEOUT
 DEMO_PEOPLE = [
@@ -547,8 +546,11 @@ class Command(BaseCommand):
         db = options["database"]
         if db == "default" or is_project_alias(db):
             raise CommandError(f"The demo data must not live in '{db}' (default or a project database).")
-        if db == demo_alias():
-            register_demo_db(create=True)  # created + migrated on the first run
+        if db != demo_alias():
+            # The portal reads the demo account's rows from settings.DEMO_DATABASE
+            # only (helper/account_db.py) - anywhere else nobody would see them.
+            raise CommandError(f"The demo data lives in '{demo_alias()}' (settings.DEMO_DATABASE), not in '{db}'.")
+        register_demo_db(create=True)  # created + migrated on the first run
         if db not in connections.databases:
             raise CommandError(f"Unknown database '{db}'. Configured: {', '.join(connections.databases)}")
         if options["days"] < 1:
@@ -685,7 +687,7 @@ class Command(BaseCommand):
         if other.pk == account.pk:
             raise CommandError(f"'{other.name}' (#{other.pk}) is the demo account itself.")
         aliases = ["default"]
-        for alias in (db, other.db_name):
+        for alias in (db, account_db(other)):
             if alias in connections.databases and alias not in aliases and not _same_database(alias):
                 aliases.append(alias)
         deletions = {alias: _account_deletion(other, alias) for alias in aliases}

@@ -178,6 +178,13 @@ def test_the_test_settings_authenticate_like_production():
         {k: v for k, v in production.OAUTH2_PROVIDER.items() if k not in per_server}
 
 
+def test_the_test_settings_keep_the_production_time_zone():
+    """The suite runs with the servers' naive local times - with USE_TZ = True
+    it missed crashes that only the servers hit (localtime() on a naive now())."""
+    assert active_settings.USE_TZ == production.USE_TZ
+    assert active_settings.TIME_ZONE == production.TIME_ZONE
+
+
 def test_the_test_settings_run_the_production_middleware_and_apps():
     toolbar = "debug_toolbar.middleware.DebugToolbarMiddleware"
     assert _without(active_settings.MIDDLEWARE, toolbar) == \

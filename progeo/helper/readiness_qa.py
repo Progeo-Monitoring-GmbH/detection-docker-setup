@@ -44,6 +44,7 @@ from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 from django.utils import timezone
 
+from progeo.helper.account_db import account_db
 from progeo.helper.basics import elog
 from progeo.helper.location_access import configured_accounts, is_staff_admin
 from progeo.v1.models import (
@@ -163,7 +164,7 @@ def recheck(location_id):
 
     parts = take_parts(location_id)
     for account in configured_accounts():
-        location = ProgeoLocation.objects.using(account.db_name).filter(account=account, pk=location_id).first()
+        location = ProgeoLocation.objects.using(account_db(account)).filter(account=account, pk=location_id).first()
         if location is not None:
             return check_location(location, account, airtable=False, parts=parts)
     return None
@@ -371,7 +372,7 @@ def global_mean():
     configured accounts - locations marked for deletion (purgeable) left out.
     Every location once (a database can be listed by several accounts)."""
     scores = {}
-    for database in dict.fromkeys(account.db_name for account in configured_accounts()):
+    for database in dict.fromkeys(account_db(account) for account in configured_accounts()):
         rows = ProgeoLocation.objects.using(database).filter(readiness_score__isnull=False).exclude(
             purgeable=True,
         ).values_list("pk", "readiness_score")

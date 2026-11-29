@@ -36,7 +36,6 @@ describe('normalizePath', () => {
     ['/notification/abc', '/notification/:token'],
     ['/demo/login/abc', '/demo/login/:token'],
     ['/device/0a1b2c3d4e5f6a7b8c9d/update/', '/device/:token/update/'],
-    ['/backup/1/overview/', '/backup/:id/overview/'],
     ['/device/statistics/', '/device/statistics/'],
     ['/', '/'],
   ])('%s -> %s', (raw, expected) => {

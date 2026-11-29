@@ -42,7 +42,7 @@ const PERMISSION_ROUTE_MAP: Record<string, PermissionRouteConfig> = {
     allowedPrefixes: ['/location/overview', '/location/'],
   },
   module_backup_enabled: {
-    target: '/backup/1/overview/',
+    target: '/backup/overview/',
     allowedPrefixes: ['/backup/'],
   },
 };

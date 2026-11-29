@@ -23,7 +23,7 @@ These pages need no sign-in. Pages behind a one-time token never use the token o
 | `/demo/` | Opens the first demo location in the regular portal (`/location/:id/status`). The demo user sees the normal layout (sidebar, top bar with a Demo badge, profile, language) for the demo account's smartex® dm, smartex® is and LoRaWAN locations; every write is refused by `DemoReadOnlyMiddleware`. For checking the customer roles there are also loginable, equally read-only demo users per role (`python manage.py demo_role_users`, sign-in on `/login`). |
 | `/demo/location/:id` | Older demo links: redirects to `/location/:id/status`. |
 | `/privacy` | Public privacy policy page, in German or English (follows the portal language; DE/EN switch on the page). The German version is legally binding; the English one says so. |
-| `/setup/:account/controller/qrcodes/` | Controller QR-code print sheet for the specified account. Rendered outside the application sidebar layouts. |
+| `/setup/controller/qrcodes/` | Controller QR-code print sheet. Rendered outside the application sidebar layouts. The old `/setup/:account/controller/qrcodes/` redirects here. |
 
 ## Restricted sessions
 
@@ -78,7 +78,7 @@ These routes use the general application layout.
 | `/interface/` | System-wide interface configuration (`module_interface_enabled`), independent of any location: SMTP, Modbus, SMS and the Signal / WhatsApp / Matrix messenger gateways. Each card checks its own `module_interface_*` permission. |
 | `/escalations/` | Escalations of all projects (staff only): list filtered by open/closed. Superusers open an escalation with "Create Escalation" in the project portal, where they also see whether the project is in escalation. Unanswered notification cases open one automatically. |
 | `/escalations/:id` | One escalation with its protocol (comments and changes); staff comment, change the status, assign it to a staff user and close it. |
-| `/backup/:account/overview/` | View and manage backup information for the specified account. Staff only (the backend refuses everyone else), whatever module permissions a customer holds. |
+| `/backup/overview/` | View and manage the backups. Staff only (the backend refuses everyone else), whatever module permissions a customer holds. The old `/backup/:account/overview/` redirects here (query string kept). |
 | `/developer/` | Developer tools, one tab each; opens `docker/`. |
 | `/developer/docker/` | View Docker container status. |
 | `/developer/legacy-import/` | Import legacy data. |

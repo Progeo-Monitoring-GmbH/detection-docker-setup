@@ -332,8 +332,8 @@ const LocationSidebar = ({
       key: 'backup',
       label: t('sidebar_backup'),
       icon: Database,
-      to: '/backup/1/overview/',
-      visible: can(routeRule('/backup/:account/overview/')),
+      to: '/backup/overview/',
+      visible: can(routeRule('/backup/overview/')),
     },
     {
       key: 'admin-panel',

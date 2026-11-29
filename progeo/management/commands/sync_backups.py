@@ -13,6 +13,7 @@ from django.conf import settings
 from django.core.management import CommandError
 from django.db import DEFAULT_DB_ALIAS
 
+from progeo.helper.account_db import account_db
 from progeo.helper.project_dbs import database_of_backup, is_project_alias
 from progeo.management.commands._base import BaseCommand
 from progeo.v1.models import Account, Backup
@@ -80,7 +81,7 @@ class Command(BaseCommand):
         scanned = len(os.listdir(backup_dir)) if os.path.isdir(backup_dir) else 0
         skipped = scanned - len(dumps)
 
-        accounts = Account.objects.using(DEFAULT_DB_ALIAS).values_list("pk", "db_name")
+        accounts = Account.objects.using(DEFAULT_DB_ALIAS).only("pk", "raw_hash")
         if options["account"] is not None:
             accounts = accounts.filter(pk=options["account"])
             if not accounts.exists():
@@ -95,7 +96,8 @@ class Command(BaseCommand):
 
         created = 0
         accounts_with_rows = 0
-        for account_id, db_name in accounts:
+        for account in accounts:
+            account_id, db_name = account.pk, account_db(account)
             names = {
                 name for name, database in dumps
                 if database == db_name or is_project_alias(database)

@@ -122,16 +122,11 @@ def _get(user, path, params=None):
     `user` - what the frontend's request runs, without the HTTP round trip
     (and without counting in the request metrics). None on a failure."""
     from django.urls import resolve
-    from django.utils.functional import SimpleLazyObject
     from rest_framework.test import APIRequestFactory, force_authenticate
-
-    from progeo.v1.models import Account
 
     host = next((h for h in settings.ALLOWED_HOSTS if h and not h.startswith(".") and h != "*"), "localhost")
     request = APIRequestFactory().get(path, params or {}, HTTP_HOST=host, secure=True)
     force_authenticate(request, user=user)
-    # progeo.middlewares.AccountMiddleware - the views read request.account.
-    request.account = SimpleLazyObject(lambda: Account.objects.using("default").get(pk=1))
     match = resolve(path.split("?", 1)[0])
     try:
         response = match.func(request, *match.args, **match.kwargs)

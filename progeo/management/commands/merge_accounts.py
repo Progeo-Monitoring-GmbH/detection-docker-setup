@@ -3,6 +3,7 @@ from django.conf import settings
 from django.core.management.base import CommandError
 from django.db import transaction
 
+from progeo.helper.account_db import account_db
 from progeo.management.commands._base import BaseCommand
 from progeo.v1.models import Account
 
@@ -69,15 +70,11 @@ class Command(BaseCommand):
         "Only merges two accounts whose data lives in the same physical "
         "Postgres database: this is a same-database UPDATE, not a "
         "cross-database data migration (which this command intentionally "
-        "does not attempt). The two accounts don't need the same db_name "
-        "string for that to be true - e.g. the 'default' alias's database "
-        "NAME comes from POSTGRES_DB, so if POSTGRES_DB is set to the same "
-        "value as another configured alias, 'default' and that alias are the "
-        "same database under two names; this is detected automatically by "
-        "comparing HOST/PORT/NAME/USER. Use --db to force a specific alias "
-        "for both sides if you know better than the automatic check (e.g. "
-        "the accounts' db_name values are simply wrong). Run `audit_accounts` "
-        "first to see the account/db_name layout.\n\n"
+        "does not attempt). Every account's rows live in 'default', only the "
+        "demo account's in the demo database (helper/account_db.py); two "
+        "aliases that reach the same database (same HOST/PORT/NAME/USER) count "
+        "as one. Use --db to force a specific alias for both sides. Run "
+        "`audit_accounts` first to see where the accounts' rows are.\n\n"
         "A row protected by a unique constraint that also covers the account "
         "field (e.g. AlarmDailyReport's one-report-per-account-per-day rule) "
         "is left attached to --from-id instead of being moved if the target "
@@ -104,9 +101,8 @@ class Command(BaseCommand):
         parser.add_argument(
             "--db", default=None,
             help=(
-                "Force this database alias for both accounts instead of relying on "
-                "their db_name fields / the automatic same-database detection. Use "
-                "when you know the accounts' db_name values are wrong."
+                "Force this database alias for both accounts instead of the one "
+                "account_db() picks ('default', the demo database for the demo account)."
             ),
         )
 
@@ -133,30 +129,29 @@ class Command(BaseCommand):
                 raise CommandError(f"--db='{db_override}' is not a configured database alias")
             db_name = db_override
             self.stdout.write(self.style.WARNING(
-                f"--db='{db_name}' forced for both accounts (db_name fields: "
-                f"{from_id}='{from_account.db_name}', {to_id}='{to_account.db_name}')."
+                f"--db='{db_name}' forced for both accounts (account_db: "
+                f"{from_id}='{account_db(from_account)}', {to_id}='{account_db(to_account)}')."
             ))
-        elif from_account.db_name == to_account.db_name:
-            db_name = from_account.db_name
+        elif account_db(from_account) == account_db(to_account):
+            db_name = account_db(from_account)
         else:
-            from_sig = _connection_signature(from_account.db_name)
-            to_sig = _connection_signature(to_account.db_name)
+            from_sig = _connection_signature(account_db(from_account))
+            to_sig = _connection_signature(account_db(to_account))
             if from_sig is not None and from_sig == to_sig:
-                db_name = to_account.db_name
+                db_name = account_db(to_account)
                 self.stdout.write(self.style.WARNING(
-                    f"Account {from_id} has db_name='{from_account.db_name}' and Account {to_id} "
-                    f"has db_name='{to_account.db_name}', but both resolve to the same physical "
+                    f"Account {from_id} lives in '{account_db(from_account)}' and Account {to_id} "
+                    f"in '{account_db(to_account)}', but both resolve to the same physical "
                     f"database (same HOST/PORT/NAME/USER) - proceeding with db='{db_name}'."
                 ))
             else:
                 raise CommandError(
-                    f"Account {from_id} ('{from_account.name}') lives in db='{from_account.db_name}' "
-                    f"but Account {to_id} ('{to_account.name}') lives in db='{to_account.db_name}', and "
+                    f"Account {from_id} ('{from_account.name}') lives in db='{account_db(from_account)}' "
+                    f"but Account {to_id} ('{to_account.name}') lives in db='{account_db(to_account)}', and "
                     f"they resolve to different physical databases. This command only merges accounts "
                     f"whose data lives in the same physical database - moving rows across physical "
                     f"databases needs a real data migration, which this command intentionally does not "
-                    f"attempt. Run `python manage.py audit_accounts` first to check db_name alignment, "
-                    f"or pass --db to force a specific alias if you know the db_name fields are wrong."
+                    f"attempt (the demo account: demo_account --merge-account)."
                 )
 
         if db_name not in settings.DATABASES:

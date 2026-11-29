@@ -37,7 +37,7 @@ def _names(**filters):
 
 def _reload(api_client, **params):
     query = "&".join(f"{k}={v}" for k, v in {"page_size": 1000, **params}.items())
-    return api_client.post(f"/v1/1/backup/reload/?{query}")
+    return api_client.post(f"/v1/backup/reload/?{query}")
 
 
 @pytest.mark.django_db

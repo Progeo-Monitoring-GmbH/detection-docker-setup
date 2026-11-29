@@ -45,6 +45,8 @@ from io import BytesIO
 import requests
 from django.conf import settings
 from django.db import DEFAULT_DB_ALIAS, transaction
+from django.db.models import TextField
+from django.db.models.functions import Cast
 from django.utils import timezone
 
 from progeo.v1.models import LimitedToken, ProgeoDevice, ProgeoDeviceCommand
@@ -1005,9 +1007,11 @@ def transfer_token(device):
     control.token), None if there is none."""
     from progeo.authentication import TRANSFER_TOKEN_PURPOSE
 
-    # raw_data is a text column (jsonfield): narrowed by text, matched exactly here.
-    tokens = LimitedToken.objects.using(DEFAULT_DB_ALIAS).filter(
-        raw_data__contains=device.raw_hash, purpose=TRANSFER_TOKEN_PURPOSE, disabled=False
+    # Narrowed by a substring of the JSON text (raw_data::text - the same on a
+    # text and a jsonb column; raw_data__contains would be JSON containment),
+    # matched exactly here.
+    tokens = LimitedToken.objects.using(DEFAULT_DB_ALIAS).alias(raw_text=Cast("raw_data", TextField())).filter(
+        raw_text__contains=device.raw_hash, purpose=TRANSFER_TOKEN_PURPOSE, disabled=False
     ).order_by("-pk")
     return next(
         (token for token in tokens if isinstance(token.raw_data, dict) and token.raw_data.get("device") == device.raw_hash),

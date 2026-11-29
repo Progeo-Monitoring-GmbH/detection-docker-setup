@@ -187,7 +187,6 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "debug_toolbar.middleware.DebugToolbarMiddleware",
     "progeo.middlewares.AdminGetParamMiddleware",
-    "progeo.middlewares.AccountMiddleware",
     "progeo.middlewares.DemoReadOnlyMiddleware",
     "progeo.middlewares.PendingAccessMiddleware",
     "progeo.middlewares.ImpersonationMiddleware",
@@ -352,7 +351,6 @@ LANGUAGE_CODE = "de-DE"
 # of the aware code paths switch USE_TZ on with override_settings.
 TIME_ZONE = "Europe/Berlin"
 USE_I18N = False
-USE_L10N = False
 USE_TZ = False
 
 # Static files (CSS, JavaScript, Images)
@@ -437,7 +435,6 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 X_FRAME_OPTIONS = "DENY"
 
 # Additional security settings
-SECURE_BROWSER_XSS_FILTER = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
 
 

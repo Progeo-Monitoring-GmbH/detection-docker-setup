@@ -205,7 +205,10 @@ describe('CoreRoutes', () => {
   it.each(routes.map((route) => [route.path, route] as const))(
     '%s is guarded by its own rule or only redirects',
     (path, { element }) => {
-      const redirectOnly = /^<Navigateto=|^<RedirectToStatus\/>/.test(element);
+      const redirectOnly =
+        /^<Navigateto=|^<RedirectToStatus\/>|^<DropAccountSegmentto=/.test(
+          element,
+        );
       expect(
         redirectOnly || element.startsWith(`guard('${path}',`),
         `${path}: wrap it in guard('${path}', ...) and add a rule to APP_ROUTE_ACCESS`,

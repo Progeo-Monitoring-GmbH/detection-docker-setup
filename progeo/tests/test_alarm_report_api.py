@@ -222,13 +222,13 @@ def test_generate_requires_admin_module(api_client, world, fake_task):
 
 
 def test_generate_runs_the_task_and_returns_the_report(api_client, world, fake_task):
-    account, _other, member = world
+    _account, _other, member = world
     f.grant(member, "module_admin_enabled")
     api_client.force_authenticate(user=member)
 
     body = api_client.post("/v1/alarm-report/generate/", {"date": "2031-03-02"}, format="json").json()
 
-    assert fake_task == [(account.db_name, datetime.date(2031, 3, 2))]
+    assert fake_task == [("default", datetime.date(2031, 3, 2))]
     assert body["generated"] == {"date": "2031-03-02", "reports": 1}
     assert body["report"]["total_count"] == 2
 
@@ -240,7 +240,7 @@ def test_generate_defaults_to_yesterday(api_client, world, fake_task):
 
     body = api_client.post("/v1/alarm-report/generate/", {}, format="json").json()
 
-    assert fake_task == [(world[0].db_name, None)]
+    assert fake_task == [("default", None)]
     assert body["report"] is None
 
 

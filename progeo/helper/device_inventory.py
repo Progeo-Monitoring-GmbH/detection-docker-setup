@@ -1,6 +1,6 @@
 """Inventory statistics for devices and locations (staff overview).
 
-One pass over the locations of the request's account answers the questions the
+One pass over the locations of the given accounts answers the questions the
 "Geräte-Statistik" screen asks: which devices exist per project type (their
 location's PROJECT_TYPE_CHOICES - the product, e.g. smartex® dm), which have a
 chip_id, which measured in the last 24 hours, which locations have no measure
@@ -40,6 +40,7 @@ from django.core.cache import cache
 from django.db.models import Count, Exists, OuterRef, Subquery
 from django.utils import timezone
 
+from progeo.helper.account_db import account_db
 from progeo.helper.project_dbs import (
     existing_project_aliases,
     locations_by_db,
@@ -114,10 +115,10 @@ def _collect_locations(accounts):
     """
     grouped = {}
     for account in accounts:
-        if account is None or not account.db_name:
+        if account is None:
             continue
         locations = (
-            ProgeoLocation.objects.using(account.db_name)
+            ProgeoLocation.objects.using(account_db(account))
             .filter(account=account)
             .only("id", "name", "project_id", "project_type", "account_id", "latitude", "longitude", "purgeable")
         )

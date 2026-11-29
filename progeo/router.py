@@ -154,6 +154,14 @@ class ProjectRouter:
 
 
 class AccountRouter:
+    """Last router: everything DemoRouter and ProjectRouter leave alone goes
+    to "default" (the tests write through "unit_tests", the same database).
+    It reads no Account.db_name - the name is historical. It is kept because
+    without it Django would follow the instance's database for related
+    lookups and refuse relations across aliases (users and accounts of
+    "default" referenced from project-database rows), see
+    docs/account_db_routing.md."""
+
     def db_for_read(self, model, **hints):
         return "default"
 
