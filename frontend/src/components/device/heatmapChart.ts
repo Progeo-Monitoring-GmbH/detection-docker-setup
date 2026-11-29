@@ -23,15 +23,19 @@ import {
   buildWeightedGrid,
   gridAxis,
   gridDomain,
+  type BarrierSegment,
   type GridDomain,
   type WeightedPoint,
 } from './heatmapGrid';
+import type { HeatArea } from './heatAreas';
 import { isCalibrated, pixelToMeters, pointMeters, type ImageSize } from './planMeters';
 import type {
+  HeatSpread,
   SensorHeatmapLageplanData,
   SensorHeatmapLocation,
   SensorHeatmapResponse,
 } from './sensorHeatmapTypes';
+import { formatNumber } from '../../main/numberFormat';
 
 /** A sensor in plot coordinates (y upwards), with its readings. */
 export type PlotSensor = {
@@ -115,7 +119,7 @@ export type HoverTarget =
  * value at which the field saturates (heat = 1). Sensors must read well
  * above the alarm threshold before the heatmap turns fully "hot".
  */
-const HEAT_FULL_MULTIPLIER = 3;
+export const HEAT_FULL_MULTIPLIER = 3;
 
 /**
  * Width of the heat field's border around the outermost sensors, in sigmas of
@@ -233,8 +237,7 @@ export const heatReference = (location: SensorHeatmapLocation | null) => {
 
 /** A tick of the absolute heat scale (staff): a reading in mV, rounded to
  * what the colour bar has room for. */
-export const absoluteTick = (value: number) =>
-  Math.abs(value) >= 10 ? String(Math.round(value)) : value.toFixed(1);
+export const absoluteTick = (value: number) => formatNumber(value, Math.abs(value) >= 10 ? 0 : 1);
 
 /**
  * Effective location: the selected Lageplan's url and alignment merged into
@@ -340,6 +343,28 @@ export const computeAutoSigma = (points: Array<{ x: number; y: number }>) => {
   }
   const median = nearest[Math.floor(nearest.length / 2)];
   return clamp(median * 1.15, 0.008, 0.12);
+};
+
+/**
+ * The glow's kernel width (HeatSpread 'glow', normalized like the sensor
+ * positions): the heat fades within about three of it (~2% of the plan) -
+ * a halo along the band lines, not a field between them. Never wider than
+ * the automatic width.
+ */
+export const GLOW_SIGMA = 0.006;
+/** Grid points per unit for the glow: about two cells per GLOW_SIGMA (the
+ * canvas smooths between them), so the narrow kernel stays round instead of
+ * blocky. */
+export const GLOW_RESOLUTION = 360;
+
+/** The kernel width used: the glow's always (a width picked for the plan
+ * would spread the heat between the band lines again), else the picked one
+ * or the automatic one. */
+export const effectiveSigma = (sigma: 'auto' | number, autoSigma: number, spread: HeatSpread) => {
+  if (spread === 'glow') {
+    return Math.min(GLOW_SIGMA, autoSigma);
+  }
+  return sigma === 'auto' ? autoSigma : clamp(sigma, 0.005, 0.3);
 };
 
 /**
@@ -553,7 +578,10 @@ export const frameWeights = (sensors: PlotSensor[], index: number, fieldMode: bo
   });
 
 /** The heat field of one frame: summed heat (buildWeightedGrid), or in field
- * mode the interpolated readings on the `fieldRange` scale (buildFieldGrid). */
+ * mode the interpolated readings on the `fieldRange` scale (buildFieldGrid).
+ * With heat limitations (`areas`, heatAreas.ts) one field per area from its
+ * own sensors only - none shines into the area beside it; the heat stops at
+ * the hard borders (`barriers`). */
 export const chartFrame = (
   layout: ChartLayout,
   weights: WeightedPoint[],
@@ -561,28 +589,91 @@ export const chartFrame = (
     sigma,
     heatReference: reference,
     fieldRange,
-  }: { sigma: 'auto' | number; heatReference: number | null; fieldRange: FieldRange | null },
+    areas = null,
+    barriers = [],
+    spread = 'field',
+  }: {
+    sigma: 'auto' | number;
+    heatReference: number | null;
+    fieldRange: FieldRange | null;
+    areas?: HeatArea[] | null;
+    /** Hard borders (heatAreas.ts gridBarriers): the heat stops at them. */
+    barriers?: BarrierSegment[];
+    /** How far the heat radiates - the glow overrides `sigma` (effectiveSigma). */
+    spread?: HeatSpread;
+  },
 ): ChartFrame => {
-  const usedSigma = sigma === 'auto' ? layout.autoSigma : clamp(sigma, 0.005, 0.3);
+  const usedSigma = effectiveSigma(sigma, layout.autoSigma, spread);
   // A disabled sensor adds no heat (field mode: no reading) - its value
   // still shows on its gray marker and in the tooltip (`values`).
   const heat = weights.map((point, index) =>
     layout.sensors[index]?.disabled ? { ...point, weight: fieldRange ? Number.NaN : 0 } : point,
   );
-  const { grid, coverage } = fieldRange
-    ? buildFieldGrid(heat, layout.resolution, usedSigma, fieldRange, layout.pad, layout.domain)
-    : {
-        grid: buildWeightedGrid(
-          heatSources(heat, layout.lines, usedSigma),
-          layout.resolution,
-          usedSigma,
-          reference,
-          layout.pad,
-          layout.domain,
-        ).grid,
-        coverage: null,
+  const build = (indices: number[] | null) => {
+    const points = indices ? indices.map((index) => heat[index]) : heat;
+    if (fieldRange) {
+      return {
+        ...buildFieldGrid(points, layout.resolution, usedSigma, fieldRange, layout.pad, layout.domain, barriers),
+        max: 0,
       };
-  return { grid, coverage, values: weights.map((point) => point.weight) };
+    }
+    const lines = indices ? indices.map((index) => layout.lines[index]) : layout.lines;
+    const { grid, max } = buildWeightedGrid(
+      heatSources(points, lines, usedSigma),
+      layout.resolution,
+      usedSigma,
+      reference,
+      layout.pad,
+      layout.domain,
+      barriers,
+    );
+    return { grid, coverage: null, max };
+  };
+  const values = weights.map((point) => point.weight);
+  if (!areas?.length) {
+    const { grid, coverage } = build(null);
+    return { grid, coverage, values };
+  }
+  return { ...combineAreas(areas, areas.map((area) => build(area.sensors)), reference == null), values };
+};
+
+/**
+ * The fields of the heat limitations' areas (heatAreas.ts) as one grid:
+ * every cell from the area(s) it shows - their highest heat; in field mode
+ * the area covering it most. `relative`: each area's field came normalized
+ * by its own maximum - back onto the common one, so the areas compare.
+ */
+const combineAreas = (
+  areas: HeatArea[],
+  parts: Array<{ grid: Float64Array[]; coverage: Float64Array[] | null; max: number }>,
+  relative: boolean,
+): Pick<ChartFrame, 'grid' | 'coverage'> => {
+  const size = parts[0].grid.length;
+  const columns = size ? parts[0].grid[0].length : 0;
+  const field = parts[0].coverage != null;
+  const grid = Array.from({ length: size }, () => new Float64Array(columns));
+  const coverage = field ? Array.from({ length: size }, () => new Float64Array(columns)) : null;
+  const peak = Math.max(0, ...parts.map((part) => part.max));
+  areas.forEach((area, index) => {
+    const part = parts[index];
+    const factor = relative && peak > 0 ? part.max / peak : 1;
+    for (let gy = 0; gy < size; gy += 1) {
+      for (let gx = 0; gx < columns; gx += 1) {
+        if (!area.cells[gy * columns + gx]) {
+          continue;
+        }
+        if (coverage && part.coverage) {
+          if (part.coverage[gy][gx] > coverage[gy][gx]) {
+            coverage[gy][gx] = part.coverage[gy][gx];
+            grid[gy][gx] = part.grid[gy][gx];
+          }
+        } else {
+          grid[gy][gx] = Math.max(grid[gy][gx], part.grid[gy][gx] * factor);
+        }
+      }
+    }
+  });
+  return { grid, coverage };
 };
 
 /**

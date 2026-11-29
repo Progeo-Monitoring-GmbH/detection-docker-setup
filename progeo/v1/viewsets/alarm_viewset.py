@@ -553,6 +553,9 @@ class AlarmViewSet(ProgeoModalViewSet):
 
         worst_severity = ProgeoAlarm.Severity.BEOBACHTEN
         max_value = None
+        # The threshold the peak was judged against - the frontend shows
+        # readings as their ratio to it.
+        max_threshold = None
         ack_by = None
         ack_at = None
         pending_ack_alarm_ids = []
@@ -572,6 +575,7 @@ class AlarmViewSet(ProgeoModalViewSet):
             peak = cls._sensor_peak_value(alarm, sensor_id)
             if peak is not None and (max_value is None or peak > max_value):
                 max_value = peak
+                max_threshold = alarm.threshold
 
             start = alarm.triggered_at or alarm.last_fetched
 
@@ -590,6 +594,7 @@ class AlarmViewSet(ProgeoModalViewSet):
                         "id": f"{alarm.id}:{ts}",
                         "triggered_at": ts,
                         "value": value,
+                        "threshold": alarm.threshold,
                         "state": state,
                     })
             else:
@@ -599,6 +604,7 @@ class AlarmViewSet(ProgeoModalViewSet):
                     "id": alarm.id,
                     "triggered_at": start.isoformat() if start else None,
                     "value": peak,
+                    "threshold": alarm.threshold,
                     "state": state,
                 })
 
@@ -629,6 +635,9 @@ class AlarmViewSet(ProgeoModalViewSet):
             "active": bool(open_alarms),
             "severity": worst_severity,
             "max_value": max_value,
+            "threshold": max_threshold,
+            # The device's pulldown code - staff can show readings in Ω.
+            "pulldown": devices[0].pull_resistance if devices else None,
             "since": since,
             "resolved_at": resolved_at,
             "ack_by": ack_by,

@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { centroid, limitPolygons, nearestEdge, oriented, signedArea, toPlanPoint, type Point } from './heatLimitations';
+import {
+  barrierLines,
+  centroid,
+  cutoutPolygons,
+  isComplete,
+  limitPolygons,
+  nearestEdge,
+  oriented,
+  signedArea,
+  toPlanPoint,
+  type Point,
+} from './heatLimitations';
 
 const world = { width: 200, height: 100 };
 const square: Point[] = [
@@ -50,5 +61,30 @@ describe('heat limitations', () => {
     const [x, y] = centroid(square);
     expect(x).toBeCloseTo(0.3);
     expect(y).toBeCloseTo(0.3);
+  });
+});
+
+describe('cut-outs and hard borders', () => {
+  const stored = [
+    { id: 'a', name: '', points: square },
+    { id: 'c', name: '', kind: 'cutout' as const, points: square },
+    { id: 'b', name: '', kind: 'barrier' as const, points: square.slice(0, 2) },
+  ];
+
+  it('sorts the limitations by their kind - a stored one without kind is an area', () => {
+    expect(limitPolygons(stored, world)).toHaveLength(1);
+    expect(cutoutPolygons(stored, world)).toHaveLength(1);
+    expect(barrierLines(stored, world)).toEqual([[[20, 10], [100, 10]]]);
+  });
+
+  it('takes a hard border from two points, an area or cut-out from three', () => {
+    expect(isComplete(stored[2])).toBe(true);
+    expect(isComplete({ ...stored[1], points: square.slice(0, 2) })).toBe(false);
+  });
+
+  it('finds the nearest edge of an open line without its closing edge', () => {
+    const line: Point[] = [[0, 0], [10, 0], [10, 10]];
+    expect(nearestEdge(line, [4, 6]).index).toBe(2);
+    expect(nearestEdge(line, [4, 6], false).index).toBe(0);
   });
 });

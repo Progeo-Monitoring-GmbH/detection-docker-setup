@@ -263,6 +263,18 @@ def test_a_heat_limitation_crossing_the_crop_is_cut_at_its_edge():
     ]
 
 
+def test_a_hard_border_is_cut_into_its_pieces_inside_the_crop():
+    rect = lageplan_edit.Rect(0, 0, 50, 100)
+    # In, out over the right edge (x = 50 px) and back in: two pieces, never closed.
+    areas = [{"id": "b", "name": "", "kind": "barrier",
+              "points": [[0.0, 0.2], [1.0, 0.2], [1.0, 0.6], [0.0, 0.6]]}]
+
+    assert lageplan_edit.cropped_heat_limitations(areas, (100, 100), rect) == [
+        {"id": "b", "name": "", "kind": "barrier", "points": [[0.0, 0.2], [1.0, 0.2]]},
+        {"id": "b-2", "name": "", "kind": "barrier", "points": [[1.0, 0.6], [0.0, 0.6]]},
+    ]
+
+
 REMOVE_URL = "/v1/status/measure_points/remove/"
 
 

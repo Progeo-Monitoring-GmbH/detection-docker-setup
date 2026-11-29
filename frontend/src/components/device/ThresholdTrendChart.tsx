@@ -4,6 +4,7 @@ import { childTestId } from '../../testIds';
 import { LABEL_CHAR_WIDTH } from './timeTicks';
 import { trendTimeAxis } from './trendTimeAxis';
 import './ThresholdTrendChart.css';
+import { AXIS, FADED, MUTED, SEMANTIC } from '../../styles/chartTheme';
 
 type ThresholdTrendPoint = {
   id: number | string;
@@ -75,7 +76,7 @@ export const TREND_COLORS = [
 /** The not highlighted lines while one is. */
 const FADED_OPACITY = 0.18;
 
-const THRESHOLD_COLOR = 'var(--progeo-orange)';
+const THRESHOLD_COLOR = SEMANTIC.threshold;
 /** The threshold line is dotted - set apart from the solid series lines. */
 const THRESHOLD_DASH = '2 3';
 
@@ -148,7 +149,7 @@ const unmergedPoints = (points: RawPoint[]): DisplayPoint[] =>
     .map((point) => ({ key: `p${point.id}`, time: point.time, ratio: point.ratio, count: 1 }));
 
 // The axis labels are 9 viewBox units high; timeTicks measures 11 px ones.
-const AXIS_FONT = 9;
+const AXIS_FONT = 11;
 const AXIS_CHAR_WIDTH = (LABEL_CHAR_WIDTH * AXIS_FONT) / 11;
 
 /** Sorted points closer together than `minGapTime` get merged into one mean
@@ -322,13 +323,13 @@ const ThresholdTrendChart = ({
           {/* Below the threshold (0x-1x) vs. above it (1x-max), so every
               series - regardless of its own absolute threshold - reads
               against the same shared "safe / over" background. */}
-          <rect x={X0} y={thresholdY} width={X1 - X0} height={Math.max(0, Y1 - thresholdY)} fill="#3F7A1C" opacity={0.1} />
-          <rect x={X0} y={Y0} width={X1 - X0} height={Math.max(0, thresholdY - Y0)} fill="#C44D26" opacity={0.08} />
+          <rect x={X0} y={thresholdY} width={X1 - X0} height={Math.max(0, Y1 - thresholdY)} fill={SEMANTIC.ok} opacity={0.08} />
+          <rect x={X0} y={Y0} width={X1 - X0} height={Math.max(0, thresholdY - Y0)} fill={SEMANTIC.alarm} opacity={0.06} />
 
           {yTicks.map((tick) => (
             <g key={tick.ratio}>
               <line x1={X0} x2={X1} y1={tick.y} y2={tick.y} stroke="var(--progeo-track-soft)" strokeWidth={1} />
-              <text x={X0 - 6} y={tick.y + 3} textAnchor="end" fontSize={9} fill="#8B8383">
+              <text x={X0 - 6} y={tick.y + 3} textAnchor="end" fontSize={11} fill={MUTED}>
                 {formatRatio(tick.ratio, locale)}
               </text>
             </g>
@@ -354,7 +355,7 @@ const ThresholdTrendChart = ({
                     y={MINOR_LABEL_Y}
                     textAnchor="middle"
                     fontSize={AXIS_FONT}
-                    fill="#8B8383"
+                    fill={MUTED}
                     data-testid={childTestId(testId, 'axis-label')}
                   >
                     {tick.label}
@@ -369,7 +370,7 @@ const ThresholdTrendChart = ({
                 x2={tick.x}
                 y1={Y0}
                 y2={VB_H - 2}
-                stroke="#B8B0B0"
+                stroke={AXIS}
                 strokeWidth={1}
                 opacity={0.7}
                 data-testid={childTestId(testId, 'axis-boundary')}
@@ -383,7 +384,7 @@ const ThresholdTrendChart = ({
                 textAnchor="middle"
                 fontSize={AXIS_FONT}
                 fontWeight={600}
-                fill="#6E6868"
+                fill={MUTED}
                 data-testid={childTestId(testId, 'axis-day-label')}
               >
                 {span.label}
@@ -479,7 +480,7 @@ const ThresholdTrendChart = ({
               hiddenSeries.has(entry.id) ? 'threshold-trend-legend-entry--hidden' : '',
             ].filter(Boolean).join(' ')}
           >
-            <LegendSwatch color={hiddenSeries.has(entry.id) ? '#B8B0B0' : entry.color} />
+            <LegendSwatch color={hiddenSeries.has(entry.id) ? FADED : entry.color} />
             {entry.label}
             {entry.id === primaryId && primaryLabel && (
               <span className="threshold-trend-primary-badge" data-testid={childTestId(testId, 'primary-badge')}>

@@ -144,6 +144,11 @@ def test_build_cluster_rolls_up_worst_state_and_severity():
     assert cluster["state"] == "neu"  # worst of neu/quittiert
     assert cluster["severity"] == ProgeoAlarm.Severity.KRITISCH  # worst of beobachten/kritisch
     assert cluster["max_value"] == 300  # this sensor's own peak, not any other sensor's
+    # The frontend shows readings as their ratio to the threshold; staff may
+    # show them in ohm, which needs the device's pulldown (model default 136).
+    assert cluster["threshold"] == 100
+    assert cluster["pulldown"] == ProgeoDevice.Resistance.DEFAULT_100K
+    assert {entry["threshold"] for entry in cluster["alarms"]} == {100}
     assert cluster["pending_ack_alarm_ids"] == [neu_alarm.id]
     assert cluster["device_label"] == "AA:BB:CC"
     assert {entry["id"] for entry in cluster["alarms"]} == {neu_alarm.id, kritisch_alarm.id}

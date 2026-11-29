@@ -56,3 +56,19 @@
   cursor: move;
   touch-action: none;
 }
+
+/* The saved cut-outs and hard borders in the bar (CUTOUT_COLOR, BARRIER_COLOR). */
+.heat-limit-chip.heat-limit-chip--cutout {
+  color: #b42318;
+}
+
+.heat-limit-chip.heat-limit-chip--barrier {
+  color: #212529;
+}
+
+/* Shift + drag while drawing an area or a cut-out: the rectangle it becomes
+   (the draft colour, plotTheme.brandOrange). */
+.heatmap2d-area-rect.heat-limit-draw-rect {
+  border-color: #eb633b;
+  background: rgba(235, 99, 59, 0.12);
+}

@@ -241,7 +241,7 @@ describe('ThresholdTrendChart legend interaction', () => {
     expect(lines).toHaveLength(1);
     expect(lines[0].getAttribute('stroke')).toBe(COLORS[1]);
     expect(legendButtons()).toHaveLength(2);
-    expect(legendButtons()[0].querySelector('line')!.getAttribute('stroke')).toBe('#B8B0B0');
+    expect(legendButtons()[0].querySelector('line')!.getAttribute('stroke')).toBe('#cfccc6');
   });
 
   it('keeps the colour assignment stable when a series is hidden', () => {

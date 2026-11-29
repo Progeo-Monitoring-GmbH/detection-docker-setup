@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import i18next from 'i18next';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { heatColorAt, heatColorTable } from './heatmapCanvas';
 import type { ChartLayout, PlotSensor } from './heatmapChart';
 import {
@@ -16,6 +17,11 @@ import {
 } from './heatmapScale';
 
 const t = (key: string) => `<${key}>`;
+
+// Numbers follow the user's language (numberFormat.ts) - English here.
+beforeAll(async () => {
+  await i18next.changeLanguage('en');
+});
 
 const HUMIDITY: FieldScale = {
   range: { min: 40, max: 60 },
@@ -146,24 +152,25 @@ describe('scaleTitle', () => {
     expect(scaleTitle({ ...base, profile: 'wp' })).toBe('<heatmap_profile_wp>');
   });
 
-  it('names the absolute scale by its unit, else the heat', () => {
+  it('names the absolute scale by its unit, else the ratio to the threshold', () => {
     expect(scaleTitle({ ...base, absoluteScale: 300 })).toBe(
       '<heatmap_scale_unit>',
     );
-    expect(scaleTitle(base)).toBe('<heatmap_heat>');
+    expect(scaleTitle(base)).toBe('<heatmap_ratio_title>');
   });
 });
 
 describe('tickLabeler', () => {
-  it('labels field ticks with readings, absolute ticks with mV, else the heat', () => {
+  it('labels field ticks with readings, absolute ticks with mV, else the ratio to the threshold', () => {
     expect(tickLabeler(HUMIDITY, 300)(0.5)).toBe('50.0');
     expect(tickLabeler(null, 300)(0.5)).toBe('150');
-    expect(tickLabeler(null, null)(0.5)).toBe('0.5');
+    // The default scale's top is 3x the threshold.
+    expect(tickLabeler(null, null)(0.5)).toBe('1.5x');
   });
 });
 
 describe('heatReadout', () => {
-  it('reads a field with its unit, the absolute scale in mV, else the heat', () => {
+  it('reads a field with its unit, the absolute scale in mV, else the ratio to the threshold', () => {
     expect(
       heatReadout(0.5, { fieldScale: HUMIDITY, absoluteScale: null, t }),
     ).toBe('50.0 %');
@@ -172,7 +179,7 @@ describe('heatReadout', () => {
     );
     expect(
       heatReadout(0.456, { fieldScale: null, absoluteScale: null, t }),
-    ).toBe('<heatmap_heat> 0.46');
+    ).toBe('1.37x <heatmap_ratio_readout>');
   });
 });
 

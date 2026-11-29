@@ -7,7 +7,7 @@ import ComputedSuspicionPanel, {
 } from './ComputedSuspicionPanel';
 import LocationPlanPanel from './LocationPlanPanel';
 import { planFromParams } from './planParam';
-import type { PlanVisualization } from './projectType';
+import type { ProductStatusProfile } from './projectType';
 import type { useStatusHistory } from './useStatusHistory';
 import type { useSensorLabels } from './useStatusSensors';
 import type { useStatusSuspicions } from './useStatusSuspicions';
@@ -110,8 +110,7 @@ const LocationStatusRoof = ({
   suspicions,
   sensors,
   alarmSpans,
-  visualization,
-  withSensorTable,
+  product,
   threshold,
   isLatest,
   isStaff,
@@ -124,8 +123,7 @@ const LocationStatusRoof = ({
   suspicions: Suspicions;
   sensors: Sensors;
   alarmSpans: AlarmSpan[];
-  visualization: PlanVisualization;
-  withSensorTable: boolean;
+  product: ProductStatusProfile;
   threshold: number | null;
   isLatest: boolean;
   isStaff: boolean;
@@ -138,8 +136,7 @@ const LocationStatusRoof = ({
       <LocationPlanPanel
         preferredPlanId={planFromParams(settings.searchParams)}
         heatmap={shown.heatmap}
-        visualization={visualization}
-        withSensorTable={withSensorTable}
+        product={product}
         threshold={threshold}
         denied={shown.denied}
         alarmSpans={alarmSpans}

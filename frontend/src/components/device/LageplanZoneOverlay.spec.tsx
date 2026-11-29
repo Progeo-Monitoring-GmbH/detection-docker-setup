@@ -312,3 +312,57 @@ describe('LageplanZoneOverlay highlight', () => {
     expect(container.querySelector('[data-testid="zone-highlight"]')?.tagName).toBe('line');
   });
 });
+
+describe('LageplanZoneOverlay - as the heatmap', () => {
+  it('rings the selected sensor white, apart from the highlighted one', () => {
+    act(() => {
+      root.render(
+        <LageplanZoneOverlay imageUrl={null} points={POINTS} mode="points" selectedPosition={1} highlightedPosition={3} />,
+      );
+    });
+    const selected = container.querySelector('[data-testid="zone-selected"]');
+    expect(selected?.getAttribute('data-test-key')).toBe('1');
+    expect(selected?.getAttribute('class')).toBe('lageplan-zone-selected');
+    expect(container.querySelector('[data-testid="zone-highlight"]')?.getAttribute('data-test-key')).toBe('3');
+  });
+
+  it('reports a click on a sensor of a segment, not on the segment itself', () => {
+    const clicked: number[] = [];
+    act(() => {
+      root.render(
+        <LageplanZoneOverlay imageUrl={null} points={POINTS} mode="segments" onPointClick={(pos) => clicked.push(pos)} />,
+      );
+    });
+    const sensor = container.querySelector('[data-testid="zone-point"][data-test-key="2"]')!;
+    act(() => {
+      sensor.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      container.querySelector('[data-testid="zone-segment"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(clicked).toEqual([2]);
+  });
+
+  it('draws the computed suspicion points as lettered rings where the sensors would lie', () => {
+    act(() => {
+      root.render(
+        <LageplanZoneOverlay
+          imageUrl={null}
+          points={POINTS}
+          mode="segments"
+          suspicions={[
+            { id: 's1', x: 0.6, y: 0.25, lageplan: null, label: 'A', state: 'neu', strength: 1 },
+            { id: 's2', x: 0.2, y: 0.25, lageplan: null, label: 'B', state: 'quittiert', strength: 0 },
+            { id: 'off', x: Number.NaN, y: 0.5, lageplan: null, label: 'C', state: 'neu', strength: 0.5 },
+          ]}
+        />,
+      );
+    });
+    const markers = [...container.querySelectorAll('[data-testid="suspicion-marker"]')];
+    expect(markers.map((marker) => marker.getAttribute('data-test-key'))).toEqual(['s1', 's2']);
+    expect(markers.map((marker) => marker.textContent)).toEqual(['A', 'B']);
+    expect(markers[1].getAttribute('class')).toContain('lageplan-zone-suspicion--quittiert');
+    // On sensor 2 (0.6, 0.25 of the stand-in square), the stronger one larger.
+    const [strong, weak] = markers.map((marker) => marker.querySelector('circle')!);
+    expect([strong.getAttribute('cx'), strong.getAttribute('cy')]).toEqual(['0.6', '0.25']);
+    expect(Number(strong.getAttribute('r'))).toBeGreaterThan(Number(weak.getAttribute('r')));
+  });
+});

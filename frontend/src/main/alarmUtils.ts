@@ -1,4 +1,4 @@
-import { plotTheme } from '../styles/plotTheme';
+import { heatRgb } from '../styles/chartTheme';
 
 export type AlarmLocationLite = {
   id?: number | null;
@@ -239,31 +239,13 @@ export const alarmPeakValue = (alarm: {
   return peak ?? sensorPeak ?? finiteOrNull(alarm.max_value);
 };
 
-/** Hex color -> [r, g, b]. */
-const parseHex = (hex: string): [number, number, number] => {
-  const normalized = hex.replace('#', '');
-  const full =
-    normalized.length === 3
-      ? normalized
-          .split('')
-          .map((c) => c + c)
-          .join('')
-      : normalized;
-  const value = Number.parseInt(full, 16);
-  if (Number.isNaN(value)) {
-    return [9, 75, 129];
-  }
-  return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
-};
-
+/** [r, g, b] -> hex color. */
 const toHex = (rgb: [number, number, number]): string =>
   `#${rgb.map((c) => Math.round(c).toString(16).padStart(2, '0')).join('')}`;
 
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-
 /**
  * Interpolate along the same colorscale the 2D heatmap uses
- * (blue -> cyan -> yellow -> orange) based on how far the peak value is
+ * (light -> dark brand orange, chartTheme HEAT_STOPS) based on how far the peak value is
  * above the alarm threshold. `heat` 0 = at threshold, 1 = HEAT_FULL_MULTIPLIER
  * times the threshold (matching SensorHeatmap2D's saturation point).
  */
@@ -279,25 +261,6 @@ export const alarmHeatColor = (alarm: {
   const heat =
     peak == null ? 0 : Math.min(1, Math.max(0, peak / (threshold * 3)));
 
-  const stops: Array<[number, string]> = [
-    [0, plotTheme.brandBlue],
-    [0.35, plotTheme.contrastCyan],
-    [0.65, plotTheme.contrastYellow],
-    [1, plotTheme.brandOrange],
-  ];
-  for (let index = 1; index < stops.length; index += 1) {
-    const [t0, color0] = stops[index - 1];
-    const [t1, color1] = stops[index];
-    if (heat <= t1) {
-      const t = t1 === t0 ? 0 : (heat - t0) / (t1 - t0);
-      const rgb0 = parseHex(color0);
-      const rgb1 = parseHex(color1);
-      return toHex([
-        lerp(rgb0[0], rgb1[0], t),
-        lerp(rgb0[1], rgb1[1], t),
-        lerp(rgb0[2], rgb1[2], t),
-      ]);
-    }
-  }
-  return plotTheme.brandOrange;
+  // The heat scale of the heatmap (opaque - a marker never fades).
+  return toHex(heatRgb(heat));
 };

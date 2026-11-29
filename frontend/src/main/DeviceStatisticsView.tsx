@@ -32,7 +32,6 @@ import {
   showSuccessBar,
 } from '../components/ui/Snackbar.jsx';
 import { formatDate, formatRelativeTime } from './dateFormat';
-import { plotTheme } from '../styles/plotTheme';
 import { staffFlags } from './access';
 import { getProjectTypeLabel } from './projectType';
 import { addCounts, mergeTypeCounts, runChunks } from './deviceStatisticsBuild';
@@ -48,6 +47,7 @@ import { repeatedTestId } from '../testIds';
 import './DeviceStatisticsView.css';
 import { announcePurgeableQa, type PurgeableQa } from './qaScoreboardData';
 import { locationPagePath } from './portalNav';
+import { CATEGORICAL, OTHER, STATUS_COLORS } from '../styles/chartTheme';
 
 /** A row of GET /v1/status/device_statistics/ - devices.* and by_type values. */
 type StatisticsDevice = {
@@ -653,15 +653,8 @@ const LocationList = ({
     />
   );
 };
-const PIE_COLORS = [
-  plotTheme.brandBlue,
-  plotTheme.brandOrange,
-  plotTheme.contrastGreen,
-  plotTheme.contrastViolet,
-  plotTheme.contrastCyan,
-  plotTheme.contrastYellow,
-  '#6b6b6b',
-];
+/** Device types in the chart theme's fixed order - never cycled: the rest is "Other" grey. */
+const pieColor = (index: number) => CATEGORICAL[index] ?? OTHER;
 
 /**
  * Staff statistics of all devices and locations (sidebar: Device statistics):
@@ -1191,7 +1184,7 @@ const DeviceStatisticsView = () => {
     key: row.type,
     label: typeLabel(row.type),
     count: row.count,
-    color: PIE_COLORS[index % PIE_COLORS.length],
+    color: pieColor(index),
   }));
 
   // Every device is exactly one of these: measured within 24 h, measured
@@ -1201,13 +1194,13 @@ const DeviceStatisticsView = () => {
       key: 'online',
       label: t('device_stats_status_online'),
       count: totals.measured_24h,
-      color: plotTheme.contrastGreen,
+      color: STATUS_COLORS.active,
     },
     {
       key: 'offline',
       label: t('device_stats_status_offline'),
       count: Math.max(0, totals.devices - totals.measured_24h - totals.dead),
-      color: plotTheme.contrastYellow,
+      color: STATUS_COLORS.stale,
     },
     {
       key: 'dead',

@@ -64,3 +64,40 @@
   stroke-opacity: 0.9;
   pointer-events: none;
 }
+
+/* The selected sensor (selectedPosition) - the white ring of the heatmap's
+   focused marker. */
+.lageplan-zone-selected {
+  fill: none;
+  stroke: #ffffff;
+  stroke-opacity: 0.95;
+  pointer-events: none;
+}
+
+/* The computed suspicion points (suspicions): lettered rings coloured by
+   their state, as SuspicionMarkers.css draws them over the heatmap. They
+   take no pointer input - the sensors under them stay clickable. */
+.lageplan-zone-suspicion {
+  --zone-suspicion-color: #dc2626;
+  pointer-events: none;
+}
+
+.lageplan-zone-suspicion--quittiert {
+  --zone-suspicion-color: #eb633b;
+}
+
+.lageplan-zone-suspicion--geloest {
+  --zone-suspicion-color: #8b8383;
+}
+
+.lageplan-zone-suspicion circle {
+  fill: color-mix(in srgb, var(--zone-suspicion-color) 35%, transparent);
+  stroke: var(--zone-suspicion-color);
+}
+
+.lageplan-zone-suspicion-label {
+  fill: #ffffff;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: var(--zone-suspicion-color);
+}

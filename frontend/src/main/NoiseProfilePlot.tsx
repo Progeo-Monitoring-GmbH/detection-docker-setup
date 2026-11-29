@@ -19,6 +19,7 @@ import { paintMask } from './noiseProfiles';
 import useElementWidth from '../components/ui/useElementWidth';
 import { childTestId } from '../testIds';
 import './NoiseProfile.css';
+import { GRID, MUTED, SEMANTIC } from '../styles/chartTheme';
 
 type Masks = { mask_e: number[]; mask_w: number[] };
 
@@ -35,10 +36,8 @@ type NoiseProfilePlotProps = {
   testId?: string;
 };
 
-const EP_COLOR = '#d62728';
-const WP_COLOR = '#1f5fbf';
-const MUTED = '#8B8383';
-const GRID = 'rgba(11, 54, 89, .08)';
+const EP_COLOR = SEMANTIC.ep;
+const WP_COLOR = SEMANTIC.wp;
 
 const PLOT_TOP = 10;
 const PLOT_H = 220;
@@ -335,7 +334,7 @@ const NoiseProfilePlot = ({
       <div ref={wrapRef} className="d-flex noise-plot-body">
         <svg width={GUTTER} height={SVG_H} className="noise-plot-gutter" aria-hidden="true">
           {gridValues.map((tick) => (
-            <text key={tick} x={GUTTER - 6} y={toY(tick) + 3} textAnchor="end" fontSize={10} fill={MUTED}>
+            <text key={tick} x={GUTTER - 6} y={toY(tick) + 3} textAnchor="end" fontSize={11} fill={MUTED}>
               {tick}
             </text>
           ))}
@@ -372,7 +371,7 @@ const NoiseProfilePlot = ({
             ))}
             <line x1={0} x2={plotWidth} y1={PLOT_TOP + PLOT_H} y2={PLOT_TOP + PLOT_H} stroke="var(--progeo-track)" />
             {shown != null && (
-              <rect x={shown * column} y={PLOT_TOP} width={column} height={PLOT_H} fill="rgba(11, 54, 89, .06)" />
+              <rect x={shown * column} y={PLOT_TOP} width={column} height={PLOT_H} fill={SEMANTIC.selectionFill} />
             )}
             {reference && (
               <g data-testid="noise-profile-reference" {...lineStyle('ref', REFERENCE_WIDTH)}>
@@ -409,7 +408,7 @@ const NoiseProfilePlot = ({
               )}
             {Array.from({ length: sensors }, (_, index) =>
               index === 0 || (index + 1) % every === 0 ? (
-                <text key={index} x={xOf(index)} y={SVG_H - 6} textAnchor="middle" fontSize={10} fill={MUTED}>
+                <text key={index} x={xOf(index)} y={SVG_H - 6} textAnchor="middle" fontSize={11} fill={MUTED}>
                   {index + 1}
                 </text>
               ) : null,

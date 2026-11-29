@@ -540,7 +540,7 @@ const DatabaseUsageView = () => {
                   },
                 ]}
                 layout={baseLayout(Math.max(220, largest.length * 24 + 40), {
-                  xaxis: { title: { text: 'MB' }, rangemode: 'tozero' },
+                  xaxis: { title: { text: 'MB' }, rangemode: 'tozero', showgrid: true },
                   yaxis: { gridcolor: 'transparent', ticks: '' },
                 })}
                 config={plotConfig}

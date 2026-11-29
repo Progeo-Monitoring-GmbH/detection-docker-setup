@@ -13,6 +13,7 @@ import {
 } from './locationStatusData';
 import { isTimeRange, type StatusRange, TIME_RANGE_DAYS } from './timeRanges';
 import type { LiveMeasurements } from './useLocationLiveRevision';
+import { readingRatio } from '../components/device/readingUnit';
 
 /**
  * The status page's (LocationStatusView.tsx) own calculations - its range,
@@ -101,14 +102,24 @@ export const deviceLabelOf = (device: RequestableDevice) =>
 export const kpiSummaryOf = (
   clusters: readonly VerdachtsstelleCluster[],
   openSuspicions: number | null,
+  /** The location's threshold - for clusters without their own. */
+  threshold: number | null = null,
 ) => {
   const openClusters = clusters.filter(
     (cluster) => cluster.state !== 'geloest',
   );
+  const highestReading = highestOf(clusters.map((cluster) => cluster.max_value));
   return {
     worstSeverity: worstSeverityOf(openClusters),
     openCount: openSuspicions ?? openClusters.length,
-    highestReading: highestOf(clusters.map((cluster) => cluster.max_value)),
+    highestReading,
+    /** The highest reading's ratio to its threshold - what customers see. */
+    highestRatio: highestOf(
+      clusters.map((cluster) => readingRatio(cluster.max_value, cluster.threshold ?? threshold)),
+    ),
+    /** The pulldown of the sensor with the highest reading (staff: Ω). */
+    highestPulldown:
+      clusters.find((cluster) => highestReading != null && cluster.max_value === highestReading)?.pulldown ?? null,
   };
 };
 

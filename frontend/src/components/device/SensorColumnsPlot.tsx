@@ -28,6 +28,8 @@ import {
 import useElementWidth from '../ui/useElementWidth';
 import type { SensorNaming } from './sensorNaming';
 import './SensorColumnsPlot.css';
+import { AXIS, GRID, INK, MUTED, SEMANTIC } from '../../styles/chartTheme';
+import { formatNumber } from '../../main/numberFormat';
 
 const PLOT_TOP = 10;
 const PLOT_H = 260;
@@ -36,20 +38,22 @@ const SVG_H = PLOT_TOP + PLOT_H + AXIS_H;
 const GUTTER = 58;
 const TOOLTIP_INSET = 8;
 
+/** The chart theme's colours: EP/WP fixed, the spread neutral (red means
+ * alarm, orange threshold). */
 const COLORS = {
-  ep: '#dc2626',
-  wp: '#2563eb',
+  ep: SEMANTIC.ep,
+  wp: SEMANTIC.wp,
   sum: plotTheme.contrastViolet,
-  whisker: 'rgba(153, 27, 27, 0.7)',
-  sigma: 'rgba(252, 122, 46, 0.5)',
-  mean: plotTheme.brandBlue,
+  whisker: 'rgba(63, 63, 60, 0.55)',
+  sigma: 'rgba(63, 63, 60, 0.22)',
+  mean: INK,
   threshold: THRESHOLD_AREA_FILL,
-  filter: 'rgba(11, 54, 89, 0.06)',
-  filterLine: '#8B8383',
-  grid: 'rgba(11, 54, 89, 0.08)',
-  baseline: '#4a4a4a',
-  muted: '#8B8383',
-  hover: 'rgba(11, 54, 89, 0.05)',
+  filter: SEMANTIC.periodFill,
+  filterLine: MUTED,
+  grid: GRID,
+  baseline: AXIS,
+  muted: MUTED,
+  hover: SEMANTIC.selectionFill,
 };
 
 /** What a legend entry switches. */
@@ -87,8 +91,7 @@ type SensorColumnsPlotProps = {
   testId?: string;
 };
 
-const format = (value: number | null | undefined) =>
-  value == null || !Number.isFinite(value) ? '–' : value.toFixed(2);
+const format = (value: number | null | undefined) => formatNumber(value, 2);
 
 /**
  * The measurements' first plot, built like the threshold mixer: a column per
@@ -345,7 +348,7 @@ const SensorColumnsPlot = ({
             {t('measurement_compare_absolute_delta_axis')}
           </text>
           {ticks.map((tick) => (
-            <text key={tick} x={GUTTER - 8} y={toY(tick) + 3} textAnchor="end" fontSize={10} fill={COLORS.muted}>
+            <text key={tick} x={GUTTER - 8} y={toY(tick) + 3} textAnchor="end" fontSize={11} fill={COLORS.muted}>
               {tick}
             </text>
           ))}

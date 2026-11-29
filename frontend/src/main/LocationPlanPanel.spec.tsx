@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SensorHeatmapResponse } from '../components/device/sensorHeatmapTypes';
-import type { PlanVisualization } from './projectType';
+import type { PlanVisualization, ProductStatusProfile } from './projectType';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -12,9 +12,21 @@ vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTranslation: () => translation,
 }));
-// The plan views draw on canvas / SVG with layout - stand-ins here.
-vi.mock('../components/device/SensorHeatmap2D', () => ({ default: () => <div data-testid="stub-heatmap" /> }));
-vi.mock('../components/device/LageplanZoneOverlay', () => ({ default: () => <div data-testid="stub-overlay" /> }));
+// The plan views draw on canvas / SVG with layout - stand-ins here, keeping
+// the props they got.
+const views = vi.hoisted(() => ({ heatmap: null as Record<string, unknown> | null, overlay: null as Record<string, unknown> | null }));
+vi.mock('../components/device/SensorHeatmap2D', () => ({
+  default: (props: Record<string, unknown>) => {
+    views.heatmap = props;
+    return <div data-testid="stub-heatmap" />;
+  },
+}));
+vi.mock('../components/device/LageplanZoneOverlay', () => ({
+  default: (props: Record<string, unknown>) => {
+    views.overlay = props;
+    return <div data-testid="stub-overlay" />;
+  },
+}));
 
 const { default: LocationPlanPanel } = await import('./LocationPlanPanel');
 
@@ -37,6 +49,8 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  views.heatmap = null;
+  views.overlay = null;
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -47,16 +61,27 @@ afterEach(() => {
   container.remove();
 });
 
-const render = (visualization: PlanVisualization, heatmap: SensorHeatmapResponse | null, denied = false) =>
+const productOf = (visualization: PlanVisualization, heatSpread: ProductStatusProfile['heatSpread'] = 'field') => ({
+  visualization,
+  sensorTable: false,
+  heatSpread,
+});
+
+const render = (
+  visualization: PlanVisualization,
+  heatmap: SensorHeatmapResponse | null,
+  denied = false,
+  extra: Partial<Parameters<typeof LocationPlanPanel>[0]> = {},
+) =>
   act(() => {
     root.render(
       <LocationPlanPanel
         heatmap={heatmap}
-        visualization={visualization}
-        withSensorTable={false}
+        product={productOf(visualization)}
         threshold={100}
         denied={denied}
         alarmSpans={[]}
+        {...extra}
       />,
     );
   });
@@ -117,8 +142,7 @@ describe('LocationPlanPanel - the plan of a jump', () => {
       root.render(
         <LocationPlanPanel
           heatmap={twoPlans}
-          visualization="segments"
-          withSensorTable={false}
+          product={productOf('segments')}
           threshold={100}
           denied={false}
           alarmSpans={[]}
@@ -149,5 +173,35 @@ describe('LocationPlanPanel - the plan of a jump', () => {
     // The same plan asked for again: the jump wins over the pick.
     renderJump(6, 2);
     expect(shown()).toBe('6');
+  });
+});
+
+describe('LocationPlanPanel - every plan view as the heatmap', () => {
+  const MARKER = { id: 's1', x: 0.2, y: 0.2, lageplan: 5, label: 'A', state: 'neu' as const, strength: 1 };
+
+  it('lets the overlay views select a sensor and show the suspicion points', () => {
+    const onSensorSelect = vi.fn();
+    render('points', heatmapOf(true), false, {
+      selectedSensor: 1,
+      highlightedSensor: 2,
+      onSensorSelect,
+      suspicions: [MARKER, { ...MARKER, id: 'other-plan', lageplan: 9 }],
+    });
+
+    expect(views.overlay).toMatchObject({ mode: 'points', selectedPosition: 1, highlightedPosition: 2, onPointClick: onSensorSelect });
+    // Only the points of the shown plan.
+    expect((views.overlay?.suspicions as Array<{ id: string }>).map((marker) => marker.id)).toEqual(['s1']);
+  });
+
+  it("hands the product's heat spread to the heatmap - the dm glow", () => {
+    act(() => {
+      root.render(
+        <LocationPlanPanel heatmap={heatmapOf(true)} product={productOf('lines', 'glow')} threshold={100} denied={false} alarmSpans={[]} />,
+      );
+    });
+    expect(views.heatmap?.heatSpread).toBe('glow');
+
+    render('heatmap', heatmapOf(true));
+    expect(views.heatmap?.heatSpread).toBe('field');
   });
 });

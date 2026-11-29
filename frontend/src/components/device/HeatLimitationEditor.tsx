@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState, type PointerEvent } from 'react';
+import { useId, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { Button, Form } from 'react-bootstrap';
-import { ArrowCounterclockwise, Check2, Copy, PencilSquare, PlusLg, Trash, XLg } from 'react-bootstrap-icons';
+import { ArrowCounterclockwise, Check2, Copy, PencilSquare, PlusLg, Scissors, SlashLg, Trash, XLg } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
 import { useSnackbar } from 'notistack';
 import { useAuth } from '../../../hooks/CoreAuthProvider';
@@ -12,21 +12,44 @@ import HeatLimitationCopyPicker from './HeatLimitationCopyPicker';
 import ConfirmDialog from '../ui/kit/ConfirmDialog';
 import FloatingActionBar from '../ui/kit/FloatingActionBar';
 import { toScreen, toWorld, type View, type WorldSize } from './heatmapCanvas';
-import { centroid, MIN_AREA_POINTS, nearestEdge, toPlanPoint, toWorldPoint, type Point } from './heatLimitations';
-import type { HeatLimitation, SensorHeatmapLageplanData } from './sensorHeatmapTypes';
+import {
+  centroid,
+  isComplete,
+  kindOf,
+  limitationLabel,
+  minPoints,
+  nearestEdge,
+  toPlanPoint,
+  toWorldPoint,
+  type Point,
+} from './heatLimitations';
+import type { HeatLimitation, HeatLimitationKind, SensorHeatmapLageplanData } from './sensorHeatmapTypes';
 import './HeatLimitationEditor.css';
 
-/** The area being drawn: a new one (id null) or a copy of an existing one. */
-type HeatLimitationDraft = { id: string | null; name: string; points: Point[] };
+/** The limitation being drawn: a new one (id null) or a copy of an existing one. */
+type HeatLimitationDraft = { id: string | null; name: string; points: Point[]; kind: HeatLimitationKind };
 
 const DRAFT_COLOR = plotTheme.brandOrange;
 const AREA_COLOR = plotTheme.brandBlue;
+/** A cut-out: no heat in it. */
+const CUTOUT_COLOR = '#b42318';
+/** A hard border: the heat stops at it. */
+const BARRIER_COLOR = '#212529';
 const HANDLE_RADIUS = 7;
+
+/** The i18n key of the floating bar's message, per kind being drawn. */
+const FLOATING_KEY: Record<HeatLimitationKind, string> = {
+  area: 'heat_limit_floating',
+  cutout: 'heat_limit_floating_cutout',
+  barrier: 'heat_limit_floating_barrier',
+};
+
 
 /**
  * Heat limitations of the shown Lageplan (ProgeoLageplan.heat_limitations)
- * and their editing - staff and superusers draw an area as draggable points
- * on the plan (Lageplan wizard, HeatLimitationStage) and confirm it
+ * and their editing - staff and superusers draw an area, a cut-out (no heat
+ * in it) or a hard border (an open line the heat doesn't cross) as draggable
+ * points on the plan (Lageplan wizard, HeatLimitationStage) and confirm it
  * (POST /v1/location/<id>/heat-limitations/),
  * edit, delete or copy existing ones. The saved list is kept per plan until
  * the plans change (a new response brings it along).
@@ -69,10 +92,10 @@ export const useHeatLimitationEditor = ({
   /** The areas as the heat field is clipped right now: the draft (once it is
    * an area) in place of the one it edits. */
   const shownAreas = useMemo(() => {
-    if (!draft || draft.points.length < MIN_AREA_POINTS) {
+    if (!draft || !isComplete(draft)) {
       return areas;
     }
-    const preview = { id: draft.id ?? '__draft__', name: draft.name, points: draft.points };
+    const preview = { id: draft.id ?? '__draft__', name: draft.name, points: draft.points, kind: draft.kind };
     return draft.id ? areas.map((area) => (area.id === draft.id ? preview : area)) : [...areas, preview];
   }, [areas, draft]);
 
@@ -126,7 +149,7 @@ export const useHeatLimitationEditor = ({
         void axiosConfig.perform_post(
           auth,
           `/v1/location/${locationId}/heat-limitations/`,
-          { lageplan_id: planId, name: area.name, points: area.points },
+          { lageplan_id: planId, name: area.name, points: area.points, kind: kindOf(area) },
           (response) => {
             remember((response?.data?.heat_limitations ?? []) as HeatLimitation[]);
             resolve(true);
@@ -148,8 +171,9 @@ export const useHeatLimitationEditor = ({
   };
 
   /**
-   * Replaces every area of the plan (e.g. with the auto-detected ones -
-   * POST heat-limitations/replace/); resolves with whether it was stored.
+   * Replaces the areas of the plan (e.g. with the auto-detected ones -
+   * POST heat-limitations/replace/) - the cut-outs and hard borders stay;
+   * resolves with whether it was stored.
    */
   const replaceAreas = (next: Array<Pick<HeatLimitation, 'name' | 'points'>>): Promise<boolean> =>
     new Promise((resolve) => {
@@ -186,21 +210,32 @@ export const useHeatLimitationEditor = ({
     draft,
     busy,
     canEdit,
-    start: () => setDraft({ id: null, name: '', points: [] }),
-    edit: (area: HeatLimitation) => setDraft({ id: area.id, name: area.name ?? '', points: [...area.points] }),
+    /** Draws a new limitation of `kind` (default: an area). */
+    start: (kind: HeatLimitationKind = 'area') => setDraft({ id: null, name: '', points: [], kind }),
+    edit: (area: HeatLimitation) =>
+      setDraft({ id: area.id, name: area.name ?? '', points: [...area.points], kind: kindOf(area) }),
     cancel: () => setDraft(null),
     setName: (name: string) => setDraft((current) => (current ? { ...current, name } : current)),
-    /** A click on the plan: a new area grows at its end, an existing one gets
-     * the point in its nearest edge. */
+    /** A click on the plan: a new limitation grows at its end, an existing one
+     * gets the point in its nearest edge (a hard border: of its open line). */
     addPoint: (point: Point, world: WorldSize) =>
       updatePoints((points) => {
-        if (!draft?.id || points.length < MIN_AREA_POINTS) {
+        if (!draft?.id || points.length < minPoints(draft.kind)) {
           return [...points, point];
         }
         const worldPoints = points.map((p) => toWorldPoint(p, world));
-        const { index } = nearestEdge(worldPoints, toWorldPoint(point, world));
+        const { index } = nearestEdge(worldPoints, toWorldPoint(point, world), draft.kind !== 'barrier');
         return [...points.slice(0, index + 1), point, ...points.slice(index + 1)];
       }),
+    /** Shift + drag: the area / cut-out becomes the dragged rectangle (plan
+     * positions of two opposite corners). */
+    setRectangle: ([x0, y0]: Point, [x1, y1]: Point) =>
+      updatePoints(() => [
+        [Math.min(x0, x1), Math.min(y0, y1)],
+        [Math.max(x0, x1), Math.min(y0, y1)],
+        [Math.max(x0, x1), Math.max(y0, y1)],
+        [Math.min(x0, x1), Math.max(y0, y1)],
+      ]),
     movePoint: (index: number, point: Point) =>
       updatePoints((points) => points.map((p, i) => (i === index ? point : p))),
     removePoint: (index: number) => updatePoints((points) => points.filter((_, i) => i !== index)),
@@ -211,8 +246,12 @@ export const useHeatLimitationEditor = ({
     },
     undoPoint: () => updatePoints((points) => points.slice(0, -1)),
     confirm: () => {
-      if (draft && draft.points.length >= MIN_AREA_POINTS) {
-        post('', { id: draft.id ?? undefined, name: draft.name, points: draft.points }, t('heat_limit_saved'));
+      if (draft && isComplete(draft)) {
+        post(
+          '',
+          { id: draft.id ?? undefined, name: draft.name, points: draft.points, kind: draft.kind },
+          t('heat_limit_saved'),
+        );
       }
     },
     copyAreas,
@@ -226,9 +265,9 @@ export type HeatLimitationEditor = ReturnType<typeof useHeatLimitationEditor>;
 
 /**
  * The controls above the plan (staff and superusers): "Create
- * Heat-Limitation", "Copy from existing project" (HeatLimitationCopyPicker)
- * and the existing areas with edit / delete - while drawing, the name, the
- * hint and Confirm / Cancel.
+ * Heat-Limitation", "Cut out", "Hard border", "Copy from existing project"
+ * (HeatLimitationCopyPicker) and the existing limitations with edit /
+ * delete - while drawing, the name, the hint and Confirm / Cancel.
  */
 export const HeatLimitationBar = ({
   editor,
@@ -248,7 +287,8 @@ export const HeatLimitationBar = ({
   const { draft, busy } = editor;
 
   if (draft) {
-    const enough = draft.points.length >= MIN_AREA_POINTS;
+    const enough = isComplete(draft);
+    const barrier = draft.kind === 'barrier';
     return (
       <div className="d-flex flex-wrap align-items-center gap-2" data-testid={childTestId(testId, 'draft')}>
         <Form.Control
@@ -263,6 +303,7 @@ export const HeatLimitationBar = ({
         />
         <span className="small text-muted" data-testid={childTestId(testId, 'hint')}>
           {t(draft.id ? 'heat_limit_hint_edit' : 'heat_limit_hint_create', { count: draft.points.length })}
+          {!barrier && ` ${t('heat_limit_hint_rect')}`}
         </span>
         {!draft.id && (
           <Button
@@ -278,8 +319,8 @@ export const HeatLimitationBar = ({
         )}
         {/* Confirm / Cancel float at the bottom of the window - found at once. */}
         <FloatingActionBar
-          message={draft.name ? `“${draft.name}”: ${t('heat_limit_floating', { count: draft.points.length })}` : t('heat_limit_floating', { count: draft.points.length })}
-          detail={enough ? undefined : t('heat_limit_floating_more')}
+          message={draft.name ? `“${draft.name}”: ${t(FLOATING_KEY[draft.kind], { count: draft.points.length })}` : t(FLOATING_KEY[draft.kind], { count: draft.points.length })}
+          detail={enough ? undefined : t(barrier ? 'heat_limit_floating_more_barrier' : 'heat_limit_floating_more')}
           actions={[
             {
               label: t('heat_limit_cancel'),
@@ -310,12 +351,34 @@ export const HeatLimitationBar = ({
         <Button
           size="sm"
           variant="outline-primary"
-          onClick={editor.start}
+          onClick={() => editor.start()}
           disabled={busy}
           data-testid={childTestId(testId, 'create')}
         >
           <PlusLg className="me-1" />
           {t('heat_limit_create')}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline-danger"
+          onClick={() => editor.start('cutout')}
+          disabled={busy}
+          title={t('heat_limit_cutout_title')}
+          data-testid={childTestId(testId, 'cutout')}
+        >
+          <Scissors className="me-1" />
+          {t('heat_limit_cutout')}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline-dark"
+          onClick={() => editor.start('barrier')}
+          disabled={busy}
+          title={t('heat_limit_barrier_title')}
+          data-testid={childTestId(testId, 'barrier')}
+        >
+          <SlashLg className="me-1" />
+          {t('heat_limit_barrier')}
         </Button>
         <Button
           size="sm"
@@ -327,14 +390,17 @@ export const HeatLimitationBar = ({
           <Copy className="me-1" />
           {t('heat_limit_copy')}
         </Button>
-        {editor.areas.map((area, index) => (
+        {editor.areas.map((area) => (
           <span
             key={area.id}
-            className="heat-limit-chip d-inline-flex align-items-center gap-1 small border rounded-pill ps-2 pe-1"
+            className={`heat-limit-chip heat-limit-chip--${kindOf(area)} d-inline-flex align-items-center gap-1 small border rounded-pill ps-2 pe-1`}
             data-testid={childTestId(testId, 'chip')}
             data-test-key={area.id}
+            data-kind={kindOf(area)}
           >
-            {area.name || t('heat_limit_numbered', { number: index + 1 })}
+            {kindOf(area) === 'cutout' && <Scissors aria-hidden />}
+            {kindOf(area) === 'barrier' && <SlashLg aria-hidden />}
+            {limitationLabel(editor.areas, area, t)}
             <Button
               size="sm"
               variant="link"
@@ -394,8 +460,9 @@ export const HeatLimitationBar = ({
 };
 
 /**
- * The areas over the plan canvas (staff and superusers), in its view:
- * saved ones outlined with their name, the draft filled with draggable points
+ * The limitations over the plan canvas (staff and superusers), in its view:
+ * saved areas outlined (blue) with their name, cut-outs red and hatched,
+ * hard borders as solid dark lines; the draft with draggable points
  * (double-click removes one). Only the points take the pointer - the canvas
  * below keeps zooming, moving and, while drawing, receives the clicks that
  * add points.
@@ -419,6 +486,7 @@ export const HeatLimitationLayer = ({
   const { t } = useTranslation();
   const svgRef = useRef<SVGSVGElement>(null);
   const dragging = useRef<number | null>(null);
+  const hatchId = `${useId().replace(/:/g, '')}-cutout-hatch`;
   if (!editor.canEdit) {
     return null;
   }
@@ -464,19 +532,37 @@ export const HeatLimitationLayer = ({
       aria-hidden={draft ? undefined : true}
       data-testid={childTestId(testId, 'layer')}
     >
+      <defs>
+        <pattern id={hatchId} width={8} height={8} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <line x1={0} y1={0} x2={0} y2={8} stroke={CUTOUT_COLOR} strokeWidth={1.5} strokeOpacity={0.45} />
+        </pattern>
+      </defs>
       {editor.areas
-        .filter((area) => area.id !== draft?.id && area.points.length >= MIN_AREA_POINTS)
+        .filter((area) => area.id !== draft?.id && isComplete(area))
         .map((area) => {
+          const kind = kindOf(area);
           const [cx, cy] = screen(centroid(area.points));
+          const color = kind === 'area' ? AREA_COLOR : kind === 'cutout' ? CUTOUT_COLOR : BARRIER_COLOR;
           return (
-            <g key={area.id} data-testid={childTestId(testId, 'area')} data-test-key={area.id}>
-              <polygon
-                points={path(area.points)}
-                fill="none"
-                stroke={AREA_COLOR}
-                strokeWidth={1.5}
-                strokeDasharray="6 4"
-              />
+            <g key={area.id} data-testid={childTestId(testId, 'area')} data-test-key={area.id} data-kind={kind}>
+              {kind === 'barrier' ? (
+                <polyline
+                  points={path(area.points)}
+                  fill="none"
+                  stroke={BARRIER_COLOR}
+                  strokeWidth={3}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              ) : (
+                <polygon
+                  points={path(area.points)}
+                  fill={kind === 'cutout' ? `url(#${hatchId})` : 'none'}
+                  stroke={color}
+                  strokeWidth={1.5}
+                  strokeDasharray="6 4"
+                />
+              )}
               {area.name && (
                 <text
                   x={cx}
@@ -484,7 +570,7 @@ export const HeatLimitationLayer = ({
                   textAnchor="middle"
                   fontSize={12}
                   fontWeight={600}
-                  fill={AREA_COLOR}
+                  fill={color}
                   className="heat-limit-label"
                 >
                   {area.name}
@@ -496,7 +582,7 @@ export const HeatLimitationLayer = ({
 
       {draft && (
         <g data-testid={childTestId(testId, 'draft-shape')}>
-          {draft.points.length >= MIN_AREA_POINTS ? (
+          {draft.kind !== 'barrier' && isComplete(draft) ? (
             <polygon
               points={path(draft.points)}
               fill={DRAFT_COLOR}
@@ -505,7 +591,13 @@ export const HeatLimitationLayer = ({
               strokeWidth={2}
             />
           ) : (
-            <polyline points={path(draft.points)} fill="none" stroke={DRAFT_COLOR} strokeWidth={2} />
+            <polyline
+              points={path(draft.points)}
+              fill="none"
+              stroke={DRAFT_COLOR}
+              strokeWidth={draft.kind === 'barrier' ? 3 : 2}
+              strokeLinecap="round"
+            />
           )}
           {draft.points.map((point, index) => {
             const [x, y] = screen(point);

@@ -138,6 +138,8 @@ def _point(members, x, y, strength, value):
         "severity": _worst([member.get("severity") for member in members], SEVERITY_ORDER),
         "max_value": max(peaks) if peaks else None,
         "max_exceedance": round(max(exceedances), 2) if exceedances else None,
+        # The device's pulldown code (staff: readings in Ω).
+        "pulldown": members[0].get("pulldown"),
         "first_seen": _iso(min(firsts)) if firsts else None,
         "last_seen": _iso(max(lasts)) if lasts else None,
         "readings": sum(member.get("readings", 0) for member in members),
@@ -275,6 +277,7 @@ def computed_suspicion_points(location, db_name: str, clusters) -> tuple[list[di
             "severity": cluster.get("severity"),
             "max_value": peak,
             "exceedance": (peak / threshold) if peak is not None and threshold else None,
+            "pulldown": cluster.get("pulldown"),
             "first_seen": first_seen,
             "last_seen": last_seen,
             "readings": _readings(cluster),

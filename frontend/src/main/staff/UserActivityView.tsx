@@ -151,7 +151,7 @@ const PageTimeChart = ({ rows, height }: { rows: Array<{ path: string; total_ms:
           },
         ]}
         layout={baseLayout(height ?? Math.max(CHART_HEIGHT, shown.length * 18 + 36), {
-          xaxis: { title: { text: t('ua_minutes') }, rangemode: 'tozero' },
+          xaxis: { title: { text: t('ua_minutes') }, rangemode: 'tozero', showgrid: true },
           yaxis: { gridcolor: 'transparent', ticks: '' },
         })}
         config={plotConfig}
@@ -524,7 +524,7 @@ const OneSession = ({ session, onLoaded }: { session: string; onLoaded: (head: S
                   legend: { orientation: 'h', x: 0, y: 1.02, yanchor: 'bottom', font: { size: 12 } },
                   margin: { l: 8, r: 12, t: 28, b: 8 },
                   barmode: 'overlay',
-                  xaxis: { type: 'date', tickformat: '%H:%M' },
+                  xaxis: { type: 'date', tickformat: '%H:%M', showgrid: true },
                   yaxis: { type: 'category', categoryorder: 'array', categoryarray: [...paths].reverse(), gridcolor: 'transparent', ticks: '' },
                 })}
                 config={plotConfig}

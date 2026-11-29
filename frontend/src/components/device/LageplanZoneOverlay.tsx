@@ -29,9 +29,10 @@ import {
   zoomBox,
 } from './planViewBox';
 import SensorTooltip from './SensorTooltip';
+import type { SuspicionPlanMarker } from './SuspicionMarkers';
 import ZoomControls from './ZoomControls';
 import { DISABLED_SENSOR_FILL } from './disabledSensors';
-import { childTestId } from '../../testIds';
+import { childTestId, repeatedTestId } from '../../testIds';
 import { useLatestRef } from '../ui/useLatestRef';
 import './LageplanZoneOverlay.css';
 
@@ -70,8 +71,8 @@ export type PlanPointAlignment = {
 /**
  * - lines: the points of a group, in sensor order, joined by a line (one
  *   physical run of sensors) - smartex® dm.
- * - segments: one filled area per group around its sensors - smartex® is,
- *   mx-va, mx-al.
+ * - segments: one filled area per group around its sensors - smartex® mx-va,
+ *   mx-al.
  * - points: every sensor a dot with its name - smartex® vt.
  */
 export type LageplanOverlayMode = 'lines' | 'segments' | 'points';
@@ -94,6 +95,12 @@ type LageplanZoneOverlayProps = {
   /** A sensor (pos) to point out - an orange ring (a dm band: its line),
    * e.g. the one hovered in a Verdachtsstelle's sensor list. */
   highlightedPosition?: number | null;
+  /** The sensor (pos) selected on the plan (the one clicked) - a white ring
+   * (a dm band: its line), as on the heatmap. */
+  selectedPosition?: number | null;
+  /** The computed suspicion points - lettered rings, as on the heatmap
+   * (SuspicionMarkers.tsx); their x/y are those of the sensors. */
+  suspicions?: SuspicionPlanMarker[];
   /**
    * data-testid of the overlay; its parts are "<testId>-plan", "-zoom",
    * "-tooltip", ... With the default the sensors keep their own ids
@@ -168,6 +175,8 @@ const DRAG_THRESHOLD = 3;
  * threshold get a red outline. Hovering a sensor shows its values, hovering
  * a line or segment the group's. A smartex® dm sensor with its band line
  * (`end`) is drawn as that line; hovering it shows the sensor's values.
+ * Like the heatmap it marks the selected sensor (a click reports one), the
+ * one pointed out from outside and the computed suspicion points.
  * Points lie on the plan by its alignment (alignedFraction), as in the
  * Lageplan wizard and the heatmap.
  *
@@ -186,6 +195,8 @@ const LageplanZoneOverlay = ({
   alignment = null,
   onPointClick,
   highlightedPosition = null,
+  selectedPosition = null,
+  suspicions,
   testId = DEFAULT_TEST_ID,
 }: LageplanZoneOverlayProps) => {
   const { t } = useTranslation();
@@ -483,10 +494,10 @@ const LageplanZoneOverlay = ({
     mode === 'segments' ? segmentPadding(points.map(toView), planUnit) : 0;
 
   const markerRadius = (mode === 'points' ? 0.016 : 0.01) * unit;
-  const highlighted =
-    highlightedPosition != null
-      ? (points.find((point) => point.pos === highlightedPosition) ?? null)
-      : null;
+  const pointAt = (pos: number | null) =>
+    pos != null ? (points.find((point) => point.pos === pos) ?? null) : null;
+  const highlighted = pointAt(highlightedPosition);
+  const selected = pointAt(selectedPosition);
 
   return (
     <div
@@ -725,6 +736,17 @@ const LageplanZoneOverlay = ({
             </g>
           );
         })}
+        {selected && (
+          <ZoneHighlight
+            point={selected}
+            from={toView(selected)}
+            to={endToView(selected)}
+            radius={markerRadius * 1.9}
+            unit={unit}
+            className="lageplan-zone-selected"
+            testId={zoneId('selected')}
+          />
+        )}
         {highlighted && (
           <ZoneHighlight
             point={highlighted}
@@ -734,6 +756,18 @@ const LageplanZoneOverlay = ({
             unit={unit}
             testId={zoneId('highlight')}
           />
+        )}
+        {suspicions?.map((marker) =>
+          Number.isFinite(marker.x) && Number.isFinite(marker.y) ? (
+            <ZoneSuspicion
+              key={marker.id}
+              marker={marker}
+              at={fractionToView(
+                alignedFraction([marker.x, marker.y], alignment, imageSize),
+              )}
+              unit={unit}
+            />
+          ) : null,
         )}
       </svg>
 
@@ -820,13 +854,50 @@ const GroupLabel = ({
   );
 };
 
-/** The sensor pointed out from outside: a ring around it, or along its dm band. */
+/** A computed suspicion point: a lettered ring, coloured by its state - its
+ * size (like the markers and labels) stays the same on screen at any zoom. */
+const ZoneSuspicion = ({
+  marker,
+  at: [cx, cy],
+  unit,
+}: {
+  marker: SuspicionPlanMarker;
+  at: [number, number];
+  unit: number;
+}) => {
+  // 0.022 .. 0.038 of the shown part's shorter side: weakest .. strongest.
+  const radius = (0.022 + 0.016 * Math.max(0, Math.min(1, marker.strength))) * unit;
+  return (
+    <g
+      className={`lageplan-zone-suspicion lageplan-zone-suspicion--${marker.state}`}
+      aria-hidden="true"
+      {...repeatedTestId('suspicion-marker', marker.id)}
+    >
+      <circle cx={cx} cy={cy} r={radius} strokeWidth={0.006 * unit} />
+      <text
+        x={cx}
+        y={cy}
+        fontSize={0.022 * unit}
+        textAnchor="middle"
+        dominantBaseline="central"
+        className="lageplan-zone-suspicion-label"
+        style={{ strokeWidth: 0.004 * unit }}
+      >
+        {marker.label}
+      </text>
+    </g>
+  );
+};
+
+/** The sensor pointed out from outside (or the selected one, by its
+ * class): a ring around it, or along its dm band. */
 const ZoneHighlight = ({
   point,
   from,
   to,
   radius,
   unit,
+  className = 'lageplan-zone-highlight',
   testId,
 }: {
   point: LageplanZonePoint;
@@ -834,11 +905,12 @@ const ZoneHighlight = ({
   to: [number, number] | null;
   radius: number;
   unit: number;
+  className?: string;
   testId?: string;
 }) =>
   to ? (
     <line
-      className="lageplan-zone-highlight"
+      className={className}
       data-testid={testId}
       data-test-key={point.pos}
       x1={from[0]}
@@ -850,7 +922,7 @@ const ZoneHighlight = ({
     />
   ) : (
     <circle
-      className="lageplan-zone-highlight"
+      className={className}
       data-testid={testId}
       data-test-key={point.pos}
       cx={from[0]}

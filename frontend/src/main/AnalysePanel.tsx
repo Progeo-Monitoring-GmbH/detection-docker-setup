@@ -34,6 +34,7 @@ import useAnalyseShown from './useAnalyseShown';
 import useNoiseProfileState from './useNoiseProfileState';
 import useSensorSelection from './useSensorSelection';
 import useSensorSwitch from './useSensorSwitch';
+import { productStatusProfile } from './projectType';
 
 const MOBILE_WIDTH = 860;
 
@@ -376,6 +377,7 @@ const AnalysePanel = ({
           onPlanChange={pickPlan}
           heatProfile={heatProfile}
           onHeatProfileChange={period.setHeatProfile}
+          heatSpread={productStatusProfile(location?.project_type).heatSpread}
           heatmap={heatmapLoad}
           loads={loads}
           shown={shown}

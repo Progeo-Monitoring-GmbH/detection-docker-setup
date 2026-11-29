@@ -24,10 +24,10 @@ import { useAuth } from '../../hooks/CoreAuthProvider';
 import axiosConfig from '../axiosConfig';
 import { showRequestError, showSuccessBar } from '../components/ui/Snackbar.jsx';
 import { useRequest } from '../hooks/useRequest';
-import { plotTheme } from '../styles/plotTheme';
 import { formatDate } from './dateFormat';
 import { childTestId, repeatedTestId, testId as makeTestId } from '../testIds';
 import './AlarmReportView.css';
+import { ACCENT, baseLayout, CATEGORICAL, plotConfig, SERIES } from '../styles/chartTheme';
 
 type AlarmProjectStatus = {
   status?: 'online' | 'disconnected' | 'dead';
@@ -390,14 +390,14 @@ const AlarmReportView = () => {
   }, [reports]);
 
   const hourlyTrace = useCallback(
-    (reportData: AlarmDailyReport | null, name: string) => {
+    (reportData: AlarmDailyReport | null, name: string, color: string) => {
       const hourly = reportData?.hourly || [];
       return {
         x: hourly.map((entry) => `${entry.hour}:00`),
         y: hourly.map((entry) => entry.count),
         type: 'bar' as const,
         name,
-        marker: { color: plotTheme.brandBlue },
+        marker: { color },
       };
     },
     [],
@@ -466,24 +466,17 @@ const AlarmReportView = () => {
                         type: 'bar',
                         marker: {
                           color: dailyCounts.map((item) =>
-                            item.date === selectedDate
-                              ? plotTheme.brandOrange
-                              : plotTheme.brandBlue,
+                            item.date === selectedDate ? ACCENT : SERIES,
                           ),
                         },
                         hovertemplate: '%{x}<br>%{y} alarms<extra></extra>',
                       },
                     ]}
-                    layout={{
-                      height: 260,
-                      margin: { l: 48, r: 16, t: 12, b: 44 },
+                    layout={baseLayout(260, {
                       xaxis: { title: 'Date' },
-                      yaxis: { title: 'Alarms' },
-                      paper_bgcolor: 'transparent',
-                      plot_bgcolor: 'transparent',
-                      font: { family: 'inherit', color: plotTheme.brandBlue },
-                    }}
-                    config={{ responsive: true, displaylogo: false }}
+                      yaxis: { title: 'Alarms', rangemode: 'tozero' },
+                    })}
+                    config={plotConfig}
                     style={{ width: '100%' }}
                     useResizeHandler
                     onClick={(event) => {
@@ -613,33 +606,28 @@ const AlarmReportView = () => {
                             hourlyTrace(
                               comparison.report_a,
                               formatReportDay(compareA),
+                              CATEGORICAL[0],
                             ),
                             hourlyTrace(
                               comparison.report_b,
                               formatReportDay(compareB),
+                              CATEGORICAL[1],
                             ),
                           ]}
-                          layout={{
-                            height: 280,
+                          layout={baseLayout(280, {
                             barmode: 'group',
-                            margin: { l: 48, r: 16, t: 12, b: 44 },
+                            showlegend: true,
+                            margin: { l: 8, r: 12, t: 28, b: 8 },
                             xaxis: { title: 'Hour' },
-                            yaxis: { title: 'Alarms' },
-                            paper_bgcolor: 'transparent',
-                            plot_bgcolor: 'transparent',
-                            font: {
-                              family: 'inherit',
-                              color: plotTheme.brandBlue,
-                            },
+                            yaxis: { title: 'Alarms', rangemode: 'tozero' },
                             legend: {
                               orientation: 'h',
-                              y: 1.12,
+                              x: 0,
+                              y: 1.02,
+                              yanchor: 'bottom',
                             },
-                          }}
-                          config={{
-                            responsive: true,
-                            displaylogo: false,
-                          }}
+                          })}
+                          config={plotConfig}
                           style={{ width: '100%' }}
                           useResizeHandler
                         />

@@ -6,14 +6,22 @@
  */
 
 /**
- * A heat limitation of a Lageplan (ProgeoLageplan.heat_limitations): an
- * area the heat field is limited to. Points normalized to the plan image
- * (0..1, y downwards) like the measure points.
+ * The kinds of heat limitation: an area the heat field is limited to (each
+ * area a field of its own), a cut-out (no heat in it) and a hard border (an
+ * open line the heat doesn't cross).
+ */
+export type HeatLimitationKind = 'area' | 'cutout' | 'barrier';
+
+/**
+ * A heat limitation of a Lageplan (ProgeoLageplan.heat_limitations). Points
+ * normalized to the plan image (0..1, y downwards) like the measure points.
  */
 export type HeatLimitation = {
   id: string;
   name: string;
   points: Array<[number, number]>;
+  /** Stored only when not an area. */
+  kind?: HeatLimitationKind;
 };
 
 /** One Lageplan of a location, as ProgeoLageplanSerializer sends it. */
@@ -87,6 +95,8 @@ export type SensorHeatmapPoint = {
   /** The device measuring here; climate heatmap: also its name in the
    * climate charts (ProgeoDevice.display_name). */
   device?: number | null;
+  /** That device's pulldown code (ProgeoDevice.pull_resistance) - readings in Ω (staff). */
+  pulldown?: number | null;
   /** Which pair (1-based) of that device's measurements this sensor is -
    * a location's sensors can be split over devices; null without device. */
   pair?: number | null;
@@ -97,6 +107,15 @@ export type SensorHeatmapPoint = {
  * The value per sensor the heat shows (?profile=, HEAT_PROFILES in the
  * backend): |WP - EP| (the alarm value, the default), WP, EP or WP + EP.
  */
+/**
+ * How far a sensor's heat radiates (with the automatic kernel width):
+ * - field: the kernel follows the sensor spacing - neighbours merge into one
+ *   hot region.
+ * - glow: a narrow kernel - the heat only glows along the sensor (smartex®
+ *   dm: its band line's colour is the reading, the heat just lights it up).
+ */
+export type HeatSpread = 'field' | 'glow';
+
 export type HeatProfile = 'diff' | 'wp' | 'ep' | 'sum';
 export const HEAT_PROFILES: HeatProfile[] = ['diff', 'wp', 'ep', 'sum'];
 

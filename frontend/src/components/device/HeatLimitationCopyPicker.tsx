@@ -9,7 +9,7 @@ import LocationPicker, { type PickableLocation } from '../location/LocationPicke
 import usePickableLocations from '../location/usePickableLocations';
 import { showRequestError } from '../ui/Snackbar.jsx';
 import { childTestId, repeatedTestId } from '../../testIds';
-import { MIN_AREA_POINTS } from './heatLimitations';
+import { isComplete, limitationLabel } from './heatLimitations';
 import type { HeatLimitation } from './sensorHeatmapTypes';
 
 /** One Lageplan of GET /v1/location/<pk>/heat-limitations/ with its areas. */
@@ -40,7 +40,7 @@ const planAreas = (source: HeatLimitationSource | null, planId: number | null): 
   const plan = (source.plans ?? []).find((entry) => entry.id === planId);
   const listed =
     plan?.heat_limitations ?? (planId == null || planId === source.lageplan_id ? source.heat_limitations : null);
-  return (listed ?? []).filter((area) => Array.isArray(area.points) && area.points.length >= MIN_AREA_POINTS);
+  return (listed ?? []).filter(isComplete);
 };
 
 type HeatLimitationCopyPickerProps = {
@@ -200,7 +200,7 @@ const HeatLimitationCopyPicker = ({ onClose, onCopy, testId = 'heat-limit-copy-d
               </div>
             ) : (
               <div className="d-flex flex-column gap-2">
-                {areas.map((area, index) => (
+                {areas.map((area) => (
                   <Form.Check
                     key={area.id}
                     type="checkbox"
@@ -211,7 +211,7 @@ const HeatLimitationCopyPicker = ({ onClose, onCopy, testId = 'heat-limit-copy-d
                     {...repeatedTestId(`${testId}-area`, area.id)}
                     label={
                       <span>
-                        {area.name || t('heat_limit_numbered', { number: index + 1 })}
+                        {limitationLabel(areas, area, t)}
                         <span className="text-muted small ms-2">
                           {t('heat_limit_copy_points', { count: area.points.length })}
                         </span>

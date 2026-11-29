@@ -26,6 +26,8 @@ import {
   type ZeitreiheSensor,
 } from './zeitreiheSensors';
 import { useLatestRef } from '../components/ui/useLatestRef';
+import { formatMv, formatRatio, formatReading, formatThreshold } from '../components/device/readingUnit';
+import useReadingUnit from '../components/device/useReadingUnit';
 
 const MUTED = '#8B8383';
 /** Rows per page of each table. */
@@ -54,8 +56,6 @@ const TABLES: {
       sensors.filter((sensor) => sensor.silent).sort((a, b) => byRange(b, a)),
   },
 ];
-
-const formatValue = (value: number) => String(Math.round(value));
 
 /** A plotted sensor: its line colour; a filled ring otherwise. */
 const SensorSwatch = ({ color }: { color: string | null }) => (
@@ -99,6 +99,7 @@ const ZeitreihePanel = ({
   onShownChange?: (ids: string[]) => void;
 }) => {
   const { t, i18n } = useTranslation();
+  const { unit: readingUnit } = useReadingUnit();
   const auth = useAuth();
   // "Aktive" and "Ruhige Sensoren" are an analysis aid for ProGeo staff;
   // customers get the triggered sensors only.
@@ -254,34 +255,38 @@ const ZeitreihePanel = ({
       {
         id: 'max',
         name: t('status_zeitreihe_col_max'),
-        selector: (sensor) => sensor.max,
+        // Customers: the ratio to the threshold; staff may pick mV / Ω.
+        selector: (sensor) => (readingUnit === 'ratio' ? sensor.peakRatio : sensor.max),
         sortable: true,
         right: true,
         cell: (sensor) => (
           <span
             data-tag="allowRowEvents"
             title={
-              sensor.threshold != null
+              sensor.threshold != null && readingUnit !== 'ratio'
                 ? t('status_zeitreihe_threshold_of', {
-                    value: sensor.threshold,
+                    value: formatThreshold(sensor.threshold, { unit: readingUnit }),
                   })
                 : undefined
             }
             className={`zeitreihe-number${sensor.triggered ? ' zeitreihe-number--over' : ''}`}
           >
-            {formatValue(sensor.max)}
+            {formatReading(sensor.max, { unit: readingUnit, threshold: sensor.threshold })}
           </span>
         ),
       },
       {
         id: 'range',
         name: t('status_zeitreihe_col_range'),
-        selector: (sensor) => sensor.range,
+        selector: (sensor) => (readingUnit === 'ratio' ? sensor.rangeRatio : sensor.range),
         sortable: true,
         right: true,
         cell: (sensor) => (
           <span data-tag="allowRowEvents" className="zeitreihe-number">
-            {formatValue(sensor.range)}
+            {/* A span of resistances isn't linear - staff's Ω mode shows it in mV. */}
+            {readingUnit === 'ratio'
+              ? formatRatio(sensor.threshold != null ? sensor.rangeRatio : null)
+              : formatMv(sensor.range)}
           </span>
         ),
       },
@@ -301,7 +306,7 @@ const ZeitreihePanel = ({
     ],
     // colorOf and primaryId follow shownIds.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [t, shownIds.join(',')],
+    [t, shownIds.join(','), readingUnit],
   );
 
   const tableHint: Record<TableKind, string> = {

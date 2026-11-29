@@ -305,5 +305,6 @@
 }
 
 .alarm-timeline-swatch-heat {
-  background: linear-gradient(90deg, #094b81, #61aac5, #fbbc15, #eb633b);
+  /* The heat scale (styles/chartTheme.ts HEAT_STOPS). */
+  background: linear-gradient(90deg, #f29a74, #eb633b, #c2461f, #8a2c10, #55190a);
 }

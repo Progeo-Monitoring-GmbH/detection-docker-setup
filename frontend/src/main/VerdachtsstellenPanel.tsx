@@ -19,6 +19,8 @@ import { formatDate } from './dateFormat';
 import AlarmHistoryTable from './AlarmHistoryTable';
 import { repeatedTestId } from '../testIds';
 import './VerdachtsstellenPanel.css';
+import { formatReading } from '../components/device/readingUnit';
+import useReadingUnit from '../components/device/useReadingUnit';
 
 type VerdachtsstellenPanelProps = {
   clusters: VerdachtsstelleCluster[];
@@ -174,6 +176,7 @@ const VerdachtsstelleRow = ({
   onShowMoment,
   t,
 }: VerdachtsstelleRowProps) => {
+  const { unit } = useReadingUnit();
   const hasPendingAck = cluster.pending_ack_alarm_ids.length > 0;
   const firstDetected = firstDetectedOf(cluster);
 
@@ -224,7 +227,13 @@ const VerdachtsstelleRow = ({
         </span>
         <span className="verdachtsstellen-row-peak" {...repeatedTestId('verdachtsstelle-peak', cluster.id)}>
           {cluster.max_value != null
-            ? t('status_peak_value', { value: Math.round(cluster.max_value) })
+            ? t('status_peak_value', {
+                value: formatReading(cluster.max_value, {
+                  unit,
+                  threshold: cluster.threshold,
+                  pulldown: cluster.pulldown,
+                }),
+              })
             : '–'}
         </span>
       </button>
@@ -236,6 +245,7 @@ const VerdachtsstelleRow = ({
           </div>
           <AlarmHistoryTable
             entries={cluster.alarms}
+            pulldown={cluster.pulldown}
             testId={`verdachtsstelle-history-${cluster.id}`}
             rowTestId="verdachtsstelle-history-row"
           />

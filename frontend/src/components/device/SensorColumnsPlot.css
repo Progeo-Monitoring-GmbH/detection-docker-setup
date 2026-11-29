@@ -54,9 +54,9 @@
 /* min–max: a whisker with caps. */
 .sensor-columns-swatch--whisker {
   background:
-    linear-gradient(rgba(153, 27, 27, 0.7), rgba(153, 27, 27, 0.7)) center / 1.5px 100% no-repeat,
-    linear-gradient(rgba(153, 27, 27, 0.7), rgba(153, 27, 27, 0.7)) top / 8px 1.5px no-repeat,
-    linear-gradient(rgba(153, 27, 27, 0.7), rgba(153, 27, 27, 0.7)) bottom / 8px 1.5px no-repeat;
+    linear-gradient(rgba(63, 63, 60, 0.55), rgba(63, 63, 60, 0.55)) center / 1.5px 100% no-repeat,
+    linear-gradient(rgba(63, 63, 60, 0.55), rgba(63, 63, 60, 0.55)) top / 8px 1.5px no-repeat,
+    linear-gradient(rgba(63, 63, 60, 0.55), rgba(63, 63, 60, 0.55)) bottom / 8px 1.5px no-repeat;
   border-radius: 0;
 }
 

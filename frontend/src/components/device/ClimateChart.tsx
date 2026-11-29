@@ -2,7 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import Plot from 'react-plotly.js';
 import Plotly from 'plotly.js/dist/plotly';
-import { plotTheme } from '../../styles/plotTheme';
+import {
+  baseLayout,
+  LINE_WIDTH,
+  MUTED,
+  SEMANTIC,
+  SEMANTIC_LINE,
+  SURFACE,
+  xSpikes,
+} from '../../styles/chartTheme';
+import { formatNumber } from '../../main/numberFormat';
 import { formatDate } from '../../main/dateFormat';
 import { formatDuration, type RainEvent, rainSpans } from '../../main/alarmUtils';
 import PlotResetButton, { PLOT_CONFIG_NO_MODEBAR } from '../ui/PlotResetButton';
@@ -88,12 +97,12 @@ const deviceColor = (metric: ClimateMetric, index: number): string => {
   return `hsl(${hue.toFixed(0)}, 65%, ${lightness}%)`;
 };
 
-const MUTED_TEXT = '#8B8383';
+const MUTED_TEXT = MUTED;
 // The mean over all devices.
-const OVERALL_MEAN_COLOR = '#9E9696';
+const OVERALL_MEAN_COLOR = SEMANTIC.summary;
 // Rain events: a transparent light blue band over the plot's full height.
-const RAIN_FILL = 'rgba(66, 165, 245, 0.16)';
-const RAIN_BORDER = '#42A5F5';
+const RAIN_FILL = SEMANTIC.rainFill;
+const RAIN_BORDER = SEMANTIC.rain;
 
 // One revision number per computed trace set (see Plot's revision prop).
 const revisions = new WeakMap<object, number>();
@@ -141,10 +150,10 @@ type ClimateChartProps = {
 };
 
 /** The frame slider's line - the same as on MeasurementSamplesCompareChart. */
-const FRAME_LINE = { color: 'orange', width: 2, dash: 'dot' as const };
+const FRAME_LINE = SEMANTIC_LINE.frame;
 
-const GAIN_COLOR = '#3F7A1C';
-const LOSS_COLOR = '#C44D26';
+const GAIN_COLOR = SEMANTIC.gain;
+const LOSS_COLOR = SEMANTIC.loss;
 // A device's reference value is its reading nearest the reference time -
 // none if that is further away than this (raw data) or one bucket (averaged).
 const REFERENCE_TOLERANCE_MS = 3 * 60 * 60 * 1000;
@@ -238,9 +247,9 @@ const ClimateChart = ({
             const sign = change > 0 ? '+' : change < 0 ? '−' : '±';
             const changeColor = change > 0 ? GAIN_COLOR : change < 0 ? LOSS_COLOR : MUTED_TEXT;
             return (
-              `<br><span style="color:${changeColor}"><b>${sign}${Math.abs(change).toFixed(1)} %</b></span>` +
+              `<br><span style="color:${changeColor}"><b>${sign}${formatNumber(Math.abs(change), 1)} %</b></span>` +
               ` <span style="color:${MUTED_TEXT}">${t('climate_reference_vs', {
-                value: reference.toFixed(decimals),
+                value: formatNumber(reference, decimals),
                 unit,
               })}</span>`
             );
@@ -259,14 +268,15 @@ const ClimateChart = ({
             connectgaps: true,
             line: {
               color,
-              width: 2,
+              width: LINE_WIDTH,
             },
             marker: {
               // The reference point stands out: bigger, with a white ring.
-              size: values.map((_, pointIndex) => (pointIndex === referenceIndex ? 11 : averaged ? 3 : 6)),
+              // The other points stay small (averaged: none) - the line carries them.
+              size: values.map((_, pointIndex) => (pointIndex === referenceIndex ? 11 : averaged ? 0 : 4)),
               color,
               line: {
-                color: plotTheme.white,
+                color: SURFACE,
                 width: values.map((_, pointIndex) => (pointIndex === referenceIndex ? 2 : 0)),
               },
             },
@@ -325,8 +335,8 @@ const ClimateChart = ({
             const hours = (event.end - event.start) / 3_600_000;
             const amount =
               event.amount != null
-                ? `<br>${t('climate_rain_amount')}: <b>${event.amount.toFixed(1)} mm</b>` +
-                  ` <span style="color:${MUTED_TEXT}">(${(event.amount / hours).toFixed(1)} mm/h)</span>`
+                ? `<br>${t('climate_rain_amount')}: <b>${formatNumber(event.amount, 1)} mm</b>` +
+                  ` <span style="color:${MUTED_TEXT}">(${formatNumber(event.amount / hours, 1)} mm/h)</span>`
                 : '';
             return {
               deviceId: null,
@@ -448,7 +458,7 @@ const ClimateChart = ({
           {trace.label}
           {trace.mean != null && hoveredDeviceId === trace.deviceId && (
             <span className="climate-chart-device-mean" data-testid={childTestId(testId, 'device-mean')}>
-              Ø {trace.mean.toFixed(decimals)} {unit}
+              Ø {formatNumber(trace.mean, decimals)} {unit}
             </span>
           )}
         </span>
@@ -540,18 +550,26 @@ const ClimateChart = ({
         uirevision: 'keep',
         // Minimal fixed margins - automargin grows them just enough for the
         // tick labels, the axis title and the legend.
-        margin: { l: 8, r: 12, t: 8, b: 8 },
-        font: { color: plotTheme.brandBlue, size: 12 },
-        plot_bgcolor: plotTheme.white,
-        paper_bgcolor: 'rgba(0,0,0,0)',
-        showlegend: false,
-        hovermode: 'closest',
-        hoverlabel: {
-          bgcolor: plotTheme.white,
-          font: { size: 12, color: '#3A3535' },
-          align: 'left',
-        },
-        // The reference time (dashed) and the frame slider's time (dotted):
+        ...baseLayout(undefined, {
+          hovermode: 'closest',
+          xaxis: {
+            type: 'date',
+            // Month/year ticks for the long ranges (up to 3 years).
+            tickformatstops: [
+              { dtickrange: [null, DAY_MS], value: '%H:%M<br>%d.%m.' },
+              { dtickrange: [DAY_MS, 14 * DAY_MS], value: '%d.%m.' },
+              { dtickrange: ['M1', 'M6'], value: '%m.%Y' },
+              { dtickrange: ['M12', null], value: '%Y' },
+            ],
+            // Vertical guide through the hovered point.
+            ...xSpikes,
+          },
+          yaxis: {
+            title: { text: axisTitle, standoff: 12 },
+            tickformat: format,
+          },
+        }),
+        // The reference time (dashed) and the frame slider's time (solid):
         // vertical lines across the plot.
         shapes: [
           ...(referenceTime != null
@@ -564,7 +582,7 @@ const ClimateChart = ({
                   x1: new Date(referenceTime),
                   y0: 0,
                   y1: 1,
-                  line: { color: 'rgba(235, 99, 59, .7)', width: 1.5, dash: 'dash' as const },
+                  line: SEMANTIC_LINE.reference,
                 },
               ]
             : []),
@@ -583,38 +601,6 @@ const ClimateChart = ({
               ]
             : []),
         ],
-        xaxis: {
-          type: 'date',
-          automargin: true,
-          showgrid: true,
-          gridcolor: plotTheme.warmGray1,
-          linecolor: plotTheme.warmGray2,
-          ticks: 'outside',
-          tickcolor: plotTheme.warmGray2,
-          ticklen: 4,
-          // Month/year ticks for the long ranges (up to 3 years).
-          tickformatstops: [
-            { dtickrange: [null, DAY_MS], value: '%H:%M<br>%d.%m.' },
-            { dtickrange: [DAY_MS, 14 * DAY_MS], value: '%d.%m.' },
-            { dtickrange: ['M1', 'M6'], value: '%m.%Y' },
-            { dtickrange: ['M12', null], value: '%Y' },
-          ],
-          // Vertical guide through the hovered point.
-          showspikes: true,
-          spikemode: 'across',
-          spikesnap: 'data',
-          spikedash: 'dot',
-          spikecolor: plotTheme.warmGray4,
-          spikethickness: 1,
-        },
-        yaxis: {
-          title: { text: axisTitle, standoff: 12 },
-          automargin: true,
-          tickformat: format,
-          showgrid: true,
-          gridcolor: plotTheme.warmGray1,
-          zeroline: false,
-        },
         // The rain bands' axis: 0..1 = the plot's full height, never shown or zoomed.
         yaxis2: {
           overlaying: 'y',

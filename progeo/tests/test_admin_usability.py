@@ -306,6 +306,10 @@ def _list_queries(client, model_name):
 ])
 def test_the_list_needs_no_query_per_row(admin_client, staff, model_name):
     _more(model_name, staff, 2)
+    # Warm-up, so the count does not depend on the test order: the first request
+    # of a process registers the project databases (bootstrap_project_dbs, +2
+    # queries) and fills per-process caches that earlier tests may have reset.
+    _get(admin_client, f"{model_name}/")
     few = _list_queries(admin_client, model_name)
     _more(model_name, staff, 5)
 

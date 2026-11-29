@@ -3,6 +3,19 @@ import { Button, Card, Spinner } from 'react-bootstrap';
 import Plot from 'react-plotly.js';
 import { useTranslation } from 'react-i18next';
 import { parseTimestamp } from '../../main/alarmUtils';
+import {
+  AXIS,
+  GRID,
+  hoverLabel,
+  INK,
+  LINE_WIDTH,
+  SEMANTIC,
+  SEMANTIC_LINE,
+  SERIES,
+  SURFACE,
+  xAxisStyle,
+  yAxisStyle,
+} from '../../styles/chartTheme';
 import { plotTheme } from '../../styles/plotTheme';
 import { formatDate } from '../../main/dateFormat';
 import FrameSlider, { frameAt } from './FrameSlider';
@@ -130,8 +143,9 @@ type MeasurementSamplesCompareChartProps = {
 /** Held down, this key turns a drag over the time plots into a range selection. */
 const RANGE_SELECT_KEY = 's';
 
-const RANGE_FILL = 'rgba(235, 99, 59, 0.14)';
-const RANGE_LINE = 'rgba(235, 99, 59, 0.75)';
+/** The selected range: brand blue (orange means threshold, red alarm). */
+const RANGE_FILL = SEMANTIC.selectionFill;
+const RANGE_LINE = SEMANTIC.selection;
 /** A shorter drag (px) is a click, no selection. */
 const MIN_RANGE_DRAG_PX = 4;
 
@@ -162,9 +176,9 @@ const stepChanges = (values: number[]) =>
 const OPTIONAL_TRACES = new Set(['pair-sum-diff']);
 
 const EDGE_COLOR = 'rgba(0, 0, 0, 0)';
-const PERIOD_COLOR = 'rgba(0, 0, 0, 0.06)';
+const PERIOD_COLOR = SEMANTIC.periodFill;
 /** A device offline for over 24 h: gray on the third plot (and the slider). */
-const OFFLINE_COLOR = 'rgba(108, 117, 125, 0.22)';
+const OFFLINE_COLOR = SEMANTIC.offlineFill;
 const NO_SPANS: readonly { from: number; to: number }[] = [];
 
 /** How many sensors the "most / least active" buttons add. */
@@ -233,8 +247,14 @@ const SPIKE = {
   spikesnap: 'cursor' as const,
   spikethickness: 1,
   spikedash: 'dot',
-  spikecolor: plotTheme.warmGray4,
+  spikecolor: AXIS,
 };
+
+/** The theme's axes - with fixed margins: the controls above the plots and
+ * plotGeometry rely on them, so the axes must not grow them (automargin). */
+const FIXED_X_AXIS = { ...xAxisStyle, automargin: false };
+const FIXED_Y_AXIS = { ...yAxisStyle, automargin: false };
+const AXIS_TITLE = yAxisStyle.title;
 
 /** What the tooltip reads of a hovered point's trace. */
 type HoverTrace = {
@@ -677,7 +697,7 @@ const MeasurementSamplesCompareChart = (
         yaxis: 'y2' as const,
         // Their own legend, at the third plot.
         legend: 'legend3',
-        marker: { color: 'rgba(44, 160, 44, 0.95)' },
+        marker: { color: SERIES },
         hoverinfo: 'none' as const,
         // Either the sum or the average - the other only in the legend.
         visible: sumMode === 'sum' ? (true as const) : ('legendonly' as const),
@@ -692,7 +712,7 @@ const MeasurementSamplesCompareChart = (
         xaxis: 'x2' as const,
         yaxis: 'y2' as const,
         legend: 'legend3',
-        marker: { color: plotTheme.brandOrange },
+        marker: { color: SERIES },
         hoverinfo: 'none' as const,
         visible: sumMode === 'mean' ? (true as const) : ('legendonly' as const),
       },
@@ -710,7 +730,7 @@ const MeasurementSamplesCompareChart = (
         yaxis: 'y3' as const,
         line: {
           color: plotTheme.contrastViolet,
-          width: 2,
+          width: LINE_WIDTH,
         },
         hoverinfo: 'none' as const,
         ...visibility(shownOptional, 'pair-sum-diff'),
@@ -791,7 +811,7 @@ const MeasurementSamplesCompareChart = (
         layer: 'below',
         y0: value,
         y1: value,
-        line: { color: lineColors[index], width: 1.5, dash: 'dash' },
+        line: { color: lineColors[index], width: SEMANTIC_LINE.threshold.width, dash: SEMANTIC_LINE.threshold.dash },
       });
     });
     // With the history: the slider's period, shaded on the second plot.
@@ -850,7 +870,7 @@ const MeasurementSamplesCompareChart = (
                 type: 'rect',
                 x0: alarmBandX.start,
                 x1: alarmBandX.end,
-                fillcolor: 'rgba(220, 38, 38, 0.22)',
+                fillcolor: SEMANTIC.alarmFill,
                 line: { width: 0 },
               }
             : {
@@ -859,7 +879,7 @@ const MeasurementSamplesCompareChart = (
                 x0: alarmBandX.start,
                 x1: alarmBandX.start,
                 line: {
-                  color: 'rgba(220, 38, 38, 0.6)',
+                  color: SEMANTIC.alarmEdge,
                   width: 2,
                 },
               },
@@ -871,7 +891,7 @@ const MeasurementSamplesCompareChart = (
           type: 'line',
           x0: currentFrame.ms,
           x1: currentFrame.ms,
-          line: { color: 'orange', width: 2, dash: 'dot' },
+          line: SEMANTIC_LINE.frame,
         });
       }
     });
@@ -1036,8 +1056,8 @@ const MeasurementSamplesCompareChart = (
     y: top,
     yanchor: 'bottom' as const,
     itemdoubleclick: false as const,
-    bgcolor: plotTheme.warmGray1,
-    bordercolor: plotTheme.warmGray3,
+    bgcolor: SURFACE,
+    bordercolor: GRID,
     borderwidth: 1,
   });
   const plotLegends = {
@@ -1498,9 +1518,10 @@ const MeasurementSamplesCompareChart = (
           layout={{
             autosize: true,
             margin,
-            font: { color: plotTheme.brandBlue },
-            plot_bgcolor: plotTheme.warmGray1,
-            paper_bgcolor: plotTheme.white,
+            font: { color: INK, size: 12 },
+            plot_bgcolor: SURFACE,
+            paper_bgcolor: SURFACE,
+            hoverlabel: hoverLabel,
             uirevision: uiRevision,
             shapes,
             annotations: selectedSensors.length
@@ -1517,51 +1538,48 @@ const MeasurementSamplesCompareChart = (
                   },
                 ],
             xaxis2: {
+              ...FIXED_X_AXIS,
               type: 'date',
-              title: { text: t('measurement_compare_measurement_datetime_label') },
+              title: { ...AXIS_TITLE, text: t('measurement_compare_measurement_datetime_label') },
               domain: [0, 1],
               anchor: 'y2',
-              showgrid: true,
-              gridcolor: plotTheme.warmGray2,
-              zeroline: false,
               ...SPIKE,
             },
             yaxis2: {
+              ...FIXED_Y_AXIS,
               title: {
+                ...AXIS_TITLE,
                 text: t(sumMode === 'sum' ? 'measurement_compare_pair_sum_axis' : 'measurement_compare_pair_mean_label'),
               },
               domain: geometry.sum,
               anchor: 'x2',
               side: 'left',
-              showgrid: true,
-              gridcolor: plotTheme.warmGray2,
-              zeroline: false,
             },
             // The selected sensors over time - zoomed together with the sum,
             // or on its own while it shows the longer history.
             xaxis3: {
+              ...FIXED_X_AXIS,
               type: 'date',
               ...(historySeries ? {} : { matches: 'x2' }),
               uirevision: `${uiRevision}:${historySeries ? 'history' : 'period'}`,
               domain: [0, 1],
               anchor: 'y4',
-              showgrid: true,
-              gridcolor: plotTheme.warmGray2,
-              zeroline: false,
               ...SPIKE,
             },
             yaxis4: {
-              title: { text: t('measurement_compare_absolute_delta_axis') },
+              ...FIXED_Y_AXIS,
+              title: { ...AXIS_TITLE, text: t('measurement_compare_absolute_delta_axis') },
               domain: geometry.sensors,
               anchor: 'x3',
               rangemode: 'tozero',
-              showgrid: true,
-              gridcolor: plotTheme.warmGray2,
               zeroline: true,
+              zerolinecolor: AXIS,
             },
             yaxis3: {
+              ...FIXED_Y_AXIS,
               visible: showSumDiff,
               title: {
+                ...AXIS_TITLE,
                 text: t(
                   sumMode === 'sum' ? 'measurement_compare_pair_sum_diff_label' : 'measurement_compare_pair_mean_diff_label',
                 ),
@@ -1571,7 +1589,7 @@ const MeasurementSamplesCompareChart = (
               anchor: 'x2',
               showgrid: false,
               zeroline: true,
-              zerolinecolor: plotTheme.warmGray4,
+              zerolinecolor: AXIS,
             },
             ...plotLegends,
             hovermode: 'x unified',

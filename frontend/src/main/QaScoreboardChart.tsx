@@ -32,6 +32,7 @@ import {
   type QaUser,
   type Scoreboard,
 } from './qaScoreboardData';
+import { AXIS as AXIS_LINE, GRID, hoverLabel, INK, MUTED, SURFACE } from '../styles/chartTheme';
 
 /** Up to this many staff lines are named at their end (the legend names all). */
 const DIRECT_LABELS = 6;
@@ -42,9 +43,10 @@ const LINE_MARGIN = { t: 10, b: 28 };
 const LABEL_GAP = 14;
 
 const AXIS = {
-  gridcolor: plotTheme.warmGray1,
-  linecolor: plotTheme.warmGray2,
+  gridcolor: GRID,
+  linecolor: AXIS_LINE,
   zeroline: false,
+  tickfont: { color: MUTED, size: 11 },
 };
 // The crosshair: a hairline at the hovered time.
 const SPIKE = {
@@ -53,13 +55,14 @@ const SPIKE = {
   spikesnap: 'cursor' as const,
   spikethickness: 1,
   spikedash: 'solid',
-  spikecolor: plotTheme.warmGray3,
+  spikecolor: AXIS_LINE,
 };
 const BASE_LAYOUT = {
   autosize: true,
-  font: { color: plotTheme.brandBlue, size: 11 },
-  plot_bgcolor: plotTheme.white,
+  font: { color: INK, size: 11 },
+  plot_bgcolor: SURFACE,
   paper_bgcolor: 'rgba(0,0,0,0)',
+  hoverlabel: hoverLabel,
   showlegend: false,
   hoverdistance: 30,
 };
@@ -142,7 +145,7 @@ const MeanPlot = ({ board, height }: { board: Scoreboard; height: number }) => {
         ...BASE_LAYOUT,
         margin: { l: 8, r: 12, ...LINE_MARGIN },
         hovermode: 'x' as const,
-        xaxis: { ...AXIS, ...SPIKE, type: 'date' as const, automargin: true },
+        xaxis: { ...AXIS, ...SPIKE, showgrid: false, type: 'date' as const, automargin: true },
         yaxis: { ...AXIS, range: meanRange(scores), automargin: true },
       },
     };
@@ -274,12 +277,12 @@ const PointsPlot = ({
       showarrow: true,
       arrowhead: 0,
       arrowwidth: 1,
-      arrowcolor: plotTheme.warmGray4,
+      arrowcolor: AXIS_LINE,
       standoff: 3,
       ax: 14,
       ay: -(spread[index] - ends[index]),
       xanchor: 'left' as const,
-      font: { color: plotTheme.brandBlue, size: 11 },
+      font: { color: INK, size: 11 },
     }));
     const longest = Math.max(0, ...named.map((user) => user.username.length));
 
@@ -302,7 +305,7 @@ const PointsPlot = ({
             xanchor: 'left' as const,
             yanchor: 'middle' as const,
             showarrow: false,
-            font: { color: plotTheme.warmGray4, size: 10.5 },
+            font: { color: MUTED, size: 11 },
           },
         ],
         // The lines' baseline - the time axis sits under the strip.
@@ -321,6 +324,7 @@ const PointsPlot = ({
         xaxis: {
           ...AXIS,
           ...SPIKE,
+          showgrid: false,
           type: 'date' as const,
           range: [start, board.now],
           anchor: 'y2' as const,
@@ -508,7 +512,7 @@ const PointsPie = ({
           {
             text: `<b>${formatPoints(total)}</b>`,
             showarrow: false,
-            font: { size: 18, color: plotTheme.brandBlue },
+            font: { size: 18, color: INK },
           },
         ],
       },

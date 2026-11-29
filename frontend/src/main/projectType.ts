@@ -1,3 +1,4 @@
+import type { HeatSpread } from '../components/device/sensorHeatmapTypes';
 import type { DeviceKind, LocationDetail } from './locationTypes';
 
 // Mirrors ProgeoLocation.PROJECT_TYPE_CHOICES (progeo/v1/models.py) - a fixed
@@ -57,24 +58,46 @@ export const deviceKindsOf = (
  */
 export type PlanVisualization = 'heatmap' | 'lines' | 'segments' | 'points' | 'tiles';
 
-const PLAN_VISUALIZATIONS: Record<number, PlanVisualization> = {
-  1: 'lines', // smartex® dm
-  3: 'tiles', // smartex® is
-  7: 'heatmap', // smartex® mx-PEEL
-  8: 'segments', // smartex® mx-va
-  9: 'segments', // smartex® mx-al
-  11: 'points', // smartex® vt
-  // smartex® io has no samples - its climate panels draw the plan themselves.
+/**
+ * How the Status tab shows a product - the one place deciding it. What every
+ * plan view does alike (frame slider, clicking a sensor, the suspicion
+ * markers, the highlighted sensor) is not part of it.
+ */
+export type ProductStatusProfile = {
+  /** How the sensors are drawn on the Lageplan. */
+  visualization: PlanVisualization;
+  /** Every sensor (with its optional name) listed below the plan. */
+  sensorTable: boolean;
+  /** The heat views ('heatmap', 'lines'): how far the heat radiates - 'glow'
+   * keeps it to a halo along the sensors. */
+  heatSpread: HeatSpread;
 };
 
+/** Every product without its own profile (geologger, unknown, development,
+ * test projects, other): the plain heatmap. */
+const DEFAULT_STATUS_PROFILE: ProductStatusProfile = {
+  visualization: 'heatmap',
+  sensorTable: false,
+  heatSpread: 'field',
+};
+
+const PRODUCT_STATUS_PROFILES: Record<number, ProductStatusProfile> = {
+  // smartex® dm: the band lines' colour is the reading - the heat only glows along them.
+  1: { visualization: 'lines', sensorTable: true, heatSpread: 'glow' },
+  3: { visualization: 'tiles', sensorTable: false, heatSpread: 'field' }, // smartex® is
+  7: { visualization: 'heatmap', sensorTable: false, heatSpread: 'field' }, // smartex® mx-PEEL
+  8: { visualization: 'segments', sensorTable: false, heatSpread: 'field' }, // smartex® mx-va
+  9: { visualization: 'segments', sensorTable: false, heatSpread: 'field' }, // smartex® mx-al
+  11: { visualization: 'points', sensorTable: true, heatSpread: 'field' }, // smartex® vt
+  // smartex® io has no samples - its status page shows climate charts
+  // (LocationClimatePanels), no plan.
+};
+
+export const productStatusProfile = (value: number | null | undefined): ProductStatusProfile =>
+  (value != null && PRODUCT_STATUS_PROFILES[value]) || DEFAULT_STATUS_PROFILE;
+
 export const planVisualization = (value: number | null | undefined): PlanVisualization =>
-  (value != null && PLAN_VISUALIZATIONS[value]) || 'heatmap';
-
-// Products listing every sensor (with its optional name) below the plan.
-const SENSOR_TABLE_TYPES = new Set([1, 11]);
-
-export const showsSensorTable = (value: number | null | undefined): boolean =>
-  value != null && SENSOR_TABLE_TYPES.has(value);
+  productStatusProfile(value).visualization;
 
 export const getProjectTypeLabel = (
   t: (key: string) => string,

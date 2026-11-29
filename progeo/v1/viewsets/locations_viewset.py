@@ -525,6 +525,11 @@ def _sensor_points_data(points, location, db_name, names=None):
     plans_by_id = {plan.pk: plan for plan in plans}
     plan_sizes = {}
     starts = _device_starts(location, db_name)
+    # The devices' pulldown (ProgeoDevice.pull_resistance): staff can show
+    # readings as the sensor's resistance, which needs it (one query).
+    pulldowns = dict(
+        ProgeoDevice.objects.using(db_name).filter(location=location).values_list("pk", "pull_resistance")
+    )
 
     def _meters_of(point):
         plan = plans_by_id.get(point.lageplan_id) or (plans[0] if plans else None)
@@ -550,6 +555,7 @@ def _sensor_points_data(points, location, db_name, names=None):
             "x_end": round(point.nx_end, 4) if point.nx_end is not None else None,
             "y_end": round(point.ny_end, 4) if point.ny_end is not None else None,
             "device": point.device_id,
+            "pulldown": pulldowns.get(point.device_id),
             # Which pair (1-based) of its device's measurements the sensor is
             # now (first_sensor_order, or the sensor mapping); None without device.
             "pair": starts[point.device_id].pair_of(point.sensor_order) if point.device_id in starts else None,
@@ -2102,6 +2108,8 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
                     "detail": first.sensor_id,
                     "severity": strongest.severity,
                     "max_value": strongest.peak_value,
+                    # What the peak was judged against: shown as a ratio to it.
+                    "threshold": strongest.threshold,
                     "occurrences": len(episode),
                 })
             acknowledged = next((alarm for alarm in episode if alarm.evaluated_at), None)
@@ -2586,8 +2594,9 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         (and, with `lageplan_id`, that plan's areas - else the active one);
         POST creates a heat limitation of a Lageplan - an area the heatmap's
         heat field is limited to - or, with `id`, replaces that one:
-        POST {lageplan_id, id?, name?, points: [[x, y], ...]} (normalized to
-        the plan image, see ProgeoLageplan.clean_heat_limitation)."""
+        POST {lageplan_id, id?, name?, kind?, points: [[x, y], ...]}
+        (normalized to the plan image; kind "cutout" or "barrier" - see
+        ProgeoLageplan.clean_heat_limitation)."""
         if request.method == "GET":
             return self._heat_limitations_data(request, pk)
         area, reason = ProgeoLageplan.clean_heat_limitation(request.data)
@@ -2691,9 +2700,11 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
 
     @action(detail=True, url_path="heat-limitations/replace", methods=["POST"])
     def heat_limitations_replace(self, request, pk=None, *args, **kwargs):
-        """Staff: replace every heat limitation of a Lageplan - POST
-        {lageplan_id, areas: [{name?, points}, ...]} (e.g. the proposals of
-        heat-limitations/detect/); each area gets a new id."""
+        """Staff: replace the heat limitations of a Lageplan - POST
+        {lageplan_id, areas: [{name?, points, kind?}, ...]} (e.g. the
+        proposals of heat-limitations/detect/); each gets a new id. Replaced
+        are the areas and the kinds sent - detected areas keep the cut-outs
+        and hard borders drawn by hand."""
         raw = request.data.get("areas")
         if not isinstance(raw, list):
             return RequestFailed({"reason": "areas must be a list"})
@@ -2703,7 +2714,12 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
             if reason:
                 return RequestFailed({"reason": reason})
             cleaned.append({"id": uuid.uuid4().hex[:12], **area})
-        return self._edit_heat_limitations(request, pk, lambda areas: cleaned)
+        replaced = {"area", *(area.get("kind", "area") for area in cleaned)}
+
+        def change(areas):
+            return [area for area in areas if area.get("kind", "area") not in replaced] + cleaned
+
+        return self._edit_heat_limitations(request, pk, change)
 
     @require_module_permissions("module_locations_enabled", "module_locations_delete")
     def destroy(self, request, *args, **kwargs):

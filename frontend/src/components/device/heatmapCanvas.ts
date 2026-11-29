@@ -9,7 +9,7 @@
  * The view maps world to screen pixels: screen = world * scale + translate.
  */
 
-import { plotTheme } from '../../styles/plotTheme';
+import { heatOpacity, heatRgb } from '../../styles/chartTheme';
 
 export type View = { scale: number; tx: number; ty: number };
 export type WorldRect = { left: number; top: number; right: number; bottom: number };
@@ -22,13 +22,6 @@ export const WORLD_FALLBACK = 1000;
 export const MIN_ZOOM = 0.5;
 export const MAX_ZOOM = 25;
 
-/** Colour stops of the heat scale (0 = cold, 1 = saturated). */
-const HEAT_STOPS: Array<[number, string]> = [
-  [0, plotTheme.brandBlue],
-  [0.35, plotTheme.contrastCyan],
-  [0.65, plotTheme.contrastYellow],
-  [1, plotTheme.brandOrange],
-];
 
 export const plotToWorld = (x: number, y: number, world: WorldSize): [number, number] => [
   x * world.width,
@@ -100,30 +93,22 @@ export const panBy = (view: View, dx: number, dy: number): View => ({
   ty: view.ty + dy,
 });
 
-const hexToRgb = (hex: string): [number, number, number] => {
-  const value = Number.parseInt(hex.replace('#', ''), 16);
-  return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
-};
-
-/** 256 RGB entries of the heat scale (index = heat * 255). */
+/** 256 RGB entries of the heat scale (index = heat * 255) - the chart
+ * theme's HEAT_STOPS with its emphasis (styles/chartTheme.ts). */
 export const heatColorTable = (): Uint8ClampedArray => {
   const table = new Uint8ClampedArray(256 * 3);
-  const stops = HEAT_STOPS.map(([at, hex]) => [at, ...hexToRgb(hex)] as const);
   for (let index = 0; index < 256; index += 1) {
-    const heat = index / 255;
-    let upper = stops.findIndex(([at]) => at >= heat);
-    if (upper <= 0) {
-      upper = Math.max(upper, 1);
-    }
-    const [fromAt, fr, fg, fb] = stops[upper - 1];
-    const [toAt, tr, tg, tb] = stops[upper];
-    const t = toAt === fromAt ? 0 : (heat - fromAt) / (toAt - fromAt);
-    table[index * 3] = fr + (tr - fr) * t;
-    table[index * 3 + 1] = fg + (tg - fg) * t;
-    table[index * 3 + 2] = fb + (tb - fb) * t;
+    table.set(heatRgb(index / 255), index * 3);
   }
   return table;
 };
+
+/** 256 opacities (0..255) of the heat scale: low heat fades out (heatOpacity). */
+const HEAT_ALPHA = Uint8ClampedArray.from({ length: 256 }, (_, index) => Math.round(heatOpacity(index / 255) * 255));
+
+/** Opacity (0..1) of `heat` on the heatmap - low values are damped. */
+export const heatAlphaAt = (heat: number) =>
+  HEAT_ALPHA[Math.round(Math.min(Math.max(Number.isFinite(heat) ? heat : 0, 0), 1) * 255)] / 255;
 
 /** CSS colour of `heat` (0..1, clamped) from a heatColorTable. */
 export const heatColorAt = (table: Uint8ClampedArray, heat: number): string => {
@@ -132,8 +117,9 @@ export const heatColorAt = (table: Uint8ClampedArray, heat: number): string => {
 };
 
 /** RGBA pixels of the heat grid (grid[gy][gx], gy upwards) as an image whose
- * first row is the top - i.e. the highest gy. `alpha` (same shape, 0..1)
- * makes cells transparent, e.g. a field heatmap away from its sensors. */
+ * first row is the top - i.e. the highest gy. Low heat fades out (the
+ * emphasis, heatAlphaAt); `alpha` (same shape, 0..1) makes cells more
+ * transparent still, e.g. a field heatmap away from its sensors. */
 export const heatPixels = (
   grid: ArrayLike<number>[],
   table: Uint8ClampedArray,
@@ -152,9 +138,8 @@ export const heatPixels = (
       pixels[pixel] = table[color];
       pixels[pixel + 1] = table[color + 1];
       pixels[pixel + 2] = table[color + 2];
-      pixels[pixel + 3] = alpha
-        ? Math.round(Math.min(Math.max(Number(alpha[gy][gx]) || 0, 0), 1) * 255)
-        : 255;
+      const coverage = alpha ? Math.min(Math.max(Number(alpha[gy][gx]) || 0, 0), 1) : 1;
+      pixels[pixel + 3] = Math.round(HEAT_ALPHA[Math.round(heat * 255)] * coverage);
     }
   }
   return pixels;

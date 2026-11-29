@@ -236,6 +236,17 @@ describe('SensorHeatmap2D', () => {
     expect(byId('heatmap-display-controls-names')!.getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('offers staff the kernel width - not for the glow, which overrides it', () => {
+    hooks.auth = { user: { is_staff: true } };
+    const sigmaControl = () => container.querySelector('[data-testid$="auto-sigma"]');
+    render();
+    expect(sigmaControl()).not.toBeNull();
+
+    render({ response: { ...RESPONSE }, heatSpread: 'glow' });
+    expect(sigmaControl()).toBeNull();
+    expect(byId('sensor-heatmap-canvas')).not.toBeNull();
+  });
+
   it('offers no names toggle without named sensors or in field mode', () => {
     hooks.auth = { user: { is_staff: true } };
     render({
@@ -264,7 +275,7 @@ describe('SensorHeatmap2D', () => {
     pointer(canvas(), 'pointermove', x + 40, y);
     expect(byId('sensor-heatmap-sensor-tooltip')).toBeNull();
     expect(byId('sensor-heatmap-readout')?.textContent).toMatch(
-      /^Heat \d+\.\d{2}$/,
+      /^\d+\.\d{2}x the threshold$/,
     );
   });
 

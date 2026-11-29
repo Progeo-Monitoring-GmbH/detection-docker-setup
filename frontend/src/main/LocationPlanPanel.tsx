@@ -37,7 +37,7 @@ import {
   viewPointsOf,
   zonePointsOf,
 } from './locationStatusData';
-import type { PlanVisualization } from './projectType';
+import type { ProductStatusProfile } from './projectType';
 import { childTestId } from '../testIds';
 import { useLatestRef } from '../components/ui/useLatestRef';
 import './LocationPlanPanel.css';
@@ -52,9 +52,9 @@ type LocationPlanPanelProps = {
   focusPlanRevision?: number;
   /** The frames of the selected range (with the location's plans and points). */
   heatmap: SensorHeatmapResponse | null;
-  visualization: PlanVisualization;
-  /** List every sensor (with its name) below the plan. */
-  withSensorTable: boolean;
+  /** How the product is shown (projectType.ts): the plan view, the sensor
+   * table, the heat's spread. */
+  product: ProductStatusProfile;
   /** The object's default alarm threshold. */
   threshold: number | null;
   /** No permission to see the location's measurements. */
@@ -75,14 +75,14 @@ type LocationPlanPanelProps = {
   /** Controls beside the frame slider's play button (the step width). */
   frameToolbar?: ReactNode;
   /** The sensor (pos) selected on the plan - marked there; a click on a
-   * sensor reports it (the heatmap only). */
+   * sensor reports it (every plan view, not the Sensoransicht). */
   selectedSensor?: number | null;
   onSensorSelect?: (pos: number) => void;
   /** A sensor (pos) pointed out on the plan - e.g. the one hovered in a
    * Verdachtsstelle's sensor list. */
   highlightedSensor?: number | null;
-  /** smartex® mx-PEEL: the computed suspicion points - over the heat of the
-   * view (Lageplan) they lie on. */
+  /** The computed suspicion points - on the view (Lageplan) they lie on, in
+   * every plan view. */
   suspicions?: SuspicionPlanMarker[];
   /** The time (ms) of the frame shown, whenever it changes (null: none) -
    * the page keeps it for an escalation (statusViewState.ts). */
@@ -132,8 +132,7 @@ const PlanHint = ({
  */
 const LocationPlanPanel = ({
   heatmap,
-  visualization,
-  withSensorTable,
+  product,
   threshold,
   denied,
   alarmSpans,
@@ -157,7 +156,8 @@ const LocationPlanPanel = ({
   const { t } = useTranslation();
   const fullscreen = useFullscreen();
   const maxHeight = usePlanMaxHeight();
-  // smartex® dm: the heat field too, with its band lines (SensorHeatmap2D).
+  const { visualization, sensorTable: withSensorTable } = product;
+  // smartex® dm: the heat too (as a glow), with its band lines (SensorHeatmap2D).
   const withHeat = visualization === 'heatmap' || visualization === 'lines';
   // A plan picked here wins - until another one is asked for (preferredPlanId,
   // or a jump's focusPlanId - the newer one).
@@ -357,6 +357,7 @@ const LocationPlanPanel = ({
               // Full card width; as tall as the shown area needs, up to maxHeight.
               height={maxHeight}
               hideChrome
+              heatSpread={product.heatSpread}
               onTimestampChange={setFrameIndex}
               alarms={alarmSpans}
               profile={profile}
@@ -402,6 +403,9 @@ const LocationPlanPanel = ({
           mode={visualization === 'tiles' ? 'points' : visualization}
           alignment={shownPlan}
           highlightedPosition={highlightedSensor}
+          selectedPosition={selectedSensor}
+          onPointClick={onSensorSelect}
+          suspicions={shownSuspicions}
         />
         {sensorTable}
       </>

@@ -34,6 +34,10 @@ export type VerdachtsstelleCluster = {
   active: boolean;
   severity: Severity;
   max_value: number | null;
+  /** The threshold the peak was judged against - shown as a ratio to it. */
+  threshold?: number | null;
+  /** The device's pulldown code (staff: readings in Ω). */
+  pulldown?: number | null;
   /** Start of the sensor's latest alarm episode (re-triggers merged). */
   since: string | null;
   /** When that episode ended; null while still active. */
@@ -45,6 +49,7 @@ export type VerdachtsstelleCluster = {
     id: number | string;
     triggered_at: string | null;
     value: number | null;
+    threshold?: number | null;
     state: AlarmState;
   }[];
 };
@@ -394,6 +399,7 @@ export const sensorRowsOf = ({
         value: highestOf(counted.map((point) => valueOf(String(point.pos), point.last_value ?? null))),
         max: highestOf(counted.map((point) => stats.get(String(point.pos))?.max)),
         threshold: lowestOf(counted.map((point) => point.threshold)) ?? threshold,
+        pulldown: counted[0]?.pulldown ?? null,
         ...(enabled.length ? {} : { disabled: true }),
       };
     });
@@ -408,6 +414,7 @@ export const sensorRowsOf = ({
         value: valueOf(key, point.last_value ?? null),
         max: stats.get(key)?.max ?? null,
         threshold: point.threshold ?? threshold,
+        pulldown: point.pulldown ?? null,
         ...(point.disabled ? { disabled: true } : {}),
       };
     });

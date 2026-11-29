@@ -16,6 +16,8 @@ export type AlarmHistoryEntry = {
   id: number | string;
   triggered_at: string | null;
   value: number | null;
+  /** The threshold the reading was judged against (ProgeoAlarm.threshold). */
+  threshold?: number | null;
   state: AlarmState;
   /** The sensor - set in a computed point's history (several sensors). */
   sensor_id?: number;
@@ -37,7 +39,10 @@ export type ComputedSuspicionPoint = {
   active: boolean;
   severity: Severity | null;
   max_value: number | null;
+  /** The peak's ratio to its threshold - what customers see. */
   max_exceedance: number | null;
+  /** The device's pulldown code (staff: readings in Ω). */
+  pulldown?: number | null;
   first_seen: string | null;
   last_seen: string | null;
   readings: number;

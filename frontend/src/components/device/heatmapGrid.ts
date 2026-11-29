@@ -51,6 +51,51 @@ export const gridAxis = (resolution: number, pad: number, domain: GridDomain = U
   return { res, span, cell, axis, origin };
 };
 
+/** A hard border's segment [ax, ay, bx, by] in the grid's normalized
+ * coordinates (as the points' x / y): no heat crosses it. */
+export type BarrierSegment = [number, number, number, number];
+
+/** Whether the segments p-q and a-b cross (touching doesn't count). */
+const crosses = (px: number, py: number, qx: number, qy: number, [ax, ay, bx, by]: BarrierSegment) => {
+  const side = (x0: number, y0: number, x1: number, y1: number, x: number, y: number) =>
+    (x1 - x0) * (y - y0) - (y1 - y0) * (x - x0);
+  return (
+    side(ax, ay, bx, by, px, py) * side(ax, ay, bx, by, qx, qy) < 0 &&
+    side(px, py, qx, qy, ax, ay) * side(px, py, qx, qy, bx, by) < 0
+  );
+};
+
+/**
+ * The cells a point's heat can't reach: those behind a hard border, seen from
+ * the point - `shadowed(gx, gy)` tests the line from the point to the cell's
+ * middle against the borders within `radius` of the point (null: none near,
+ * nothing is shadowed).
+ */
+const shadowOf = (
+  x: number,
+  y: number,
+  radius: number,
+  barriers: BarrierSegment[],
+  origin: number,
+  cell: number,
+) => {
+  const near = barriers.filter(
+    ([ax, ay, bx, by]) =>
+      Math.max(ax, bx) >= x - radius &&
+      Math.min(ax, bx) <= x + radius &&
+      Math.max(ay, by) >= y - radius &&
+      Math.min(ay, by) <= y + radius,
+  );
+  if (!near.length) {
+    return null;
+  }
+  return (gx: number, gy: number) => {
+    const cx = origin + gx * cell;
+    const cy = origin + gy * cell;
+    return near.some((segment) => crosses(x, y, cx, cy, segment));
+  };
+};
+
 /** Grid position of a point (clamped to the grid's domain) and the cells
  * within `radiusCells` around it. */
 const kernelWindow = (
@@ -98,6 +143,8 @@ export const buildWeightedGrid = (
   referenceMax: number | null = null,
   pad = 0,
   domain: GridDomain = UNIT_DOMAIN,
+  /** Hard borders: a point's heat stops at them (the cells behind get none). */
+  barriers: BarrierSegment[] = [],
 ) => {
   const { res, span, cell, axis, origin } = gridAxis(resolution, pad, domain);
   const grid = Array.from({ length: res }, () => new Float64Array(res));
@@ -129,10 +176,16 @@ export const buildWeightedGrid = (
       res,
       radiusCells,
     );
+    const shadowed = barriers.length
+      ? shadowOf(origin + cx * cell, origin + cy * cell, radiusCells * cell, barriers, origin, cell)
+      : null;
 
     for (let gy = startY; gy <= endY; gy += 1) {
       const dyNormalized = (gy - cy) * cell;
       for (let gx = startX; gx <= endX; gx += 1) {
+        if (shadowed?.(gx, gy)) {
+          continue;
+        }
         const dxNormalized = (gx - cx) * cell;
         const distanceSquared =
           dxNormalized * dxNormalized + dyNormalized * dyNormalized;
@@ -191,6 +244,8 @@ export const buildFieldGrid = (
   range: { min: number; max: number },
   pad = 0,
   domain: GridDomain = UNIT_DOMAIN,
+  /** Hard borders: a sensor's reading isn't carried across them. */
+  barriers: BarrierSegment[] = [],
 ) => {
   const { res, span, cell, axis, origin } = gridAxis(resolution, pad, domain);
   const weighted = Array.from({ length: res }, () => new Float64Array(res));
@@ -213,10 +268,16 @@ export const buildFieldGrid = (
       res,
       radiusCells,
     );
+    const shadowed = barriers.length
+      ? shadowOf(origin + cx * cell, origin + cy * cell, radiusCells * cell, barriers, origin, cell)
+      : null;
 
     for (let gy = startY; gy <= endY; gy += 1) {
       const dy = (gy - cy) * cell;
       for (let gx = startX; gx <= endX; gx += 1) {
+        if (shadowed?.(gx, gy)) {
+          continue;
+        }
         const dx = (gx - cx) * cell;
         const kernel = Math.exp(-(dx * dx + dy * dy) / twoSigmaSquared);
         if (kernel < FIELD_CUTOFF) {

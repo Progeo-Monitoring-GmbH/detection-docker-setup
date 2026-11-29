@@ -151,11 +151,15 @@ describe('kpiSummaryOf', () => {
         cluster({ severity: 'kritisch', state: 'geloest', max_value: 900 }),
       ],
       null,
+      300,
     );
     expect(summary).toEqual({
       worstSeverity: 'alarm',
       openCount: 2,
       highestReading: 900,
+      // Against the location's threshold (the clusters have none of their own).
+      highestRatio: 3,
+      highestPulldown: null,
     });
   });
 
@@ -169,6 +173,8 @@ describe('kpiSummaryOf', () => {
       worstSeverity: null,
       openCount: 0,
       highestReading: null,
+      highestRatio: null,
+      highestPulldown: null,
     });
   });
 });

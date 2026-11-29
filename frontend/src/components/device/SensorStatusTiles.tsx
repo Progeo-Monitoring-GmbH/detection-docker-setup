@@ -1,6 +1,8 @@
 import { useTranslation } from 'react-i18next';
 import { childTestId, repeatedTestId } from '../../testIds';
 import type { SensorListRow } from './SensorListTable';
+import { formatReadingOfThreshold } from './readingUnit';
+import useReadingUnit from './useReadingUnit';
 import './SensorStatusTiles.css';
 
 /** The state a tile shows: below (ok) or above (alarm) its threshold, switched off, or no reading. */
@@ -20,7 +22,6 @@ export const sensorTileState = (row: SensorListRow): SensorTileState => {
   return row.threshold != null && row.value > row.threshold ? 'alarm' : 'ok';
 };
 
-const formatMv = (value: number | null) => (value != null ? String(Math.round(value)) : '–');
 
 type SensorStatusTilesProps = {
   /** One tile per row, in the given order (sensorRowsOf: sensor order). */
@@ -38,6 +39,7 @@ type SensorStatusTilesProps = {
  */
 const SensorStatusTiles = ({ rows, testId = 'sensor-tiles' }: SensorStatusTilesProps) => {
   const { t } = useTranslation();
+  const { unit } = useReadingUnit();
 
   if (rows.length === 0) {
     return (
@@ -65,9 +67,7 @@ const SensorStatusTiles = ({ rows, testId = 'sensor-tiles' }: SensorStatusTilesP
             <div className="sensor-tile-reading">
               {state === 'disabled'
                 ? t('status_sensor_table_disabled_hint')
-                : row.threshold != null
-                  ? t('sensor_tile_reading', { value: formatMv(row.value), threshold: formatMv(row.threshold) })
-                  : t('sensor_tile_reading_no_threshold', { value: formatMv(row.value) })}
+                : formatReadingOfThreshold(row.value, { unit, threshold: row.threshold, pulldown: row.pulldown })}
             </div>
           </div>
         );

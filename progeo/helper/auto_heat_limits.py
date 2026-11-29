@@ -50,7 +50,9 @@ class AutoHeatResult:
 
 
 def is_auto_area(area) -> bool:
-    return isinstance(area, dict) and bool(AUTO_NAME.match(str(area.get("name") or "")))
+    # Cut-outs and hard borders are always drawn by hand.
+    return (isinstance(area, dict) and area.get("kind", "area") == "area"
+            and bool(AUTO_NAME.match(str(area.get("name") or ""))))
 
 
 def replaceable(areas) -> bool:

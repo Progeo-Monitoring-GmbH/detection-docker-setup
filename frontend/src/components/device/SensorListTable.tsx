@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { childTestId, repeatedTestId } from '../../testIds';
 import { progeoTableStyles } from '../ui/kit/SearchableDataTable';
 import { byNumberNullsLast } from '../ui/kit/sortNullsLast';
+import { formatReading, formatThreshold, mvToOhm, readingRatio, type ReadingUnit } from './readingUnit';
+import useReadingUnit from './useReadingUnit';
 import './SensorListTable.css';
 
 export type SensorListRow = {
@@ -14,6 +16,8 @@ export type SensorListRow = {
   /** Highest value of the loaded measurements. */
   max: number | null;
   threshold: number | null;
+  /** The device's pulldown code (ProgeoDevice.pull_resistance) - for Ω (staff). */
+  pulldown?: number | null;
   /** Switched off: gray, never red (it raises no alarm). */
   disabled?: boolean;
 };
@@ -24,7 +28,9 @@ type SensorListTableProps = {
   testId?: string;
 };
 
-const formatMv = (value: number | null) => (value != null ? `${Math.round(value)} mV` : '–');
+/** The number a reading sorts by in the shown unit (a ratio needs the row's threshold). */
+const sortKey = (row: SensorListRow, value: number | null, unit: ReadingUnit) =>
+  unit === 'ratio' ? readingRatio(value, row.threshold) : unit === 'ohm' ? mvToOhm(value, row.pulldown) : value;
 
 /** Above the threshold - never for a disabled sensor. */
 const isOver = (row: SensorListRow, value: number | null) =>
@@ -45,6 +51,9 @@ const byNumber = byNumberNullsLast<SensorListRow>;
  */
 const SensorListTable = ({ rows, testId = 'sensor-list-table' }: SensorListTableProps) => {
   const { t } = useTranslation();
+  const { unit } = useReadingUnit();
+  const shown = (row: SensorListRow, value: number | null) =>
+    formatReading(value, { unit, threshold: row.threshold, pulldown: row.pulldown });
 
   const columns = useMemo<TableColumn<SensorListRow>[]>(
     () => [
@@ -69,15 +78,15 @@ const SensorListTable = ({ rows, testId = 'sensor-list-table' }: SensorListTable
       {
         id: 'value',
         name: t('status_sensor_table_value'),
-        selector: (row) => row.value ?? -Infinity,
+        selector: (row) => sortKey(row, row.value, unit) ?? -Infinity,
         sortable: true,
-        sortFunction: byNumber((row) => row.value),
+        sortFunction: byNumber((row) => sortKey(row, row.value, unit)),
         cell: (row) => (
           <span
             className={readingClass(row, row.value, 'sensor-list-strong')}
             {...repeatedTestId(`${testId}-value`, row.key)}
           >
-            {formatMv(row.value)}
+            {shown(row, row.value)}
           </span>
         ),
         right: true,
@@ -85,31 +94,36 @@ const SensorListTable = ({ rows, testId = 'sensor-list-table' }: SensorListTable
       {
         id: 'max',
         name: t('status_sensor_table_max'),
-        selector: (row) => row.max ?? -Infinity,
+        selector: (row) => sortKey(row, row.max, unit) ?? -Infinity,
         sortable: true,
-        sortFunction: byNumber((row) => row.max),
+        sortFunction: byNumber((row) => sortKey(row, row.max, unit)),
         cell: (row) => (
           <span className={readingClass(row, row.max)}>
-            {formatMv(row.max)}
+            {shown(row, row.max)}
           </span>
         ),
         right: true,
       },
+      // As ratios every threshold is 1,00x - the column only for staff's mV / Ω.
       {
         id: 'threshold',
+        omit: unit === 'ratio',
         name: t('status_sensor_table_threshold'),
         selector: (row) => row.threshold ?? -Infinity,
         sortable: true,
         sortFunction: byNumber((row) => row.threshold),
         cell: (row) => (
           <span className="sensor-list-muted">
-            {row.disabled ? t('status_sensor_table_disabled') : formatMv(row.threshold)}
+            {row.disabled
+              ? t('status_sensor_table_disabled')
+              : formatThreshold(row.threshold, { unit, pulldown: row.pulldown })}
           </span>
         ),
         right: true,
       },
     ],
-    [t, testId],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- shown follows unit
+    [t, testId, unit],
   );
 
   if (rows.length === 0) {

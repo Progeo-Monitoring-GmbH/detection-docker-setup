@@ -259,6 +259,8 @@ i18n
           heatmap_canvas_hint:
             'Ctrl + mouse wheel: zoom · drag: move · double-click: reset',
           heatmap_heat: 'Heat',
+          heatmap_ratio_title: '× threshold',
+          heatmap_ratio_readout: 'the threshold',
           heatmap_show_dots: 'Dots',
           heatmap_show_dots_hint: 'Show the sensor dots',
           heatmap_show_labels: 'Labels',
@@ -271,7 +273,7 @@ i18n
           heatmap_show_lines_hint: 'Show the sensor band lines',
           heatmap_normalize: 'Absolute scale',
           heatmap_normalize_hint:
-            'Scale the heat to the highest value of the loaded period, in mV, instead of the alarm threshold - values above the threshold stay distinguishable (orange mark on the scale: alarm threshold)',
+            'Scale the heat to the highest value of the loaded period, in mV, instead of the alarm threshold - values above the threshold stay distinguishable (dark mark on the scale: alarm threshold)',
           heatmap_normalize_forced:
             'WP, EP and WP + EP have no alarm threshold - always scaled to the highest value of the period',
           heatmap_profile: 'Profile',
@@ -436,7 +438,8 @@ i18n
           status_kpi_objektstatus: 'Object status',
           status_kpi_verdachtsstellen: 'Suspected leaks',
           status_kpi_max_value: 'Highest reading',
-          status_kpi_max_value_threshold: '(threshold {{threshold}} mV)',
+          status_kpi_max_value_threshold: '(threshold {{threshold}})',
+          status_kpi_max_value_ratio_note: '1.00x = alarm threshold',
           status_kpi_anlage: 'System',
           status_kpi_anlage_online: 'Online',
           status_kpi_anlage_offline: 'Offline',
@@ -458,8 +461,6 @@ i18n
           sensor_tile_alarm: 'Alarm',
           sensor_tile_disabled: 'Disabled',
           sensor_tile_nodata: 'No data',
-          sensor_tile_reading: '{{value}} / {{threshold}} mV',
-          sensor_tile_reading_no_threshold: '{{value}} mV',
           status_view_roof: 'Roof view',
           status_view_zeitreihe: 'Time series',
           status_zeitreihe_title: 'Sensor values over time',
@@ -627,7 +628,7 @@ i18n
           suspicion_computed_hint_toggle: 'How is this computed?',
           suspicion_back_to_list: 'All suspected leaks',
           suspicion_sheet_close: 'Close',
-          suspicion_peak_unit: 'max. mV',
+          suspicion_peak_unit: 'peak',
           suspicion_facts: 'Key figures',
           suspicion_sensor_pin_hint: 'Tap to mark the sensor on the plan',
           suspicion_sensor_pinned: '{{sensor}} is marked on the plan',
@@ -670,7 +671,7 @@ i18n
           status_col_state: 'State',
           status_col_value: 'Value',
           status_resolved_at: 'resolved on {{date}}',
-          status_peak_value: 'max. {{value}} mV',
+          status_peak_value: 'max. {{value}}',
           status_acknowledged_by: 'Acknowledged by {{name}} · {{time}}',
           status_since: 'since {{date}}',
           status_no_measurement_access:
@@ -1760,7 +1761,7 @@ i18n
           thresholds_toggle_object: 'Object: {{value}} mV',
           plot_help_noise_profile_title: 'Noise profile',
           plot_help_noise_profile_what:
-            'Per sensor the noise floor of the profile being edited: EP mask (red), WP mask (blue). Every measurement is cleaned with it: value minus mask, never below 0. Dashed behind it: the raw measurement at the frame picker - a mask above it cuts into the signal.',
+            'Per sensor the noise floor of the profile being edited: EP mask (blue), WP mask (green). Every measurement is cleaned with it: value minus mask, never below 0. Dashed behind it: the raw measurement at the frame picker - a mask above it cuts into the signal.',
           plot_help_noise_profile_actions:
             'Drag a point up / down::change that sensor\'s value (the nearer line)\nDrag across sensors::paint them along the line you draw\nShift + drag::EP and WP together\nClick, then ← / →::next sensor - ↑ / ↓: value ±1 (Shift ±10)\nCtrl + Z or "Undo"::take back the last change - all of them are listed next to Save\nHover::the sensor\'s values; the nearest line (or legend entry) is highlighted',
           plot_help_noise_profile_workflows:
@@ -2152,7 +2153,7 @@ i18n
           benach_event_resolved: 'Suspected leak resolved',
           benach_email_sent_to: 'Sent to {{recipients}}',
           benach_email_failed: 'Failed to send to {{recipients}} ({{reason}})',
-          benach_sensor_reading: 'Sensor {{sensor}}, {{value}} mV',
+          benach_sensor_reading: 'Sensor {{sensor}}, {{value}}',
           benach_occurrences: '{{count}} triggers in a row',
           benach_acknowledged_by: 'Acknowledged by {{name}}',
           einstell_section_thresholds: 'Thresholds',
@@ -2344,6 +2345,11 @@ i18n
           topbar_archived_hidden: 'Archived: hidden',
           topbar_archived_title:
             'Archived measurements are only shown to staff - click to hide or show them in every view',
+          topbar_reading_unit_ratio: 'Readings: × threshold',
+          topbar_reading_unit_mv: 'Readings: mV',
+          topbar_reading_unit_ohm: 'Readings: Ω',
+          topbar_reading_unit_title:
+            'Staff only: show readings as ratio to the threshold, in mV or as sensor resistance (Ω) - click to switch. Customers always see the ratio.',
           sidebar_locations: 'Locations',
           sidebar_devices: 'Devices',
           sidebar_device_statistics: 'Device statistics',
@@ -2791,6 +2797,16 @@ i18n
             'Delete the heat limitation "{{name}}" ({{count}} points) of this Lageplan? The heatmap is no longer limited to this area. This cannot be undone.',
           heat_limit_unnamed: 'without name',
           heat_limit_numbered: 'Area {{number}}',
+          heat_limit_numbered_cutout: 'Cut-out {{number}}',
+          heat_limit_numbered_barrier: 'Border {{number}}',
+          heat_limit_cutout: 'Cut out',
+          heat_limit_cutout_title: 'Cut an area out of the heat - no heat inside it (Shift + drag: a rectangle)',
+          heat_limit_barrier: 'Hard border',
+          heat_limit_barrier_title: 'Draw a line the heat does not cross - against heat shining over',
+          heat_limit_hint_rect: 'Shift + drag: a rectangle.',
+          heat_limit_floating_cutout: 'Cut-out with {{count}} point(s) - not stored yet',
+          heat_limit_floating_barrier: 'Hard border with {{count}} point(s) - not stored yet',
+          heat_limit_floating_more_barrier: 'A hard border needs at least 2 points - click on the plan to add them.',
           heat_limit_saved: 'Heat limitation saved.',
           heat_limit_deleted: 'Heat limitation deleted.',
           heat_limit_save_failed: 'Could not save the heat limitation',
@@ -3845,6 +3861,8 @@ i18n
           heatmap_canvas_hint:
             'Strg + Mausrad: zoomen · Ziehen: verschieben · Doppelklick: zurücksetzen',
           heatmap_heat: 'Wärme',
+          heatmap_ratio_title: '× Schwelle',
+          heatmap_ratio_readout: 'der Schwelle',
           heatmap_show_dots: 'Punkte',
           heatmap_show_dots_hint: 'Sensorpunkte anzeigen',
           heatmap_show_labels: 'Beschriftung',
@@ -3857,7 +3875,7 @@ i18n
           heatmap_show_lines_hint: 'Bandlinien der Sensoren anzeigen',
           heatmap_normalize: 'Absolutskala',
           heatmap_normalize_hint:
-            'Wärme auf den höchsten Wert des geladenen Zeitraums skalieren, in mV, statt auf den Alarmschwellwert - Werte über dem Schwellwert bleiben unterscheidbar (orange Marke auf der Skala: Alarmschwellwert)',
+            'Wärme auf den höchsten Wert des geladenen Zeitraums skalieren, in mV, statt auf den Alarmschwellwert - Werte über dem Schwellwert bleiben unterscheidbar (dunkle Marke auf der Skala: Alarmschwellwert)',
           heatmap_normalize_forced:
             'WP, EP und WP + EP haben keinen Alarmschwellwert - immer auf den höchsten Wert des Zeitraums skaliert',
           heatmap_profile: 'Profil',
@@ -4029,7 +4047,8 @@ i18n
           status_kpi_objektstatus: 'Objektstatus',
           status_kpi_verdachtsstellen: 'Verdachtsstellen',
           status_kpi_max_value: 'Höchster Messwert',
-          status_kpi_max_value_threshold: '(Schwellwert {{threshold}} mV)',
+          status_kpi_max_value_threshold: '(Schwellwert {{threshold}})',
+          status_kpi_max_value_ratio_note: '1,00x = Alarmschwelle',
           status_kpi_anlage: 'Anlage',
           status_kpi_anlage_online: 'Online',
           status_kpi_anlage_offline: 'Offline',
@@ -4051,8 +4070,6 @@ i18n
           sensor_tile_alarm: 'Alarm',
           sensor_tile_disabled: 'Deaktiviert',
           sensor_tile_nodata: 'Keine Daten',
-          sensor_tile_reading: '{{value}} / {{threshold}} mV',
-          sensor_tile_reading_no_threshold: '{{value}} mV',
           status_view_roof: 'Dachaufsicht',
           status_view_zeitreihe: 'Zeitreihe',
           status_zeitreihe_title: 'Messwerte im Zeitverlauf',
@@ -4222,7 +4239,7 @@ i18n
           suspicion_computed_hint_toggle: 'Wie wird das berechnet?',
           suspicion_back_to_list: 'Alle Verdachtsstellen',
           suspicion_sheet_close: 'Schließen',
-          suspicion_peak_unit: 'max. mV',
+          suspicion_peak_unit: 'Spitze',
           suspicion_facts: 'Kennzahlen',
           suspicion_sensor_pin_hint: 'Antippen markiert den Sensor im Plan',
           suspicion_sensor_pinned: '{{sensor}} ist im Plan markiert',
@@ -4266,7 +4283,7 @@ i18n
           status_col_state: 'Status',
           status_col_value: 'Wert',
           status_resolved_at: 'gelöst am {{date}}',
-          status_peak_value: 'max. {{value}} mV',
+          status_peak_value: 'max. {{value}}',
           status_acknowledged_by: 'Quittiert von {{name}} · {{time}}',
           status_since: 'seit {{date}}',
           status_no_measurement_access:
@@ -5392,7 +5409,7 @@ i18n
           thresholds_toggle_object: 'Objekt: {{value}} mV',
           plot_help_noise_profile_title: 'Störungsprofil',
           plot_help_noise_profile_what:
-            'Je Sensor das Grundrauschen des bearbeiteten Profils: EP-Maske (rot), WP-Maske (blau). Jede Messung wird damit bereinigt: Wert minus Maske, nie unter 0. Gestrichelt dahinter: die Rohmessung am Zeitregler – liegt eine Maske darüber, schneidet sie ins Signal.',
+            'Je Sensor das Grundrauschen des bearbeiteten Profils: EP-Maske (blau), WP-Maske (grün). Jede Messung wird damit bereinigt: Wert minus Maske, nie unter 0. Gestrichelt dahinter: die Rohmessung am Zeitregler – liegt eine Maske darüber, schneidet sie ins Signal.',
           plot_help_noise_profile_actions:
             'Punkt hoch / runter ziehen::den Wert dieses Sensors ändern (die nähere Linie)\nÜber Sensoren ziehen::sie entlang der gezogenen Linie malen\nShift + Ziehen::EP und WP zusammen\nAnklicken, dann ← / →::Sensor wechseln – ↑ / ↓: Wert ±1 (Shift ±10)\nStrg + Z oder „Rückgängig“::die letzte Änderung zurücknehmen – alle stehen neben Speichern\nÜberfahren::die Werte des Sensors; die nächste Linie (oder ihr Legendeneintrag) wird hervorgehoben',
           plot_help_noise_profile_workflows:
@@ -5805,7 +5822,7 @@ i18n
           benach_email_sent_to: 'Gesendet an {{recipients}}',
           benach_email_failed:
             'Zustellung an {{recipients}} fehlgeschlagen ({{reason}})',
-          benach_sensor_reading: 'Sensor {{sensor}}, {{value}} mV',
+          benach_sensor_reading: 'Sensor {{sensor}}, {{value}}',
           benach_occurrences: '{{count}} Auslösungen in Folge',
           benach_acknowledged_by: 'Quittiert von {{name}}',
           einstell_section_thresholds: 'Schwellwerte',
@@ -6002,6 +6019,11 @@ i18n
           topbar_archived_hidden: 'Archivierte: ausgeblendet',
           topbar_archived_title:
             'Archivierte Messungen sehen nur Mitarbeiter - klicken, um sie in allen Ansichten aus- oder einzublenden',
+          topbar_reading_unit_ratio: 'Messwerte: × Schwelle',
+          topbar_reading_unit_mv: 'Messwerte: mV',
+          topbar_reading_unit_ohm: 'Messwerte: Ω',
+          topbar_reading_unit_title:
+            'Nur Mitarbeiter: Messwerte als Verhältnis zur Schwelle, in mV oder als Sensorwiderstand (Ω) zeigen - klicken zum Umschalten. Kunden sehen immer das Verhältnis.',
           sidebar_locations: 'Standorte',
           sidebar_devices: 'Geräte',
           sidebar_device_statistics: 'Gerätestatistik',
@@ -6460,6 +6482,16 @@ i18n
             'Heat-Limitation „{{name}}“ ({{count}} Punkte) dieses Lageplans löschen? Die Heatmap ist danach nicht mehr auf diesen Bereich begrenzt. Das kann nicht rückgängig gemacht werden.',
           heat_limit_unnamed: 'ohne Namen',
           heat_limit_numbered: 'Bereich {{number}}',
+          heat_limit_numbered_cutout: 'Aussparung {{number}}',
+          heat_limit_numbered_barrier: 'Grenze {{number}}',
+          heat_limit_cutout: 'Ausschneiden',
+          heat_limit_cutout_title: 'Einen Bereich aus der Heatmap ausschneiden - darin keine Wärme (Shift + Ziehen: ein Rechteck)',
+          heat_limit_barrier: 'Harte Grenze',
+          heat_limit_barrier_title: 'Eine Linie ziehen, über die keine Wärme strahlt',
+          heat_limit_hint_rect: 'Shift + Ziehen: ein Rechteck.',
+          heat_limit_floating_cutout: 'Aussparung mit {{count}} Punkt(en) - noch nicht gespeichert',
+          heat_limit_floating_barrier: 'Harte Grenze mit {{count}} Punkt(en) - noch nicht gespeichert',
+          heat_limit_floating_more_barrier: 'Eine harte Grenze braucht mindestens 2 Punkte - auf den Plan klicken, um sie zu setzen.',
           heat_limit_saved: 'Heat-Limitation gespeichert.',
           heat_limit_deleted: 'Heat-Limitation gelöscht.',
           heat_limit_save_failed:

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Archive, DoorOpen, Eye, InfoCircle, PersonGear } from 'react-bootstrap-icons';
+import { Archive, DoorOpen, Eye, InfoCircle, PersonGear, Rulers } from 'react-bootstrap-icons';
 import { useAuth } from '../../../hooks/CoreAuthProvider.tsx';
 import axiosConfig from '../../axiosConfig';
 import { UserProfileModal, displayName } from '../../main/UserProfile.tsx';
@@ -11,6 +11,7 @@ import { isDemoUser } from '../../main/demo';
 import { takeChosenLanguage } from '../ui/LanguageSwitch';
 import useDemoHeartbeat from '../../main/useDemoHeartbeat';
 import { repeatedTestId } from '../../testIds';
+import useReadingUnit, { nextReadingUnit } from '../device/useReadingUnit';
 import './TopBar.css';
 
 const LANGUAGES: { code: 'de' | 'en'; label: string }[] = [
@@ -22,6 +23,8 @@ const TopBar = () => {
   const auth = useAuth();
   const { t, i18n } = useTranslation();
   const { openSettings } = useConsent();
+  // Staff only: readings in mV or Ω instead of the ratio to the threshold.
+  const readingUnit = useReadingUnit();
 
   // The top bar is on every portal page - it carries the demo's activity
   // heartbeat (a no-op for everyone else).
@@ -169,6 +172,20 @@ const TopBar = () => {
           <span className="topbar-pill-label">
             {hideArchived ? t('topbar_archived_hidden') : t('topbar_archived_shown')}
           </span>
+        </button>
+      )}
+      {readingUnit.canSwitch && (
+        <button
+          type="button"
+          onClick={() => readingUnit.setUnit(nextReadingUnit(readingUnit.unit))}
+          title={t('topbar_reading_unit_title')}
+          aria-label={t('topbar_reading_unit_title')}
+          className={readingUnit.unit === 'ratio' ? 'topbar-pill' : 'topbar-pill topbar-pill--accent'}
+          data-testid="topbar-reading-unit"
+          data-unit={readingUnit.unit}
+        >
+          <Rulers size={16} />
+          <span className="topbar-pill-label">{t(`topbar_reading_unit_${readingUnit.unit}`)}</span>
         </button>
       )}
       <div className="topbar-anchor">

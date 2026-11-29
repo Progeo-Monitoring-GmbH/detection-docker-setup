@@ -24,6 +24,7 @@ def alarm(triggered_min_ago, normalized_min_ago=None, sensor_id=1, peak=150,
         evaluated_by=SimpleNamespace(username=evaluator) if evaluator else None,
         last_fetched=None,
         peak_value=peak,
+        threshold=100,
         severity=severity,
     )
 
@@ -86,6 +87,8 @@ def test_timeline_reports_one_trigger_and_resolution_per_episode():
     triggered = events[1]
     assert triggered["occurrences"] == 3
     assert triggered["max_value"] == 280
+    # The frontend shows the peak as its ratio to this threshold.
+    assert triggered["threshold"] == 100
     assert triggered["at"] == NOW - timedelta(minutes=60)
     assert events[0]["at"] == NOW - timedelta(minutes=15)
 

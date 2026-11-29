@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button, Spinner } from 'react-bootstrap';
 import { Magic } from 'react-bootstrap-icons';
 import { useAuth } from '../../../hooks/CoreAuthProvider';
@@ -15,7 +15,7 @@ import { TWO_FINGER_TOUCH_ACTION, useWheelHint, WheelZoomHint } from '../ui/whee
 import { toScreen, toWorld, type View, type WorldSize } from './heatmapCanvas';
 import { sizedContext } from './heatmapScene';
 import { HeatLimitationBar, HeatLimitationLayer, useHeatLimitationEditor } from './HeatLimitationEditor';
-import { limitPolygons, toPlanPoint, toWorldPoint } from './heatLimitations';
+import { cutoutPolygons, kindOf, limitPolygons, toPlanPoint, toWorldPoint } from './heatLimitations';
 import type { HeatLimitation, SensorHeatmapLageplanData } from './sensorHeatmapTypes';
 import { type AreaRect, useHeatmapViewport, usePanZoomGestures } from './useHeatmapViewport';
 import { useLageplanImageState } from './useLageplanImage';
@@ -23,7 +23,8 @@ import ZoomControls from './ZoomControls';
 import './SensorHeatmap2D.css';
 
 const ZOOM_STEP = 1.4;
-/** The plan outside every area: dimmed - the heat field is cut off there. */
+/** The plan outside every area and inside the cut-outs: dimmed - the heat
+ * field is cut off there. */
 const OUTSIDE_SHADE = 'rgba(33, 37, 41, 0.35)';
 const SENSOR_COLOR = plotTheme.brandOrange;
 const PROPOSAL_COLOR = plotTheme.brandBlue;
@@ -67,7 +68,7 @@ const drawStage = (
   view: View,
   image: HTMLImageElement,
   world: WorldSize,
-  areas: Array<Pick<HeatLimitation, 'points'>>,
+  areas: Array<Pick<HeatLimitation, 'points' | 'kind'>>,
   sensors: Segment[],
   /** Proposed areas: outlined (dashed) with their name. */
   outlined: Array<Pick<HeatLimitation, 'name' | 'points'>> = [],
@@ -109,6 +110,26 @@ const drawStage = (
     });
     ctx.clip('nonzero');
     drawPlan();
+    ctx.restore();
+  }
+  // The cut-outs: dimmed, too.
+  const cutouts = cutoutPolygons(areas as HeatLimitation[], world);
+  if (cutouts.length) {
+    ctx.save();
+    ctx.fillStyle = OUTSIDE_SHADE;
+    cutouts.forEach((polygon) => {
+      ctx.beginPath();
+      polygon.forEach(([wx, wy], index) => {
+        const [sx, sy] = toScreen(view, wx, wy);
+        if (index === 0) {
+          ctx.moveTo(sx, sy);
+        } else {
+          ctx.lineTo(sx, sy);
+        }
+      });
+      ctx.closePath();
+      ctx.fill();
+    });
     ctx.restore();
   }
 
@@ -164,10 +185,12 @@ const drawStage = (
 /**
  * The heat limitations of one Lageplan, edited on the plan image (Lageplan
  * wizard, staff and superusers): the bar to create, copy, edit and delete
- * areas (HeatLimitationBar) over the plan with its sensors, the areas and
- * the draft (HeatLimitationLayer). Outside the areas the plan is dimmed, as
- * the heatmap cuts its heat field off there. Ctrl + wheel zooms, drag moves,
- * while drawing every click adds a point.
+ * areas, cut-outs and hard borders (HeatLimitationBar) over the plan with
+ * its sensors, the limitations and the draft (HeatLimitationLayer). Outside
+ * the areas and inside the cut-outs the plan is dimmed, as the heatmap cuts
+ * its heat field off there. Ctrl + wheel zooms, drag moves, while drawing
+ * every click adds a point and Shift + drag draws an area / cut-out as a
+ * rectangle.
  */
 const HeatLimitationStage = ({
   plan,
@@ -228,6 +251,10 @@ const HeatLimitationStage = ({
     };
   }, [drawing]);
   const removing = drawing && dHeld;
+  // Shift + drag while drawing an area or a cut-out: the dragged rectangle
+  // becomes its shape - the quick way to cut a room out.
+  const canRectangle = drawing && editor.draft?.kind !== 'barrier';
+  const rectangling = useRef(false);
 
   // Auto heat limitations: the areas proposed for this plan (shown instead
   // of the stored ones until applied or discarded).
@@ -288,11 +315,21 @@ const HeatLimitationStage = ({
       }
     },
     area: {
-      starts: () => removing,
+      starts: ({ shiftKey }) => {
+        rectangling.current = !removing && canRectangle && shiftKey;
+        return removing || rectangling.current;
+      },
       onChange: setRemoveRect,
       onSelect: ([x0, y0, x1, y1]) => {
         const draft = editor.draft;
         if (!draft || !view || !world) {
+          return;
+        }
+        if (rectangling.current) {
+          rectangling.current = false;
+          if (Math.abs(x1 - x0) > 2 && Math.abs(y1 - y0) > 2) {
+            editor.setRectangle(toPlanPoint(toWorld(view, x0, y0), world), toPlanPoint(toWorld(view, x1, y1), world));
+          }
           return;
         }
         const [left, right] = [Math.min(x0, x1), Math.max(x0, x1)];
@@ -332,7 +369,8 @@ const HeatLimitationStage = ({
         view,
         image,
         world,
-        proposal ? proposal.areas : editor.shownAreas,
+        // The proposals are areas (their kind says how they were found).
+        proposal ? proposal.areas.map(({ name, points }) => ({ name, points })) : editor.shownAreas,
         sensors,
         proposal?.areas,
       );
@@ -364,7 +402,7 @@ const HeatLimitationStage = ({
       {proposal ? (
         <ProposalBar
           proposal={proposal}
-          existing={editor.areas.length}
+          existing={editor.areas.filter((area) => kindOf(area) === 'area').length}
           busy={editor.busy}
           onApply={() => void apply()}
           onDiscard={() => setProposal(null)}
@@ -406,7 +444,7 @@ const HeatLimitationStage = ({
               ],
             },
             editor.canEdit && !proposal && {
-              title: drawing ? (editor.draft?.id ? 'Edit the area' : 'Draw an area') : 'Areas',
+              title: drawing ? DRAWING_TITLE[editor.draft?.kind ?? 'area'][editor.draft?.id ? 1 : 0] : 'Areas',
               entries: drawing
                 ? [
                     {
@@ -414,14 +452,24 @@ const HeatLimitationStage = ({
                       label: editor.draft?.id ? 'Add a point to the nearest edge' : 'Add a point',
                       active: !removing,
                     },
+                    canRectangle && { keys: ['Shift', 'Drag'], label: 'Draw it as a rectangle' },
                     { keys: ['Drag'], label: 'Move a point (drag it)' },
                     { keys: ['Double-click'], label: 'Remove a point' },
                     { keys: ['D', 'Drag'], label: 'Remove the points in the dragged area', active: removing },
                   ]
                 : [
-                    { keys: ['Click'], label: '"Create Heat-Limitation", or the pencil of an area to edit it' },
+                    {
+                      keys: ['Click'],
+                      label: '"Create Heat-Limitation", "Cut out", "Hard border", or the pencil of one to edit it',
+                    },
                   ],
-              note: drawing ? 'Confirm stores the area - it needs at least 3 points.' : undefined,
+              note: drawing
+                ? editor.draft?.kind === 'barrier'
+                  ? 'Confirm stores the hard border - a line of at least 2 points the heat does not cross.'
+                  : editor.draft?.kind === 'cutout'
+                    ? 'Confirm stores the cut-out - no heat inside it; it needs at least 3 points.'
+                    : 'Confirm stores the area - it needs at least 3 points.'
+                : undefined,
             },
           ]}
         />
@@ -456,7 +504,7 @@ const HeatLimitationStage = ({
           )}
           {removeRect && (
             <div
-              className="heatmap2d-area-rect heat-limit-remove-rect"
+              className={`heatmap2d-area-rect ${removing ? 'heat-limit-remove-rect' : 'heat-limit-draw-rect'}`}
               data-testid={childTestId(testId, 'remove-rect')}
               style={{
                 left: Math.min(removeRect[0], removeRect[2]),
@@ -483,6 +531,13 @@ const HeatLimitationStage = ({
       </div>
     </div>
   );
+};
+
+/** The legend's title while drawing, per kind: [new, edited]. */
+const DRAWING_TITLE: Record<NonNullable<HeatLimitation['kind']>, [string, string]> = {
+  area: ['Draw an area', 'Edit the area'],
+  cutout: ['Draw a cut-out', 'Edit the cut-out'],
+  barrier: ['Draw a hard border', 'Edit the hard border'],
 };
 
 /** The proposed areas: what was found, Apply (replacing the stored areas) or Discard. */
@@ -519,7 +574,7 @@ const ProposalBar = ({
             {outlines} building outline(s) with sensors
             {clusters > 0 && `, ${clusters} around ${proposal.clustered} sensor(s) outside every outline`}. Every
             area holds at least one sensor.
-            {existing > 0 && ` Apply replaces the ${existing} stored area(s).`}
+            {existing > 0 && ` Apply replaces the ${existing} stored area(s) - cut-outs and hard borders stay.`}
           </>
         )}
       </div>
@@ -530,7 +585,7 @@ const ProposalBar = ({
             ? `${proposal.areas.length} detected area(s) - not stored yet`
             : 'No areas found'
         }
-        detail={existing > 0 && proposal.areas.length ? `Apply replaces the ${existing} stored area(s).` : undefined}
+        detail={existing > 0 && proposal.areas.length ? `Apply replaces the ${existing} stored area(s) - cut-outs and hard borders stay.` : undefined}
         tone={existing > 0 ? 'warning' : 'primary'}
         actions={[
           { label: 'Discard', variant: 'secondary', disabled: busy, onClick: onDiscard, testId: childTestId(testId, 'discard') },

@@ -13,6 +13,7 @@ import PanelCard from '../components/ui/kit/PanelCard';
 import PlotHelp from '../components/ui/PlotHelp';
 import type {
   HeatProfile,
+  HeatSpread,
   SensorHeatmapResponse,
 } from '../components/device/sensorHeatmapTypes';
 
@@ -39,6 +40,8 @@ type AnalyseHeatmapCardProps = {
   profile: HeatProfile;
   onProfileChange: (profile: HeatProfile) => void;
   onPlanChange: (id: number) => void;
+  /** The product's heat spread (projectType.ts) - smartex® dm: the glow. */
+  heatSpread: HeatSpread;
 };
 
 const AnalyseHeatmapCard = ({
@@ -64,6 +67,7 @@ const AnalyseHeatmapCard = ({
   profile,
   onProfileChange,
   onPlanChange,
+  heatSpread,
 }: AnalyseHeatmapCardProps) => {
   const { t } = useTranslation();
 
@@ -136,6 +140,7 @@ const AnalyseHeatmapCard = ({
             focusedPosition={focusedPosition}
             fitPlan
             hideChrome
+            heatSpread={heatSpread}
             time={time}
             onTimeChange={onTimeChange}
             hideFrameSlider

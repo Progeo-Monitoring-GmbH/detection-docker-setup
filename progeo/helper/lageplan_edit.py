@@ -24,6 +24,7 @@ and the heat limitations turn with the image.
 import io
 import math
 from dataclasses import dataclass
+from itertools import pairwise
 
 from PIL import Image, ImageDraw, ImageOps, UnidentifiedImageError
 
@@ -34,8 +35,10 @@ ACTIONS = ("clear", "crop", "rotate")
 WHOLE_IMAGE_ACTIONS = ("rotate",)
 # Pillow format of the stored file, by its suffix - the edited image keeps it.
 _FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".webp": "WEBP", ".gif": "GIF", ".bmp": "BMP"}
-# An area of a heat limitation needs this many points (ProgeoLageplan.clean_heat_limitation).
+# An area of a heat limitation needs this many points, a hard border (an open
+# line) this many (ProgeoLageplan.clean_heat_limitation).
 _MIN_AREA_POINTS = 3
+_MIN_LINE_POINTS = 2
 
 
 class LageplanEditError(Exception):
@@ -191,16 +194,48 @@ def _clip_polygon(points: list[tuple[float, float]], rect: Rect) -> list[tuple[f
     return points
 
 
+def _clip_segment(a, b, rect: Rect):
+    """The part of the segment a-b inside the rectangle (Liang-Barsky), or None."""
+    t0, t1 = 0.0, 1.0
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    for p, q in ((-dx, a[0] - rect.left), (dx, rect.right - a[0]), (-dy, a[1] - rect.top), (dy, rect.bottom - a[1])):
+        if p == 0:
+            if q < 0:
+                return None
+            continue
+        t = q / p
+        if p < 0:
+            t0 = max(t0, t)
+        else:
+            t1 = min(t1, t)
+        if t0 > t1:
+            return None
+    return (a[0] + t0 * dx, a[1] + t0 * dy), (a[0] + t1 * dx, a[1] + t1 * dy)
+
+
+def _clip_polyline(points: list[tuple[float, float]], rect: Rect) -> list[list[tuple[float, float]]]:
+    """The open line cut to the rectangle - a piece per run inside it."""
+    pieces = []
+    for a, b in pairwise(points):
+        part = _clip_segment(a, b, rect)
+        if part is None:
+            continue
+        start, end = part
+        if pieces and pieces[-1][-1] == start:
+            pieces[-1].append(end)
+        else:
+            pieces.append([start, end])
+    return pieces
+
+
 def cropped_heat_limitations(areas: list, size: tuple[int, int], rect: Rect) -> list:
     """The heat limitations (points normalized to the image) on the image
-    cropped to `rect`: cut to it, areas outside it dropped."""
+    cropped to `rect`: cut to it, areas outside it dropped. A hard border
+    (an open line) is cut into its pieces inside the rectangle - the second
+    and later get the id with "-2", "-3", ..."""
     width, height = size
-    result = []
-    for area in areas or []:
-        if not isinstance(area, dict) or not isinstance(area.get("points"), list):
-            continue
-        pixels = [(float(x) * width, float(y) * height) for x, y in area["points"]]
-        clipped = _clip_polygon(pixels, rect)
+
+    def normalized(clipped):
         points = []
         for x, y in clipped:
             point = [
@@ -209,6 +244,21 @@ def cropped_heat_limitations(areas: list, size: tuple[int, int], rect: Rect) -> 
             ]
             if not points or point != points[-1]:
                 points.append(point)
+        return points
+
+    result = []
+    for area in areas or []:
+        if not isinstance(area, dict) or not isinstance(area.get("points"), list):
+            continue
+        pixels = [(float(x) * width, float(y) * height) for x, y in area["points"]]
+        if area.get("kind") == "barrier":
+            pieces = [normalized(piece) for piece in _clip_polyline(pixels, rect)]
+            pieces = [points for points in pieces if len(points) >= _MIN_LINE_POINTS]
+            for index, points in enumerate(pieces):
+                piece_id = area.get("id") if index == 0 else f"{area.get('id')}-{index + 1}"
+                result.append({**area, "id": piece_id, "points": points})
+            continue
+        points = normalized(_clip_polygon(pixels, rect))
         if len(points) > 1 and points[0] == points[-1]:
             points.pop()
         if len(points) >= _MIN_AREA_POINTS:

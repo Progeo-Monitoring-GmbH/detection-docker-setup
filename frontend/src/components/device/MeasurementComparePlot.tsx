@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { XLg } from 'react-bootstrap-icons';
 import { parseTimestamp } from '../../main/alarmUtils';
 import { formatDate } from '../../main/dateFormat';
-import { plotTheme } from '../../styles/plotTheme';
+import { AXIS, GRID, hoverLabel, INK, SEMANTIC, SURFACE, xAxisStyle, yAxisStyle } from '../../styles/chartTheme';
 import {
   usePlotlyTouchScroll,
   usePlotlyWheelZoom,
@@ -50,12 +50,13 @@ type MeasurementComparePlotProps = {
   testId?: string;
 };
 
-const MIN_MAX_COLOR = 'rgba(153, 27, 27, 0.25)';
-const DEVIATION_COLOR = 'rgba(252, 122, 46, 0.31)';
+/** The spread of the change: a neutral envelope (red means alarm, orange threshold). */
+const MIN_MAX_COLOR = 'rgba(63, 63, 60, 0.10)';
+const DEVIATION_COLOR = 'rgba(63, 63, 60, 0.20)';
 const EDGE_COLOR = 'rgba(0, 0, 0, 0)';
-/** The changes since then: WP green, EP yellow. */
-const WP_CHANGE_COLOR = '#2ca02c';
-const EP_CHANGE_COLOR = plotTheme.contrastYellow;
+/** EP and WP in their fixed colours: then dotted, the change since then solid. */
+const WP_CHANGE_COLOR = SEMANTIC.wp;
+const EP_CHANGE_COLOR = SEMANTIC.ep;
 const PLOT_HEIGHT = 420;
 
 /**
@@ -174,11 +175,11 @@ const MeasurementComparePlot = ({
         t('analyse_compare_change_mean'),
         bands.x,
         bands.mean,
-        plotTheme.brandBlue,
-        4,
+        INK,
+        2.5,
       ),
-      line(t('analyse_compare_ep_then'), sensors, then.ep, 'red', 2, 'dot'),
-      line(t('analyse_compare_wp_then'), sensors, then.wp, 'blue', 2, 'dot'),
+      line(t('analyse_compare_ep_then'), sensors, then.ep, SEMANTIC.ep, 2, 'dot'),
+      line(t('analyse_compare_wp_then'), sensors, then.wp, SEMANTIC.wp, 2, 'dot'),
       ...(now.ep.length
         ? [
             line(
@@ -253,9 +254,10 @@ const MeasurementComparePlot = ({
                 layout={{
                   autosize: true,
                   margin: { l: 64, r: 16, t: 56, b: 52 },
-                  font: { color: plotTheme.brandBlue },
-                  plot_bgcolor: plotTheme.warmGray1,
-                  paper_bgcolor: plotTheme.white,
+                  font: { color: INK, size: 12 },
+                  plot_bgcolor: SURFACE,
+                  paper_bgcolor: SURFACE,
+                  hoverlabel: hoverLabel,
                   uirevision: `${offsetMs}:${pastRows.length}`,
                   hovermode: 'x unified',
                   shapes:
@@ -270,32 +272,32 @@ const MeasurementComparePlot = ({
                             x1: hoveredSensor + 1.5,
                             y0: 0,
                             y1: 1,
-                            fillcolor: plotTheme.brandOrange,
-                            opacity: 0.18,
+                            fillcolor: SEMANTIC.selectionFill,
+                            opacity: 1,
                             line: { width: 0 },
                           },
                         ]
                       : [],
-                  xaxis: {
-                    gridcolor: plotTheme.warmGray2,
-                    zeroline: false,
-                  },
+                  // Sensors are categories: no vertical grid lines.
+                  xaxis: { ...xAxisStyle, automargin: false },
                   yaxis: {
+                    ...yAxisStyle,
+                    automargin: false,
                     title: {
+                      ...yAxisStyle.title,
                       text: t('measurement_compare_absolute_delta_axis'),
                     },
-                    gridcolor: plotTheme.warmGray2,
                     zeroline: true,
-                    zerolinecolor: '#4a4a4a',
-                    zerolinewidth: 2,
+                    zerolinecolor: AXIS,
+                    zerolinewidth: 1.5,
                   },
                   legend: {
                     orientation: 'h',
                     x: 0,
                     y: 1.02,
                     yanchor: 'bottom',
-                    bgcolor: plotTheme.warmGray1,
-                    bordercolor: plotTheme.warmGray3,
+                    bgcolor: SURFACE,
+                    bordercolor: GRID,
                     borderwidth: 1,
                   },
                 }}

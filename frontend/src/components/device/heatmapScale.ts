@@ -4,8 +4,11 @@ import {
   absoluteTick,
   type ChartLayout,
   type FieldRange,
+  HEAT_FULL_MULTIPLIER,
   type PlotSensor,
 } from './heatmapChart';
+import { formatNumber } from '../../main/numberFormat';
+import { formatRatio } from './readingUnit';
 import type { HeatProfile } from './sensorHeatmapTypes';
 
 /**
@@ -26,7 +29,7 @@ export const fieldReading = ({ range }: FieldScale, heat: number) =>
 
 /** Field mode: a reading with its unit, e.g. "54.3 %". */
 export const formatReading = ({ decimals, unit }: FieldScale, value: number) =>
-  `${value.toFixed(decimals)} ${unit}`.trim();
+  `${formatNumber(value, decimals)} ${unit}`.trim();
 
 /** Field mode (a unit): one colour scale over the readings of every frame, so
  * the frames compare - padded to at least one step of the last decimal. */
@@ -112,7 +115,8 @@ export const scaleTitle = ({
   if (profile !== 'diff') {
     return t(`heatmap_profile_${profile}`);
   }
-  return absoluteScale != null ? t('heatmap_scale_unit') : t('heatmap_heat');
+  // Staff's absolute scale reads mV; the default scale the ratio to the threshold.
+  return absoluteScale != null ? t('heatmap_scale_unit') : t('heatmap_ratio_title');
 };
 
 /** The label of a tick on the colour scale (0..1 of it). */
@@ -120,12 +124,13 @@ export const tickLabeler =
   (fieldScale: FieldScale | null, absoluteScale: number | null) =>
   (value: number): string => {
     if (fieldScale) {
-      return fieldReading(fieldScale, value).toFixed(fieldScale.decimals);
+      return formatNumber(fieldReading(fieldScale, value), fieldScale.decimals);
     }
     if (absoluteScale != null) {
       return absoluteTick(value * absoluteScale);
     }
-    return value.toFixed(1);
+    // The default scale: 1 = HEAT_FULL_MULTIPLIER x the threshold.
+    return `${formatNumber(value * HEAT_FULL_MULTIPLIER, 1)}x`;
   };
 
 /** The text next to a sensor's marker: in field mode the sensors are devices,
@@ -159,7 +164,7 @@ export const heatReadout = (
   if (absoluteScale != null) {
     return `${t('heatmap_heat')} ${absoluteTick(heat * absoluteScale)} ${t('heatmap_scale_unit')}`;
   }
-  return `${t('heatmap_heat')} ${heat.toFixed(2)}`;
+  return `${formatRatio(heat * HEAT_FULL_MULTIPLIER)} ${t('heatmap_ratio_readout')}`;
 };
 
 /** Field mode: the colour of a reading on the field's scale - none for a

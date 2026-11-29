@@ -28,6 +28,8 @@ import AlarmHistoryTable from './AlarmHistoryTable';
 import { repeatedTestId } from '../testIds';
 import './VerdachtsstellenPanel.css';
 import './ComputedSuspicionPanel.css';
+import { formatRatio, formatReading, type ReadingUnit } from '../components/device/readingUnit';
+import useReadingUnit from '../components/device/useReadingUnit';
 
 /** From this panel width (px) the points are tiles and their details a sheet
  * from below - the side column wrapped under the plan (a tablet held upright).
@@ -94,8 +96,11 @@ const usePointLabel = (sensorLabel: (sensorId: number) => string) => {
       : t('suspicion_computed_point', { count: point.sensor_ids.length });
 };
 
-const peakValue = (point: ComputedSuspicionPoint) =>
-  point.max_value != null ? String(Math.round(point.max_value)) : '–';
+/** The point's peak in the shown unit: its ratio to the threshold (staff: mV / Ω). */
+const peakValue = (point: ComputedSuspicionPoint, unit: ReadingUnit) =>
+  unit === 'ratio'
+    ? formatRatio(point.max_exceedance)
+    : formatReading(point.max_value, { unit, pulldown: point.pulldown });
 
 /** The point's letter - the same as its ring on the plan. */
 const PointLetter = ({ point, letter }: { point: ComputedSuspicionPoint; letter: string }) => (
@@ -343,6 +348,7 @@ const ComputedSuspicionItem = ({
   onSelect,
 }: ComputedSuspicionItemProps) => {
   const { t } = useTranslation();
+  const { unit } = useReadingUnit();
   const label = usePointLabel(sensorLabel)(point);
   const summary = [
     point.severity && t(`ui_severity_${point.severity}`),
@@ -355,8 +361,7 @@ const ComputedSuspicionItem = ({
       className="computed-suspicion-peak"
       {...repeatedTestId('computed-suspicion-peak', point.id)}
     >
-      {peakValue(point)}
-      <small> mV</small>
+      {peakValue(point, unit)}
     </span>
   );
 
@@ -435,6 +440,7 @@ const ComputedSuspicionDetails = ({
   onShowMoment,
 }: ComputedSuspicionDetailsProps) => {
   const { t, i18n } = useTranslation();
+  const { unit } = useReadingUnit();
   const label = usePointLabel(sensorLabel)(point);
   const hasPendingAck = point.pending_ack_alarm_ids.length > 0;
   const meters: [number, number] | null =
@@ -501,7 +507,7 @@ const ComputedSuspicionDetails = ({
           </span>
         </span>
         <span className="computed-suspicion-details-peak">
-          <b>{peakValue(point)}</b>
+          <b>{peakValue(point, unit)}</b>
           <small>{t('suspicion_peak_unit')}</small>
         </span>
       </div>
@@ -581,6 +587,7 @@ const ComputedSuspicionDetails = ({
       </div>
       <AlarmHistoryTable
         entries={point.alarms ?? []}
+        pulldown={point.pulldown}
         sensorLabel={point.sensor_ids.length > 1 ? sensorLabel : undefined}
         testId={`computed-suspicion-history-${point.id}`}
         rowTestId="computed-suspicion-history-row"

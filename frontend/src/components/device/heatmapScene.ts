@@ -7,8 +7,9 @@
 import { plotTheme } from '../../styles/plotTheme';
 import { canvasFont } from '../../styles/fonts';
 import { DISABLED_SENSOR_FILL } from './disabledSensors';
-import { heatPixels, toScreen, type View } from './heatmapCanvas';
+import { heatAlphaAt, heatPixels, toScreen, type View } from './heatmapCanvas';
 import type { ChartFrame, ChartLayout } from './heatmapChart';
+import { INK } from '../../styles/chartTheme';
 
 /** Opacity of the heat field over the plan. */
 const HEAT_OPACITY = 0.7;
@@ -39,8 +40,11 @@ export type Scene = {
   scaleTitle: string;
   tickLabel: (value: number) => string;
   /** The Lageplan's heat limitations (world coordinates): the heat field is
-   * only drawn inside them. Empty: everywhere. */
+   * only drawn inside them - each with its own sensors' heat (heatAreas.ts).
+   * Empty: everywhere. */
   limits: Array<Array<[number, number]>>;
+  /** Cut-outs of the heat limitations (world coordinates): no heat in them. */
+  cutouts?: Array<Array<[number, number]>>;
   /** The sensor markers (dots) - without them only the hovered /
    * highlighted / selected one. */
   showSensors: boolean;
@@ -108,6 +112,21 @@ const drawWorld = (ctx: CanvasRenderingContext2D, scene: Scene, view: View, dpr:
       });
       ctx.clip('nonzero');
     }
+    // Cut-outs: each one cut from the field (clips intersect) - the plan's
+    // rectangle with the cut-out as a hole (even-odd).
+    (scene.cutouts ?? []).forEach((polygon) => {
+      ctx.beginPath();
+      const { left, top, right, bottom } = heatRect;
+      ctx.rect(
+        Math.min(left, 0),
+        Math.min(top, 0),
+        Math.max(right, world.width) - Math.min(left, 0),
+        Math.max(bottom, world.height) - Math.min(top, 0),
+      );
+      polygon.forEach(([x, y], index) => (index === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      ctx.closePath();
+      ctx.clip('evenodd');
+    });
     ctx.globalAlpha = HEAT_OPACITY;
     ctx.drawImage(
       scene.heatCanvas,
@@ -365,9 +384,10 @@ const drawColorBar = (ctx: CanvasRenderingContext2D, scene: Scene, { width, heig
   const gradient = ctx.createLinearGradient(0, barBottom, 0, barTop);
   for (let index = 0; index <= 10; index += 1) {
     const color = Math.round((index / 10) * 255) * 3;
+    // With the heatmap's fade: low heat is (nearly) transparent there too.
     gradient.addColorStop(
       index / 10,
-      `rgb(${colorTable[color]}, ${colorTable[color + 1]}, ${colorTable[color + 2]})`,
+      `rgba(${colorTable[color]}, ${colorTable[color + 1]}, ${colorTable[color + 2]}, ${heatAlphaAt(index / 10).toFixed(3)})`,
     );
   }
   ctx.fillStyle = gradient;
@@ -384,11 +404,14 @@ const drawColorBar = (ctx: CanvasRenderingContext2D, scene: Scene, { width, heig
     ctx.fillRect(barX + 10, y - 0.5, 3, 1);
     ctx.fillText(scene.tickLabel(value), barX + 15, y);
   }
-  // E.g. the alarm threshold on an absolute scale: an orange line across the bar.
-  ctx.fillStyle = plotTheme.brandOrange;
+  // E.g. the alarm threshold on an absolute scale: a dark line with a white
+  // edge across the bar (the bar itself is orange).
   (scene.scaleMarks ?? []).forEach((mark) => {
     if (mark >= 0 && mark <= 1) {
       const y = barBottom - mark * (barBottom - barTop);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(barX - 4, y - 2, 18, 4);
+      ctx.fillStyle = INK;
       ctx.fillRect(barX - 3, y - 1, 16, 2);
     }
   });

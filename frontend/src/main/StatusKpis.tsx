@@ -11,6 +11,8 @@ import {
   type VerdachtsstelleCluster,
 } from './locationStatusData';
 import { anlageColor, kpiSummaryOf } from './locationStatusViewData';
+import { formatRatio, formatReading, formatThreshold } from '../components/device/readingUnit';
+import useReadingUnit from '../components/device/useReadingUnit';
 
 type Anlage = { state: AnlageState; last: number | null; next: number | null };
 
@@ -88,11 +90,12 @@ const StatusKpis = ({
     now,
   );
   const anlageNote = useAnlageNote(anlage, tileNow);
-  const { worstSeverity, openCount, highestReading } = kpiSummaryOf(
+  const { unit } = useReadingUnit();
+  const { worstSeverity, openCount, highestReading, highestRatio, highestPulldown } = kpiSummaryOf(
     clusters,
     openSuspicions,
+    threshold,
   );
-  const hasReading = highestReading != null;
   const anlageLoading = anlage.state === 'loading';
 
   return (
@@ -119,12 +122,17 @@ const StatusKpis = ({
         {
           testId: 'status-kpi-max-value',
           label: t('status_kpi_max_value'),
-          value: hasReading ? String(Math.round(highestReading)) : '–',
-          unit: hasReading ? 'mV' : undefined,
+          // Customers: the ratio to the threshold ("1,24x"); staff may pick mV / Ω.
+          value:
+            unit === 'ratio'
+              ? formatRatio(highestRatio)
+              : formatReading(highestReading, { unit, pulldown: highestPulldown }),
           note:
-            threshold != null
-              ? t('status_kpi_max_value_threshold', { threshold })
-              : undefined,
+            unit !== 'ratio' && threshold != null
+              ? t('status_kpi_max_value_threshold', {
+                  threshold: formatThreshold(threshold, { unit, pulldown: highestPulldown }),
+                })
+              : t('status_kpi_max_value_ratio_note'),
         },
         {
           testId: 'status-kpi-anlage',

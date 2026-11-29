@@ -8,6 +8,8 @@ import StateBadge from '../components/ui/kit/StateBadge';
 import type { AlarmHistoryEntry } from './computedSuspicion';
 import { formatDate } from './dateFormat';
 import { repeatedTestId } from '../testIds';
+import { formatReading, readingRatio } from '../components/device/readingUnit';
+import useReadingUnit from '../components/device/useReadingUnit';
 import './AlarmHistoryTable.css';
 
 const ALARM_HISTORY_PAGE_SIZE = 10;
@@ -21,6 +23,8 @@ type AlarmHistoryTableProps = {
   rowTestId: string;
   /** In a narrow panel: date and value in the row, the rest in its expander. */
   compact?: boolean;
+  /** The device's pulldown code - for staff's readings in Ω. */
+  pulldown?: number | null;
 };
 
 /**
@@ -34,8 +38,10 @@ const AlarmHistoryTable = ({
   testId,
   rowTestId,
   compact = false,
+  pulldown = null,
 }: AlarmHistoryTableProps) => {
   const { t } = useTranslation();
+  const { unit } = useReadingUnit();
   const columns = useMemo<SearchableColumn<AlarmHistoryEntry>[]>(
     () => [
       {
@@ -81,17 +87,18 @@ const AlarmHistoryTable = ({
       {
         id: 'value',
         name: t('status_col_value'),
-        selector: (entry) => entry.value ?? -1,
+        selector: (entry) =>
+          (unit === 'ratio' ? readingRatio(entry.value, entry.threshold) : entry.value) ?? -1,
         sortable: true,
         right: true,
         cell: (entry) => (
           <span className="alarm-history-value">
-            {entry.value != null ? `${Math.round(entry.value)} mV` : '–'}
+            {formatReading(entry.value, { unit, threshold: entry.threshold, pulldown })}
           </span>
         ),
       },
     ],
-    [rowTestId, sensorLabel, t],
+    [pulldown, rowTestId, sensorLabel, t, unit],
   );
 
   return (

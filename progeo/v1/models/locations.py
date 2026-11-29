@@ -14,6 +14,8 @@ from django.utils import timezone
 from progeo.helper.cacher import forget_location_answers
 from progeo.v1.models.accounts import Account
 from progeo.v1.models.base import (
+    HEAT_LIMITATION_BARRIER_MIN_POINTS,
+    HEAT_LIMITATION_KINDS,
     HEAT_LIMITATION_MAX_POINTS,
     HEAT_LIMITATION_MIN_POINTS,
     HEAT_LIMITATION_NAME_MAX,
@@ -232,10 +234,12 @@ class ProgeoLageplan(ProgeoModel, auto_prefetch.Model):
     meters_per_pixel = models.FloatField(null=True, blank=True, help_text="Meters per image pixel")
 
     # Heat limitations: the areas of the plan the heatmap's heat field is
-    # limited to (outside them it is cut off) - drawn by superusers on the
-    # heatmap. [{"id": str, "name": str, "points": [[x, y], ...]}], positions
-    # normalized to the plan image (0..1, y downwards) like the measure
-    # points; see clean_heat_limitation.
+    # limited to (outside them it is cut off; each area a field of its own),
+    # cut-outs (no heat in them) and hard borders (lines the heat doesn't
+    # cross) - drawn by staff in the Lageplan wizard.
+    # [{"id": str, "name": str, "points": [[x, y], ...], "kind"?: "cutout" |
+    # "barrier"}] (no kind: an area), positions normalized to the plan image
+    # (0..1, y downwards) like the measure points; see clean_heat_limitation.
     heat_limitations = models.JSONField(default=list, blank=True)
     # The heatmap's kernel width (σ, normalized like the measure points) for
     # this plan - set by staff on the heatmap; None: "Auto σ" (from the
@@ -263,11 +267,17 @@ class ProgeoLageplan(ProgeoModel, auto_prefetch.Model):
     @staticmethod
     def clean_heat_limitation(data):
         """(area, error) - a heat limitation as stored: name (stripped, at
-        most HEAT_LIMITATION_NAME_MAX characters) and HEAT_LIMITATION_MIN_POINTS
+        most HEAT_LIMITATION_NAME_MAX characters), its kind (one of
+        HEAT_LIMITATION_KINDS, stored only when not "area") and
+        HEAT_LIMITATION_MIN_POINTS (a hard border: HEAT_LIMITATION_BARRIER_MIN_POINTS)
         to HEAT_LIMITATION_MAX_POINTS points [x, y] within the plan (0..1).
         The id is left to the caller."""
         if not isinstance(data, dict):
             return None, "area must be an object"
+        kind = data.get("kind") or "area"
+        if kind not in HEAT_LIMITATION_KINDS:
+            return None, f"kind must be one of {', '.join(HEAT_LIMITATION_KINDS)}"
+        least = HEAT_LIMITATION_BARRIER_MIN_POINTS if kind == "barrier" else HEAT_LIMITATION_MIN_POINTS
         name = data.get("name") or ""
         if not isinstance(name, str):
             return None, "name must be a string"
@@ -277,8 +287,9 @@ class ProgeoLageplan(ProgeoModel, auto_prefetch.Model):
         raw_points = data.get("points")
         if not isinstance(raw_points, list):
             return None, "points must be a list of [x, y]"
-        if not HEAT_LIMITATION_MIN_POINTS <= len(raw_points) <= HEAT_LIMITATION_MAX_POINTS:
-            return None, f"an area needs {HEAT_LIMITATION_MIN_POINTS} to {HEAT_LIMITATION_MAX_POINTS} points"
+        if not least <= len(raw_points) <= HEAT_LIMITATION_MAX_POINTS:
+            what = "a hard border" if kind == "barrier" else "an area"
+            return None, f"{what} needs {least} to {HEAT_LIMITATION_MAX_POINTS} points"
         points = []
         for point in raw_points:
             try:
@@ -288,7 +299,7 @@ class ProgeoLageplan(ProgeoModel, auto_prefetch.Model):
             if not (math.isfinite(x) and math.isfinite(y) and 0 <= x <= 1 and 0 <= y <= 1):
                 return None, "points must lie on the plan (0..1)"
             points.append([round(x, 6), round(y, 6)])
-        return {"name": name, "points": points}, None
+        return {"name": name, "points": points, **({"kind": kind} if kind != "area" else {})}, None
 
     def __str__(self):
         _id = f"[{self.pk}] " if settings.DEBUG else ""

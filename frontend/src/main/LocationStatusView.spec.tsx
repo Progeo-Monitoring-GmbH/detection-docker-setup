@@ -116,6 +116,8 @@ vi.mock('./access', () => ({
     isStaffOrSuperuser: hooks.staff,
     hasPermission: (key: string) => hooks.permissions.has(key),
   }),
+  // useReadingUnit: staff may switch the reading unit (ratio by default).
+  staffFlags: () => ({ isStaff: hooks.staff, isSuperuser: false, isStaffOrSuperuser: hooks.staff }),
 }));
 // The socket: `arrive` announces new measurements as useLocationLiveRevision
 // does - the revision of their kind goes up and the page's callback runs.
@@ -264,7 +266,8 @@ describe('LocationStatusView', () => {
     expect(byTestId('stub-zeitreihe')).toBeNull();
     // The computed points count, not the clusters.
     expect(byTestId('status-kpis')?.textContent).toContain('status_kpi_note_open:{"count":1}');
-    expect(byTestId('status-kpis')?.textContent).toContain('412');
+    // The highest reading as its ratio to the threshold (412 mV of 250 mV).
+    expect(byTestId('status-kpis')?.textContent).toContain('1.65x');
     expect(byTestId('status-kpis')?.textContent).toContain('status_kpi_anlage_online');
     expect((byTestId('status-range') as HTMLSelectElement).value).toBe('7d');
     expect(byTestId('status-step')).not.toBeNull();

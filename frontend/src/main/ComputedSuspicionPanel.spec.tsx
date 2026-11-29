@@ -132,7 +132,8 @@ describe('ComputedSuspicionPanel', () => {
     expect(rows).toHaveLength(2);
     expect(rows[0].textContent).toContain('A');
     expect(rows[0].textContent).toContain('suspicion_computed_point:3');
-    expect(byTestId('computed-suspicion-peak', 'computed-3')?.textContent).toBe('250 mV');
+    // Customers see the peak's ratio to its threshold (max_exceedance).
+    expect(byTestId('computed-suspicion-peak', 'computed-3')?.textContent).toBe('2.50x');
     expect(
       rows[1].querySelector('.computed-suspicion-letter--geloest')?.textContent,
     ).toBe('B');

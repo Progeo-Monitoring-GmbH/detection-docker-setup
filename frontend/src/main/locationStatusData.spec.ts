@@ -285,7 +285,7 @@ describe('sensorStatsOf / sensorRowsOf', () => {
     const points = [point(1, { grid_y: 0, threshold: 60 }), point(2, { grid_y: 0, threshold: 40 })];
     const lines = sensorLinesOf(points, () => 'Linie 1');
     const [row] = sensorRowsOf({ ...base, frameIndex: 2, hasMeasurePoints: true, points, lines });
-    expect(row).toEqual({ key: 'row-0', label: 'Linie 1', value: 8, max: 40, threshold: 40 });
+    expect(row).toEqual({ key: 'row-0', label: 'Linie 1', value: 8, max: 40, threshold: 40, pulldown: null });
   });
 
   it('marks disabled sensors - a line by its enabled ones, disabled only when all are', () => {

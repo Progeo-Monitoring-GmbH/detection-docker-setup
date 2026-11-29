@@ -17,6 +17,8 @@ import { repeatedTestId } from '../testIds';
 import MatrixPromoBanner from './MatrixPromoBanner';
 import './LocationNotificationsTab.css';
 import { projectPath } from './portalNav';
+import { formatReading } from '../components/device/readingUnit';
+import useReadingUnit from '../components/device/useReadingUnit';
 
 type TimelineEvent = {
   kind: 'email' | 'sms' | 'messenger' | 'alarm_triggered' | 'alarm_acknowledged' | 'alarm_resolved';
@@ -27,6 +29,8 @@ type TimelineEvent = {
   error?: string | null;
   severity?: Severity;
   max_value?: number | null;
+  /** The threshold the peak was judged against - shown as a ratio to it. */
+  threshold?: number | null;
   /** Number of flapping alarms merged into this triggered event. */
   occurrences?: number;
 };
@@ -65,6 +69,7 @@ const LocationNotificationsTab = () => {
   const auth = useAuth();
   const { enqueueSnackbar } = useSnackbar();
   const { t } = useTranslation();
+  const { unit: readingUnit } = useReadingUnit();
   const navigate = useNavigate();
 
   const [events, setEvents] = useState<TimelineEvent[]>([]);
@@ -172,7 +177,10 @@ const LocationNotificationsTab = () => {
     if (event.kind === 'alarm_triggered') {
       const parts = [
         event.max_value != null
-          ? t('benach_sensor_reading', { sensor: event.detail, value: Math.round(event.max_value) })
+          ? t('benach_sensor_reading', {
+              sensor: event.detail,
+              value: formatReading(event.max_value, { unit: readingUnit, threshold: event.threshold }),
+            })
           : null,
         event.occurrences && event.occurrences > 1
           ? t('benach_occurrences', { count: event.occurrences })

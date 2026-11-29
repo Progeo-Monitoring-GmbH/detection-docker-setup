@@ -1,3 +1,5 @@
+import { SEMANTIC } from '../../styles/chartTheme';
+
 /**
  * The alarm threshold area of the measurements' plots: below it a sensor
  * raises no alarm. The first plot (SensorColumnsPlot, signed WP − EP) shows
@@ -8,7 +10,7 @@
  */
 
 /** Green: inside it no alarm. */
-export const THRESHOLD_AREA_FILL = 'rgba(44, 160, 44, 0.13)';
+export const THRESHOLD_AREA_FILL = SEMANTIC.okFill;
 
 /** A sensor's threshold: its own, else the location's; null without one. */
 export const sensorThresholdOf = (

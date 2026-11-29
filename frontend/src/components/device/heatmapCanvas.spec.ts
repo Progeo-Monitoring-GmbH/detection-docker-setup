@@ -3,6 +3,7 @@ import {
   containsPoint,
   fitView,
   heatAt,
+  heatAlphaAt,
   heatColorTable,
   heatPixels,
   heatRect,
@@ -70,19 +71,39 @@ describe('zoom and pan', () => {
 });
 
 describe('heat colours', () => {
-  it('runs from brand blue to brand orange', () => {
+  it('runs from light to dark brand orange', () => {
     const table = heatColorTable();
-    expect(Array.from(table.slice(0, 3))).toEqual([0x09, 0x4b, 0x81]);
-    expect(Array.from(table.slice(255 * 3, 255 * 3 + 3))).toEqual([0xeb, 0x63, 0x3b]);
+    expect(Array.from(table.slice(0, 3))).toEqual([0xf2, 0x9a, 0x74]);
+    expect(Array.from(table.slice(255 * 3, 255 * 3 + 3))).toEqual([0x55, 0x19, 0x0a]);
+  });
+
+  it('gets darker with every step (lightness only falls)', () => {
+    const table = heatColorTable();
+    const lightness = (index: number) => table[index * 3] + table[index * 3 + 1] + table[index * 3 + 2];
+    for (let index = 1; index < 256; index += 1) {
+      expect(lightness(index)).toBeLessThanOrEqual(lightness(index - 1));
+    }
+  });
+
+  it('damps low heat: transparent at the bottom, opaque from the fade end', () => {
+    expect(heatAlphaAt(0)).toBe(0);
+    expect(heatAlphaAt(0.04)).toBe(0);
+    // Half the threshold (heat 1/6 on the default scale): half transparent.
+    expect(heatAlphaAt(1 / 6)).toBeGreaterThan(0.3);
+    expect(heatAlphaAt(1 / 6)).toBeLessThan(0.7);
+    // From about 90 % of the threshold (heat 0.3) on: opaque.
+    expect(heatAlphaAt(0.3)).toBe(1);
+    expect(heatAlphaAt(1)).toBe(1);
   });
 
   it('puts the highest grid row (top of the plan) first', () => {
     const table = heatColorTable();
     const grid = [Float64Array.from([0, 0]), Float64Array.from([1, 1])];
     const pixels = heatPixels(grid, table);
-    // First pixel = grid[1][0] = heat 1 = orange, fully opaque.
-    expect(Array.from(pixels.slice(0, 4))).toEqual([0xeb, 0x63, 0x3b, 255]);
-    expect(Array.from(pixels.slice(8, 11))).toEqual([0x09, 0x4b, 0x81]);
+    // First pixel = grid[1][0] = heat 1 = dark orange, fully opaque.
+    expect(Array.from(pixels.slice(0, 4))).toEqual([0x55, 0x19, 0x0a, 255]);
+    // Heat 0: the light end, faded out completely.
+    expect(Array.from(pixels.slice(8, 12))).toEqual([0xf2, 0x9a, 0x74, 0]);
   });
 });
 

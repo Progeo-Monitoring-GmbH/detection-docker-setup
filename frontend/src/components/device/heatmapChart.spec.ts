@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import i18next from 'i18next';
+import { beforeAll, describe, expect, it } from 'vitest';
 import {
   canvasHeightFor,
   COMPACT_MIN_WIDTH,
@@ -12,7 +13,10 @@ import {
   chartLayout,
   COLORBAR_SPACE,
   computeAutoSigma,
+  effectiveSigma,
   frameWeights,
+  GLOW_RESOLUTION,
+  GLOW_SIGMA,
   heatReference,
   hoverTarget,
   isOverDrawn,
@@ -23,6 +27,11 @@ import {
 } from './heatmapChart';
 import { heatAt } from './heatmapCanvas';
 import type { SensorHeatmapPoint, SensorHeatmapResponse } from './sensorHeatmapTypes';
+
+// Numbers follow the user's language (numberFormat.ts) - English here.
+beforeAll(async () => {
+  await i18next.changeLanguage('en');
+});
 
 const IDENTITY = { scale: 1, tx: 0, ty: 0 };
 
@@ -351,6 +360,21 @@ describe('isOverDrawn / hoverTarget', () => {
   });
 });
 
+describe('effectiveSigma', () => {
+  it('glows narrow - never wider than the automatic width, whatever width the plan has', () => {
+    expect(effectiveSigma('auto', 0.05, 'field')).toBe(0.05);
+    expect(effectiveSigma('auto', 0.05, 'glow')).toBe(GLOW_SIGMA);
+    expect(effectiveSigma('auto', 0.004, 'glow')).toBe(0.004);
+    expect(effectiveSigma(0.04, 0.05, 'glow')).toBe(GLOW_SIGMA);
+  });
+
+  it('keeps a width picked by staff for the field, within bounds', () => {
+    expect(effectiveSigma(0.04, 0.05, 'field')).toBe(0.04);
+    expect(effectiveSigma(1, 0.05, 'field')).toBe(0.3);
+    expect(effectiveSigma(0.001, 0.05, 'field')).toBe(0.005);
+  });
+});
+
 describe('band lines (smartex® dm)', () => {
   const res = response([{ pos: 1, x: 0.2, y: 0.5, x_end: 0.8, y_end: 0.5 }, { pos: 2, x: 0.5, y: 0.9 }], {
     '1': [100, 300],
@@ -408,6 +432,23 @@ describe('band lines (smartex® dm)', () => {
       index: 0,
       screen: [600, 500],
     });
+  });
+
+  it('glows: a narrow kernel keeps the heat along the line, not between the sensors', () => {
+    const fine = layoutOf(res, { imageSize, resolution: GLOW_RESOLUTION });
+    const frameOf = (spread: 'field' | 'glow') =>
+      chartFrame(fine, frameWeights(plotSensors(res, false), 1, false), {
+        sigma: 'auto',
+        heatReference: null,
+        fieldRange: null,
+        spread,
+      });
+    const { xAxis, yAxis, world } = fine;
+    // On the band (x 500, y 500) and a little beside it (y 560: 6% of the plan).
+    const heat = (spread: 'field' | 'glow', wy: number) => heatAt(frameOf(spread).grid, xAxis, yAxis, 500, wy, world) ?? 0;
+    expect(heat('glow', 500)).toBeCloseTo(heat('field', 500), 1);
+    expect(heat('field', 560)).toBeGreaterThan(0.1);
+    expect(heat('glow', 560)).toBeLessThan(0.01);
   });
 
   it('normalizes to the highest magnitude of the period', () => {

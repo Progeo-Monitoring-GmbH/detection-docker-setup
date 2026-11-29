@@ -9,9 +9,29 @@ import heatmap from 'plotly.js/lib/heatmap';
 import pie from 'plotly.js/lib/pie';
 import scatter from 'plotly.js/lib/scatter';
 import scattergl from 'plotly.js/lib/scattergl';
+import i18next from 'i18next';
 import { type PlotLayoutFont, withPortalFont } from './styles/fonts';
 
 Plotly.register([bar, heatmap, pie, scatter, scattergl]);
+
+type PlotLayout = PlotLayoutFont & { separators?: string };
+
+/**
+ * Plotly's number separators (decimal, then thousands) for the portal's
+ * language: "21,5" in German, "21.5" in English. Read on every draw, so a
+ * language switch applies on the next redraw. A layout that sets its own
+ * keeps it.
+ */
+const plotSeparators = (language: string | undefined) =>
+  language?.toLowerCase().startsWith('de') ? ',.' : '.,';
+
+const withPortalDefaults = <T extends PlotLayout>(layout: T): T => {
+  const completed = withPortalFont(layout);
+  if (completed && typeof completed === 'object' && completed.separators == null) {
+    completed.separators = plotSeparators(i18next.resolvedLanguage ?? i18next.language);
+  }
+  return completed;
+};
 
 type PlotFn = (
   el: unknown,
@@ -27,10 +47,10 @@ const fontWrapped = (plot: PlotFn): PlotFn =>
     // Without data (a bare redraw call) nothing is touched: a new layout
     // there would replace the chart's current one.
     if (Array.isArray(dataOrFigure)) {
-      layout = withPortalFont((layout as PlotLayoutFont) ?? {});
+      layout = withPortalDefaults((layout as PlotLayout) ?? {});
     } else if (dataOrFigure && typeof dataOrFigure === 'object') {
-      const figure = dataOrFigure as { layout?: PlotLayoutFont };
-      figure.layout = withPortalFont(figure.layout ?? {});
+      const figure = dataOrFigure as { layout?: PlotLayout };
+      figure.layout = withPortalDefaults(figure.layout ?? {});
     }
     return plot(el, dataOrFigure, layout, ...rest);
   };

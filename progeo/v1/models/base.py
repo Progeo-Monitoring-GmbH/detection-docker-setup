@@ -131,6 +131,10 @@ MODULE_PERMISSION_CODES = tuple(code for code, _ in MODULE_PERMISSION_DEFINITION
 
 # ProgeoLageplan.heat_limitations: points per area and length of its name.
 HEAT_LIMITATION_MIN_POINTS = 3
+# Its kinds: an area the heat is limited to, a cut-out (no heat in it) and a
+# hard border (a line the heat doesn't cross) - which needs only 2 points.
+HEAT_LIMITATION_KINDS = ("area", "cutout", "barrier")
+HEAT_LIMITATION_BARRIER_MIN_POINTS = 2
 HEAT_LIMITATION_MAX_POINTS = 200
 HEAT_LIMITATION_NAME_MAX = 100
 

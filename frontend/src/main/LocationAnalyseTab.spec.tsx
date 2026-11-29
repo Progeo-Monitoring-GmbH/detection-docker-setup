@@ -189,6 +189,20 @@ describe('LocationAnalyseTab', () => {
     expect(props.compare).toBeUndefined();
   });
 
+  it('lets the heat of a smartex® dm object only glow along its bands - a field for the others', () => {
+    render();
+    expect(props.heatmap.heatSpread).toBe('glow');
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    outlet.value = {
+      ...outlet.value,
+      location: { ...(outlet.value.location as object), project_type: 7 },
+    };
+    render();
+    expect(props.heatmap.heatSpread).toBe('field');
+  });
+
   it('shows all devices at once - and one again when picked', () => {
     user.auth = { user: { is_staff: true } };
     const devices = [

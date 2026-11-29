@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { plotTheme } from '../styles/plotTheme';
+import { HEAT_STOPS } from '../styles/chartTheme';
+
+const LIGHT = HEAT_STOPS[0][1];
+const DARK = HEAT_STOPS[HEAT_STOPS.length - 1][1];
 import {
   alarmHeatColor,
   alarmKey,
@@ -265,24 +268,23 @@ describe('alarmPeakValue', () => {
 });
 
 describe('alarmHeatColor', () => {
-  it('is brand blue when there is no peak value', () => {
-    expect(alarmHeatColor({})).toBe(plotTheme.brandBlue);
+  it('is the light end of the heat scale when there is no peak value', () => {
+    expect(alarmHeatColor({})).toBe(LIGHT);
   });
 
-  it('is brand blue at or below zero heat', () => {
-    expect(alarmHeatColor({ threshold: 100, max_value: 0 })).toBe(plotTheme.brandBlue);
-    expect(alarmHeatColor({ threshold: 100, max_value: -50 })).toBe(plotTheme.brandBlue);
+  it('is the light end at or below zero heat', () => {
+    expect(alarmHeatColor({ threshold: 100, max_value: 0 })).toBe(LIGHT);
+    expect(alarmHeatColor({ threshold: 100, max_value: -50 })).toBe(LIGHT);
   });
 
-  it('saturates at brand orange from 3x the threshold upwards', () => {
-    expect(alarmHeatColor({ threshold: 100, max_value: 300 })).toBe(plotTheme.brandOrange);
-    expect(alarmHeatColor({ threshold: 100, max_value: 10_000 })).toBe(plotTheme.brandOrange);
+  it('saturates at the dark end from 3x the threshold upwards', () => {
+    expect(alarmHeatColor({ threshold: 100, max_value: 300 })).toBe(DARK);
+    expect(alarmHeatColor({ threshold: 100, max_value: 10_000 })).toBe(DARK);
   });
 
-  it('interpolates between the colour stops', () => {
-    // heat 0.5 lies halfway between cyan (0.35) and yellow (0.65):
-    // cyan #61aac5 = (97,170,197), yellow #fbbc15 = (251,188,21) -> (174,179,109)
-    expect(alarmHeatColor({ threshold: 100, max_value: 150 })).toBe('#aeb36d');
+  it('interpolates between the colour stops (with the emphasis)', () => {
+    // heat 0.5 -> scale position 0.5^1.2 = 0.44: between #eb633b (0.25) and #c2461f (0.5)
+    expect(alarmHeatColor({ threshold: 100, max_value: 150 })).toBe('#cd4e26');
   });
 
   it('defaults to a threshold of 100 when the threshold is missing or not positive', () => {
@@ -293,13 +295,11 @@ describe('alarmHeatColor', () => {
   });
 
   it('scales with the threshold', () => {
-    expect(alarmHeatColor({ threshold: 50, max_value: 75 })).toBe('#aeb36d');
+    expect(alarmHeatColor({ threshold: 50, max_value: 75 })).toBe('#cd4e26');
   });
 
   it('uses the max_values history peak over the max_value snapshot', () => {
-    expect(alarmHeatColor({ threshold: 100, max_value: 0, max_values: [{ value: 300 }] })).toBe(
-      plotTheme.brandOrange,
-    );
+    expect(alarmHeatColor({ threshold: 100, max_value: 0, max_values: [{ value: 300 }] })).toBe(DARK);
   });
 
   it('always returns a 7-character hex colour', () => {

@@ -3,9 +3,9 @@ import {
   getProjectTypeLabel,
   isSmartexIoProject,
   planVisualization,
+  productStatusProfile,
   PROJECT_TYPE_BRAND_LABELS,
   PROJECT_TYPE_LABEL_KEYS,
-  showsSensorTable,
 } from './projectType';
 
 const t = (key: string) => `t(${key})`;
@@ -75,11 +75,26 @@ describe('planVisualization', () => {
     );
   });
 
+});
+
+describe('productStatusProfile', () => {
   it('lists the sensors below the plan for dm and vt only', () => {
-    [1, 11].forEach((value) => expect(showsSensorTable(value)).toBe(true));
+    [1, 11].forEach((value) => expect(productStatusProfile(value).sensorTable).toBe(true));
     [0, 2, 3, 6, 7, 8, 9, 10, 99, null, undefined].forEach((value) =>
-      expect(showsSensorTable(value)).toBe(false),
+      expect(productStatusProfile(value).sensorTable).toBe(false),
     );
+  });
+
+  it('lets the heat only glow along the dm band lines - a field everywhere else', () => {
+    expect(productStatusProfile(1).heatSpread).toBe('glow');
+    [0, 2, 3, 7, 8, 9, 10, 11, 99, null].forEach((value) =>
+      expect(productStatusProfile(value).heatSpread).toBe('field'),
+    );
+  });
+
+  it('gives every product without its own profile the plain heatmap', () => {
+    expect(productStatusProfile(2)).toEqual({ visualization: 'heatmap', sensorTable: false, heatSpread: 'field' });
+    expect(productStatusProfile(42)).toEqual(productStatusProfile(null));
   });
 });
 

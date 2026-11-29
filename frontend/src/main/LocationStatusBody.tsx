@@ -4,7 +4,7 @@ import LocationBatteryVoltagePanel from './LocationBatteryVoltagePanel';
 import LocationStatusRoof from './LocationStatusRoof';
 import { anlageStatusOf } from './locationStatusData';
 import type { LocationDetail } from './locationTypes';
-import { planVisualization, showsSensorTable } from './projectType';
+import { productStatusProfile } from './projectType';
 import { StatusKpiSection } from './StatusKpis';
 import TimeRangeSelect from './TimeRangeSelect';
 import { LATEST_RANGE, type StatusRange, type TimeRange } from './timeRanges';
@@ -117,8 +117,8 @@ const LocationStatusBody = ({
 }) => {
   const clusters = suspicions.alarmClusters;
   const threshold = location?.alarm_threshold ?? null;
-  const visualization = planVisualization(location?.project_type);
-  const sensors = useSensorLabels(shown.history, visualization);
+  const product = productStatusProfile(location?.project_type);
+  const sensors = useSensorLabels(shown.history, product.visualization);
   const zeitreiheSensors = useZeitreiheSensors(
     shown.zeitreihe,
     sensors,
@@ -179,8 +179,7 @@ const LocationStatusBody = ({
           suspicions={suspicions}
           sensors={sensors}
           alarmSpans={alarmSpans}
-          visualization={visualization}
-          withSensorTable={showsSensorTable(location?.project_type)}
+          product={product}
           threshold={threshold}
           isLatest={ranges.isLatest}
           isStaff={isStaff}

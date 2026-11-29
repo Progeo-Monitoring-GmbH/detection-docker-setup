@@ -202,3 +202,48 @@ def test_sigma_is_staff_only_and_in_range(api_client, setup):
     assert _sigma(api_client, location, lageplan, 0.04).status_code == 403
     lageplan.refresh_from_db(using=f.DB)
     assert lageplan.heat_sigma is None
+
+
+def test_cutouts_and_hard_borders_are_stored_with_their_kind(api_client, setup):
+    location, lageplan = setup
+    line = [[0.2, 0.1], [0.2, 0.9]]
+
+    cutout = api_client.post(_url(location), {"lageplan_id": lageplan.pk, "kind": "cutout", "points": SQUARE},
+                             format="json")
+    border = api_client.post(_url(location), {"lageplan_id": lageplan.pk, "kind": "barrier", "points": line},
+                             format="json")
+    area = api_client.post(_url(location), {"lageplan_id": lageplan.pk, "kind": "area", "points": SQUARE},
+                           format="json")
+
+    assert (cutout.status_code, border.status_code, area.status_code) == (200, 200, 200), border.content
+    # An area is stored without a kind - as before.
+    assert [(entry.get("kind"), entry["points"]) for entry in _areas(lageplan)] == [
+        ("cutout", SQUARE), ("barrier", line), (None, SQUARE)]
+
+
+@pytest.mark.parametrize("data, reason", [
+    ({"kind": "wall", "points": SQUARE}, "kind must be one of area, cutout, barrier"),
+    ({"kind": "barrier", "points": SQUARE[:1]}, "a hard border needs 2 to 200 points"),
+    ({"kind": "cutout", "points": SQUARE[:2]}, "an area needs 3 to 200 points"),
+])
+def test_unknown_kinds_and_too_few_points_are_refused(api_client, setup, data, reason):
+    location, lageplan = setup
+
+    body = api_client.post(_url(location), {"lageplan_id": lageplan.pk, **data}, format="json").json()
+
+    assert body["reason"] == reason
+    assert _areas(lageplan) == []
+
+
+def test_replacing_the_areas_keeps_the_cutouts_and_hard_borders(api_client, setup):
+    location, lageplan = setup
+    for data in ({"name": "old", "points": SQUARE}, {"kind": "cutout", "points": SQUARE},
+                 {"kind": "barrier", "points": SQUARE[:2]}):
+        api_client.post(_url(location), {"lageplan_id": lageplan.pk, **data}, format="json")
+
+    response = api_client.post(_url(location, "replace/"), {"lageplan_id": lageplan.pk, "areas": [
+        {"name": "Auto 1", "points": SQUARE}]}, format="json")
+
+    assert response.status_code == 200, response.content
+    assert [(entry.get("kind"), entry["name"]) for entry in _areas(lageplan)] == [
+        ("cutout", ""), ("barrier", ""), (None, "Auto 1")]

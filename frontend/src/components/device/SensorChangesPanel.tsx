@@ -6,13 +6,13 @@ import type { SensorChange } from './measurementBands';
 import { childTestId } from '../../testIds';
 import { byNumberNullsLast } from '../ui/kit/sortNullsLast';
 import './SensorChangesPanel.css';
+import { MUTED, SEMANTIC } from '../../styles/chartTheme';
 
 /** Rows per page of the table. */
 export const CHANGES_PAGE = 10;
 
-const UP_COLOR = '#3F7A1C';
-const DOWN_COLOR = '#C44D26';
-const MUTED = '#8B8383';
+const UP_COLOR = SEMANTIC.gain;
+const DOWN_COLOR = SEMANTIC.loss;
 
 type SensorChangesPanelProps = {
   /** Biggest first (sensorChanges) - the order until a column is sorted. */

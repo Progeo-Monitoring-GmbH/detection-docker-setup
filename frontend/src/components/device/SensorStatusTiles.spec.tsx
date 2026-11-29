@@ -62,7 +62,9 @@ describe('SensorStatusTiles', () => {
     expect(tile('1').textContent).toContain('Sensor 1');
     expect(tile('1').querySelector('.sensor-tile-status')!.textContent).toBe('sensor_tile_ok');
     expect(tile('2').querySelector('.sensor-tile-status')!.textContent).toBe('sensor_tile_alarm');
-    expect(tile('2').textContent).toContain('sensor_tile_reading:{"value":"180","threshold":"100"}');
+    // Customers see the reading's ratio to the threshold.
+    expect(tile('2').textContent).toContain('1.80x');
+    expect(tile('1').textContent).toContain('0.40x');
     expect(tile('4').textContent).toContain('status_sensor_table_disabled_hint');
     expect(tile('2').className).toContain('sensor-tile--alarm');
   });

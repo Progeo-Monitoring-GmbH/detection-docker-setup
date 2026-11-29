@@ -3,8 +3,10 @@ import { useTranslation } from 'react-i18next';
 import { Card } from 'react-bootstrap';
 import type { AlarmSpan } from './FrameSlider';
 import { canvasCursor } from './heatmapMarkers';
+import { GLOW_RESOLUTION } from './heatmapChart';
 import type {
   HeatProfile,
+  HeatSpread,
   SensorHeatmapLocation,
   SensorHeatmapResponse,
 } from './sensorHeatmapTypes';
@@ -42,7 +44,13 @@ type SensorHeatmap2DProps = {
   response: SensorHeatmapResponse | null | undefined;
   title?: string;
   height?: number;
+  /** Grid points per unit of the heat field - default 180, for the glow
+   * GLOW_RESOLUTION (its narrow kernel needs the finer grid). */
   resolution?: number;
+  /** How far the heat radiates - 'glow': a halo along the sensors only
+   * (smartex® dm: the band lines' colour shows the reading). The glow
+   * overrides the plan's kernel width, so staff get no width control then. */
+  heatSpread?: HeatSpread;
   /** Overrides for the lageplan alignment (offset/scale) used in placement. */
   alignment?: SensorHeatmapLocation | null;
   /** Skip the component's own Card chrome so it can sit inside another panel wrapper. */
@@ -139,8 +147,8 @@ type SensorHeatmap2DProps = {
    * dimmed under a spinner, and takes no input - instead of collapsing.
    */
   busy?: boolean;
-  /** smartex® mx-PEEL: computed suspicion points, drawn as lettered rings
-   * over the heat (SuspicionMarkers.tsx). */
+  /** The computed suspicion points, drawn as lettered rings over the heat
+   * (SuspicionMarkers.tsx). */
   suspicions?: SuspicionPlanMarker[];
   /**
    * data-testid of the heatmap (its card); its parts are "<testId>-plot",
@@ -174,7 +182,8 @@ const ZOOM_STEP = 1.4;
 const SensorHeatmap2D = ({
   response,
   height = 800,
-  resolution = 180,
+  heatSpread = 'field',
+  resolution = heatSpread === 'glow' ? GLOW_RESOLUTION : 180,
   alignment = null,
   hideChrome = false,
   onTimestampChange,
@@ -259,6 +268,7 @@ const SensorHeatmap2D = ({
     fitPlan,
     field,
     sigma,
+    spread: heatSpread,
     frameIndex,
     frameCount: timestamps.length,
     profile,
@@ -352,7 +362,7 @@ const SensorHeatmap2D = ({
         toolbarStart={toolbarStart}
         planIndex={planIndex}
         onPlanChange={choosePlan}
-        sigma={sigmaControl}
+        sigma={heatSpread === 'glow' ? undefined : sigmaControl}
         videoExport={videoExport}
         timestamps={timestamps}
         frameIndex={frameIndex}

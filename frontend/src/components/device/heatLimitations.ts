@@ -1,16 +1,30 @@
 /**
  * Geometry of the heat limitations (ProgeoLageplan.heat_limitations): areas
- * of the Lageplan the heat field of SensorHeatmap2D is limited to. Stored
+ * of the Lageplan the heat field of SensorHeatmap2D is limited to, each a
+ * field of its own from its own sensors (heatAreas.ts). Stored
  * normalized to the plan image (0..1, y downwards); drawn in world
  * coordinates (image pixels, see heatmapChart.ts).
  */
+import type { TFunction } from 'i18next';
 import type { WorldSize } from './heatmapCanvas';
-import type { HeatLimitation } from './sensorHeatmapTypes';
+import type { HeatLimitation, HeatLimitationKind } from './sensorHeatmapTypes';
 
 export type Point = [number, number];
 
 /** The fewest points of an area (as the backend requires). */
 export const MIN_AREA_POINTS = 3;
+/** The fewest points of a hard border (an open line). */
+export const MIN_BARRIER_POINTS = 2;
+
+/** The kind of a stored limitation - without one an area. */
+export const kindOf = (area: Pick<HeatLimitation, 'kind'>): HeatLimitationKind => area.kind ?? 'area';
+
+/** The fewest points of a limitation of `kind`. */
+export const minPoints = (kind: HeatLimitationKind) => (kind === 'barrier' ? MIN_BARRIER_POINTS : MIN_AREA_POINTS);
+
+/** Whether the limitation has enough points to count. */
+export const isComplete = (area: Pick<HeatLimitation, 'kind' | 'points'>) =>
+  Array.isArray(area.points) && area.points.length >= minPoints(kindOf(area));
 
 /** Twice the signed area (shoelace) - positive for clockwise on screen (y down). */
 export const signedArea = (points: Point[]) =>
@@ -35,11 +49,44 @@ export const toPlanPoint = ([wx, wy]: Point, world: WorldSize): Point => [
   clamp01(wy / world.height),
 ];
 
+/** The limitations of `kind` with enough points, in world coordinates. */
+const shapesOf = (areas: HeatLimitation[] | null | undefined, world: WorldSize, kind: HeatLimitationKind) =>
+  (areas ?? [])
+    .filter((area) => kindOf(area) === kind && isComplete(area))
+    .map((area) => area.points.map((point) => toWorldPoint(point, world)));
+
 /** The clip polygons of a plan's areas, in world coordinates (Scene.limits). */
 export const limitPolygons = (areas: HeatLimitation[] | null | undefined, world: WorldSize) =>
-  (areas ?? [])
-    .filter((area) => Array.isArray(area.points) && area.points.length >= MIN_AREA_POINTS)
-    .map((area) => oriented(area.points.map((point) => toWorldPoint(point, world))));
+  shapesOf(areas, world, 'area').map(oriented);
+
+/** The cut-outs of a plan (no heat in them), in world coordinates (Scene.cutouts). */
+export const cutoutPolygons = (areas: HeatLimitation[] | null | undefined, world: WorldSize) =>
+  shapesOf(areas, world, 'cutout').map(oriented);
+
+/** The hard borders of a plan (open lines the heat doesn't cross), in world coordinates. */
+export const barrierLines = (areas: HeatLimitation[] | null | undefined, world: WorldSize) =>
+  shapesOf(areas, world, 'barrier');
+
+/** The i18n key of a limitation's numbered label ("Area 2", "Cut-out 1", "Border 3"). */
+const NUMBERED_KEY: Record<HeatLimitationKind, string> = {
+  area: 'heat_limit_numbered',
+  cutout: 'heat_limit_numbered_cutout',
+  barrier: 'heat_limit_numbered_barrier',
+};
+
+/** The limitation's name, else its kind with its number among those of its kind. */
+export const limitationLabel = (
+  areas: HeatLimitation[],
+  area: HeatLimitation,
+  t: TFunction,
+) => {
+  if (area.name) {
+    return area.name;
+  }
+  const kind = kindOf(area);
+  const number = areas.filter((other) => kindOf(other) === kind).indexOf(area) + 1;
+  return t(NUMBERED_KEY[kind], { number });
+};
 
 /** The middle of an area's points (where its name is drawn). */
 export const centroid = (points: Point[]): Point => [
@@ -48,10 +95,14 @@ export const centroid = (points: Point[]): Point => [
 ];
 
 /** Index of the edge (i -> i + 1) closest to `point`, where a new point is
- * inserted after i - and its distance. */
-export const nearestEdge = (points: Point[], [px, py]: Point) => {
+ * inserted after i - and its distance. An open line (`closed` false) has no
+ * edge from its last point back to its first. */
+export const nearestEdge = (points: Point[], [px, py]: Point, closed = true) => {
   let best = { index: -1, distance: Number.POSITIVE_INFINITY };
   points.forEach(([ax, ay], index) => {
+    if (!closed && index === points.length - 1) {
+      return;
+    }
     const [bx, by] = points[(index + 1) % points.length];
     const dx = bx - ax;
     const dy = by - ay;

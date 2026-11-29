@@ -20,13 +20,15 @@ import {
   thresholdMarks,
   tickLabeler,
 } from './heatmapScale';
-import { limitPolygons } from './heatLimitations';
+import { gridBarriers, heatAreas, wholeField } from './heatAreas';
+import { barrierLines, cutoutPolygons, limitPolygons } from './heatLimitations';
 import {
   placeSuspicionMarkers,
   type SuspicionPlanMarker,
 } from './SuspicionMarkers';
 import type {
   HeatProfile,
+  HeatSpread,
   SensorHeatmapLageplanData,
   SensorHeatmapLocation,
   SensorHeatmapResponse,
@@ -135,6 +137,7 @@ export const useHeatmapScene = ({
   fitPlan,
   field,
   sigma,
+  spread = 'field',
   frameIndex,
   frameCount,
   profile,
@@ -151,6 +154,8 @@ export const useHeatmapScene = ({
   fitPlan: boolean;
   field: { unit: string; decimals?: number } | undefined;
   sigma: 'auto' | number;
+  /** How far the heat radiates - the glow overrides `sigma` (chartFrame). */
+  spread?: HeatSpread;
   frameIndex: number;
   frameCount: number;
   profile: HeatProfile;
@@ -202,6 +207,28 @@ export const useHeatmapScene = ({
       profile,
       forceNormalize,
     });
+  // Only on the plan image - without one the areas have nothing to refer to.
+  const planAreas = activePlan?.heat_limitations;
+  const limits = useMemo(
+    () => (layout && image ? limitPolygons(planAreas, layout.world) : []),
+    [layout, image, planAreas],
+  );
+  const cutouts = useMemo(
+    () => (layout && image ? cutoutPolygons(planAreas, layout.world) : []),
+    [layout, image, planAreas],
+  );
+  // Each area its own field, from its own sensors (the same for every frame);
+  // cut-outs without areas: the whole field is the one area.
+  const areas = useMemo(() => {
+    if (!layout || (limits.length === 0 && cutouts.length === 0)) {
+      return null;
+    }
+    return heatAreas(layout, limits.length > 0 ? limits : [wholeField(layout)], cutouts);
+  }, [layout, limits, cutouts]);
+  const barriers = useMemo(
+    () => (layout && image ? gridBarriers(layout, barrierLines(planAreas, layout.world)) : []),
+    [layout, image, planAreas],
+  );
   const frame = useMemo(
     () =>
       layout && frameCount > 0
@@ -209,6 +236,9 @@ export const useHeatmapScene = ({
             sigma,
             heatReference: heatScale,
             fieldRange: fieldScale?.range ?? null,
+            areas,
+            barriers,
+            spread,
           })
         : null,
     [
@@ -218,12 +248,15 @@ export const useHeatmapScene = ({
       frameIndex,
       fieldMode,
       sigma,
+      spread,
       heatScale,
       fieldScale,
+      areas,
+      barriers,
     ],
   );
   const hasLines = Boolean(layout?.lines.some((line) => line != null));
-  // mx-PEEL: the computed suspicion points on the plan (same alignment as the sensors).
+  // The computed suspicion points on the plan (same alignment as the sensors).
   const placedSuspicions = useMemo(
     () =>
       layout
@@ -243,13 +276,6 @@ export const useHeatmapScene = ({
     () => (frame ? heatFieldCanvas(frame, colorTable) : null),
     [frame, colorTable],
   );
-  // Only on the plan image - without one the areas have nothing to refer to.
-  const planAreas = activePlan?.heat_limitations;
-  const limits = useMemo(
-    () => (layout && image ? limitPolygons(planAreas, layout.world) : []),
-    [layout, image, planAreas],
-  );
-
   const { showDots, showLabels, showLines } = display;
   // The names are labels: shown on every sensor, whatever the labels toggle.
   const showNames = display.showNames && !fieldMode;
@@ -274,6 +300,7 @@ export const useHeatmapScene = ({
             tickLabel: tickLabeler(fieldScale, absoluteScale),
             scaleMarks,
             limits,
+            cutouts,
             showSensors: showDots,
             showLabels: showLabels || showNames,
             showLines: hasLines && showLines,
@@ -289,6 +316,7 @@ export const useHeatmapScene = ({
       fieldScale,
       t,
       limits,
+      cutouts,
       profile,
       heatTitle,
       absoluteScale,

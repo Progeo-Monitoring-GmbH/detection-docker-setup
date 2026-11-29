@@ -10,7 +10,7 @@ import { repeatedTestId } from '../../testIds';
 import './SuspicionMarkers.css';
 
 /**
- * smartex® mx-PEEL: the computed suspicion points (main/computedSuspicion.ts)
+ * The computed suspicion points (main/computedSuspicion.ts)
  * as lettered rings over the heatmap - an HTML layer above the canvas,
  * placed with the heatmap's view, so it follows zoom and pan. It takes no
  * pointer input: the plan stays draggable under it.

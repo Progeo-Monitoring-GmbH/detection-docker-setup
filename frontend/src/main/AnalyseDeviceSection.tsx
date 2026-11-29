@@ -1,4 +1,7 @@
-import type { HeatProfile } from '../components/device/sensorHeatmapTypes';
+import type {
+  HeatProfile,
+  HeatSpread,
+} from '../components/device/sensorHeatmapTypes';
 import type { SensorNaming } from '../components/device/sensorNaming';
 import { toggledSensor } from '../components/device/MeasurementSamplesCompareChart.tsx';
 import MeasurementComparePlot from '../components/device/MeasurementComparePlot';
@@ -37,6 +40,8 @@ type AnalyseDeviceSectionProps = {
   onPlanChange: (id: number) => void;
   heatProfile: HeatProfile;
   onHeatProfileChange: (profile: HeatProfile) => void;
+  /** The product's heat spread (projectType.ts) - smartex® dm: the glow. */
+  heatSpread: HeatSpread;
   heatmap: ReturnType<typeof useAnalyseHeatmap>;
   loads: ReturnType<typeof useAnalyseMeasurements>;
   shown: ReturnType<typeof useAnalyseShown>;
@@ -84,6 +89,7 @@ const AnalyseDeviceSection = ({
   onPlanChange,
   heatProfile,
   onHeatProfileChange,
+  heatSpread,
   heatmap,
   loads,
   shown,
@@ -133,6 +139,7 @@ const AnalyseDeviceSection = ({
         profile={heatProfile}
         onProfileChange={onHeatProfileChange}
         onPlanChange={onPlanChange}
+        heatSpread={heatSpread}
       />
 
       {compare && (

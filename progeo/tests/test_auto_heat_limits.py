@@ -245,3 +245,8 @@ def test_clean_leaves_plans_without_symbol_areas_alone(plan):
 
     assert _clean(apply=True)["plans"] == 0
     assert _reload(plan).heat_limitations == [building]
+
+
+def test_cutouts_and_hard_borders_are_never_automatic():
+    assert not auto_heat_limits.is_auto_area({"name": "Auto 1", "kind": "cutout"})
+    assert not auto_heat_limits.is_auto_area({"name": "Auto 1", "kind": "barrier"})
