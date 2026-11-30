@@ -216,12 +216,22 @@ const MeasureEventDetail = ({ id, onReviewed }: MeasureEventDetailProps) => {
           setActiveClass(null);
         }
       } else if (event.key === 'Enter') {
-        // Not the focused button's own click (a mouse-clicked level would toggle again).
-        event.preventDefault();
-        saveNow();
+        // Only on the page background or inside the detail: elsewhere a focused
+        // button or select keeps its own Enter. In the detail a clicked level
+        // button must not toggle again, so the click is prevented.
+        const { target } = event;
+        if (
+          target === document.body ||
+          (target instanceof Element && target.closest('.me-detail'))
+        ) {
+          event.preventDefault();
+          saveNow();
+        }
       } else if (active && event.key in KEY_LEVELS) {
-        // With a row selected 0-4 are its levels; 5 and 6 still switch the row.
+        // 1-6 always pick a row, then 0-4 set a level in it and release the
+        // row: the next digit picks a row again (1 3 2 2 = leak 75, step 50).
         setRatings({ ...current, [active]: KEY_LEVELS[event.key] });
+        setActiveClass(null);
       } else if (/^[1-6]$/.test(event.key)) {
         setActiveClass(EVENT_CLASSES[Number(event.key) - 1]);
       }

@@ -13,6 +13,7 @@ import {
   WheelZoomHint,
 } from '../../components/ui/wheelZoom';
 import { ACCENT, baseLayout, CATEGORICAL, plotConfig } from './chartTheme';
+import { INK } from '../../styles/chartTheme';
 import type { MeasureEventDetail } from './measureEvents';
 
 export type ChartMode = 'd' | 'ep' | 'wp';
@@ -25,7 +26,6 @@ type Props = {
   mode: ChartMode;
 };
 
-const MEAN_COLOR = '#3f3f3c';
 const CHART_HEIGHT = 320;
 
 /** Plotly wants the naive "YYYY-MM-DD HH:MM:SS" of the server's local times; the offset (if any) is dropped. */
@@ -64,7 +64,7 @@ const MeasureEventChart = ({ series, onsetAt, peakAt, endAt, mode }: Props) => {
         x,
         y: series.mean,
         name: t('me_chart_mean'),
-        line: { width: 2, color: MEAN_COLOR, dash: 'dash' } as never,
+        line: { width: 2, color: INK, dash: 'dash' } as never,
         connectgaps: false,
       });
     }

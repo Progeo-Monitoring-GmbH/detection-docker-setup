@@ -356,7 +356,7 @@ describe('MeasureEventsView', () => {
   });
 });
 
-const press = (key: string, target: EventTarget = window) =>
+const press = (key: string, target: EventTarget = document.body) =>
   act(() => {
     target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
   });
@@ -416,12 +416,49 @@ describe('MeasureEventDetail', () => {
     expect(saveButton().disabled).toBe(true);
   });
 
-  it('Esc clears the row selection, digits 0-4 without a row do nothing', async () => {
+  it('Esc clears the row selection: the next digit picks a row again, not a level', async () => {
     await renderWithRows([row({ id: 7 })], '?event=7');
     await press('2');
     await press('Escape');
     await press('3');
+    // 3 picked the row "box" (no level set), so nothing is rated yet.
     expect(saveButton().disabled).toBe(true);
+    expect(
+      document.body
+        .querySelector('.me-rating-row--active')!
+        .getAttribute('data-test-key'),
+    ).toBe('box');
+  });
+
+  it('0 without a selected row does nothing', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    await press('0');
+    expect(saveButton().disabled).toBe(true);
+    expect(document.body.querySelector('.me-rating-row--active')).toBeNull();
+  });
+
+  it('keys 1 3 2 2 rate leak 75 % and step 50 % (a level releases the row)', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    for (const key of ['1', '3', '2', '2', 'Enter']) {
+      await press(key);
+    }
+    expect(api.post).toHaveBeenCalledWith(
+      expect.stringContaining('/7/review/'),
+      expect.objectContaining({ ratings: { leak: 75, step: 50 } }),
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it('Enter on a focused control outside the detail keeps its own action', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    await press('1');
+    await press('3');
+    const outside = byTestId('measure-events-random')!;
+    await press('Enter', outside);
+    expect(api.post).not.toHaveBeenCalled();
+    await press('Enter', byTestId('measure-events-comment')!.parentElement!);
+    expect(api.post).toHaveBeenCalledTimes(1);
   });
 
   it('removes the saved row from the list while "not rated by me" is active', async () => {

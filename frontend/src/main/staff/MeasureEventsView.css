@@ -218,7 +218,7 @@
 .me-page .me-level.me-level--set {
   background: var(--me-class-color, var(--bs-primary));
   border-color: var(--me-class-color, var(--bs-primary));
-  color: #fff;
+  color: var(--bs-body-bg);
   font-weight: 600;
 }
 
