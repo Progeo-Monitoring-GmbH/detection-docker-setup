@@ -73,7 +73,10 @@ def _ident_list(columns, prefix=None):
 def _stage(raw, model, temp, source, where, params, select=None):
     """COPY the `model` rows of `source` matching `where` into the temp
     table `temp` of the target (raw's connection), columns in model order.
-    `select` overrides single columns of the source SELECT ({column: SQL})."""
+    `select` overrides single columns of the source SELECT ({column: SQL}).
+    Rule: `where` / `select` are constant psycopg2 Composables; data values
+    only via `params` (bound) or sql.Literal of trusted ints - never text
+    formatted into the SQL."""
     columns = _columns(model)
     select = select or {}
     query = sql.SQL("SELECT {} FROM {} WHERE ({})").format(
@@ -120,7 +123,10 @@ def _assign_ids(raw, model, temp):
 
 def _insert_staged(raw, model, temp, overrides=None, where=None, params=(), conflict=None):
     """INSERT the staged rows with their new_id (and `overrides`: {column: SQL
-    over alias x}, `conflict`: an ON CONFLICT clause); returns the row count."""
+    over alias x}, `conflict`: an ON CONFLICT clause); returns the row count.
+    Rule: `where` / `overrides` / `conflict` are constant psycopg2 Composables;
+    data values only via `params` (bound) or sql.Literal of trusted ints -
+    never text formatted into the SQL."""
     overrides = overrides or {}
     columns = _columns(model)
     values = sql.SQL(", ").join(
@@ -398,6 +404,8 @@ def _move_measure_events(raw, source, device_pk, target_pk, sensor_shift=0):
     scans, events, reviews = (_table(model) for model in (ProgeoMeasureEventScan, ProgeoMeasureEvent,
                                                           ProgeoMeasureEventReview))
     counts = {}
+    # raw (whole function): INSERT...SELECT from session temp tables filled by COPY from another
+    # database, with new ids / ON CONFLICT upsert - the ORM cannot stage across databases.
     _stage(raw, ProgeoMeasureEventScan, "_mscan", source,
            sql.SQL("id IN (SELECT scan_id FROM {} WHERE device_id = %s) OR device_id = %s").format(events),
            [device_pk, device_pk])
@@ -651,25 +659,18 @@ def _reindex_measure_events(source, device_pk, target, target_pk, project_id):
     reindex_device(_project_id_of(source, device), old_ids, target, project_id, target_pk)
 
 
-def _measure_event_state(raw, device_pk):
+def _measure_event_state(alias, device_pk):
     """(events, reviews, newest review change) of the device - read before its
     measure events are staged, compared before the source rows go: a review
     saved in the source meanwhile is moved in another pass, not lost."""
+    from django.db.models import Count, Max
+
     from progeo.v1.models import ProgeoMeasureEvent, ProgeoMeasureEventReview
 
-    events = _table(ProgeoMeasureEvent)
-    raw.execute(
-        sql.SQL("SELECT (SELECT count(*) FROM {e} WHERE device_id = %s), count(*), max(updated_at) FROM {r}"
-                " WHERE event_id IN (SELECT id FROM {e} WHERE device_id = %s)")
-        .format(e=events, r=_table(ProgeoMeasureEventReview)),
-        [device_pk, device_pk],
-    )
-    return tuple(raw.fetchone())
-
-
-def _source_measure_event_state(source, device_pk):
-    with connections[source].cursor() as cursor:
-        return _measure_event_state(_raw(cursor), device_pk)
+    events = ProgeoMeasureEvent.objects.using(alias).filter(device_id=device_pk).count()
+    reviews = ProgeoMeasureEventReview.objects.using(alias).filter(event__device_id=device_pk) \
+        .aggregate(c=Count("pk"), m=Max("updated_at"))
+    return events, reviews["c"], reviews["m"]
 
 
 def _delete_source(source, device_pk, handled, event_state=None):
@@ -693,6 +694,7 @@ def _delete_source(source, device_pk, handled, event_state=None):
     m_table = _table(ProgeoMeasurement)
     with transaction.atomic(using=source), connections[source].cursor() as cursor:
         raw = _raw(cursor)
+        # raw: LOCK TABLE (and the set-based deletes of the older tables below) have no ORM form.
         # In save_review's order: events, then reviews. EXCLUSIVE conflicts with the ROW SHARE of
         # its select_for_update - a save_review under way is waited for, a later one waits at its
         # first statement holding nothing; neither can hold an event row this transaction needs.
@@ -703,7 +705,7 @@ def _delete_source(source, device_pk, handled, event_state=None):
                     [device_pk, handled])
         if raw.fetchone()[0]:
             return False
-        if event_state is not None and _measure_event_state(raw, device_pk) != tuple(event_state):
+        if event_state is not None and _measure_event_state(source, device_pk) != tuple(event_state):
             return False
         measurements = sql.SQL("SELECT id FROM {} WHERE device_id = %s").format(m_table)
         if _has_id_map(source):
@@ -715,11 +717,9 @@ def _delete_source(source, device_pk, handled, event_state=None):
         for model in (ProgeoDeviceCommand, ProgeoNoiseProfile, ProgeoSensorMapping):
             raw.execute(sql.SQL("DELETE FROM {} WHERE device_id = %s").format(_table(model)), [device_pk])
         # Measure events: reviews, events, then the device's own scans (a project-wide one stays).
-        events = sql.SQL("SELECT id FROM {} WHERE device_id = %s").format(_table(ProgeoMeasureEvent))
-        raw.execute(sql.SQL("DELETE FROM {} WHERE event_id IN ({})").format(_table(ProgeoMeasureEventReview), events),
-                    [device_pk])
-        for model in (ProgeoMeasureEvent, ProgeoMeasureEventScan):
-            raw.execute(sql.SQL("DELETE FROM {} WHERE device_id = %s").format(_table(model)), [device_pk])
+        ProgeoMeasureEventReview.objects.using(source).filter(event__device_id=device_pk).delete()
+        ProgeoMeasureEvent.objects.using(source).filter(device_id=device_pk).delete()
+        ProgeoMeasureEventScan.objects.using(source).filter(device_id=device_pk).delete()
         raw.execute(sql.SQL("UPDATE {} SET device_id = NULL WHERE device_id = %s").format(_table(ProgeoMeasurePoint)),
                     [device_pk])
         raw.execute(sql.SQL("DELETE FROM {} WHERE id = %s").format(_table(ProgeoDevice)), [device_pk])
@@ -798,7 +798,7 @@ def _move(source, target, device_pk, raw_hash, location, project_id, force_locat
         for number in range(MAX_PASSES):
             for year in _measurement_years(source, device_pk, handled):
                 ensure_year_partition(target, year)
-            event_state = _source_measure_event_state(source, device_pk)
+            event_state = _measure_event_state(source, device_pk)
             with transaction.atomic(using=target), connections[target].cursor() as cursor:
                 raw = _raw(cursor)
                 if number == 0:

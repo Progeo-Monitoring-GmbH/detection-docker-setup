@@ -136,6 +136,7 @@ def project_filters(project, source=DEFAULT_DB_ALIAS):
         dev=_column(ProgeoMeasurement, "device"),
         devices=devices,
     )
+    # raw: the where-fragments of transfer_rows, composed from Identifiers and bound params like the other models'.
     events = sql.SQL("SELECT {pk} FROM {table} WHERE {dev} IN ({devices})").format(
         pk=sql.Identifier(ProgeoMeasureEvent._meta.pk.column),
         table=_table(ProgeoMeasureEvent),

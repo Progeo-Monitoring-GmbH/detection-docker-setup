@@ -14,7 +14,6 @@ from datetime import datetime, timedelta
 import numpy as np
 from django.db import DEFAULT_DB_ALIAS, transaction
 from django.db.models import Exists, OuterRef
-from django.db.models.expressions import RawSQL
 from django.utils import timezone
 
 from progeo.helper.basics import wlog
@@ -357,9 +356,13 @@ def shift_event_sensors(db: str, device_pk: int, shift: int) -> int:
     Returns the number of events."""
     if not shift:
         return 0
-    return ProgeoMeasureEvent.objects.using(db).filter(device_id=device_pk).update(sensor_orders=RawSQL(
-        "ARRAY(SELECT o + %s FROM unnest(sensor_orders) WITH ORDINALITY AS t(o, i) ORDER BY i)", [shift],
-        output_field=ProgeoMeasureEvent._meta.get_field("sensor_orders")))
+    with transaction.atomic(using=db):
+        events = list(ProgeoMeasureEvent.objects.using(db).select_for_update()
+                      .filter(device_id=device_pk).only("pk", "sensor_orders"))
+        for event in events:
+            event.sensor_orders = [order + shift for order in event.sensor_orders]
+        ProgeoMeasureEvent.objects.using(db).bulk_update(events, ["sensor_orders"], batch_size=500)
+    return len(events)
 
 
 def reindex_device(old_project_id: int | None, old_event_ids: list[int], db: str, project_id: int | None,
