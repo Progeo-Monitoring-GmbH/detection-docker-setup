@@ -206,8 +206,10 @@
 
 .me-page .me-chart-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .me-page .me-extra-sensors {
@@ -224,6 +226,21 @@
 
 .me-page .me-extra-sensors .badge-picker {
   width: 170px;
+}
+
+/* Narrow phones: the tools wrap under the title, the picker shrinks to fit. */
+@media (max-width: 640px) {
+  .me-page .me-chart-tools,
+  .me-page .me-extra-sensors {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+
+  .me-page .me-extra-sensors .badge-picker {
+    flex: 1 1 140px;
+    width: auto;
+    min-width: 0;
+  }
 }
 
 .me-page .me-pinned {

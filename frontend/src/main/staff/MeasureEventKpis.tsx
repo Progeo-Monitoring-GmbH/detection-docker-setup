@@ -51,8 +51,10 @@ type Props = {
  */
 const MeasureEventKpis = ({ features, sensorCount, complete }: Props) => {
   const { t, i18n } = useTranslation();
-  const decimal = new Intl.NumberFormat(i18n.language, {
+  // The rise with its sign: "+42,4", "-3" (never "+-3"), "0".
+  const signed = new Intl.NumberFormat(i18n.language, {
     maximumFractionDigits: 1,
+    signDisplay: 'exceptZero',
   });
   const days = new Intl.NumberFormat(i18n.language, {
     minimumFractionDigits: 1,
@@ -117,7 +119,7 @@ const MeasureEventKpis = ({ features, sensorCount, complete }: Props) => {
       <KpiCard
         id="rise"
         label={t('me_kpi_rise')}
-        value={riseHeight == null ? '–' : `+${decimal.format(riseHeight)}`}
+        value={riseHeight == null ? '–' : signed.format(riseHeight)}
         sub={t('me_kpi_rise_sub', { time: hours(riseTime) })}
         hint={
           riseTime != null && riseTime <= 0.5

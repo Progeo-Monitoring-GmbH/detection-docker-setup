@@ -185,6 +185,14 @@ def test_detail_rejects_invalid_extra_sensors(index, staff_a, sensors):
     assert response.status_code == 400 and response.json()["reason"]
 
 
+def test_detail_takes_at_most_30_extra_sensors(index, staff_a):
+    # Sensors 1-10 of the device, repeated: only the count of entries decides.
+    thirty = ",".join(str(n % 10 + 1) for n in range(30))
+    assert get(staff_a, f"{index.pk}/", sensors=thirty).status_code == 200
+    response = get(staff_a, f"{index.pk}/", sensors=f"{thirty},1")
+    assert response.status_code == 400 and "30" in response.json()["reason"]
+
+
 def test_detail_names_the_sensor_not_on_the_device(index, staff_a):
     response = get(staff_a, f"{index.pk}/", sensors="2,11")
     assert response.status_code == 400 and "11" in response.json()["reason"]

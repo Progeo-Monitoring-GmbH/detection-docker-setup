@@ -95,12 +95,15 @@ const MeasureEventChart = ({
 
   const [hovered, setHovered] = useState<number | null>(null);
   const hoverTimer = useRef<number | undefined>(undefined);
+  // The row whose timer runs - moving along it doesn't restart the timer.
+  const pendingRow = useRef<number | null>(null);
   useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
 
   const { sensors } = series;
   const x = useMemo(() => series.times.map(plotTime), [series.times]);
   const strongest = useMemo(() => strongestSensor(sensors), [sensors]);
-  const shownOrder = hovered ?? pinned ?? strongest?.sensor_order ?? null;
+  // A pinned sensor stays in the pane while the pointer crosses other rows.
+  const shownOrder = pinned ?? hovered ?? strongest?.sensor_order ?? null;
   const shown =
     sensors.find((sensor) => sensor.sensor_order === shownOrder) ?? strongest;
 
@@ -261,21 +264,32 @@ const MeasureEventChart = ({
     ],
   );
 
+  const cancelHover = () => {
+    window.clearTimeout(hoverTimer.current);
+    pendingRow.current = null;
+  };
+
   const onHover = (event: PlotEvent) => {
     const row = heatRowOf(event);
     if (row == null || !sensors[row]) {
+      // The mean or EP/WP pane: a row only passed on the way there doesn't switch.
+      cancelHover();
       return;
     }
     const order = sensors[row].sensor_order;
-    window.clearTimeout(hoverTimer.current);
-    hoverTimer.current = window.setTimeout(
-      () => setHovered(order),
-      HOVER_DELAY_MS,
-    );
+    if (order === pendingRow.current) {
+      return;
+    }
+    cancelHover();
+    pendingRow.current = order;
+    hoverTimer.current = window.setTimeout(() => {
+      pendingRow.current = null;
+      setHovered(order);
+    }, HOVER_DELAY_MS);
   };
 
   const leave = () => {
-    window.clearTimeout(hoverTimer.current);
+    cancelHover();
     setHovered(null);
   };
 

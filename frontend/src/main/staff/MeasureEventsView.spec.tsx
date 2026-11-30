@@ -722,6 +722,28 @@ describe('MeasureEventDetail', () => {
     expect(kpi('decay')).toContain('"fit":"100 %"');
   });
 
+  it('the rise carries its own sign', async () => {
+    const withRise = (rise_height: number) => (url: string) => {
+      if (singleId(url)) {
+        const d = detail();
+        return {
+          ...d,
+          event: { ...d.event, features: { ...LEAK_FEATURES, rise_height } },
+        };
+      }
+      return { elements: [row({ id: 7 })] };
+    };
+    api.get.mockImplementation(withRise(-3));
+    await render('/staff/measure-events/?event=7');
+    expect(kpi('rise')).toContain('-3');
+    expect(kpi('rise')).not.toContain('+');
+  });
+
+  it('a rise above the baseline shows a plus', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    expect(kpi('rise')).toContain('+42,4');
+  });
+
   it('a further sensor is requested with ?sensors= and added as a marked heat row', async () => {
     api.get.mockImplementation((url: string) => {
       const match = /\/measure-events\/(\d+)\/(?:\?sensors=([\d,]+))?$/.exec(
@@ -824,6 +846,46 @@ describe('MeasureEventDetail', () => {
     await act(async () => byTestId('measure-events-unpin')!.click());
     expect(byTestId('measure-events-pinned')).toBeNull();
     expect(paneSensor()).toContain('"order":2');
+  });
+
+  const hoverHeat = (row: number, cell = 200) =>
+    act(() =>
+      chart().onHover!({
+        points: [{ curveNumber: 1, pointNumber: [row, cell] }],
+      }),
+    );
+
+  it('a pinned sensor stays in the EP/WP pane while other rows are hovered', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    act(() =>
+      chart().onClick!({ points: [{ curveNumber: 1, pointNumber: [0, 10] }] }),
+    );
+    expect(paneSensor()).toContain('"order":1');
+
+    hoverHeat(1);
+    await sleep(120);
+    expect(paneSensor()).toContain('"order":1');
+    expect(chart().layout.yaxis3.title.text).toContain('me_chart_pinned');
+  });
+
+  it('a row only crossed on the way to another pane does not switch the EP/WP pane', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    hoverHeat(0);
+    // Within the 80 ms: the pointer reaches the mean pane.
+    act(() =>
+      chart().onHover!({ points: [{ curveNumber: 0, pointNumber: 200 }] }),
+    );
+    await sleep(120);
+    expect(paneSensor()).toContain('"order":2');
+  });
+
+  it('moving along one row keeps its timer: the pane switches 80 ms after entering it', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    hoverHeat(0, 200);
+    await sleep(50);
+    hoverHeat(0, 210);
+    await sleep(50);
+    expect(paneSensor()).toContain('"order":1');
   });
 
   it('mini charts: one per sensor up to 12, then "show all"; they fold and a click pins', async () => {
