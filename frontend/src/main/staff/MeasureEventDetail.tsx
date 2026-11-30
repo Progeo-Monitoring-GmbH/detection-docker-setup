@@ -1,0 +1,412 @@
+import { useEffect, useState } from 'react';
+import { Button, Form, Spinner } from 'react-bootstrap';
+import { useTranslation } from 'react-i18next';
+import { useSnackbar } from 'notistack';
+import { useAuth } from '../../../hooks/CoreAuthProvider';
+import axiosConfig from '../../axiosConfig';
+import { useRequest } from '../../hooks/useRequest';
+import { errorReason, showErrorBar } from '../../components/ui/Snackbar.jsx';
+import { KeyChip } from '../../components/ui/KeyHints';
+import { isTypingTarget } from '../../components/ui/keys';
+import { useLatestRef } from '../../components/ui/useLatestRef';
+import SegmentedControl from '../../components/ui/kit/SegmentedControl';
+import { formatDate } from '../dateFormat';
+import { repeatedTestId } from '../../testIds';
+import MeasureEventChart, { type ChartMode } from './MeasureEventChart';
+import {
+  EVENT_CLASSES,
+  measureEventUrl,
+  RATING_LEVELS,
+  reviewUrl,
+  type EventClass,
+  type MeasureEventDetail as MeasureEventDetailData,
+  type MeasureEventReview,
+  type MeasureEventRow,
+  type RatingLevel,
+  type Ratings,
+} from './measureEvents';
+
+type RatingGridProps = {
+  value: Ratings;
+  onChange: (ratings: Ratings) => void;
+  activeClass: EventClass | null;
+  onActiveClassChange: (cls: EventClass | null) => void;
+};
+
+/** The six classes with their five levels; a click sets a level, the same level again removes it. */
+export const RatingGrid = ({
+  value,
+  onChange,
+  activeClass,
+  onActiveClassChange,
+}: RatingGridProps) => {
+  const { t } = useTranslation();
+  const toggle = (cls: EventClass, level: RatingLevel) => {
+    const next = { ...value };
+    if (next[cls] === level) {
+      delete next[cls];
+    } else {
+      next[cls] = level;
+    }
+    onChange(next);
+  };
+  return (
+    <div className="me-rating-grid" data-testid="measure-events-rating-grid">
+      {EVENT_CLASSES.map((cls, index) => {
+        const active = activeClass === cls;
+        return (
+          <div
+            key={cls}
+            className={`me-rating-row me-class--${cls}${active ? ' me-rating-row--active' : ''}`}
+            {...repeatedTestId('measure-events-rating-row', cls)}
+          >
+            <button
+              type="button"
+              className="me-rating-name"
+              aria-pressed={active}
+              onClick={() => onActiveClassChange(active ? null : cls)}
+              {...repeatedTestId('measure-events-class', cls)}
+            >
+              <KeyChip>{String(index + 1)}</KeyChip>
+              <b>{t(`me_class_${cls}`)}</b>
+            </button>
+            <span className="me-rating-levels">
+              {RATING_LEVELS.map((level, levelIndex) => (
+                <button
+                  key={level}
+                  type="button"
+                  className={`me-level${value[cls] === level ? ' me-level--set' : ''}`}
+                  aria-pressed={value[cls] === level}
+                  onClick={() => toggle(cls, level)}
+                  {...repeatedTestId('measure-events-level', `${cls}-${level}`)}
+                >
+                  {active && <KeyChip>{String(levelIndex)}</KeyChip>}
+                  {level} %
+                </button>
+              ))}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+const KEY_LEVELS: Record<string, RatingLevel> = {
+  '0': 0,
+  '1': 25,
+  '2': 50,
+  '3': 75,
+  '4': 100,
+};
+
+const ReviewRatings = ({ review }: { review: MeasureEventReview }) => {
+  const { t } = useTranslation();
+  const parts = EVENT_CLASSES.filter((cls) => review.ratings[cls] != null);
+  return (
+    <li
+      className="me-review"
+      {...repeatedTestId('measure-events-review', review.user ?? '')}
+    >
+      <b>{review.user ?? '–'}</b>{' '}
+      {parts.map((cls) => (
+        <span key={cls} className={`me-class me-class--${cls} me-review-part`}>
+          {t(`me_class_${cls}`)} <b>{review.ratings[cls]} %</b>
+        </span>
+      ))}
+      {review.comment && (
+        <div className="me-review-comment">{review.comment}</div>
+      )}
+    </li>
+  );
+};
+
+type MeasureEventDetailProps = {
+  id: number;
+  onReviewed: (row: MeasureEventRow) => void;
+};
+
+/** One event: head, chart, features, scores and the rating form (keys 1-6, 0-4, Enter, Esc). */
+const MeasureEventDetail = ({ id, onReviewed }: MeasureEventDetailProps) => {
+  const { t } = useTranslation();
+  const auth = useAuth();
+  const { enqueueSnackbar } = useSnackbar();
+  const [mode, setMode] = useState<ChartMode>('d');
+  const [ratings, setRatings] = useState<Ratings>({});
+  const [comment, setComment] = useState('');
+  const [activeClass, setActiveClass] = useState<EventClass | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const { data, loading, setData } = useRequest<MeasureEventDetailData>(
+    measureEventUrl(id),
+    {
+      auth,
+      onSuccess: (detail) => {
+        setRatings(detail.my_review?.ratings ?? {});
+        setComment(detail.my_review?.comment ?? '');
+        setActiveClass(null);
+      },
+      onError: (error) =>
+        showErrorBar(
+          enqueueSnackbar,
+          t('me_detail_load_failed', { reason: errorReason(error) }),
+        ),
+    },
+  );
+
+  const hasRatings = Object.keys(ratings).length > 0;
+
+  const save = () => {
+    if (!hasRatings || saving || !data) {
+      return;
+    }
+    setSaving(true);
+    axiosConfig.perform_post(
+      auth,
+      reviewUrl(id),
+      { ratings, comment },
+      (response: {
+        data: MeasureEventRow & { reviews: MeasureEventReview[] };
+      }) => {
+        const { reviews, ...row } = response.data;
+        const mine: MeasureEventReview = {
+          user: null,
+          ratings,
+          comment,
+          updated_at: null,
+        };
+        setData((previous) =>
+          previous
+            ? { ...previous, index: row, my_review: mine, reviews }
+            : previous,
+        );
+        setSaving(false);
+        onReviewed(row);
+      },
+      (error: unknown) => {
+        setSaving(false);
+        showErrorBar(
+          enqueueSnackbar,
+          t('me_save_failed', { reason: errorReason(error) }),
+        );
+      },
+    );
+  };
+
+  // Keys, like the Analyse page's: one listener on the window, reading the newest state.
+  const latest = useLatestRef({ activeClass, ratings, save });
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.repeat ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        isTypingTarget(event.target)
+      ) {
+        return;
+      }
+      const {
+        activeClass: active,
+        ratings: current,
+        save: saveNow,
+      } = latest.current;
+      if (event.key === 'Escape') {
+        if (active) {
+          setActiveClass(null);
+        }
+      } else if (event.key === 'Enter') {
+        // Not the focused button's own click (a mouse-clicked level would toggle again).
+        event.preventDefault();
+        saveNow();
+      } else if (active && event.key in KEY_LEVELS) {
+        // With a row selected 0-4 are its levels; 5 and 6 still switch the row.
+        setRatings({ ...current, [active]: KEY_LEVELS[event.key] });
+      } else if (/^[1-6]$/.test(event.key)) {
+        setActiveClass(EVENT_CLASSES[Number(event.key) - 1]);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [latest]);
+
+  if (!data) {
+    return loading ? (
+      <Spinner
+        size="sm"
+        animation="border"
+        data-testid="measure-events-detail-loading"
+      />
+    ) : null;
+  }
+
+  const { index, event, series, reviews } = data;
+  const scoreEntries = EVENT_CLASSES.filter((cls) => event.scores[cls] != null);
+  const featureEntries = Object.entries(event.features);
+
+  return (
+    <div className="me-detail" data-testid="measure-events-detail-body">
+      <dl className="me-head">
+        <div>
+          <dt>{t('me_col_project')}</dt>
+          <dd>
+            <b>{index.project_id}</b>
+          </dd>
+        </div>
+        <div>
+          <dt>{t('me_head_object')}</dt>
+          <dd>
+            <b>{index.location_name ?? '–'}</b>
+          </dd>
+        </div>
+        <div>
+          <dt>{t('me_col_device')}</dt>
+          <dd>
+            <b>{index.device_label}</b>
+          </dd>
+        </div>
+        <div>
+          <dt>{t('me_col_onset')}</dt>
+          <dd>
+            <b>{formatDate(event.onset_at)}</b>
+          </dd>
+        </div>
+        <div>
+          <dt>{t('me_col_sensors')}</dt>
+          <dd>
+            <b>{event.sensor_orders.join(', ')}</b>
+          </dd>
+        </div>
+      </dl>
+
+      {!event.complete && (
+        <div
+          className="alert alert-warning py-1 px-2 small mb-2"
+          data-testid="measure-events-incomplete"
+        >
+          {t('me_incomplete_hint')}
+        </div>
+      )}
+
+      <SegmentedControl
+        options={[
+          { value: 'd', label: t('me_mode_d') },
+          { value: 'ep', label: 'EP' },
+          { value: 'wp', label: 'WP' },
+        ]}
+        value={mode}
+        onChange={(value) => setMode(value as ChartMode)}
+        testId="measure-events-mode"
+      />
+      {event.onset_at && event.peak_at && (
+        <MeasureEventChart
+          series={series}
+          onsetAt={event.onset_at}
+          peakAt={event.peak_at}
+          endAt={event.end_at}
+          mode={mode}
+        />
+      )}
+
+      <div className="me-facts">
+        {featureEntries.length > 0 && (
+          <table
+            className="table table-sm me-features"
+            data-testid="measure-events-features"
+          >
+            <tbody>
+              {featureEntries.map(([name, value]) => (
+                <tr key={name}>
+                  <th scope="row">{name}</th>
+                  <td>
+                    <b>
+                      {Number.isInteger(value) ? value : value.toPrecision(3)}
+                    </b>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {scoreEntries.length > 0 && (
+          <div className="me-scores" data-testid="measure-events-scores">
+            <div className="me-scores-title">{t('me_scores')}</div>
+            {scoreEntries.map((cls) => (
+              <div key={cls} className={`me-score-row me-class--${cls}`}>
+                <span className="me-score-name">{t(`me_class_${cls}`)}</span>
+                <span className="me-score-bar">
+                  <span
+                    className="me-score-fill"
+                    style={{
+                      width: `${Math.round(Math.min(1, Math.max(0, event.scores[cls])) * 100)}%`,
+                    }}
+                  />
+                </span>
+                <b className="me-score">
+                  {Math.round(event.scores[cls] * 100)} %
+                </b>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div
+        className="me-review-count"
+        data-testid="measure-events-review-count"
+      >
+        <b>{t('me_review_count', { count: index.review_count })}</b>
+      </div>
+
+      <RatingGrid
+        value={ratings}
+        onChange={setRatings}
+        activeClass={activeClass}
+        onActiveClassChange={setActiveClass}
+      />
+      <Form.Control
+        as="textarea"
+        rows={2}
+        className="me-comment"
+        value={comment}
+        placeholder={t('me_comment')}
+        aria-label={t('me_comment')}
+        onChange={(changed) => setComment(changed.target.value)}
+        data-testid="measure-events-comment"
+      />
+      <div className="me-actions">
+        <Button
+          variant="primary"
+          size="sm"
+          disabled={!hasRatings || saving}
+          onClick={save}
+          data-testid="measure-events-save"
+        >
+          {saving ? <Spinner size="sm" animation="border" /> : t('me_save')}
+        </Button>
+        <span className="me-keys-hint">
+          <KeyChip>Enter</KeyChip> {t('me_key_save')} <KeyChip>Esc</KeyChip>{' '}
+          {t('me_key_clear')}
+        </span>
+      </div>
+
+      {!data.my_review && index.review_count > 0 && (
+        <div className="me-others-hidden text-muted small">
+          {t('me_others_hidden')}
+        </div>
+      )}
+      {reviews.length > 0 && (
+        <div data-testid="measure-events-other-reviews">
+          <div className="me-scores-title">{t('me_other_reviews')}</div>
+          <ul className="me-reviews">
+            {reviews.map((review) => (
+              <ReviewRatings key={review.user ?? 'unknown'} review={review} />
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default MeasureEventDetail;

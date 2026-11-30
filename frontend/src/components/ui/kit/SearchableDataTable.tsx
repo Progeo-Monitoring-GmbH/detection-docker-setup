@@ -216,6 +216,9 @@ export type SearchableDataTableProps<T, K> = Omit<
    * (localStorage). Columns need an `id`. Double-click a handle: auto width.
    */
   columnWidthsKey?: string;
+  /** Hides the built-in client filter (and its count) - for a table whose
+   * page filters on the server and has its own search field in `toolbar`. */
+  hideSearch?: boolean;
 };
 
 const widthsStorageKey = (name: string) => `progeo_table_widths_${name}`;
@@ -274,6 +277,7 @@ const SearchableDataTable = <T, K = string | number>({
   mobileColumns,
   compact = false,
   columnWidthsKey,
+  hideSearch = false,
   ...tableProps
 }: SearchableDataTableProps<T, K>) => {
   const [query, setQuery] = useState('');
@@ -346,34 +350,40 @@ const SearchableDataTable = <T, K = string | number>({
   return (
     <div data-testid={testId}>
       <div className="progeo-table-toolbar">
-        <div className="progeo-table-search">
-          <Search aria-hidden size={13} className="progeo-table-search-icon" />
-          <input
-            type="search"
-            value={query}
-            placeholder={labels.placeholder}
-            aria-label={labels.placeholder}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                setQuery('');
-              }
-            }}
-            className="progeo-table-search-input"
-            data-testid={childTestId(testId, 'search')}
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => setQuery('')}
-              aria-label={labels.clear}
-              title={labels.clear}
-              className="progeo-table-search-clear"
-            >
-              <XLg size={10} />
-            </button>
-          )}
-        </div>
+        {!hideSearch && (
+          <div className="progeo-table-search">
+            <Search
+              aria-hidden
+              size={13}
+              className="progeo-table-search-icon"
+            />
+            <input
+              type="search"
+              value={query}
+              placeholder={labels.placeholder}
+              aria-label={labels.placeholder}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  setQuery('');
+                }
+              }}
+              className="progeo-table-search-input"
+              data-testid={childTestId(testId, 'search')}
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                aria-label={labels.clear}
+                title={labels.clear}
+                className="progeo-table-search-clear"
+              >
+                <XLg size={10} />
+              </button>
+            )}
+          </div>
+        )}
         {words.length > 0 && (
           <span
             className="progeo-table-count"

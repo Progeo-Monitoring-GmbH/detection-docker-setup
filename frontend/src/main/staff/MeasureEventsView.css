@@ -23,8 +23,8 @@
   gap: 6px;
 }
 
-.me-page .me-class--leak {
-  color: #c44d26;
+.me-page .me-class.me-class--leak {
+  color: var(--bs-danger-text-emphasis, var(--bs-danger));
 }
 
 .me-page .me-score {
@@ -43,4 +43,243 @@
 
 .me-page .me-strongest b {
   color: var(--bs-body-color);
+}
+
+/* List and detail: side by side, below each other on phones. */
+.me-page .me-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.me-page .me-layout--detail {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+}
+
+@media (max-width: 640px) {
+  .me-page .me-layout--detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.me-page .me-truncated {
+  margin-top: 8px;
+}
+
+/* Detail */
+.me-page .me-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 0 0 8px;
+}
+
+.me-page .me-head dt {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--bs-secondary-color);
+}
+
+.me-page .me-head dd {
+  margin: 0;
+}
+
+.me-page .me-chart {
+  position: relative;
+  margin: 8px 0;
+}
+
+.me-page .me-chart-tools {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+}
+
+.me-page .me-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  align-items: flex-start;
+  margin-bottom: 8px;
+}
+
+.me-page .me-features {
+  width: auto;
+  font-size: 12px;
+  margin-bottom: 0;
+}
+
+.me-page .me-features th {
+  font-weight: 400;
+  color: var(--bs-secondary-color);
+  padding-right: 16px;
+}
+
+.me-page .me-scores {
+  flex: 1 1 200px;
+  min-width: 180px;
+}
+
+.me-page .me-scores-title {
+  font-size: 11px;
+  color: var(--bs-secondary-color);
+  margin-bottom: 4px;
+}
+
+.me-page .me-score-row {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr) 44px;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+}
+
+.me-page .me-score-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--bs-secondary-bg);
+  overflow: hidden;
+}
+
+.me-page .me-score-fill {
+  display: block;
+  height: 100%;
+  background: var(--me-class-color, var(--bs-primary));
+}
+
+.me-page .me-score-row .me-score {
+  text-align: right;
+  color: var(--bs-body-color);
+}
+
+.me-page .me-review-count {
+  margin: 8px 0;
+}
+
+/* Rating grid: a class per row, five levels per row; set levels in the accent colour. */
+.me-page .me-rating-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.me-page .me-rating-row {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  padding: 2px 4px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+}
+
+.me-page .me-rating-row--active {
+  border-color: var(--bs-primary);
+  background: var(--bs-tertiary-bg);
+}
+
+.me-page .me-rating-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  text-align: left;
+  color: var(--bs-body-color);
+}
+
+.me-page .me-rating-levels {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.me-page .me-level {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 3px 2px;
+  font-size: 12px;
+  border-radius: 6px;
+  border: 1px solid var(--bs-border-color);
+  background: var(--bs-body-bg);
+  color: var(--bs-body-color);
+}
+
+.me-page .me-level:hover {
+  background: var(--bs-tertiary-bg);
+}
+
+.me-page .me-level.me-level--set {
+  background: var(--me-class-color, var(--bs-primary));
+  border-color: var(--me-class-color, var(--bs-primary));
+  color: #fff;
+  font-weight: 600;
+}
+
+.me-page .me-class--leak {
+  --me-class-color: var(--bs-danger);
+}
+
+.me-page .me-class--step {
+  --me-class-color: var(--bs-warning-text-emphasis);
+}
+
+.me-page .me-class--box {
+  --me-class-color: var(--bs-info-text-emphasis);
+}
+
+.me-page .me-class--spike {
+  --me-class-color: var(--bs-purple, var(--bs-primary));
+}
+
+.me-page .me-class--overlay {
+  --me-class-color: var(--bs-success);
+}
+
+.me-page .me-class--none {
+  --me-class-color: var(--bs-secondary);
+}
+
+.me-page .me-comment {
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+
+.me-page .me-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.me-page .me-keys-hint {
+  font-size: 12px;
+  color: var(--bs-secondary-color);
+}
+
+.me-page .me-reviews {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.me-page .me-review {
+  padding: 4px 0;
+  border-top: 1px solid var(--bs-border-color);
+}
+
+.me-page .me-review-part {
+  margin-right: 8px;
+}
+
+.me-page .me-review-comment {
+  color: var(--bs-secondary-color);
 }

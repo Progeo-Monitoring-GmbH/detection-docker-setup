@@ -10,9 +10,13 @@ import { errorReason, showErrorBar } from '../../components/ui/Snackbar.jsx';
 import PanelCard from '../../components/ui/kit/PanelCard';
 import PillButton from '../../components/ui/kit/PillButton';
 import PillSelect from '../../components/ui/kit/PillSelect';
-import SearchableDataTable, { ROW_CLICK, type SearchableColumn } from '../../components/ui/kit/SearchableDataTable';
+import SearchableDataTable, {
+  ROW_CLICK,
+  type SearchableColumn,
+} from '../../components/ui/kit/SearchableDataTable';
 import { formatDate } from '../dateFormat';
 import { repeatedTestId } from '../../testIds';
+import MeasureEventDetail from './MeasureEventDetail';
 import {
   EVENT_CLASSES,
   formatScore,
@@ -26,6 +30,8 @@ import './MeasureEventsView.css';
 
 const ALL = 'all';
 const SEARCH_DEBOUNCE_MS = 300;
+/** The server's page size: a full page means there may be more events than shown. */
+const PAGE_SIZE = 200;
 
 const COLUMN_BY_ORDERING_FIELD = Object.fromEntries(
   Object.entries(ORDERING_FIELDS).map(([column, field]) => [field, column]),
@@ -37,7 +43,11 @@ const sortOf = (ordering: string | null) => {
     return { fieldId: undefined, asc: true };
   }
   const descending = ordering.startsWith('-');
-  return { fieldId: COLUMN_BY_ORDERING_FIELD[descending ? ordering.slice(1) : ordering], asc: !descending };
+  return {
+    fieldId:
+      COLUMN_BY_ORDERING_FIELD[descending ? ordering.slice(1) : ordering],
+    asc: !descending,
+  };
 };
 
 /**
@@ -59,10 +69,13 @@ const MeasureEventsView = () => {
   const predicted = searchParams.get('predicted');
   const mine = searchParams.get('mine') === 'all' ? 'all' : 'unreviewed';
   const completeParam = searchParams.get('complete');
-  const complete = completeParam === '1' || completeParam === '0' ? completeParam : null;
+  const complete =
+    completeParam === '1' || completeParam === '0' ? completeParam : null;
   const q = searchParams.get('q') ?? '';
   const ordering = searchParams.get('ordering');
-  const eventParam = searchParams.get('event');
+  const eventParam = Number(searchParams.get('event'));
+  const eventId =
+    Number.isInteger(eventParam) && eventParam > 0 ? eventParam : null;
 
   const update = (changes: Record<string, string | null>) =>
     setSearchParams(
@@ -103,15 +116,46 @@ const MeasureEventsView = () => {
     return () => clearTimeout(timer);
   }, [searchInput, q, setSearchParams]);
 
-  const { data, loading } = useRequest<MeasureEventRow[]>(
-    measureEventsUrl({ project, predicted, mine, complete, search: q, ordering }),
+  const { data, loading, setData, reload } = useRequest<MeasureEventRow[]>(
+    measureEventsUrl({
+      project,
+      predicted,
+      mine,
+      complete,
+      search: q,
+      ordering,
+    }),
     {
       auth,
       transform: (body) => (body?.elements || []) as MeasureEventRow[],
-      onError: (error) => showErrorBar(enqueueSnackbar, t('me_load_failed', { reason: errorReason(error) })),
+      onError: (error) =>
+        showErrorBar(
+          enqueueSnackbar,
+          t('me_load_failed', { reason: errorReason(error) }),
+        ),
     },
   );
   const rows = useMemo(() => data ?? [], [data]);
+
+  // A saved review: the row is updated (or leaves the "not rated by me" list)
+  // and the detail goes on to the next row of the list as it is ordered now.
+  const handleReviewed = (saved: MeasureEventRow) => {
+    const position = rows.findIndex((row) => row.id === saved.id);
+    const next = position >= 0 ? rows[position + 1] : undefined;
+    setData((previous) =>
+      previous
+        ? mine === 'unreviewed'
+          ? previous.filter((row) => row.id !== saved.id)
+          : previous.map((row) => (row.id === saved.id ? saved : row))
+        : previous,
+    );
+    if (next) {
+      update({ event: String(next.id) });
+    } else {
+      update({ event: null });
+      void reload();
+    }
+  };
 
   const columns = useMemo<SearchableColumn<MeasureEventRow>[]>(
     () => [
@@ -120,7 +164,10 @@ const MeasureEventsView = () => {
         name: t('me_col_project'),
         selector: (row) => row.project_id,
         cell: (row) => (
-          <span {...ROW_CLICK} {...repeatedTestId('measure-events-row', row.id)}>
+          <span
+            {...ROW_CLICK}
+            {...repeatedTestId('measure-events-row', row.id)}
+          >
             <b {...ROW_CLICK}>{row.project_id}</b>
             {row.location_name && (
               <span {...ROW_CLICK} className="me-location">
@@ -163,21 +210,29 @@ const MeasureEventsView = () => {
         selector: (row) => row.predicted_score ?? -1,
         cell: (row) =>
           row.predicted ? (
-            <span {...ROW_CLICK} className={`me-class me-class--${row.predicted}`}>
+            <span
+              {...ROW_CLICK}
+              className={`me-class me-class--${row.predicted}`}
+            >
               <b {...ROW_CLICK}>{t(`me_class_${row.predicted}`)}</b>
               {row.predicted_score != null && (
                 <b {...ROW_CLICK} className="me-score">
                   {formatScore(row.predicted_score)}
                 </b>
               )}
-              <span {...ROW_CLICK} className="badge text-bg-light border me-uncalibrated" title={t('me_uncalibrated_hint')}>
+              <span
+                {...ROW_CLICK}
+                className="badge text-bg-light border me-uncalibrated"
+                title={t('me_uncalibrated_hint')}
+              >
                 {t('me_uncalibrated')}
               </span>
             </span>
           ) : (
             '–'
           ),
-        searchText: (row) => (row.predicted ? t(`me_class_${row.predicted}`) : ''),
+        searchText: (row) =>
+          row.predicted ? t(`me_class_${row.predicted}`) : '',
         sortable: true,
         grow: 1.8,
       },
@@ -186,7 +241,10 @@ const MeasureEventsView = () => {
         name: t('me_col_complete'),
         selector: (row) => String(row.complete),
         cell: (row) => (
-          <span {...ROW_CLICK} className={row.complete ? undefined : 'text-muted'}>
+          <span
+            {...ROW_CLICK}
+            className={row.complete ? undefined : 'text-muted'}
+          >
             {row.complete ? t('me_complete') : t('me_incomplete')}
           </span>
         ),
@@ -204,7 +262,8 @@ const MeasureEventsView = () => {
               {strongest && (
                 <span {...ROW_CLICK} className="me-strongest">
                   {' '}
-                  {t(`me_class_${strongest.cls}`)} <b {...ROW_CLICK}>{Math.round(strongest.level)}</b>
+                  {t(`me_class_${strongest.cls}`)}{' '}
+                  <b {...ROW_CLICK}>{Math.round(strongest.level)}</b>
                 </span>
               )}
             </span>
@@ -221,11 +280,22 @@ const MeasureEventsView = () => {
   const sort = sortOf(ordering);
   const classOptions = [
     { value: ALL, label: t('me_filter_all_classes') },
-    ...EVENT_CLASSES.map((cls) => ({ value: cls, label: t(`me_class_${cls}`) })),
+    ...EVENT_CLASSES.map((cls) => ({
+      value: cls,
+      label: t(`me_class_${cls}`),
+    })),
   ];
 
   const toolbar = (
     <span className="me-filters">
+      {loading && data !== null && (
+        <Spinner
+          size="sm"
+          animation="border"
+          className="text-muted"
+          data-testid="measure-events-busy"
+        />
+      )}
       <input
         type="search"
         className="form-control form-control-sm me-search"
@@ -239,7 +309,9 @@ const MeasureEventsView = () => {
         label={t('me_filter_class')}
         options={classOptions}
         value={predicted ?? ALL}
-        onChange={(value) => update({ predicted: value === ALL ? null : value })}
+        onChange={(value) =>
+          update({ predicted: value === ALL ? null : value })
+        }
         testId="measure-events-predicted"
       />
       <PillSelect
@@ -282,43 +354,74 @@ const MeasureEventsView = () => {
       <PanelCard title={t('me_title')} testId="measure-events-header">
         <div className="staff-insights-subtitle">{t('me_subtitle')}</div>
       </PanelCard>
-      <PanelCard title={t('me_list_title')} testId="measure-events-panel" foldable={false}>
-        {loading && data === null ? (
-          <Spinner size="sm" />
-        ) : (
-          <SearchableDataTable
-            key={randomEpoch}
-            columns={columns}
-            data={rows}
-            testId="measure-events"
-            labels={{
-              placeholder: t('me_filter_shown'),
-              count: (shown: number, total: number) => t('me_count', { shown, total }),
-              noMatches: t('me_no_matches'),
-            }}
-            toolbar={toolbar}
-            sortServer
-            onSort={(column, direction) => {
-              const field = ORDERING_FIELDS[column.id as keyof typeof ORDERING_FIELDS];
-              if (field) {
-                update({ ordering: `${direction === 'desc' ? '-' : ''}${field}` });
+      <div
+        className={`me-layout${eventId !== null ? ' me-layout--detail' : ''}`}
+      >
+        <PanelCard
+          title={t('me_list_title')}
+          testId="measure-events-panel"
+          foldable={false}
+        >
+          {loading && data === null ? (
+            <Spinner size="sm" />
+          ) : (
+            <SearchableDataTable
+              key={randomEpoch}
+              columns={columns}
+              data={rows}
+              testId="measure-events"
+              labels={{
+                placeholder: t('me_filter_shown'),
+                count: (shown: number, total: number) =>
+                  t('me_count', { shown, total }),
+                noMatches: t('me_no_matches'),
+              }}
+              toolbar={toolbar}
+              hideSearch
+              sortServer
+              onSort={(column, direction) => {
+                const field =
+                  ORDERING_FIELDS[column.id as keyof typeof ORDERING_FIELDS];
+                if (field) {
+                  update({
+                    ordering: `${direction === 'desc' ? '-' : ''}${field}`,
+                  });
+                }
+              }}
+              defaultSortFieldId={sort.fieldId}
+              defaultSortAsc={sort.asc}
+              onRowClicked={(row) => update({ event: String(row.id) })}
+              pointerOnHover
+              mobileColumns={['onset', 'predicted', 'reviews']}
+              columnWidthsKey="measure_events"
+              noDataComponent={
+                <div className="progeo-table-empty">{t('me_none')}</div>
               }
-            }}
-            defaultSortFieldId={sort.fieldId}
-            defaultSortAsc={sort.asc}
-            onRowClicked={(row) => update({ event: String(row.id) })}
-            pointerOnHover
-            mobileColumns={['onset', 'predicted', 'reviews']}
-            columnWidthsKey="measure_events"
-            noDataComponent={<div className="progeo-table-empty">{t('me_none')}</div>}
-          />
-        )}
-      </PanelCard>
-      {eventParam && (
-        <PanelCard title={t('me_detail_title')} testId="measure-events-detail" foldable={false}>
-          <div className="text-muted">{t('me_detail_placeholder', { id: eventParam })}</div>
+            />
+          )}
+          {rows.length >= PAGE_SIZE && (
+            <div
+              className="me-truncated text-muted small"
+              data-testid="measure-events-truncated"
+            >
+              {t('me_truncated', { count: PAGE_SIZE })}
+            </div>
+          )}
         </PanelCard>
-      )}
+        {eventId !== null && (
+          <PanelCard
+            title={t('me_detail_title')}
+            testId="measure-events-detail"
+            foldable={false}
+          >
+            <MeasureEventDetail
+              key={eventId}
+              id={eventId}
+              onReviewed={handleReviewed}
+            />
+          </PanelCard>
+        )}
+      </div>
     </div>
   );
 };

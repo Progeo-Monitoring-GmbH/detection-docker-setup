@@ -216,4 +216,22 @@ describe('resizable columns', () => {
 
     expect(container.querySelectorAll('.rdt_resizeHandle')).toHaveLength(0);
   });
+
+  it('hideSearch drops the built-in filter but keeps the toolbar', () => {
+    act(() =>
+      root.render(
+        <SearchableDataTable
+          columns={columns}
+          data={data}
+          keyField="id"
+          testId="t"
+          toolbar={<span data-testid="extra" />}
+          hideSearch
+        />,
+      ),
+    );
+
+    expect(container.querySelector('[data-testid="t-search"]')).toBeNull();
+    expect(container.querySelector('[data-testid="extra"]')).not.toBeNull();
+  });
 });
