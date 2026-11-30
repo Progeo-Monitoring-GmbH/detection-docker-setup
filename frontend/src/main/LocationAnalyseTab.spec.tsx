@@ -34,6 +34,7 @@ const perform = vi.hoisted(() => ({
 }));
 
 vi.mock('react-router', () => ({
+  Link: ({ to, children }: { to: string; children?: unknown }) => <a href={to}>{children as never}</a>,
   useOutletContext: () => outlet.value,
   useSearchParams: () => [new URLSearchParams()],
 }));
