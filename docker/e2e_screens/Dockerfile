@@ -1,7 +1,8 @@
 # progeo-e2e_screens: full-page screenshots of every screen of the app for the
 # screen review (python manage.py e2e_screenshots, /review/screens/) - the
-# frontend's dev server and Playwright's Chromium, every API request answered
-# by frontend/e2e/screenshots/mockApi.mjs. No backend, no database, no network.
+# frontend's production build (vite preview) and Playwright's Chromium, every
+# API request answered by frontend/e2e/screenshots/mockApi.mjs. No backend, no
+# database, no network.
 #
 # Started per run by the Docker agent (progeo/docker_agent/ops.py
 # run_e2e_screens) as DOCKER_UID:DOCKER_GID, with the run's folder
@@ -25,6 +26,14 @@ RUN npm ci --no-audit --no-fund \
 
 COPY ./frontend .
 COPY ./docker/e2e_screens/run.sh /usr/local/bin/e2e-screens
+
+# The app built once, here: a run serves the bundle (vite preview) instead of
+# the dev server's hundreds of single modules per page load. Built against the
+# mock origin - keep in step with MOCK_ORIGIN in run.sh and
+# progeo/management/commands/e2e_screenshots.py.
+RUN VITE_BACKEND_URL=http://127.0.0.1:59999 VITE_WS_URL=ws://127.0.0.1:59999 \
+        npx vite build --outDir /workspace/dist --emptyOutDir --logLevel warn \
+    && chmod -R a+rX /workspace/dist
 
 # Vite writes its dependency cache and the bundled config (node_modules/.vite,
 # .vite-temp) - writable for any user, the rest of the sources stay read-only.

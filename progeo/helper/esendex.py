@@ -42,7 +42,14 @@ DEFAULT_TEST_BODY = "Progeo: SMS-Verbindung funktioniert."
 
 
 class EsendexError(Exception):
-    """Raised when an Esendex request cannot be made or is rejected."""
+    """Raised when an Esendex request cannot be made or is rejected.
+    `permanent`: the same request would fail again until the config changes
+    (missing config, a 4xx answer such as an invalid sender or account) -
+    unlike a network error or a 5xx/408/429, which is worth retrying."""
+
+    def __init__(self, message="", permanent=False):
+        super().__init__(message)
+        self.permanent = permanent
 
 
 class SmsBlocked(EsendexError):
@@ -173,7 +180,7 @@ def _dispatch(to: str, body: str, cfg: dict | None = None, sender: str | None = 
         if not value
     ]
     if missing:
-        raise EsendexError(f"Esendex is not configured: missing {', '.join(missing)}.")
+        raise EsendexError(f"Esendex is not configured: missing {', '.join(missing)}.", permanent=True)
 
     payload = {
         "accountreference": account_reference,
@@ -230,5 +237,6 @@ def _dispatch(to: str, body: str, cfg: dict | None = None, sender: str | None = 
     snippet = (raw or "").strip().replace("\n", " ")[:400]
     raise EsendexError(
         f"Esendex API answered HTTP {response.status_code}"
-        + (f": {snippet}" if snippet else ".")
+        + (f": {snippet}" if snippet else "."),
+        permanent=400 <= response.status_code < 500 and response.status_code not in (408, 429),
     )

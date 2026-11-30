@@ -24,6 +24,12 @@ REF_TTL = timedelta(hours=24)
 # leaves it behind, so after PENDING_TTL another request takes it over.
 PENDING = 0
 PENDING_TTL = timedelta(minutes=2)
+# An SMS Esendex refused for good (EsendexError.permanent: invalid sender,
+# account, login) keeps its 502 for this long: the device retries the ref
+# until it gets a 200, and every retry would be refused (and logged) again.
+# After it, one retry goes through - the config may be fixed by then.
+FAILED = 502
+FAILED_RETRY = timedelta(minutes=10)
 _NUMBER = re.compile(r"^\+\d{8,15}$")
 
 
@@ -47,11 +53,17 @@ def _validate(data: dict) -> tuple[str, str, str, str] | tuple[int, dict]:
     return to, kind, text, ref
 
 
+def _answers_retry(row, now) -> bool:
+    """Whether the stored result of `row` (not pending) answers a retry of its ref."""
+    return now - row.created <= (FAILED_RETRY if row.status_code == FAILED else REF_TTL)
+
+
 def send_device_sms(device, data: dict) -> tuple[int, dict]:
     """Validate and send the SMS `data` (to, text, kind, ref) of `device`.
 
-    Returns (HTTP status, body without the "success" key). The `ref` is reserved before sending; only 200
-    results stay stored, a failed attempt releases it for the next retry.
+    Returns (HTTP status, body without the "success" key). The `ref` is reserved before sending; a 200
+    stays stored for REF_TTL, a permanent Esendex refusal for FAILED_RETRY, any other failed attempt
+    releases it for the next retry.
     """
     from progeo.v1.models import DeviceSms, OutboundMessage
 
@@ -63,7 +75,7 @@ def send_device_sms(device, data: dict) -> tuple[int, dict]:
     rows = DeviceSms.objects.using("default")
     now = timezone.now()
     previous = rows.filter(device_hash=device.raw_hash, ref=ref).first()
-    if previous and previous.status_code != PENDING and now - previous.created <= REF_TTL:
+    if previous and previous.status_code != PENDING and _answers_retry(previous, now):
         return previous.status_code, previous.response
 
     sent_last_hour = rows.filter(device_hash=device.raw_hash, sent=True, created__gt=now - timedelta(hours=1)).count()
@@ -85,11 +97,11 @@ def send_device_sms(device, data: dict) -> tuple[int, dict]:
         if existing is None:
             return 503, {"sent": False, "reason": "in progress"}
         pending = existing.status_code == PENDING
-        if not pending and now - existing.created <= REF_TTL:
+        if not pending and _answers_retry(existing, now):
             return existing.status_code, existing.response
         if pending and now - existing.created <= PENDING_TTL:
             return 503, {"sent": False, "reason": "in progress"}
-        # Stale (older than REF_TTL, or a crashed worker): take it over - the
+        # Stale (older than REF_TTL / FAILED_RETRY, or a crashed worker): take it over - the
         # created filter makes sure only one parallel request wins.
         if not rows.filter(pk=existing.pk, created=existing.created).update(created=now, **fields):
             return 503, {"sent": False, "reason": "in progress"}
@@ -102,8 +114,12 @@ def send_device_sms(device, data: dict) -> tuple[int, dict]:
         )
     except esendex.EsendexError as exc:
         elog(f"Device {device.raw_hash}: SMS failed: {exc}", tag="[DEVICE-SMS]")
-        rows.filter(pk=reserved.pk).delete()
-        return 502, {"sent": False, "reason": (str(exc) or type(exc).__name__)[:60]}
+        body = {"sent": False, "reason": (str(exc) or type(exc).__name__)[:60]}
+        if getattr(exc, "permanent", False):
+            rows.filter(pk=reserved.pk).update(status_code=FAILED, response=body)
+        else:
+            rows.filter(pk=reserved.pk).delete()
+        return 502, body
     except Exception:  # free the reserved slot - re-raised
         rows.filter(pk=reserved.pk).delete()
         raise

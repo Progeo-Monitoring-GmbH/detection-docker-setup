@@ -296,8 +296,9 @@ services:
       default_net:
 
   # Optional helper: the screenshots of every screen for the screen review
-  # (python manage.py e2e_screenshots, /review/screens/) - the frontend's dev
-  # server and Playwright with mocked data. Only built with the profile:
+  # (python manage.py e2e_screenshots, /review/screens/) - the frontend's
+  # production build (made in the image) and Playwright with mocked data.
+  # Rebuild it after frontend changes. Only built with the profile:
   #   docker compose --profile e2e_screens build progeo-e2e_screens
   # The Docker agent starts a one-off container per run (docker_agent/ops.py
   # run_e2e_screens) with just the run's folder mounted and no network.

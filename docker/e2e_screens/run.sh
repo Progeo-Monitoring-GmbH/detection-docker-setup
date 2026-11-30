@@ -1,9 +1,13 @@
 #!/bin/sh
-# Entrypoint of progeo-e2e_screens (Dockerfile): starts the frontend's dev
-# server against the mocked API origin, waits for it, takes the screenshots
+# Entrypoint of progeo-e2e_screens (Dockerfile): serves the frontend's
+# production build (/workspace/dist, built in the image against the mocked API
+# origin) with vite preview, waits for it, takes the screenshots
 # (frontend/e2e/screenshots/capture.mjs) into /workspace/out and stops the
 # server. SCREENS_RUN, SCREENS_DEVICES, SCREENS_ROLES, SCREENS_ONLY come from
-# the Docker agent (progeo/docker_agent/ops.py run_e2e_screens).
+# the Docker agent (progeo/docker_agent/ops.py run_e2e_screens);
+# SCREENS_WORKERS (default 4) is how many screenshots are taken at once.
+# SCREENS_DEV_SERVER=1 (or an image without the build) uses the dev server:
+# readable page errors, slower.
 set -eu
 
 PORT=3299
@@ -20,9 +24,14 @@ if [ ! -d /workspace/out ] || [ ! -w /workspace/out ]; then
 fi
 mkdir -p /workspace/out/pc /workspace/out/mobile
 
-echo "Starting the frontend dev server on port ${PORT} ..."
-VITE_BACKEND_URL="$MOCK_ORIGIN" VITE_WS_URL="ws://127.0.0.1:59999" \
-    npx vite --mode development --port "$PORT" --strictPort --host 127.0.0.1 > /tmp/vite.log 2>&1 &
+if [ "${SCREENS_DEV_SERVER:-0}" != 1 ] && [ -f /workspace/dist/index.html ]; then
+    echo "Serving the frontend build on port ${PORT} ..."
+    npx vite preview --outDir /workspace/dist --port "$PORT" --strictPort --host 127.0.0.1 > /tmp/vite.log 2>&1 &
+else
+    echo "Starting the frontend dev server on port ${PORT} ..."
+    VITE_BACKEND_URL="$MOCK_ORIGIN" VITE_WS_URL="ws://127.0.0.1:59999" \
+        npx vite --mode development --port "$PORT" --strictPort --host 127.0.0.1 > /tmp/vite.log 2>&1 &
+fi
 VITE_PID=$!
 trap 'kill "$VITE_PID" 2>/dev/null || true' EXIT INT TERM
 

@@ -12,6 +12,8 @@
 //   SCREENS_ONLY         actions (optional): "action" = the page and its dialogs,
 //                        "action--dialog" = only that dialog
 //   SCREENS_MODALS       0: pages only, no dialogs
+//   SCREENS_WORKERS      screenshots taken at the same time (default 4): each
+//                        page with its dialogs is one job in its own browser context
 //
 // Every page is shot with its FoldPanels unfolded (unfoldAll - a route's or
 // dialog's `unfold: false` keeps them folded), with the consent decided:
@@ -51,6 +53,10 @@ const LANGUAGES = list(process.env.SCREENS_LANGUAGES, 'de,en');
 const LOCALES = { de: 'de-DE', en: 'en-GB' };
 const ONLY = new Set(list(process.env.SCREENS_ONLY, ''));
 const WITH_MODALS = process.env.SCREENS_MODALS !== '0';
+const WORKERS = Math.max(
+  1,
+  Math.min(16, Number(process.env.SCREENS_WORKERS) || 4),
+);
 
 const VIEWPORTS = {
   pc: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 },
@@ -96,7 +102,9 @@ const CONSENT_VERSION = (() => {
   );
   const match = source.match(/export const CONSENT_VERSION\s*=\s*(\d+)/);
   if (!match) {
-    console.error('CONSENT_VERSION not found in src/components/privacy/consent.ts');
+    console.error(
+      'CONSENT_VERSION not found in src/components/privacy/consent.ts',
+    );
     process.exit(2);
   }
   return Number(match[1]);
@@ -193,11 +201,68 @@ const manifest = {
   // that did not load.
   failures: [],
 };
+// The jobs run at the same time and finish in any order: every entry keeps
+// the place it has in a run one by one (job, then shot within the job), the
+// manifest is written in that order.
+const ORDER = new WeakMap();
+const byOrder = (a, b) => {
+  const [jobA, shotA] = ORDER.get(a);
+  const [jobB, shotB] = ORDER.get(b);
+  return jobA - jobB || shotA - shotB;
+};
 const saveManifest = () =>
   fs.writeFileSync(
     path.join(OUT, 'manifest.json'),
-    JSON.stringify(manifest, null, 2),
+    JSON.stringify(
+      {
+        ...manifest,
+        images: [...manifest.images].sort(byOrder),
+        failures: [...manifest.failures].sort(byOrder),
+      },
+      null,
+      2,
+    ),
   );
+
+/**
+ * Waits until the page is still: fonts loaded, then the same number of
+ * elements and the same height in two samples 100 ms apart - at least `min`,
+ * at most `max` ms. Replaces fixed waits after loading, unfolding and
+ * resizing: transitions are off (TRANSITIONS_OFF), so the page is usually
+ * still after a few frames; a chart that is still drawing keeps it waiting.
+ */
+const quiet = (page, { min = 150, max = 2000 } = {}) =>
+  page
+    .evaluate(
+      async ({ min: least, max: most }) => {
+        const started = performance.now();
+        const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        await Promise.race([document.fonts?.ready, sleep(most)]);
+        const snapshot = () =>
+          `${document.getElementsByTagName('*').length}:${document.documentElement.scrollHeight}`;
+        let last = snapshot();
+        let still = 0;
+        while (performance.now() - started < most) {
+          await sleep(100);
+          const now = snapshot();
+          still = now === last ? still + 1 : 0;
+          last = now;
+          if (still >= 1 && performance.now() - started >= least) {
+            return;
+          }
+        }
+      },
+      { min, max },
+    )
+    .catch(() => undefined);
+
+/**
+ * CSS transitions off: Bootstrap's fade and collapse, the sidebar - done at
+ * once instead of after 150-350 ms. Animations stay (spinners; a toast closes
+ * at the end of its bar's animation, Toast.tsx).
+ */
+const TRANSITIONS_OFF =
+  '*, *::before, *::after { transition-duration: 0s !important; transition-delay: 0s !important; scroll-behavior: auto !important; }';
 
 /**
  * Unfolds every folded FoldPanel (src/components/ui/kit/FoldPanel.tsx) - the
@@ -215,21 +280,21 @@ const unfoldAll = async (page) => {
     if (!clicked) {
       return;
     }
-    // Bootstrap's Collapse transition (350 ms), content laid out after it.
-    await page.waitForTimeout(500);
+    // Bootstrap's Collapse (no transition here), content laid out after it.
+    await quiet(page, { min: 100 });
   }
 };
 
 const settle = async (page) => {
-  // The page's root (data-testid="page-…"), then quiet network and a moment
-  // for charts and transitions.
+  // The page's root (data-testid="page-…"), then quiet network and a still
+  // page (charts drawn, lazy parts rendered).
   await page
     .waitForSelector('[data-testid^="page-"]', { timeout: 15000 })
     .catch(() => undefined);
   await page
     .waitForLoadState('networkidle', { timeout: 15000 })
     .catch(() => undefined);
-  await page.waitForTimeout(1200);
+  await quiet(page, { min: 300, max: 2500 });
 };
 
 /** The page's full height, capped (a runaway page must not make a 100 MB image). */
@@ -256,7 +321,7 @@ const freezeWindowHeights = async (page, width) => {
     ]);
   });
   await page.setViewportSize({ width, height: height + FREEZE_PROBE });
-  await page.waitForTimeout(300);
+  await quiet(page);
   await page.evaluate(() => {
     const grown = (window.__captureFreeze ?? []).filter(
       ([element, before]) =>
@@ -272,7 +337,7 @@ const freezeWindowHeights = async (page, width) => {
     delete window.__captureFreeze;
   });
   await page.setViewportSize({ width, height });
-  await page.waitForTimeout(300);
+  await quiet(page);
 };
 
 /**
@@ -293,7 +358,7 @@ const growToPage = async (page, width) => {
   await freezeWindowHeights(page, width);
   const height = Math.min(await pageHeight(page), MAX_HEIGHT);
   await page.setViewportSize({ width, height });
-  await page.waitForTimeout(500);
+  await quiet(page, { min: 200 });
   return { fullPage: false };
 };
 
@@ -431,8 +496,9 @@ const runStep = async (page, step) => {
     default:
       throw new Error(`unknown step ${step.do}`);
   }
-  // React re-renders, requests the click started.
-  await page.waitForTimeout(250);
+  // React re-renders, requests the click started - the next step waits for
+  // its own element anyway, the dialog for itself and quiet network.
+  await page.waitForTimeout(80);
 };
 
 /**
@@ -456,7 +522,7 @@ const growToDialog = async (page, selector, width, height) => {
       width,
       height: Math.min(needed + 64, MAX_HEIGHT),
     });
-    await page.waitForTimeout(400);
+    await quiet(page);
     // The grown dialog from its top (a scrolled .modal keeps its offset).
     await page
       .locator(selector)
@@ -473,253 +539,285 @@ const growToDialog = async (page, selector, width, height) => {
 
 // -- the run ---------------------------------------------------------------------------
 
-const browser = await chromium.launch();
-let failures = 0;
-try {
-  for (const device of DEVICES) {
-    fs.mkdirSync(path.join(OUT, device), { recursive: true });
-    const { width, height } = VIEWPORTS[device].viewport;
-    for (const language of LANGUAGES) {
-      for (const role of ROLES) {
-        const persona = PERSONAS[role];
-        for (const route of ROUTES) {
-          if (!route.roles.includes(role)) {
-            continue;
-          }
-          const wantPage = !ONLY.size || ONLY.has(route.action);
-          const modals = WITH_MODALS
-            ? (route.modals ?? []).filter(
-                (modal) =>
-                  (modal.roles ?? route.roles).includes(role) &&
-                  (modal.devices ?? DEVICES).includes(device) &&
-                  (wantPage ||
-                    ONLY.has(`${route.action}--${modalName(modal)}`)),
-              )
-            : [];
-          if (!wantPage && !modals.length) {
-            continue;
-          }
-          const prefix = `${device}-${role}-${language}-${route.action}`;
-          const context = await browser.newContext({
-            ...VIEWPORTS[device],
-            locale: LOCALES[language] ?? 'de-DE',
-            timezoneId: 'Europe/Berlin',
-          });
-          await context.addInitScript(
-            ({ token, language: lng, consent, consentVersion }) => {
-              if (token) {
-                localStorage.setItem('authToken', token);
-                localStorage.setItem('refreshToken', token);
-              }
-              // i18next-browser-languagedetector's stored choice.
-              localStorage.setItem('i18nextLng', lng);
-              localStorage.setItem(
-                'progeo_consent',
-                JSON.stringify({
-                  version: consentVersion,
-                  decidedAt: new Date().toISOString(),
-                  categories: {
-                    necessary: true,
-                    externalMaps: false,
-                    statistics: false,
-                    // routes.mjs `consent`: e.g. the map with its tiles.
-                    ...consent,
-                  },
-                }),
-              );
-            },
-            {
-              token: route.public ? null : tokenOf(persona),
-              language,
-              consent: route.consent ?? {},
-              consentVersion: CONSENT_VERSION,
-            },
-          );
-          for (const server of TILE_SERVERS) {
-            await context.route(server, (request) =>
-              request.fulfill({
-                status: 200,
-                contentType: 'image/png',
-                body: TILE_PNG,
-              }),
-            );
-          }
-          // Per screenshot: its mock variant, the requests without a mock.
-          const shot = { scenario: null, unmocked: new Set(), errors: [] };
-          await context.route(`${MOCK_ORIGIN}/**`, (request) => {
-            const method = request.request().method();
-            const url = request.request().url();
-            if (isImageRequest(new URL(url).pathname)) {
-              return request.fulfill({
-                status: 200,
-                contentType: 'image/png',
-                body: PLACEHOLDER_PNG,
-              });
-            }
-            const body = mockAnswer(method, url, role, language, shot.scenario);
-            if (body === undefined) {
-              shot.unmocked.add(`${method} ${new URL(url).pathname}`);
-            }
-            return request.fulfill({
-              status: 200,
-              contentType: 'application/json',
-              body: JSON.stringify(body ?? {}),
-            });
-          });
-          const page = await context.newPage();
-          page.on('pageerror', (error) =>
-            shot.errors.push(error.message.slice(0, 300)),
-          );
-          const open = async (target, scenario = null, unfold = true) => {
-            shot.scenario = scenario;
-            shot.unmocked = new Set();
-            shot.errors = [];
-            await page.setViewportSize({ width, height });
-            await page.goto(`${BASE}${target}`, {
-              waitUntil: 'domcontentloaded',
-              timeout: 30000,
-            });
-            await settle(page);
-            if (unfold) {
-              await unfoldAll(page);
-            }
-          };
-          const entryOf = (file) => ({
-            file,
-            device,
-            role,
-            language,
-            action: route.action,
-            path: route.path,
-            viewport: [width, height],
-            errors: shot.errors.slice(0, 5),
-            unmocked: [...shot.unmocked].sort(),
-            // Who it was taken as - PROMPT.md: a missing element may be a permission.
-            persona: {
-              username: persona.username,
-              is_staff: persona.is_staff,
-              is_superuser: persona.is_superuser,
-              permissions: persona.permissions,
-            },
-          });
-          try {
-            if (wantPage) {
-              const file = `${prefix}.png`;
-              try {
-                await open(route.path, null, route.unfold !== false);
-                const url = urlOf(page);
-                await page.screenshot({
-                  path: path.join(OUT, device, file),
-                  ...(await growToPage(page, width)),
-                });
-                await saveElements(page, device, file);
-                const size = await page.evaluate(() => [
-                  document.documentElement.scrollWidth,
-                  document.documentElement.scrollHeight,
-                ]);
-                manifest.images.push({
-                  ...entryOf(file),
-                  url,
-                  modal: null,
-                  width: size[0],
-                  height: size[1],
-                });
-                console.log(
-                  `ok    ${file}${shot.errors.length ? `  (${shot.errors.length} page error(s))` : ''}`,
-                );
-              } catch (error) {
-                failures += 1;
-                manifest.failures.push({
-                  ...entryOf(file),
-                  url: route.path,
-                  modal: null,
-                  reason: String(error).slice(0, 300),
-                });
-                console.log(`FAIL  ${file}: ${String(error).slice(0, 200)}`);
-              } finally {
-                saveManifest();
-              }
-            }
-            // Every dialog from a freshly loaded page - the one before is
-            // gone with the reload, none leaks its state into the next.
-            for (const modal of modals) {
-              const name = modalName(modal);
-              const file = `${prefix}--${name}.png`;
-              const steps = normalizeSteps(modal.open).filter(
-                (step) =>
-                  (!step.device || step.device === device) &&
-                  (!step.role || step.role === role),
-              );
-              const target = modal.path ?? route.path;
-              const info = {
-                name,
-                testId: modal.testId,
-                path: target,
-                scenario: modal.scenario ?? null,
-                steps,
-              };
-              let done = 0;
-              try {
-                await open(
-                  target,
-                  modal.scenario ?? null,
-                  (modal.unfold ?? route.unfold) !== false,
-                );
-                const url = urlOf(page);
-                for (const step of steps) {
-                  await runStep(page, step);
-                  done += 1;
-                }
-                const selector = byTestId(modal.testId);
-                await page
-                  .locator(selector)
-                  .first()
-                  .waitFor({ state: 'visible', timeout: STEP_TIMEOUT });
-                // Fade-in, data the dialog loads on opening.
-                await page
-                  .waitForLoadState('networkidle', { timeout: 5000 })
-                  .catch(() => undefined);
-                await page.waitForTimeout(450);
-                await growToDialog(page, selector, width, height);
-                await page.screenshot({ path: path.join(OUT, device, file) });
-                await saveElements(page, device, file, selector);
-                const size = page.viewportSize();
-                manifest.images.push({
-                  ...entryOf(file),
-                  url,
-                  modal: info,
-                  width: size.width,
-                  height: size.height,
-                });
-                console.log(
-                  `ok    ${file}${shot.errors.length ? `  (${shot.errors.length} page error(s))` : ''}`,
-                );
-              } catch (error) {
-                const reason =
-                  done < steps.length
-                    ? `step ${done + 1} (${describeStep(steps[done])}): ${String(error).split('\n')[0]}`
-                    : `dialog ${byTestId(modal.testId)} did not open: ${String(error).split('\n')[0]}`;
-                manifest.failures.push({
-                  ...entryOf(file),
-                  url: target,
-                  modal: info,
-                  reason: reason.slice(0, 400),
-                });
-                console.log(`MISS  ${file}: ${reason.slice(0, 200)}`);
-              } finally {
-                saveManifest();
-              }
-            }
-          } finally {
-            await context.close();
-          }
+// One job per page and role, device and language: the page and its dialogs,
+// in a browser context of their own. WORKERS of them run at the same time.
+const jobs = [];
+for (const device of DEVICES) {
+  fs.mkdirSync(path.join(OUT, device), { recursive: true });
+  for (const language of LANGUAGES) {
+    for (const role of ROLES) {
+      for (const route of ROUTES) {
+        if (!route.roles.includes(role)) {
+          continue;
+        }
+        const wantPage = !ONLY.size || ONLY.has(route.action);
+        const modals = WITH_MODALS
+          ? (route.modals ?? []).filter(
+              (modal) =>
+                (modal.roles ?? route.roles).includes(role) &&
+                (modal.devices ?? DEVICES).includes(device) &&
+                (wantPage || ONLY.has(`${route.action}--${modalName(modal)}`)),
+            )
+          : [];
+        if (wantPage || modals.length) {
+          jobs.push({ device, language, role, route, wantPage, modals });
         }
       }
     }
   }
+}
+
+let failures = 0;
+
+const runJob = async (browser, job, index) => {
+  const { device, language, role, route, wantPage, modals } = job;
+  const persona = PERSONAS[role];
+  const { width, height } = VIEWPORTS[device].viewport;
+  let shotIndex = 0;
+  const record = (list, entry) => {
+    ORDER.set(entry, [index, shotIndex]);
+    shotIndex += 1;
+    list.push(entry);
+  };
+  const prefix = `${device}-${role}-${language}-${route.action}`;
+  const context = await browser.newContext({
+    ...VIEWPORTS[device],
+    locale: LOCALES[language] ?? 'de-DE',
+    timezoneId: 'Europe/Berlin',
+    reducedMotion: 'reduce',
+  });
+  try {
+    await context.addInitScript(
+      ({ token, language: lng, consent, consentVersion, css }) => {
+        if (token) {
+          localStorage.setItem('authToken', token);
+          localStorage.setItem('refreshToken', token);
+        }
+        // i18next-browser-languagedetector's stored choice.
+        localStorage.setItem('i18nextLng', lng);
+        localStorage.setItem(
+          'progeo_consent',
+          JSON.stringify({
+            version: consentVersion,
+            decidedAt: new Date().toISOString(),
+            categories: {
+              necessary: true,
+              externalMaps: false,
+              statistics: false,
+              // routes.mjs `consent`: e.g. the map with its tiles.
+              ...consent,
+            },
+          }),
+        );
+        // TRANSITIONS_OFF, before the app's first render.
+        const style = document.createElement('style');
+        style.textContent = css;
+        document.documentElement.appendChild(style);
+      },
+      {
+        token: route.public ? null : tokenOf(persona),
+        language,
+        consent: route.consent ?? {},
+        consentVersion: CONSENT_VERSION,
+        css: TRANSITIONS_OFF,
+      },
+    );
+    for (const server of TILE_SERVERS) {
+      await context.route(server, (request) =>
+        request.fulfill({
+          status: 200,
+          contentType: 'image/png',
+          body: TILE_PNG,
+        }),
+      );
+    }
+    // Per screenshot: its mock variant, the requests without a mock.
+    const shot = { scenario: null, unmocked: new Set(), errors: [] };
+    await context.route(`${MOCK_ORIGIN}/**`, (request) => {
+      const method = request.request().method();
+      const url = request.request().url();
+      if (isImageRequest(new URL(url).pathname)) {
+        return request.fulfill({
+          status: 200,
+          contentType: 'image/png',
+          body: PLACEHOLDER_PNG,
+        });
+      }
+      const body = mockAnswer(method, url, role, language, shot.scenario);
+      if (body === undefined) {
+        shot.unmocked.add(`${method} ${new URL(url).pathname}`);
+      }
+      return request.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(body ?? {}),
+      });
+    });
+    const page = await context.newPage();
+    page.on('pageerror', (error) =>
+      shot.errors.push(error.message.slice(0, 300)),
+    );
+    const open = async (target, scenario = null, unfold = true) => {
+      shot.scenario = scenario;
+      shot.unmocked = new Set();
+      shot.errors = [];
+      await page.setViewportSize({ width, height });
+      await page.goto(`${BASE}${target}`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 30000,
+      });
+      await settle(page);
+      if (unfold) {
+        await unfoldAll(page);
+      }
+    };
+    const entryOf = (file) => ({
+      file,
+      device,
+      role,
+      language,
+      action: route.action,
+      path: route.path,
+      viewport: [width, height],
+      errors: shot.errors.slice(0, 5),
+      unmocked: [...shot.unmocked].sort(),
+      // Who it was taken as - PROMPT.md: a missing element may be a permission.
+      persona: {
+        username: persona.username,
+        is_staff: persona.is_staff,
+        is_superuser: persona.is_superuser,
+        permissions: persona.permissions,
+      },
+    });
+    if (wantPage) {
+      const file = `${prefix}.png`;
+      try {
+        await open(route.path, null, route.unfold !== false);
+        const url = urlOf(page);
+        await page.screenshot({
+          path: path.join(OUT, device, file),
+          ...(await growToPage(page, width)),
+        });
+        await saveElements(page, device, file);
+        const size = await page.evaluate(() => [
+          document.documentElement.scrollWidth,
+          document.documentElement.scrollHeight,
+        ]);
+        record(manifest.images, {
+          ...entryOf(file),
+          url,
+          modal: null,
+          width: size[0],
+          height: size[1],
+        });
+        console.log(
+          `ok    ${file}${shot.errors.length ? `  (${shot.errors.length} page error(s))` : ''}`,
+        );
+      } catch (error) {
+        failures += 1;
+        record(manifest.failures, {
+          ...entryOf(file),
+          url: route.path,
+          modal: null,
+          reason: String(error).slice(0, 300),
+        });
+        console.log(`FAIL  ${file}: ${String(error).slice(0, 200)}`);
+      } finally {
+        saveManifest();
+      }
+    }
+    // Every dialog from a freshly loaded page - the one before is
+    // gone with the reload, none leaks its state into the next.
+    for (const modal of modals) {
+      const name = modalName(modal);
+      const file = `${prefix}--${name}.png`;
+      const steps = normalizeSteps(modal.open).filter(
+        (step) =>
+          (!step.device || step.device === device) &&
+          (!step.role || step.role === role),
+      );
+      const target = modal.path ?? route.path;
+      const info = {
+        name,
+        testId: modal.testId,
+        path: target,
+        scenario: modal.scenario ?? null,
+        steps,
+      };
+      let done = 0;
+      try {
+        await open(
+          target,
+          modal.scenario ?? null,
+          (modal.unfold ?? route.unfold) !== false,
+        );
+        const url = urlOf(page);
+        for (const step of steps) {
+          await runStep(page, step);
+          done += 1;
+        }
+        const selector = byTestId(modal.testId);
+        await page
+          .locator(selector)
+          .first()
+          .waitFor({ state: 'visible', timeout: STEP_TIMEOUT });
+        // Data the dialog loads on opening.
+        await page
+          .waitForLoadState('networkidle', { timeout: 5000 })
+          .catch(() => undefined);
+        await quiet(page, { min: 200 });
+        await growToDialog(page, selector, width, height);
+        await page.screenshot({ path: path.join(OUT, device, file) });
+        await saveElements(page, device, file, selector);
+        const size = page.viewportSize();
+        record(manifest.images, {
+          ...entryOf(file),
+          url,
+          modal: info,
+          width: size.width,
+          height: size.height,
+        });
+        console.log(
+          `ok    ${file}${shot.errors.length ? `  (${shot.errors.length} page error(s))` : ''}`,
+        );
+      } catch (error) {
+        const reason =
+          done < steps.length
+            ? `step ${done + 1} (${describeStep(steps[done])}): ${String(error).split('\n')[0]}`
+            : `dialog ${byTestId(modal.testId)} did not open: ${String(error).split('\n')[0]}`;
+        record(manifest.failures, {
+          ...entryOf(file),
+          url: target,
+          modal: info,
+          reason: reason.slice(0, 400),
+        });
+        console.log(`MISS  ${file}: ${reason.slice(0, 200)}`);
+      } finally {
+        saveManifest();
+      }
+    }
+  } finally {
+    await context.close();
+  }
+};
+
+const browser = await chromium.launch();
+try {
+  let next = 0;
+  const worker = async () => {
+    while (next < jobs.length) {
+      const index = next;
+      next += 1;
+      await runJob(browser, jobs[index], index);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(WORKERS, jobs.length) }, worker),
+  );
 } finally {
   await browser.close();
 }
+saveManifest();
 const missing = manifest.failures.filter((entry) => entry.modal).length;
 console.log(
   `${manifest.images.length} screenshot(s), ${failures} page(s) failed, ${missing} dialog(s) not opened`,

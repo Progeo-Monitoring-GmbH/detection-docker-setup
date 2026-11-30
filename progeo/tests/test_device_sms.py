@@ -159,6 +159,49 @@ def test_502_releases_ref_so_retry_sends(esendex_api, device):
     assert len(calls) == 2
 
 
+ORIGINATOR_INVALID = FakeResponse(status=400, json_data={
+    "batch": None, "errors": [{"code": "parameter_invalid", "description": "Invalid 'originator' parameter."}],
+})
+
+
+def test_permanent_refusal_is_kept_so_retries_do_not_refire(esendex_api, device):
+    """A config error (invalid sender) fails every time: the device's retries
+    get the stored 502 instead of another Esendex request each."""
+    calls, reply = esendex_api
+    reply["response"] = ORIGINATOR_INVALID
+    first = _send(device)
+    assert first[0] == 502 and "HTTP 400" in first[1]["reason"]
+    for _ in range(3):
+        assert _send(device) == first
+    assert len(calls) == 1
+    row = DeviceSms.objects.using(f.DB).get()
+    assert (row.status_code, row.sent) == (502, False)
+    assert OutboundMessage.objects.using(f.DB).filter(status=OutboundMessage.Status.FAILED).count() == 1
+
+
+def test_permanent_refusal_is_retried_after_cooldown(esendex_api, device):
+    """After FAILED_RETRY one retry goes through - the config may be fixed."""
+    calls, reply = esendex_api
+    reply["response"] = ORIGINATOR_INVALID
+    assert _send(device)[0] == 502
+    DeviceSms.objects.using(f.DB).update(created=timezone.now() - device_sms.FAILED_RETRY - timedelta(seconds=1))
+    reply["response"] = FakeResponse(json_data={"batchid": "B-1", "messageids": ["m1"]})
+    assert _send(device)[0] == 200
+    assert len(calls) == 2
+    row = DeviceSms.objects.using(f.DB).get()
+    assert (row.status_code, row.sent) == (200, True)
+
+
+@pytest.mark.parametrize("status", [408, 429, 503])
+def test_transient_refusal_releases_ref(esendex_api, device, status):
+    calls, reply = esendex_api
+    reply["response"] = FakeResponse(status=status, text="later")
+    assert _send(device)[0] == 502
+    assert DeviceSms.objects.using(f.DB).count() == 0
+    assert _send(device)[0] == 502
+    assert len(calls) == 2
+
+
 def test_empty_esendex_error_reason_falls_back_to_class_name(esendex_api, device, monkeypatch):
     def _boom(*args, **kwargs):
         raise device_sms.esendex.EsendexError("")
