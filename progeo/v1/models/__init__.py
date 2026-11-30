@@ -62,6 +62,12 @@ from progeo.v1.models.measurements import (
     ProgeoMeasurement,
     ProgeoRainEvent,
 )
+from progeo.v1.models.measure_events import (
+    ProgeoMeasureEvent,
+    ProgeoMeasureEventIndex,
+    ProgeoMeasureEventReview,
+    ProgeoMeasureEventScan,
+)
 from progeo.v1.models.alarms import (
     AlarmDailyReport,
     ProgeoAlarm,
@@ -134,6 +140,10 @@ __all__ = [
     "ProgeoFavoriteLocation",
     "ProgeoLageplan",
     "ProgeoLocation",
+    "ProgeoMeasureEvent",
+    "ProgeoMeasureEventIndex",
+    "ProgeoMeasureEventReview",
+    "ProgeoMeasureEventScan",
     "ProgeoMeasurePoint",
     "ProgeoMeasurement",
     "ProgeoModel",

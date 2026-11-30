@@ -104,6 +104,9 @@ def project_filters(project, source=DEFAULT_DB_ALIAS):
         ProgeoDevice,
         ProgeoDeviceCommand,
         ProgeoLageplan,
+        ProgeoMeasureEvent,
+        ProgeoMeasureEventReview,
+        ProgeoMeasureEventScan,
         ProgeoMeasurement,
         ProgeoMeasurePoint,
         ProgeoNoiseProfile,
@@ -133,6 +136,22 @@ def project_filters(project, source=DEFAULT_DB_ALIAS):
         dev=_column(ProgeoMeasurement, "device"),
         devices=devices,
     )
+    events = sql.SQL("SELECT {pk} FROM {table} WHERE {dev} IN ({devices})").format(
+        pk=sql.Identifier(ProgeoMeasureEvent._meta.pk.column),
+        table=_table(ProgeoMeasureEvent),
+        dev=_column(ProgeoMeasureEvent, "device"),
+        devices=devices,
+    )
+    # A scan follows its device; a scan over a whole project (no device) its project_id.
+    scan_device = _column(ProgeoMeasureEventScan, "device")
+    scan_project = _column(ProgeoMeasureEventScan, "project_id")
+    scan_where = sql.SQL("{dev} IN ({devices})").format(dev=scan_device, devices=devices)
+    scan_params = [ids, orphans]
+    if orphans:
+        scan_where = sql.SQL("{} OR ({} IS NULL AND {} IS NULL)").format(scan_where, scan_device, scan_project)
+    else:
+        scan_where = sql.SQL("{} OR ({} IS NULL AND {} = %s)").format(scan_where, scan_device, scan_project)
+        scan_params.append(project_key(project))
     mp_loc = _column(ProgeoMeasurePoint, "location")
     mp_plan = _column(ProgeoMeasurePoint, "lageplan")
 
@@ -166,6 +185,13 @@ def project_filters(project, source=DEFAULT_DB_ALIAS):
         ),
         ProgeoAlarm: (sql.SQL("{} IN ({})").format(_column(ProgeoAlarm, "measurement"), measurements), [ids, orphans]),
         ProgeoRainEvent: by_location(ProgeoRainEvent),
+        ProgeoMeasureEventScan: (scan_where, scan_params),
+        ProgeoMeasureEvent: (
+            sql.SQL("{} IN ({})").format(_column(ProgeoMeasureEvent, "device"), devices), [ids, orphans]
+        ),
+        ProgeoMeasureEventReview: (
+            sql.SQL("{} IN ({})").format(_column(ProgeoMeasureEventReview, "event"), events), [ids, orphans]
+        ),
     }
 
 
