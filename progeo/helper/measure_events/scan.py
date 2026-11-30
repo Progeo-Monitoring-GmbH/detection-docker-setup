@@ -45,7 +45,7 @@ from progeo.helper.outdoor_climate import (
 from progeo.helper.project_dbs import release_connection
 from progeo.v1.models import ProgeoDevice, ProgeoLocation, ProgeoMeasureEventScan, ProgeoMeasurePoint, ProgeoRainEvent
 
-from .params import CLASSES, DEFAULT_PARAMS, DETECTOR_VERSION
+from .params import CLASSES, DEFAULT_PARAMS, DETECTOR_VERSION, floor_for_pulldown
 from .pipeline import add_climate, dedupe, detect, scan_windows
 from .store import (
     TAG,
@@ -93,6 +93,21 @@ def rain_starts_of(db: str, device) -> list[datetime]:
     starts = ProgeoRainEvent.objects.using(db).filter(location_id=device.location_id) \
         .order_by("start").values_list("start", flat=True)
     return [_naive(start) for start in starts]
+
+
+# ProgeoDevice.pull_resistance code -> pulldown in ohm (helper/device_provisioning.py, readingUnit.ts).
+PULLDOWN_OHM = {
+    ProgeoDevice.Resistance.DEFAULT_100K: 100_000,
+    ProgeoDevice.Resistance.RES_10K: 10_000,
+    ProgeoDevice.Resistance.RES_1k: 1_000,
+    ProgeoDevice.Resistance.RES_100: 100,
+}
+
+
+def noise_floor_of(device, params: dict) -> float:
+    """The device's noise floor (rules-5): params noise_floor at 100 kOhm, for another pulldown
+    params.floor_for_pulldown (an assumption, see there); pulldown off: the 100 kOhm one."""
+    return floor_for_pulldown(PULLDOWN_OHM.get(device.pull_resistance), float(params["noise_floor"]))
 
 
 def positions_of(db: str, device, sensors: int) -> np.ndarray:
@@ -232,7 +247,8 @@ def scan_device(db: str, device, start: datetime | None, end: datetime | None, p
             continue
         if positions is None or len(positions) < ep.shape[1]:
             positions = positions_of(db, device, max(ep.shape[1], int(device.sensor_count or 0)))
-        found = detect(ts, ep, wp, params=params, rain_starts=rain, positions=positions[:ep.shape[1]])
+        found = detect(ts, ep, wp, params=params, rain_starts=rain, positions=positions[:ep.shape[1]],
+                       noise_floor=noise_floor_of(device, params))
         # Events just across the core's edges too: dedupe keeps one of those seen by both windows.
         found = dedupe(events, [event for event in found
                                 if window.holds(event.onset_at, params) and _in_period(event.onset_at, start, end)],

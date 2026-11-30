@@ -263,3 +263,20 @@ def test_a_scan_of_an_explicit_period_does_not_move_the_incremental_cursor(locat
     assert result["events"]["leak"] == 1  # the February leak is found
     assert scan.run_scan(PROJECT, dry_run=True)["incremental"] == {
         device.pk: datetime(2026, 3, 21, 23, 30) - timedelta(days=scan.DEFAULT_PARAMS["chunk_post_days"])}
+
+
+
+@pytest.mark.parametrize("pulldown, floor", [(136, 25.0), (72, 2.56), (8, 25.0)])
+def test_the_scan_hands_the_noise_floor_of_the_devices_pulldown_to_the_detector(location, monkeypatch, pulldown, floor):
+    device = make_device(location, type=ProgeoDevice.DeviceType.NODE, hardware="smartex mx", pull_resistance=pulldown)
+    store_tests.write_series(device, *store_tests.series())
+    seen = []
+    real = scan.detect
+
+    def spy(*args, noise_floor=None, **kwargs):
+        seen.append(noise_floor)
+        return real(*args, noise_floor=noise_floor, **kwargs)
+
+    monkeypatch.setattr(scan, "detect", spy)
+    scan.run_scan(PROJECT, dry_run=True)
+    assert seen and all(value == pytest.approx(floor, abs=0.01) for value in seen)

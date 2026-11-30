@@ -8,7 +8,15 @@ from datetime import datetime, timedelta
 
 import numpy as np
 
-from .candidates import daily_recurrence, edge_steps, find_edges, find_spikes, group_edges, recruit_members
+from .candidates import (
+    Group,
+    daily_recurrence,
+    edge_steps,
+    find_edges,
+    find_spikes,
+    group_edges,
+    recruit_members,
+)
 from .climate import climate_features, dew_point, on_grid
 from .diurnal import deseasonalise
 from .features import event_features
@@ -55,6 +63,32 @@ def _high_enough(features, params, kind):
     if not (features["rise_height"] >= params["min_height"] and features["rise_snr"] >= params["k_noise"]):
         return False
     return kind == "spike" or features["rise_height"] > params["c_daily"] * features["daily_amplitude"]
+
+
+def _is_disturbance(features, kind, params):
+    """A spike, or an event back down sharply (returned, fall_sharpness >= floor_box_fall): a
+    box-like disturbance - kept even on sensors below the noise floor."""
+    if kind == "spike":
+        return True
+    fall = features.get("fall_sharpness")
+    return bool(features.get("returned")) and fall is not None and fall >= params["floor_box_fall"]
+
+
+def _reaching(raw, group, sensors, cells, features, floor, params):
+    """The `sensors` (with their onset `cells`) whose level as measured (raw: D with the daily
+    swing) reaches the noise floor within the event: the highest cell median from the sensor's
+    onset to the event's end (returned) or window_after_cells after the onset."""
+    end = features.get("end_cell")
+    if isinstance(end, (int, np.integer)) or (isinstance(end, float) and np.isfinite(end)):
+        stop = int(end)
+    else:
+        stop = int(group.onset) + int(params["window_after_cells"])
+    out = []
+    for s, cell in zip(sensors, cells, strict=True):
+        column = raw.med[int(cell):max(stop, int(cell)) + 1, s]
+        if len(column) and np.isfinite(column).any() and float(np.nanmax(column)) >= floor[s]:
+            out.append(int(s))
+    return out
 
 
 def _as_values(values):
@@ -130,6 +164,7 @@ def detect(
     climate_ts: np.ndarray | None = None,
     dew: np.ndarray | None = None,
     device_climate: tuple[np.ndarray, np.ndarray] | None = None,
+    noise_floor: float | np.ndarray | None = None,
 ) -> list[DetectedEvent]:
     """Events of one device. ts: N timestamps, ep/wp: N x S raw values (without disturbance profile).
 
@@ -151,11 +186,25 @@ def detect(
     (recruit_members): they count for the scope (SCOPE_KEYS, magnitude, pair_indices), not for the
     shape features and scores. Datetimes in the result are naive and in the time zone of `ts`,
     sorted by onset.
+
+    rules-5: noise_floor (a number or one per sensor; None: params["noise_floor"], the floor at
+    the default pulldown of 100 kOhm - params.floor_for_pulldown) - |WP - EP| below it is the
+    background noise / the accuracy limit of the measurement. A sensor founds or joins a leak,
+    step or overlay only if its level as measured reaches the floor within the event
+    (_reaching: the highest cell median from its onset to the return, else window_after_cells);
+    the others are left out, and an event none of whose sensors reaches it is dropped. A
+    disturbance keeps its sensors whatever their level (_is_disturbance: a spike, or back
+    sharply - returned with fall_sharpness >= floor_box_fall). A daily cycle below the floor is
+    not taken out (diurnal.py). Spikes - found as such or predicted - need spike_min_sensors
+    sensors at once; fewer are dropped.
     """
     params = dict(DEFAULT_PARAMS, **(params or {}))
+    if noise_floor is not None:
+        params["noise_floor"] = noise_floor
     step, gap = params["step_min"], params["gap_hours"]
     ep, wp = _as_values(ep), _as_values(wp)
     raw = resample(ts, np.abs(wp - ep), step, gap)
+    floor = np.broadcast_to(np.asarray(params["noise_floor"], dtype=np.float64), (raw.med.shape[1],))
     ep_grid, wp_grid = resample(ts, ep, step, gap), resample(ts, wp, step, gap)
     grid = deseasonalise(raw, noise_scale(raw.med), params)
     noise = noise_scale(grid.med)
@@ -167,17 +216,41 @@ def detect(
 
     events = []
     for group in groups:
+        if group.kind == "spike" and len(group.sensors) < params["spike_min_sensors"]:
+            continue  # a spike on one or two sensors only: not kept (rules-5)
         features = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions, raw=raw)
         if not _high_enough(features, params, group.kind):
             continue  # tiny against the baseline (or the daily swing): ratio features would be meaningless
+        disturbance = _is_disturbance(features, group.kind, params)
+        if not disturbance:
+            above = _reaching(raw, group, group.sensors, group.cells, features, floor, params)
+            if not above:
+                continue  # all in the background noise: no leak, step or overlay
+            if len(above) < len(group.sensors):
+                cells = dict(zip(group.sensors, group.cells, strict=True))
+                group = Group(min(cells[s] for s in above), above, group.kind, [cells[s] for s in above])
+                features = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions,
+                                          raw=raw)
+                if not _high_enough(features, params, group.kind):
+                    continue
         features["daily_recurrence"] = daily_recurrence(group, spikes if group.kind == "spike" else edges, params)
         # Moderately rising sensors join only now and widen the event's scope; the shape features
         # (and so the scores) stay those of the founding sensors - low-SNR members would blur them.
-        founders = len(group.sensors)
-        if group.kind == "edge" and len(recruit_members(grid, noise, [group], params, steps)[0].sensors) > founders:
-            widened = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions, raw=raw)
-            features.update({key: widened[key] for key in SCOPE_KEYS})
+        founders = list(group.sensors)
+        if group.kind == "edge" and len(recruit_members(grid, noise, [group], params, steps)[0].sensors) > len(founders):
+            if not disturbance:  # a recruit joins a leak, step or overlay only above the floor too
+                cells = dict(zip(group.sensors, group.cells, strict=True))
+                joined = [s for s in group.sensors if s not in founders]
+                kept = set(founders) | set(_reaching(raw, group, joined, [cells[s] for s in joined], features,
+                                                     floor, params))
+                group.sensors = [s for s in group.sensors if s in kept]
+                group.cells = [cells[s] for s in group.sensors]
+            if len(group.sensors) > len(founders):
+                widened = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions, raw=raw)
+                features.update({key: widened[key] for key in SCOPE_KEYS})
         scores = score(features, group.kind, params)
+        if max(scores, key=scores.get) == "spike" and len(group.sensors) < params["spike_min_sensors"]:
+            continue
         onset_at = _cell_time(grid.times, group.onset)
         events.append(DetectedEvent(
             onset_at=onset_at,

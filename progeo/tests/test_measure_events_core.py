@@ -102,7 +102,7 @@ def test_synth_helpers_shape_events():
 
 def test_constants_and_defaults():
     assert CLASSES == ("leak", "step", "box", "spike", "overlay", "none")
-    assert DETECTOR_VERSION == "rules-4"
+    assert DETECTOR_VERSION == "rules-5"
     assert RATING_LEVELS == (0, 25, 50, 75, 100)
     assert DEFAULT_PARAMS["step_min"] == 30 and DEFAULT_PARAMS["window_after_cells"] == 336
 
@@ -248,7 +248,7 @@ def detect_one(ts, ep, wp, **kwargs):
     (lambda w, t: add_leak(w, t, [2, 3, 4], day(8)), "leak"),
     (lambda w, t: add_step(w, t, [1, 2], day(8)), "step"),
     (lambda w, t: add_box(w, t, [5, 6, 7], day(8)), "box"),
-    (lambda w, t: add_spike(w, t, 3, day(8)), "spike"),
+    (lambda w, t: [add_spike(w, t, s, day(8)) for s in (3, 4, 5)], "spike"),  # rules-5: 3 sensors at once
 ])
 def test_detect_ranks_expected_class_first(build, expected):
     ts, ep, wp = flat(days=20, sensors=10)
@@ -427,8 +427,9 @@ def test_stationary_minute_jitter_is_no_spike_but_a_real_spike_is():
 
 def leak_with_moderate_neighbours():
     """A leak: 3 sensors rise strongly (40), 4 more within the next 1.5 h only
-    moderately (6-8 counts: above k_member, below k_noise times the noise)."""
-    ts, ep, wp = flat(days=20, sensors=10)
+    moderately (6-8 counts: above k_member, below k_noise times the noise) - all from a level
+    of 30, above the noise floor."""
+    ts, ep, wp = flat(days=20, sensors=10, level=30)
     add_leak(wp, ts, [2, 3, 4], at=day(8))
     for sensor, height, lag_h in ((5, 6, 0.5), (6, 7, 1), (7, 7, 1.5), (8, 8, 0)):
         add_leak(wp, ts, [sensor], at=day(8) + hours(lag_h), height=height)
@@ -445,6 +446,15 @@ def test_moderately_rising_sensors_join_the_leak():
     # the scope widens, the shape (and so the class) stays that of the founding sensors
     assert event.onset_at == without.onset_at and event.scores == without.scores and event.predicted == "leak"
     assert event.features["shape_corr"] == without.features["shape_corr"]  # a shape feature: founders only
+
+
+def test_moderately_rising_sensors_below_the_noise_floor_do_not_join_the_leak():
+    ts, ep, wp = flat(days=20, sensors=10)  # level 10: the moderate ones end at 16 - 18 < 25
+    add_leak(wp, ts, [2, 3, 4], at=day(8))
+    for sensor, height, lag_h in ((5, 6, 0.5), (6, 7, 1), (7, 7, 1.5), (8, 8, 0)):
+        add_leak(wp, ts, [sensor], at=day(8) + hours(lag_h), height=height)
+    assert detect_one(ts, ep, wp).pair_indices == [2, 3, 4]
+    assert detect_one(ts, ep, wp, noise_floor=0).pair_indices == [2, 3, 4, 5, 6, 7, 8]
 
 
 def test_recruitment_never_creates_an_event():
@@ -846,3 +856,63 @@ def test_a_month_boundary_event_seen_by_one_or_both_windows_is_kept_once(jitter,
     near = [e for e in detect_windowed(ts, ep, wp) if datetime(2026, 1, 31) <= e.onset_at < datetime(2026, 2, 3)]
     assert [(e.pair_indices, e.predicted) for e in near] == [([1, 2], "leak")]
     assert near[0].onset_at >= datetime(2026, 2, 1)  # in February's core, found by January's window
+
+
+
+# ---------------------------------------------------------------------------- rules-5: noise floor, spikes
+
+def test_a_leak_entirely_below_the_noise_floor_is_no_event():
+    ts, ep, wp = flat(days=20, sensors=4, level=2)
+    add_leak(wp, ts, [1, 2], at=day(8), height=15)  # up to 17 < 25
+    assert detect(ts, ep, wp) == []
+    assert [e.predicted for e in detect(ts, ep, wp, noise_floor=0)] == ["leak"]  # rules-4 found it
+
+
+def test_a_leak_reaching_the_floor_on_two_of_four_sensors_keeps_those_two():
+    ts, ep, wp = flat(days=20, sensors=4)  # level 10
+    add_leak(wp, ts, [0, 1], at=day(8), height=40)  # up to 50
+    add_leak(wp, ts, [2, 3], at=day(8), height=10)  # up to 20: an edge, but below 25
+    assert detect_one(ts, ep, wp, noise_floor=0).pair_indices == [0, 1, 2, 3]
+    event = detect_one(ts, ep, wp)
+    assert event.pair_indices == [0, 1] and event.predicted == "leak" and event.features["n_sensors"] == 2
+    # per sensor: a floor of 60 on sensor 1 leaves sensor 0 alone; above every sensor: no event
+    assert detect_one(ts, ep, wp, noise_floor=np.array([25, 60, 25, 25])).pair_indices == [0]
+    assert detect(ts, ep, wp, noise_floor=100) == []
+
+
+def test_a_box_disturbance_below_the_noise_floor_is_still_a_box():
+    ts, ep, wp = flat(days=20, sensors=4, level=2)
+    add_box(wp, ts, [1, 2], at=day(8), hours=20, height=15)  # up to 17 < 25, back sharply
+    event = detect_one(ts, ep, wp)
+    assert event.predicted == "box" and event.pair_indices == [1, 2]
+
+
+@pytest.mark.parametrize("sensors, kept", [([2], False), ([2, 3], False), ([2, 3, 4], True)])
+def test_spikes_need_three_sensors_at_once(sensors, kept):
+    ts, ep, wp = flat(days=20, sensors=6)
+    for sensor in sensors:
+        add_spike(wp, ts, sensor, day(8))
+    events = detect(ts, ep, wp)
+    if kept:
+        assert [(e.predicted, e.pair_indices) for e in events] == [("spike", sensors)]
+    else:
+        assert events == []
+        assert len(detect(ts, ep, wp, params={"spike_min_sensors": 1})) == 1  # found, then dropped
+
+
+def test_a_daily_cycle_below_the_noise_floor_is_not_taken_out():
+    ts, ep, wp = flat(days=30, sensors=2, level=2)
+    add_daily_cycle(wp, ts, [0], amplitude=15)  # up to 17 < 25
+    raw = resample(ts, np.abs(wp - ep), 30, 24)
+    noise = noise_scale(raw.med)
+    assert not daily_profile(raw.med, noise, DEFAULT_PARAMS)[0].any()
+    assert daily_profile(raw.med, noise, {**DEFAULT_PARAMS, "noise_floor": 0})[0][:, 0].any()
+
+
+def test_the_noise_floor_at_other_pulldowns():
+    from progeo.helper.measure_events.params import floor_for_pulldown
+
+    assert floor_for_pulldown(100_000, 25) == pytest.approx(25)
+    assert floor_for_pulldown(10_000, 25) == pytest.approx(2.56, abs=0.01)  # ~ linear: 2.5
+    assert floor_for_pulldown(1_000, 25) == pytest.approx(0.256, abs=0.001)
+    assert floor_for_pulldown(None, 25) == 25  # pulldown off / unknown

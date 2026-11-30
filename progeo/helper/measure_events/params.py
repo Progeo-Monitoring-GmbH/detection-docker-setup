@@ -9,8 +9,30 @@ CLASSES = ("leak", "step", "box", "spike", "overlay", "none")
 # recurring at 24 h spacing that return within hours score "none" (scoring.daily_score), the grid
 # is anchored at the step (cells like the export window's), and long histories are scanned in
 # calendar months (pipeline.scan_windows).
-DETECTOR_VERSION = "rules-4"
+# rules-5: |WP - EP| below the noise floor (25 at 100 kOhm) is background noise: such sensors
+# take part in disturbances only; spikes need 3 sensors at once (spike_min_sensors).
+DETECTOR_VERSION = "rules-5"
 RATING_LEVELS = (0, 25, 50, 75, 100)
+
+# rules-5: the readings are millivolts of a voltage divider - UREF_MV over the sensor in series
+# with the device's pulldown (frontend readingUnit.ts mvToOhm, helper/device_provisioning.py
+# default_threshold_mv): mV = UREF_MV * R_pulldown / (R_sensor + R_pulldown).
+UREF_MV = 1000.0
+DEFAULT_PULLDOWN_OHM = 100_000
+
+
+def floor_for_pulldown(pulldown_ohm: float | None, floor_at_default: float) -> float:
+    """The noise floor (|WP - EP|, mV) at a pulldown of `pulldown_ohm`, given the floor at the
+    default 100 kOhm. ASSUMPTION (to be confirmed): the floor is a level of the sensor (a
+    resistance), not of the ADC - the same sensor resistance reads as UREF_MV * R_pd / (R + R_pd),
+    almost linear in R_pd for resistances this high (25 mV at 100 kOhm = 3.9 MOhm: 2.56 mV at 10k,
+    0.26 at 1k, 0.03 at 100 Ohm; floor * R_pd / 100k gives 2.5 / 0.25 / 0.025). Applying it to the
+    difference WP - EP is the same approximation. None (pulldown off / unknown): the floor at
+    100 kOhm."""
+    if not pulldown_ohm or floor_at_default <= 0 or floor_at_default >= UREF_MV:
+        return float(floor_at_default)
+    sensor_ohm = DEFAULT_PULLDOWN_OHM * (UREF_MV / floor_at_default - 1)
+    return UREF_MV * pulldown_ohm / (sensor_ohm + pulldown_ohm)
 
 DEFAULT_PARAMS = {
     "step_min": 30,
@@ -30,6 +52,13 @@ DEFAULT_PARAMS = {
     "window_before_cells": 144,
     "window_after_cells": 336,
     "match_overlap": 0.34,
+    # rules-5: |WP - EP| below noise_floor (at the default pulldown, 100 kOhm - floor_for_pulldown
+    # for others) is noise; a sensor founds or joins a leak, step or overlay only if it reaches
+    # it, a disturbance (a spike, or returned with fall_sharpness >= floor_box_fall) keeps all
+    "noise_floor": 25.0,
+    "floor_box_fall": 0.5,
+    # a spike needs this many sensors at once
+    "spike_min_sensors": 3,
     # rules-4 - daily cycle (diurnal.py): the profile of a cell is the median of the sensor's
     # deviation from its day level in the same 30-min slot over +-diurnal_days days (at least
     # diurnal_min_days of them); it is taken out where its amplitude (max - min over the day)
