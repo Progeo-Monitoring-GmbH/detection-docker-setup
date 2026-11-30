@@ -8,9 +8,10 @@ from datetime import datetime
 import numpy as np
 import pytest
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import override_settings
 
-from progeo.helper.measure_events import DETECTOR_VERSION, detect, store
+from progeo.helper.measure_events import DETECTOR_VERSION, detect, scan, store
 from progeo.helper.measure_events.store import (
     drop_index,
     events_db,
@@ -23,7 +24,7 @@ from progeo.helper.measure_events.store import (
 )
 from progeo.helper.project_db_copy import project_filters
 from progeo.helper.project_dbs import is_project_model, project_alias
-from progeo.tests.factories import make_account, make_device, make_location, make_user
+from progeo.tests.factories import make_account, make_device, make_location, make_measure_point, make_user
 from progeo.tests.measure_events_synth import START, add_leak, flat
 from progeo.v1.models import (
     ProgeoDevice,
@@ -32,6 +33,7 @@ from progeo.v1.models import (
     ProgeoMeasureEventReview,
     ProgeoMeasureEventScan,
     ProgeoMeasurement,
+    ProgeoRainEvent,
     ProgeoSensorMapping,
 )
 
@@ -380,3 +382,83 @@ def test_reviewed_event_is_indexed_even_after_index_loss(leak_device, staff_a):
     ProgeoMeasureEventIndex.objects.using(DB).all().delete()
     save_review(DB, event, staff_a, {"step": 25})
     assert ProgeoMeasureEventIndex.objects.using(DB).get().mean_ratings == {"step": 25.0}
+
+
+# ---------------------------------------------------------------------------- search run
+
+def test_command_dry_run_writes_nothing(leak_device, capsys):
+    call_command("detect_measure_events", str(PROJECT), "--dry-run")
+    out = capsys.readouterr().out
+    assert ProgeoMeasureEvent.objects.count() == 0 and "leak" in out
+    assert not ProgeoMeasureEventScan.objects.exists() and not ProgeoMeasureEventIndex.objects.exists()
+    assert "leak: 1" in out and "dry run" in out
+
+
+def test_command_creates_scan_and_events(leak_device, staff_a):
+    call_command("detect_measure_events", str(PROJECT), "--user", staff_a.username)
+    scan_row = ProgeoMeasureEventScan.objects.get()
+    assert scan_row.status == "done" and scan_row.detector_version == "rules-1" and scan_row.params["step_min"] == 30
+    assert scan_row.project_id == PROJECT and scan_row.created_by_id == staff_a.id and scan_row.finished_at
+    assert scan_row.stats["devices"] == 1 and scan_row.stats["events"]["leak"] == 1
+    event = ProgeoMeasureEvent.objects.get()
+    assert event.scan_id == scan_row.pk and event.predicted == "leak"
+
+
+def test_run_scan_returns_counts_and_skips_climate_devices(leak_device, location):
+    make_device(location, type=ProgeoDevice.DeviceType.SMARTEX_IO)
+    make_device(location, type=ProgeoDevice.DeviceType.NODE)  # no measurements
+    result = scan.run_scan(PROJECT)
+    assert result["scan_id"] == ProgeoMeasureEventScan.objects.get().pk
+    assert result["devices"] == 1 and result["skipped"] == 2
+    assert result["events"]["leak"] == 1 and set(result["events"]) == set(scan.CLASSES)
+    assert result["seconds"] >= 0
+
+
+def test_run_scan_of_one_device_and_period(leak_device, location):
+    other = make_device(location, type=ProgeoDevice.DeviceType.NODE)
+    write_series(other, *series())
+    result = scan.run_scan(PROJECT, device_id=leak_device.pk, start=datetime(2026, 1, 12), end=datetime(2026, 1, 20))
+    assert result["devices"] == 1 and result["events"]["leak"] == 0  # the leak starts on 9 Jan
+    scan_row = ProgeoMeasureEventScan.objects.get()
+    assert scan_row.device_id == leak_device.pk
+    assert (scan_row.period_from, scan_row.period_to) == (datetime(2026, 1, 12), datetime(2026, 1, 20))
+
+
+def test_failed_scan_is_marked_failed(monkeypatch, leak_device):
+    def broken(*args, **kwargs):
+        raise RuntimeError("detector broke")
+
+    monkeypatch.setattr(scan, "detect", broken)
+    with pytest.raises(RuntimeError, match="detector broke"):
+        scan.run_scan(PROJECT)
+    scan_row = ProgeoMeasureEventScan.objects.get()
+    assert scan_row.status == "failed" and scan_row.finished_at is not None
+    assert not ProgeoMeasureEvent.objects.exists()
+
+
+def test_run_scan_hands_rain_and_positions_to_the_detector(monkeypatch, leak_device, location):
+    make_measure_point(location, sensor_order=3, x=1.5, y=2.5, device=leak_device)  # pair index 2
+    make_measure_point(location, sensor_order=5, x=9.0, y=9.0)  # no device: not this one's
+    ProgeoRainEvent.objects.using(DB).create(location=location, start=datetime(2026, 1, 5, 6), end=datetime(2026, 1, 5, 9),
+                                             amount=4.0)
+    seen = {}
+
+    def spy(ts, ep, wp, params=None, rain_starts=None, positions=None):
+        seen.update(params=params, rain_starts=rain_starts, positions=positions, sensors=ep.shape[1])
+        return []
+
+    monkeypatch.setattr(scan, "detect", spy)
+    scan.run_scan(PROJECT, dry_run=True)
+    assert seen["rain_starts"] == [datetime(2026, 1, 5, 6)]
+    assert seen["params"]["step_min"] == 30
+    positions = seen["positions"]
+    assert positions.shape == (seen["sensors"], 2) and positions[2].tolist() == [1.5, 2.5]
+    assert np.isnan(positions[[0, 1, 3, 4]]).all()
+
+
+def test_command_rejects_unknown_project_and_user(leak_device):
+    with pytest.raises(CommandError, match="project"):
+        call_command("detect_measure_events", str(PROJECT + 7), "--dry-run")
+    with pytest.raises(CommandError, match="user"):
+        call_command("detect_measure_events", str(PROJECT), "--user", "nobody-here")
+    assert not ProgeoMeasureEventScan.objects.exists()
