@@ -126,6 +126,9 @@ const FactorySensorsView = React.lazy(
 const ProductionView = React.lazy(
   () => import('./main/staff/ProductionView.tsx'),
 );
+const MeasureEventsView = React.lazy(
+  () => import('./main/staff/MeasureEventsView.tsx'),
+);
 const ScreenReviewView = React.lazy(
   () => import('./main/ScreenReviewView.tsx'),
 );
@@ -330,6 +333,11 @@ const CoreRoutes = () => {
           <Route
             path="/staff/production/"
             element={guard('/staff/production/', <ProductionView />)}
+          />
+          {/* Disturbance / leak events of the measurement series, rated by staff. */}
+          <Route
+            path="/staff/measure-events/"
+            element={guard('/staff/measure-events/', <MeasureEventsView />)}
           />
           <Route
             path="/review/screens/"

@@ -84,6 +84,8 @@ export const APP_ROUTE_ACCESS = {
   '/staff/sensors/': STAFF,
   // The production record dm and its QS check - staff, as /v1/werk/produktion/.
   '/staff/production/': STAFF,
+  // The detected measure events, rated by staff - as /v1/measure-events/ (staff or superuser).
+  '/staff/measure-events/': STAFF,
   '/escalations/:id': staffPermission('module_escalations_enabled'),
   // Staff only (as the backend's BackupViewSet), whatever a customer holds.
   '/backup/overview/': allOf(

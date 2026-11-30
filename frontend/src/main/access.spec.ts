@@ -66,6 +66,12 @@ describe('APP_ROUTE_ACCESS', () => {
     expect(routeRule('/staff/')(staffWithIt)).toBe(false);
   });
 
+  it('opens the measure events to any staff or superuser', () => {
+    expect(routeRule('/staff/measure-events/')(STAFF_WITHOUT_PERMISSIONS)).toBe(true);
+    expect(routeRule('/staff/measure-events/')({ ...STAFF_WITHOUT_PERMISSIONS, isStaff: false, isSuperuser: true })).toBe(true);
+    expect(routeRule('/staff/measure-events/')({ ...STAFF_WITHOUT_PERMISSIONS, isStaff: false })).toBe(false);
+  });
+
   it('only opens staff pages with their matching module permission', () => {
     expect(allowed(STAFF_WITHOUT_PERMISSIONS)).toEqual(
       [
@@ -79,6 +85,8 @@ describe('APP_ROUTE_ACCESS', () => {
         '/staff/sensors/',
         // Any staff, as /v1/werk/produktion/.
         '/staff/production/',
+        // Any staff, as /v1/measure-events/.
+        '/staff/measure-events/',
       ].sort(),
     );
 

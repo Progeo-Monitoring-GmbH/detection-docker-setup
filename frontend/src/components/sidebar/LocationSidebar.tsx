@@ -297,6 +297,14 @@ const LocationSidebar = ({
       visible: can(routeRule('/staff/production/')),
     },
     {
+      // The detected disturbance / leak events, rated by staff.
+      key: 'measure_events',
+      label: t('sidebar_measure_events'),
+      icon: Activity,
+      to: '/staff/measure-events/',
+      visible: can(routeRule('/staff/measure-events/')),
+    },
+    {
       // How the project databases are used - which are dead.
       key: 'database-usage',
       label: t('sidebar_database_usage'),

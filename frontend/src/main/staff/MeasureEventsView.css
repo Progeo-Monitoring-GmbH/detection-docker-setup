@@ -1,0 +1,46 @@
+/* /staff/measure-events/ (MeasureEventsView). */
+
+.me-page .me-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.me-page .form-control.me-search {
+  width: 200px;
+  font-size: 12.5px;
+}
+
+.me-page .me-location {
+  color: var(--bs-secondary-color);
+}
+
+.me-page .me-class {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.me-page .me-class--leak {
+  color: #c44d26;
+}
+
+.me-page .me-score {
+  font-variant-numeric: tabular-nums;
+}
+
+.me-page .badge.me-uncalibrated {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--bs-secondary-color);
+}
+
+.me-page .me-strongest {
+  color: var(--bs-secondary-color);
+}
+
+.me-page .me-strongest b {
+  color: var(--bs-body-color);
+}
