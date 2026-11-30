@@ -1,8 +1,9 @@
 """Detection of disturbances vs. leaks in sensor measurement series (numpy only, no Django)."""
 
-CLASSES = ("leak", "step", "box", "spike", "overlay", "none")
-DETECTOR_VERSION = "rules-1"
-RATING_LEVELS = (0, 25, 50, 75, 100)
+from .params import CLASSES, DEFAULT_PARAMS, DETECTOR_VERSION, RATING_LEVELS
+from .pipeline import DetectedEvent, detect
+
+__all__ = ["CLASSES", "DEFAULT_PARAMS", "DETECTOR_VERSION", "RATING_LEVELS", "DetectedEvent", "clean_ratings", "detect"]
 
 
 def clean_ratings(ratings):

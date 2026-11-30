@@ -1,0 +1,88 @@
+"""detect(): grid -> candidates -> groups -> features -> scores for one device."""
+
+from dataclasses import dataclass
+from datetime import datetime
+
+import numpy as np
+
+from .candidates import find_edges, find_spikes, group_edges
+from .features import event_features
+from .grid import noise_scale, resample
+from .params import DEFAULT_PARAMS
+from .scoring import score
+
+
+@dataclass
+class DetectedEvent:
+    onset_at: datetime
+    peak_at: datetime
+    end_at: datetime | None
+    pair_indices: list[int]  # 0-based pair indices of the affected sensors
+    features: dict
+    scores: dict[str, float]
+    predicted: str
+    magnitude: float
+    complete: bool
+
+
+def _cell_time(times, cell):
+    """Naive datetime of a grid cell; None for a missing (NaN/None) cell."""
+    if cell is None or (isinstance(cell, float) and np.isnan(cell)):
+        return None
+    return times[int(cell)].astype("datetime64[us]").item()
+
+
+def _rain_mask(times, rain_starts, step_min):
+    """Bool per grid cell: a rain event starts in that cell."""
+    mask = np.zeros(len(times), dtype=bool)
+    if not len(times) or not rain_starts:
+        return mask
+    starts = np.asarray(rain_starts, dtype="datetime64[m]")
+    cells = (starts - times[0]) // np.timedelta64(int(step_min), "m")
+    cells = cells.astype(np.int64)
+    mask[cells[(cells >= 0) & (cells < len(times))]] = True
+    return mask
+
+
+def detect(
+    ts: np.ndarray,
+    ep: np.ndarray,
+    wp: np.ndarray,
+    params: dict | None = None,
+    rain_starts: list[datetime] | None = None,
+    positions: np.ndarray | None = None,
+) -> list[DetectedEvent]:
+    """Events of one device. ts: N timestamps, ep/wp: N x S raw values (without disturbance profile).
+
+    rain_starts: naive datetimes of rain event starts (None = unknown); positions: S x 2 (NaN where unknown).
+    Datetimes in the result are naive and in the time zone of `ts`, sorted by onset.
+    """
+    params = dict(DEFAULT_PARAMS, **(params or {}))
+    step, gap = params["step_min"], params["gap_hours"]
+    ep = np.asarray(ep, dtype=np.float64)
+    wp = np.asarray(wp, dtype=np.float64)
+    grid = resample(ts, np.abs(wp - ep), step, gap)
+    ep_grid, wp_grid = resample(ts, ep, step, gap), resample(ts, wp, step, gap)
+    noise = noise_scale(grid.med)
+    groups = group_edges(find_edges(grid, noise, params), params)
+    groups += group_edges(find_spikes(grid, noise, params), params, kind="spike")
+    rain_cells = None if rain_starts is None else _rain_mask(grid.times, rain_starts, step)
+
+    events = []
+    for group in groups:
+        features = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions)
+        scores = score(features, group.kind)
+        onset_at = _cell_time(grid.times, group.onset)
+        events.append(DetectedEvent(
+            onset_at=onset_at,
+            peak_at=_cell_time(grid.times, features["peak_cell"]) or onset_at,
+            end_at=_cell_time(grid.times, features["end_cell"]),
+            pair_indices=[int(s) for s in group.sensors],
+            features=features,
+            scores=scores,
+            predicted=max(scores, key=scores.get),
+            magnitude=features["rise_height_sum"],
+            complete=bool(features["complete"]),
+        ))
+    events.sort(key=lambda event: (event.onset_at, event.pair_indices))
+    return events

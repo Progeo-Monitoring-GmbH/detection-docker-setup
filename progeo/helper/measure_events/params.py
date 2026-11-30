@@ -1,3 +1,9 @@
+"""Constants and default parameters of the measure_events detector."""
+
+CLASSES = ("leak", "step", "box", "spike", "overlay", "none")
+DETECTOR_VERSION = "rules-1"
+RATING_LEVELS = (0, 25, 50, 75, 100)
+
 DEFAULT_PARAMS = {
     "step_min": 30,
     "gap_hours": 24,

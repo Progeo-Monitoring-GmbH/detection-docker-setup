@@ -9,7 +9,7 @@ from .grid import Grid, rolling_baseline
 
 FEATURE_KEYS = (
     "n_sensors", "sensor_fraction", "onset_spread_h", "shape_corr",
-    "rise_height", "rise_snr", "rise_time_h", "max_step_frac",
+    "rise_height", "rise_height_sum", "rise_snr", "rise_time_h", "max_step_frac",
     "retain_1d", "retain_3d", "retain_5d", "decay_r2", "decay_tau_h", "roughness",
     "fall_sharpness", "returned", "duration_h", "duration_cells", "peak_cell", "end_cell",
     "ep_share", "rain_48h", "gap_before", "saturated", "spatial_spread",
@@ -219,8 +219,10 @@ def event_features(
                 rain_cells = np.flatnonzero(rain_cells)
             rain = bool(((rain_cells >= onset - 2 * cells_per_day) & (rain_cells <= onset)).any())
 
+        heights = np.array([f["height"] for f in per_sensor], dtype=np.float64)
         out.update(
             n_sensors=float(len(sensors)),
+            rise_height_sum=float(heights[np.isfinite(heights)].sum()),
             sensor_fraction=len(sensors) / n_all if n_all else nan,
             onset_spread_h=(max(onsets) - min(onsets)) * step_h if onsets else nan,
             shape_corr=_shape_corr(rel_columns),

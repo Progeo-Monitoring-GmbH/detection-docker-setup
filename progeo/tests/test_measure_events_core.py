@@ -3,7 +3,7 @@ import time
 import numpy as np
 import pytest
 
-from progeo.helper.measure_events import CLASSES, DETECTOR_VERSION, RATING_LEVELS, clean_ratings
+from progeo.helper.measure_events import CLASSES, DETECTOR_VERSION, RATING_LEVELS, clean_ratings, detect
 from progeo.helper.measure_events.candidates import Edge, Group, find_edges, find_spikes, group_edges
 from progeo.helper.measure_events.features import FEATURE_KEYS, event_features
 from progeo.helper.measure_events.grid import noise_scale, resample, rolling_baseline
@@ -212,3 +212,104 @@ def test_many_sensors_irregular_six_minute_data_is_fast():
     t = time.perf_counter()
     run_until_features(ts, ep, wp)
     assert time.perf_counter() - t < 60
+
+
+def detect_one(ts, ep, wp, **kwargs):
+    events = detect(ts, ep, wp, **kwargs)
+    assert len(events) == 1, [(e.predicted, e.pair_indices, e.onset_at) for e in events]
+    return events[0]
+
+
+@pytest.mark.parametrize("build, expected", [
+    (lambda w, t: add_leak(w, t, [2, 3, 4], day(8)), "leak"),
+    (lambda w, t: add_step(w, t, [1, 2], day(8)), "step"),
+    (lambda w, t: add_box(w, t, [5, 6, 7], day(8)), "box"),
+    (lambda w, t: add_spike(w, t, 3, day(8)), "spike"),
+])
+def test_detect_ranks_expected_class_first(build, expected):
+    ts, ep, wp = flat(days=20, sensors=10)
+    build(wp, ts)
+    event = detect_one(ts, ep, wp)
+    assert event.predicted == expected
+    assert set(event.scores) == set(CLASSES)
+    assert all(0 <= value <= 1 for value in event.scores.values())
+    assert max(event.scores, key=event.scores.get) == expected
+
+
+def test_detected_event_fields():
+    from datetime import datetime
+
+    ts, ep, wp = flat(days=20, sensors=10)
+    add_box(wp, ts, [5, 6, 7], at=day(8), hours=20, height=200)
+    event = detect_one(ts, ep, wp)
+    assert event.pair_indices == [5, 6, 7]
+    assert event.onset_at == datetime(2026, 1, 9) and event.onset_at.tzinfo is None
+    assert event.peak_at >= event.onset_at and event.end_at is not None
+    assert 19 <= (event.end_at - event.onset_at).total_seconds() / 3600 <= 21
+    assert 3 * 190 <= event.magnitude <= 3 * 210
+    assert event.complete and set(event.features) == set(FEATURE_KEYS)
+
+
+def test_detect_rain_starts_reach_the_features():
+    from datetime import datetime
+
+    ts, ep, wp = flat(days=20, sensors=10)
+    add_leak(wp, ts, [2, 3, 4], at=day(8))
+    rain = [datetime(2026, 1, 8, 18), datetime(2026, 1, 2)]  # 6 h before the onset, and long before
+    assert detect_one(ts, ep, wp, rain_starts=rain).features["rain_48h"] is True
+    assert detect_one(ts, ep, wp, rain_starts=[datetime(2026, 1, 2)]).features["rain_48h"] is False
+    assert np.isnan(detect_one(ts, ep, wp).features["rain_48h"])  # unknown without rain data
+
+
+def test_detect_does_not_mutate_default_params():
+    from progeo.helper.measure_events import DEFAULT_PARAMS as exported
+
+    before = dict(DEFAULT_PARAMS)
+    ts, ep, wp = flat(days=20, sensors=4)
+    add_step(wp, ts, [1], at=day(8))
+    detect_one(ts, ep, wp, params={"min_height": 4.0})
+    assert before == DEFAULT_PARAMS and exported is DEFAULT_PARAMS
+
+
+def test_overlay_scores_higher_than_clean_leak():
+    # leak + periodic box noise (3 h on, 3 h off) on the same sensors
+    ts, ep, wp = flat(days=20, sensors=10)
+    add_leak(wp, ts, [2, 3, 4], at=day(8))
+    clean = detect_one(ts, ep, wp)
+    for k in range(20):
+        add_box(wp, ts, [2, 3, 4], at=day(8) + hours(4 + 6 * k), hours=3, height=8)
+    noisy = [e for e in detect(ts, ep, wp) if e.pair_indices == [2, 3, 4] and e.onset_at == clean.onset_at]
+    assert len(noisy) == 1
+    assert noisy[0].scores["overlay"] > clean.scores["overlay"]
+
+
+@pytest.mark.parametrize("build", [
+    lambda w, t: add_leak(w, t, [2, 3], day(8)),
+    lambda w, t: add_step(w, t, [1], day(8)),
+])
+def test_leak_and_step_same_in_minute_and_half_hour_data(build):
+    predicted = []
+    for step_min in (1, 30):
+        ts, ep, wp = flat(days=20, sensors=6, step_min=step_min)
+        build(wp, ts)
+        predicted.append(detect_one(ts, ep, wp).predicted)
+    assert predicted[0] == predicted[1] and predicted[0] in ("leak", "step")
+
+
+def test_leak_near_data_end_is_incomplete_and_capped():
+    ts, ep, wp = flat(days=10, sensors=6)
+    add_leak(wp, ts, [1, 2], at=day(9))
+    event = detect_one(ts, ep, wp)
+    assert not event.complete and max(event.scores[c] for c in ("leak", "step", "box", "overlay")) <= 0.5
+
+
+def test_score_handles_nan_features():
+    from progeo.helper.measure_events.scoring import score
+
+    nan = float("nan")
+    feats = dict.fromkeys(FEATURE_KEYS, nan)
+    feats.update(duration_cells=10, returned=False, complete=True)
+    scores = score(feats, "edge")
+    assert set(scores) == set(CLASSES)
+    assert all(0 <= value <= 1 for value in scores.values())
+    assert score(feats, "spike")["spike"] == 1.0 and score(feats, "spike")["none"] == 0.0
