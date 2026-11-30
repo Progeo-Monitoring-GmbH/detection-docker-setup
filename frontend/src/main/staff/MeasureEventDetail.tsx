@@ -333,6 +333,7 @@ const MeasureEventDetail = ({ id, onReviewed }: MeasureEventDetailProps) => {
         features={event.features}
         sensorCount={event.sensor_orders.length}
         complete={event.complete}
+        detectorVersion={event.detector_version}
       />
 
       {event.onset_at && event.peak_at && (

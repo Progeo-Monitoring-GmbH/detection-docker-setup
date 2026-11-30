@@ -8,10 +8,10 @@ import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
+from progeo.helper.measure_events.climate import dew_point
 from progeo.helper.measure_events.export import export_dataset
 from progeo.helper.measure_events.params import DETECTOR_VERSION
 from progeo.helper.measure_events.store import load_device_series, save_review
-from progeo.helper.measure_events.climate import dew_point
 from progeo.helper.measure_events.window import CLIMATE_CHANNELS, climate_window, event_window
 from progeo.tests import test_measure_events_store as store_tests
 from progeo.tests.factories import make_user

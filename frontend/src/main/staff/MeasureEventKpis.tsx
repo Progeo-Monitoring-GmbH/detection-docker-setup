@@ -44,15 +44,24 @@ type Props = {
   features: MeasureEventFeatures;
   sensorCount: number;
   complete: boolean;
+  /** The detector that computed the features: "rules-1" had no climate features yet. */
+  detectorVersion?: string;
 };
 
 /**
  * The event's features as nine cards above the chart (the approved draft
  * plus the day/night cycle, neutral without reading aid): the reading aids
  * are thresholds on the features only - the reviewer decides. Ratio
- * features are clamped to 0..1.
+ * features are clamped to 0..1. The day/night card reads the outdoor dew
+ * point (Open-Meteo, detector rules-3 on), else the device's own one, and
+ * names its source.
  */
-const MeasureEventKpis = ({ features, sensorCount, complete }: Props) => {
+const MeasureEventKpis = ({
+  features,
+  sensorCount,
+  complete,
+  detectorVersion,
+}: Props) => {
   const { t, i18n } = useTranslation();
   // The rise with its sign: "+42,4", "-3" (never "+-3"), "0".
   const signed = new Intl.NumberFormat(i18n.language, {
@@ -84,12 +93,18 @@ const MeasureEventKpis = ({ features, sensorCount, complete }: Props) => {
   const epShare = f('ep_share');
   const rain = features.rain_48h;
   const saturated = features.saturated === true;
-  // The climate features (detector rules-2): all null without climate data.
+  // The climate features: rules-1 had none; rules-2 took the dew point of the
+  // device; from rules-3 the outdoor one (Open-Meteo), the device's as device_*.
+  // diurnal_strength comes from |WP-EP| alone (rules-3: also without climate data).
+  const legacy = detectorVersion === 'rules-1';
   const diurnal = f('diurnal_strength');
-  const dewRange = f('dew_point_range_24h');
-  const dewCorr = f('dew_corr');
-  const noClimate =
-    diurnal == null && dewRange == null && f('dew_point_mean') == null;
+  const outdoorDew = f('dew_point_mean') != null;
+  const deviceDew = f('device_dew_point_mean') != null;
+  const fromDevice =
+    detectorVersion === 'rules-2' || (!outdoorDew && deviceDew);
+  const hasDew = outdoorDew || deviceDew;
+  const dewRange = outdoorDew ? f('dew_point_range_24h') : null;
+  const dewCorr = outdoorDew ? f('dew_corr') : f('device_dew_corr');
   const corr = new Intl.NumberFormat(i18n.language, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
@@ -242,13 +257,16 @@ const MeasureEventKpis = ({ features, sensorCount, complete }: Props) => {
         id="diurnal"
         label={t('me_kpi_diurnal')}
         value={
-          noClimate ? (
-            t('me_kpi_no_climate')
+          legacy ? (
+            t('me_kpi_rescan')
+          ) : diurnal == null ? (
+            // Too short a window for the share: neutral, no verdict.
+            '–'
           ) : (
             <>
               {pct(diurnal)}{' '}
               <small className="me-kpi-unit">
-                {diurnal != null && diurnal >= DIURNAL_FOLLOWS
+                {diurnal >= DIURNAL_FOLLOWS
                   ? t('me_kpi_diurnal_follows')
                   : t('me_kpi_diurnal_none')}
               </small>
@@ -256,12 +274,18 @@ const MeasureEventKpis = ({ features, sensorCount, complete }: Props) => {
           )
         }
         sub={
-          noClimate
-            ? t('me_kpi_no_climate_sub')
-            : t('me_kpi_diurnal_sub', {
-                range: dewRange == null ? '–' : `${days.format(dewRange)} °C`,
-                corr: dewCorr == null ? '–' : corr.format(dewCorr),
-              })
+          legacy
+            ? t('me_kpi_rescan_sub')
+            : hasDew
+              ? `${t('me_kpi_diurnal_sub', {
+                  range: dewRange == null ? '–' : `${days.format(dewRange)} °C`,
+                  corr: dewCorr == null ? '–' : corr.format(dewCorr),
+                })} · ${
+                  fromDevice
+                    ? t('me_kpi_source_device')
+                    : t('me_kpi_source_outdoor')
+                }`
+              : `${t('me_kpi_no_climate')} · ${t('me_kpi_no_climate_sub')}`
         }
       />
     </div>

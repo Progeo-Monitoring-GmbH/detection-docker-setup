@@ -77,9 +77,11 @@ const heatRowOf = (event: PlotEvent) => {
  * to 7 after): the device mean of |WP-EP| on top, a heat strip with a row
  * per sensor (|WP-EP| minus its baseline) in the middle, EP and WP of one
  * sensor below - the strongest, the hovered row or the pinned one (click a
- * row). With climate data a thin pane at the bottom shows the dew point
- * (the temperature hidden in the legend until toggled) - the day/night
- * cycle. The span and markers run over all panes. Ctrl + wheel zooms.
+ * row). With climate data a thin pane at the bottom shows the dew point -
+ * outdoors (Open-Meteo, solid; its temperature hidden in the legend until
+ * toggled) and the device's own one (dashed) - the day/night cycle; the
+ * Open-Meteo attribution below then. The span and markers run over all
+ * panes. Ctrl + wheel zooms.
  */
 const MeasureEventChart = ({
   series,
@@ -106,8 +108,11 @@ const MeasureEventChart = ({
   useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
 
   const { sensors } = series;
-  // The leak controllers measure no climate: then no pane at all.
-  const hasClimate = hasValues(series.dew_point);
+  // Outdoor (Open-Meteo, the main source) and the device's own dew point:
+  // the pane only when at least one of them holds values.
+  const hasOutdoor = hasValues(series.dew_point);
+  const hasDeviceDew = hasValues(series.device_dew_point);
+  const hasClimate = hasOutdoor || hasDeviceDew;
   const x = useMemo(() => series.times.map(plotTime), [series.times]);
   const strongest = useMemo(() => strongestSensor(sensors), [sensors]);
   // A pinned sensor stays in the pane while the pointer crosses other rows.
@@ -215,6 +220,7 @@ const MeasureEventChart = ({
       name: string,
       color: string,
       visible: boolean,
+      dash = 'solid',
     ) => ({
       type: 'scatter',
       mode: 'lines',
@@ -225,15 +231,46 @@ const MeasureEventChart = ({
       name,
       // Hidden ones wait in the legend for a click.
       visible: visible ? true : 'legendonly',
-      line: { width: 1.4, color },
+      line: { width: 1.4, color, dash },
       connectgaps: false,
       hovertemplate: `${name}: <b>%{y:.1f} °C</b><extra></extra>`,
     });
     return [
-      trace(series.dew_point, t('me_chart_dew_point'), SEMANTIC.rain, true),
-      trace(series.temperature, t('me_chart_temperature'), ACCENT, false),
+      ...(hasOutdoor
+        ? [
+            trace(
+              series.dew_point,
+              t('me_chart_dew_point'),
+              SEMANTIC.rain,
+              true,
+            ),
+          ]
+        : []),
+      ...(hasDeviceDew && series.device_dew_point
+        ? [
+            trace(
+              series.device_dew_point,
+              t('me_chart_device_dew_point'),
+              SEMANTIC.rain,
+              true,
+              'dash',
+            ),
+          ]
+        : []),
+      ...(hasOutdoor
+        ? [trace(series.temperature, t('me_chart_temperature'), ACCENT, false)]
+        : []),
     ];
-  }, [hasClimate, x, series.dew_point, series.temperature, t]);
+  }, [
+    hasClimate,
+    hasOutdoor,
+    hasDeviceDew,
+    x,
+    series.dew_point,
+    series.device_dew_point,
+    series.temperature,
+    t,
+  ]);
 
   const data = useMemo(
     () => [meanTrace, heatTrace, ...pairTraces, ...climateTraces],
@@ -452,6 +489,23 @@ const MeasureEventChart = ({
             }}
           />
         </div>
+        {hasOutdoor && (
+          // Open-Meteo's licence (CC BY 4.0) asks for the attribution.
+          <div
+            className="me-chart-attribution"
+            data-testid="measure-events-weather-attribution"
+          >
+            {t('me_chart_weather_data')}{' '}
+            <a
+              href="https://open-meteo.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Open-Meteo
+            </a>{' '}
+            (CC BY 4.0)
+          </div>
+        )}
       </div>
     </FullscreenFrame>
   );

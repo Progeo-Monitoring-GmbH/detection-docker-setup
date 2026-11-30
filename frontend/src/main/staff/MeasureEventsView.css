@@ -254,6 +254,13 @@
   position: relative;
 }
 
+/* Open-Meteo's attribution (CC BY 4.0) under the chart. */
+.me-page .me-chart-attribution {
+  font-size: 11px;
+  color: var(--bs-secondary-color);
+  text-align: right;
+}
+
 .me-page .me-facts {
   display: flex;
   flex-wrap: wrap;

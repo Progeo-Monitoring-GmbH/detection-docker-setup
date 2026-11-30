@@ -180,21 +180,29 @@ const detail = (
     temperature: TIMES.map(() => null),
     humidity: TIMES.map(() => null),
     dew_point: TIMES.map(() => null),
+    device_dew_point: TIMES.map(() => null),
+    climate_source: null,
   },
   ...changes,
 });
 
-/** The climate of a device with sensor: a day/night swing of the dew point (8 ± 3 °C). */
+/**
+ * The outdoor climate (Open-Meteo): a day/night swing of the dew point
+ * (8 ± 3 °C); the device's own dew point a little higher (11 ± 1 °C).
+ */
 const withClimate = (d: MeasureEventDetail): MeasureEventDetail => ({
   ...d,
   event: {
     ...d.event,
+    detector_version: 'rules-3',
     features: {
       ...LEAK_FEATURES,
       dew_point_mean: 8.2,
       dew_point_range_24h: 5.6,
       dew_corr: 0.81,
       diurnal_strength: 0.63,
+      device_dew_point_mean: 11.1,
+      device_dew_corr: 0.52,
     },
   },
   series: {
@@ -202,8 +210,36 @@ const withClimate = (d: MeasureEventDetail): MeasureEventDetail => ({
     temperature: TIMES.map((_, i) => 15 + 5 * Math.sin((2 * Math.PI * i) / 48)),
     humidity: TIMES.map(() => 70),
     dew_point: TIMES.map((_, i) => 8 + 3 * Math.sin((2 * Math.PI * i) / 48)),
+    device_dew_point: TIMES.map(
+      (_, i) => 11 + Math.sin((2 * Math.PI * i) / 48),
+    ),
+    climate_source: 'open-meteo',
   },
 });
+
+/** Only the device's own dew point: no coordinates, no outdoor climate. */
+const withDeviceClimateOnly = (d: MeasureEventDetail): MeasureEventDetail => {
+  const climate = withClimate(d);
+  return {
+    ...climate,
+    event: {
+      ...climate.event,
+      features: {
+        ...LEAK_FEATURES,
+        diurnal_strength: 0.2,
+        device_dew_point_mean: 11.1,
+        device_dew_corr: 0.52,
+      },
+    },
+    series: {
+      ...climate.series,
+      temperature: TIMES.map(() => null),
+      humidity: TIMES.map(() => null),
+      dew_point: TIMES.map(() => null),
+      climate_source: null,
+    },
+  };
+};
 
 let container: HTMLDivElement;
 let root: Root;
@@ -735,6 +771,62 @@ describe('MeasureEventDetail', () => {
     expect(layout.xaxis.anchor).toBe('y3');
     expect(kpi('diurnal')).toContain('me_kpi_no_climate');
     expect(kpi('diurnal')).not.toContain('%');
+    expect(kpi('diurnal')).not.toContain('me_kpi_diurnal_none');
+    expect(byTestId('measure-events-weather-attribution')).toBeNull();
+  });
+
+  it('only the device dew point: dashed alone in the pane, no Open-Meteo attribution', async () => {
+    api.get.mockImplementation((url: string) =>
+      singleId(url)
+        ? withDeviceClimateOnly(detail())
+        : { elements: [row({ id: 7 })] },
+    );
+    await render('/staff/measure-events/?event=7');
+    const climate = chart().data.filter((trace) => trace.yaxis === 'y4');
+
+    expect(climate.map((trace) => trace.name)).toEqual([
+      'me_chart_device_dew_point',
+    ]);
+    expect(climate[0].line.dash).toBe('dash');
+    expect(byTestId('measure-events-weather-attribution')).toBeNull();
+    const card = kpi('diurnal');
+    expect(card).toContain('20 %');
+    expect(card).toContain('"corr":"0,52"');
+    expect(card).toContain('"range":"–"');
+    expect(card).toContain('me_kpi_source_device');
+  });
+
+  it('a short window without day/night share reads a neutral dash', async () => {
+    api.get.mockImplementation((url: string) => {
+      if (singleId(url)) {
+        const d = withClimate(detail());
+        return {
+          ...d,
+          event: {
+            ...d.event,
+            features: { ...d.event.features, diurnal_strength: null },
+          },
+        };
+      }
+      return { elements: [row({ id: 7 })] };
+    });
+    await render('/staff/measure-events/?event=7');
+    expect(kpi('diurnal')).toContain('–');
+    expect(kpi('diurnal')).not.toContain('me_kpi_diurnal_none');
+    expect(kpi('diurnal')).not.toContain('me_kpi_no_climate');
+  });
+
+  it('events of the first detector ask for a new scan', async () => {
+    api.get.mockImplementation((url: string) => {
+      if (singleId(url)) {
+        const d = detail();
+        return { ...d, event: { ...d.event, detector_version: 'rules-1' } };
+      }
+      return { elements: [row({ id: 7 })] };
+    });
+    await render('/staff/measure-events/?event=7');
+    expect(kpi('diurnal')).toContain('me_kpi_rescan');
+    expect(kpi('diurnal')).not.toContain('me_kpi_no_climate');
   });
 
   it('with climate data: a thin dew-point pane at the bottom, temperature in the legend', async () => {
@@ -747,12 +839,25 @@ describe('MeasureEventDetail', () => {
     const climate = data.filter((trace) => trace.yaxis === 'y4');
     expect(climate.map((trace) => trace.name)).toEqual([
       'me_chart_dew_point',
+      'me_chart_device_dew_point',
       'me_chart_temperature',
     ]);
-    expect(climate[0].visible).toBe(true);
-    expect(climate[1].visible).toBe('legendonly');
+    // Outdoors solid, the device dashed, the outdoor temperature waits in the legend.
+    expect(climate.map((trace) => trace.visible)).toEqual([
+      true,
+      true,
+      'legendonly',
+    ]);
+    expect(climate[0].line.dash).toBe('solid');
+    expect(climate[1].line.dash).toBe('dash');
     expect(climate[0].y[12]).toBeCloseTo(11);
-    expect(climate[0].line.color).not.toBe(climate[1].line.color);
+    expect(climate[1].y[12]).toBeCloseTo(12);
+    expect(climate[0].line.color).not.toBe(climate[2].line.color);
+    const attribution = byTestId('measure-events-weather-attribution');
+    expect(attribution?.textContent).toContain('me_chart_weather_data');
+    expect(attribution?.querySelector('a')?.getAttribute('href')).toBe(
+      'https://open-meteo.com/',
+    );
     // Shared time axis below the new pane; the other panes keep their order.
     expect(layout.xaxis.anchor).toBe('y4');
     expect(layout.yaxis4.domain[0]).toBe(0);
@@ -769,6 +874,7 @@ describe('MeasureEventDetail', () => {
     expect(card).toContain('me_kpi_diurnal_follows');
     expect(card).toContain('"range":"5,6 °C"');
     expect(card).toContain('"corr":"0,81"');
+    expect(card).toContain('me_kpi_source_outdoor');
   });
 
   it('a weak day/night share reads "no daily cycle"', async () => {

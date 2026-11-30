@@ -94,13 +94,20 @@ export type MeasureEventDetail = {
     /** All sensors of the device (sorted) - what the reviewer may add. */
     available_sensors: number[];
     /**
-     * The climate at the device per cell (°C, % rH, °C) - null where missing
-     * or implausible; all null for devices without climate sensor (the leak
-     * controllers).
+     * The outdoor climate at the location per cell (°C, % rH, °C) - Open-Meteo,
+     * hourly, the half hours between filled; null where missing (no
+     * coordinates, not fetched yet by a search run).
      */
     temperature: (number | null)[];
     humidity: (number | null)[];
     dew_point: (number | null)[];
+    /**
+     * The dew point of the device's own climate sensor (°C) - null where
+     * missing or implausible; all null for the leak controllers (no sensor).
+     */
+    device_dew_point?: (number | null)[];
+    /** "open-meteo" when the window holds outdoor values, else null. */
+    climate_source?: string | null;
   };
 };
 
