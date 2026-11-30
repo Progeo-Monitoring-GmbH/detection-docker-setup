@@ -32,16 +32,17 @@ def _cell_time(times, cell):
     return times[int(cell)].astype("datetime64[us]").item()
 
 
-def _rain_mask(times, rain_starts, step_min):
-    """Bool per grid cell: a rain event starts in that cell."""
-    mask = np.zeros(len(times), dtype=bool)
+def _rain_cells(times, rain_starts, step_min):
+    """Grid cell of every rain start; negative for rain before the first cell (still counts for rain_48h)."""
     if not len(times) or not rain_starts:
-        return mask
+        return np.zeros(0, dtype=np.int64)
     starts = np.asarray(rain_starts, dtype="datetime64[m]")
-    cells = (starts - times[0]) // np.timedelta64(int(step_min), "m")
-    cells = cells.astype(np.int64)
-    mask[cells[(cells >= 0) & (cells < len(times))]] = True
-    return mask
+    return ((starts - times[0]) // np.timedelta64(int(step_min), "m")).astype(np.int64)
+
+
+def _high_enough(features, params):
+    """The height measured for the features clears the edge threshold (median over the sensors)."""
+    return features["rise_height"] >= params["min_height"] and features["rise_snr"] >= params["k_noise"]
 
 
 def detect(
@@ -55,6 +56,7 @@ def detect(
     """Events of one device. ts: N timestamps, ep/wp: N x S raw values (without disturbance profile).
 
     rain_starts: naive datetimes of rain event starts (None = unknown); positions: S x 2 (NaN where unknown).
+    Groups whose measured height (median over the sensors) is below max(min_height, k_noise * noise) are dropped.
     Datetimes in the result are naive and in the time zone of `ts`, sorted by onset.
     """
     params = dict(DEFAULT_PARAMS, **(params or {}))
@@ -66,11 +68,13 @@ def detect(
     noise = noise_scale(grid.med)
     groups = group_edges(find_edges(grid, noise, params), params)
     groups += group_edges(find_spikes(grid, noise, params), params, kind="spike")
-    rain_cells = None if rain_starts is None else _rain_mask(grid.times, rain_starts, step)
+    rain_cells = None if rain_starts is None else _rain_cells(grid.times, rain_starts, step)
 
     events = []
     for group in groups:
         features = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions)
+        if not _high_enough(features, params):
+            continue  # tiny against the baseline: ratio features would be meaningless
         scores = score(features, group.kind)
         onset_at = _cell_time(grid.times, group.onset)
         events.append(DetectedEvent(

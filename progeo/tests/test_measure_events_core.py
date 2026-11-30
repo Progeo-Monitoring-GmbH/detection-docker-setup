@@ -261,6 +261,26 @@ def test_detect_rain_starts_reach_the_features():
     assert np.isnan(detect_one(ts, ep, wp).features["rain_48h"])  # unknown without rain data
 
 
+def test_detect_rain_before_data_start_counts():
+    from datetime import datetime
+
+    ts, ep, wp = flat(days=10, sensors=4)
+    add_step(wp, ts, [1], at=START + hours(20))
+    event = detect_one(ts, ep, wp, rain_starts=[datetime(2025, 12, 31, 14)])  # 10 h before the first measurement
+    assert event.onset_at == datetime(2026, 1, 1, 20) and event.features["rain_48h"] is True
+
+
+def test_detect_drops_events_below_min_height():
+    ts, ep, wp = flat(days=20, sensors=10)
+    add_leak(wp, ts, [2, 3, 4], at=day(8))
+    for k in range(20):
+        add_box(wp, ts, [2, 3, 4], at=day(8) + hours(4 + 6 * k), hours=3, height=8)
+    for event in detect(ts, ep, wp):
+        assert event.features["rise_height"] >= DEFAULT_PARAMS["min_height"]
+        assert event.features["rise_snr"] >= DEFAULT_PARAMS["k_noise"]
+    assert detect(ts, ep, wp, params={"min_height": 1000.0}) == []
+
+
 def test_detect_does_not_mutate_default_params():
     from progeo.helper.measure_events import DEFAULT_PARAMS as exported
 
@@ -278,9 +298,9 @@ def test_overlay_scores_higher_than_clean_leak():
     clean = detect_one(ts, ep, wp)
     for k in range(20):
         add_box(wp, ts, [2, 3, 4], at=day(8) + hours(4 + 6 * k), hours=3, height=8)
-    noisy = [e for e in detect(ts, ep, wp) if e.pair_indices == [2, 3, 4] and e.onset_at == clean.onset_at]
-    assert len(noisy) == 1
-    assert noisy[0].scores["overlay"] > clean.scores["overlay"]
+    noisy = detect_one(ts, ep, wp)  # no extra sub-min_height events from the box noise
+    assert noisy.pair_indices == [2, 3, 4] and noisy.onset_at == clean.onset_at
+    assert noisy.scores["overlay"] > clean.scores["overlay"]
 
 
 @pytest.mark.parametrize("build", [
