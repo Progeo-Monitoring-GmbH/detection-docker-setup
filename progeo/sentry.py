@@ -14,6 +14,7 @@ signal handling and are skipped; without SENTRY_DSN init_sentry is a no-op.
 """
 import logging
 import os
+import re
 import signal
 import socket
 import sys
@@ -46,6 +47,30 @@ def _is_shutdown_event(event) -> bool:
     return (event.get("tags") or {}).get(SHUTDOWN_TAG) == "true"
 
 
+# Query parameters whose values never leave the server - in breadcrumbs (requests' http.query
+# and url carry e.g. Open-Meteo's apikey, helper/outdoor_climate.py) and in an event's crumbs.
+SECRET_QUERY_PARAMS = ("apikey", "api_key", "key", "token")
+_SECRET_QUERY_RE = re.compile(rf"\b({'|'.join(SECRET_QUERY_PARAMS)})=[^&\s'\"#<>]*", re.IGNORECASE)
+
+
+def scrub_secrets(value):
+    """`value` (str, or dict/list of them, nested) with the values of SECRET_QUERY_PARAMS
+    masked wherever they stand as `name=value` - a URL, a query string, a message."""
+    if isinstance(value, str):
+        return _SECRET_QUERY_RE.sub(r"\1=***", value)
+    if isinstance(value, dict):
+        return {key: scrub_secrets(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return type(value)(scrub_secrets(item) for item in value)
+    return value
+
+
+def _before_breadcrumb(crumb, hint):
+    """Every breadcrumb (an outgoing HTTP request's url and http.query, a log message) without
+    secrets in its query parameters."""
+    return scrub_secrets(crumb)
+
+
 def _before_send(event, hint):
     # A deployment stops the web process with SIGTERM: whatever still runs or
     # fails during shutdown is not worth an issue (the shutdown message is).
@@ -59,6 +84,12 @@ def _before_send(event, hint):
         if "?" in request.get("url", ""):
             url, query = request["url"].split("?", 1)
             request["url"] = f"{url}?{sanitize_query(query)}"
+    # Crumbs recorded before before_breadcrumb was set, or changed after it, are cleaned again.
+    breadcrumbs = event.get("breadcrumbs")
+    if isinstance(breadcrumbs, dict) and isinstance(breadcrumbs.get("values"), list):
+        breadcrumbs["values"] = [scrub_secrets(crumb) for crumb in breadcrumbs["values"]]
+    elif isinstance(breadcrumbs, list):
+        event["breadcrumbs"] = [scrub_secrets(crumb) for crumb in breadcrumbs]
     return event
 
 
@@ -150,6 +181,7 @@ def init_sentry(*, server_role: str) -> bool:
             LoggingIntegration(level=logging.INFO, event_level=logging.ERROR),
         ],
         before_send=_before_send,
+        before_breadcrumb=_before_breadcrumb,
     )
     # Host-header scans on public servers would otherwise flood the issue list.
     ignore_logger("django.security.DisallowedHost")

@@ -245,7 +245,7 @@ def test_scan_is_superuser_only(db, staff_a):
         delay.assert_not_called()
         response = post(superuser, "scan/", body)
         assert response.status_code == 202 and response.json()["queued"] is True
-        delay.assert_called_once_with(7, "2026-01-01", "2026-02-01T10:00:00", superuser.id)
+        delay.assert_called_once_with(7, "2026-01-01", "2026-02-01T10:00:00", superuser.id, False)
         assert post(superuser, "scan/", {"project_id": "x"}).status_code == 400
         assert post(superuser, "scan/", {"project_id": 7, "from": "nonsense"}).status_code == 400
         assert delay.call_count == 1
@@ -257,10 +257,23 @@ def test_scan_task_runs_the_scan_with_parsed_dates(db):
     user = make_user(is_superuser=True)
     with mock.patch("progeo.helper.measure_events.scan.run_scan", return_value={"scan_id": 1}) as run:
         assert run_measure_event_scan(7, "2026-01-01T00:00:00", None, user.id) == {"scan_id": 1}
-        run.assert_called_once_with(7, start=datetime(2026, 1, 1), end=None, user=user)
+        run.assert_called_once_with(7, start=datetime(2026, 1, 1), end=None, user=user, full=False)
         run.reset_mock()
         run_measure_event_scan(7)
-        run.assert_called_once_with(7, start=None, end=None, user=None)
+        run.assert_called_once_with(7, start=None, end=None, user=None, full=False)
+        run.reset_mock()
+        run_measure_event_scan(7, None, None, None, True)
+        run.assert_called_once_with(7, start=None, end=None, user=None, full=True)
+
+
+def test_scan_full_flag_reaches_the_task(db):
+    superuser = make_user(is_superuser=True)
+    with mock.patch("progeo.v1.viewsets.measure_events_viewset.run_measure_event_scan.delay") as delay:
+        assert post(superuser, "scan/", {"project_id": 7, "full": True}).status_code == 202
+        delay.assert_called_once_with(7, None, None, superuser.id, True)
+        assert post(superuser, "scan/", {"project_id": 7, "full": "yes"}).status_code == 400
+        assert post(superuser, "scan/", {"project_id": 7, "full": True, "from": "2026-01-01"}).status_code == 400
+        assert delay.call_count == 1
 
 
 def test_others_mean_ratings_hidden_until_own_review(index, staff_a, staff_b):
@@ -366,10 +379,10 @@ def test_scan_to_day_includes_the_whole_day(db):
     superuser = make_user(is_superuser=True)
     with mock.patch("progeo.v1.viewsets.measure_events_viewset.run_measure_event_scan.delay") as delay:
         assert post(superuser, "scan/", {"project_id": 7, "from": "2026-01-01", "to": "2026-02-01"}).status_code == 202
-        delay.assert_called_once_with(7, "2026-01-01", "2026-02-01T23:59:59.999999", superuser.id)
+        delay.assert_called_once_with(7, "2026-01-01", "2026-02-01T23:59:59.999999", superuser.id, False)
         delay.reset_mock()
         post(superuser, "scan/", {"project_id": 7, "to": "2026-02-01T10:00:00"})  # an explicit time stays
-        delay.assert_called_once_with(7, None, "2026-02-01T10:00:00", superuser.id)
+        delay.assert_called_once_with(7, None, "2026-02-01T10:00:00", superuser.id, False)
 
 
 def test_detail_returns_the_outdoor_and_the_device_climate_on_the_same_cells(index, staff_a, leak_device, location):

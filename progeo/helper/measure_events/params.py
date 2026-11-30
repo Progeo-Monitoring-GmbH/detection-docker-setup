@@ -42,7 +42,9 @@ DEFAULT_PARAMS = {
     # diurnal_sharp_hi (fully below diurnal_sharp_lo) - a daily box is no day/night cycle
     "diurnal_sharp_lo": 0.25,
     "diurnal_sharp_hi": 0.5,
-    # a founding edge rises more than c_daily * the daily amplitude left in the profile
+    # a founding edge rises more than c_daily times the daily swing taken out (weight * the
+    # profile's amplitude): the day-to-day variation left grows with it (diurnal.py docstring:
+    # the spread of the rest, or 0.5 x the swing, let sunny days of 2149 through as leaks)
     "c_daily": 1.0,
     # daily_recurrence: similar rising edges (height within a factor recurrence_ratio) of the
     # event's sensors at onset + k * 24 h +- recurrence_tol_h, k = -3 .. -1, 1 .. 7 (the window)

@@ -160,3 +160,31 @@ def test_elog_reaches_sentry_as_an_event_with_breadcrumbs(monkeypatch):
     assert event["exception"]["values"][-1]["type"] == "ValueError"
     crumbs = [crumb["message"] for crumb in event["breadcrumbs"]["values"]]
     assert "[SYNC] sync started" in crumbs and "[SYNC] slow answer" in crumbs
+
+
+SECRET = "s3cr3t-value"
+
+
+def test_breadcrumbs_lose_the_secrets_in_their_query_parameters():
+    """requests' breadcrumbs carry the full URL and http.query - e.g. Open-Meteo's apikey."""
+    crumb = {"type": "http", "category": "httplib", "data": {
+        "url": "https://customer-archive-api.open-meteo.com/v1/archive",
+        "http.query": f"latitude=51.2&apikey={SECRET}&hourly=temperature_2m",
+        "http.method": "GET", "status_code": 403}}
+    cleaned = sentry._before_breadcrumb(crumb, {})
+    assert SECRET not in str(cleaned)
+    assert cleaned["data"]["http.query"] == "latitude=51.2&apikey=***&hourly=temperature_2m"
+    assert cleaned["data"]["status_code"] == 403
+    for name in ("api_key", "key", "token", "APIKEY"):
+        assert SECRET not in sentry.scrub_secrets(f"https://x.progeo.com/a?b=1&{name}={SECRET}#top")
+    assert sentry.scrub_secrets("monkey=banana&keyring=1") == "monkey=banana&keyring=1"  # only whole names
+
+
+def test_before_send_cleans_the_breadcrumbs_of_an_event(monkeypatch):
+    monkeypatch.setattr(sentry, "_shutting_down", False)
+    event = {"message": "boom", "breadcrumbs": {"values": [
+        {"category": "httplib", "data": {"url": f"https://api.progeo.com/x?apikey={SECRET}"}},
+        {"category": "log", "message": f"GET /v1/archive?key={SECRET} failed"}]}}
+    assert SECRET not in str(sentry._before_send(event, {}))
+    assert SECRET not in str(sentry._before_send({"message": "boom", "breadcrumbs": [
+        {"message": f"token={SECRET}"}]}, {}))

@@ -4,7 +4,7 @@ every day is no leak)."""
 
 import math
 
-from .params import CLASSES
+from .params import CLASSES, DEFAULT_PARAMS
 
 
 def _sig(x):
@@ -40,7 +40,7 @@ def daily_score(features: dict, params: dict | None = None) -> float:
     daily_max_h (18) hours of its onset (return_h); an event lasting days (a leak, a step) or
     not returning at all gets ~0 whatever recurs. No recurrence (0, or NaN: unknown) gives
     exactly 0 - the scores of a one-off event stay those of rules-1."""
-    max_h = (params or {}).get("daily_max_h", 18.0)
+    max_h = float(dict(DEFAULT_PARAMS, **(params or {}))["daily_max_h"])
     recurrence = _num(features.get("daily_recurrence"))
     return_h = _num(features.get("return_h"))
     if math.isnan(recurrence) or recurrence < 1 or math.isnan(return_h):

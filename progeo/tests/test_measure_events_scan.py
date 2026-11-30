@@ -143,7 +143,7 @@ def test_a_scan_without_start_goes_on_from_the_last_one(leak_device):
     since = datetime(2026, 1, 20, 23, 30) - timedelta(days=scan.DEFAULT_PARAMS["chunk_post_days"])
     assert again["incremental"] == {leak_device.pk: since}
     assert last_scan().period_from >= since
-    assert again["events"]["leak"] == 1  # the leak (9 Jan) lies before: matched, not found again
+    assert again["events"]["leak"] == 1  # the leak (9 Jan) lies in the 14 days judged again: matched, not doubled
     assert ProgeoMeasureEvent.objects.using(DB).filter(device=leak_device).count() == 1
 
     full = scan.run_scan(PROJECT, full=True)
@@ -238,3 +238,28 @@ def test_the_staff_task_goes_on_from_the_last_scan_and_answers_json(leak_device)
     result = run_measure_event_scan(PROJECT)
     assert result["incremental"] == {str(leak_device.pk): "2026-01-06T23:30:00"}
     json.dumps(result)
+
+
+def test_a_scan_of_an_explicit_period_does_not_move_the_incremental_cursor(location):
+    """Full scan up to 20 Jan (say: June), more data comes, a scan from 1 Mar on (say: October):
+    the next incremental scan still goes on from 20 Jan - February is not skipped."""
+    device = make_device(location, type=ProgeoDevice.DeviceType.NODE, hardware="smartex mx")
+    ts, ep, wp = flat(days=80, sensors=8)
+    add_leak(wp, ts, [1, 2], at=day(45))  # 15 Feb: between the two scans
+    early = ts < day(20)
+    store_tests.write_series(device, ts[early], ep[early], wp[early])
+    scan.run_scan(PROJECT)
+    assert last_scan().stats["chain"] is True
+    assert last_scan().stats["device_from"] == {str(device.pk): None}
+    store_tests.write_series(device, ts, ep, wp)  # the data came in since
+    scan.run_scan(PROJECT, start=datetime(2026, 3, 1))
+    explicit = last_scan()
+    assert explicit.stats["chain"] is False and explicit.stats["device_to"][str(device.pk)] == "2026-03-21T23:30:00"
+    assert explicit.stats["device_from"] == {str(device.pk): "2026-03-01T00:00:00"}
+    scan.run_scan(PROJECT, end=datetime(2026, 3, 10))  # an explicit end does not count either
+    result = scan.run_scan(PROJECT)
+    since = datetime(2026, 1, 20, 23, 30) - timedelta(days=scan.DEFAULT_PARAMS["chunk_post_days"])
+    assert result["incremental"] == {device.pk: since}
+    assert result["events"]["leak"] == 1  # the February leak is found
+    assert scan.run_scan(PROJECT, dry_run=True)["incremental"] == {
+        device.pk: datetime(2026, 3, 21, 23, 30) - timedelta(days=scan.DEFAULT_PARAMS["chunk_post_days"])}

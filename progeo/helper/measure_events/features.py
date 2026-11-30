@@ -181,7 +181,7 @@ def event_features(
     rules-4: an event is followed for window_after_cells (7 days) after its onset at most: the
     return is searched up to there, a later one counts as none, duration and post_days end
     there - so a part of a long series gives the same features as the whole
-    (pipeline.scan_windows). daily_amplitude: median over the sensors of the daily swing left
+    (pipeline.scan_windows). daily_amplitude: median over the sensors of the daily swing taken out
     at the onset (Grid.daily_amp, 0 without); daily_recurrence: NaN here, set by detect()
     (candidates.daily_recurrence).
 

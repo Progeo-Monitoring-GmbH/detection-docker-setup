@@ -386,3 +386,17 @@ def test_the_key_never_shows_in_an_error(monkeypatch):
         fetch_outdoor_climate(LATITUDE, LONGITUDE, date(2026, 1, 1), date(2026, 1, 1))
     assert TEST_KEY not in str(caught.value) and "apikey=***" in str(caught.value)
     assert caught.value.__cause__ is None and caught.value.__suppress_context__  # no traceback with the URL
+
+
+def test_the_key_never_shows_percent_encoded_either(monkeypatch):
+    from urllib.parse import quote, quote_plus
+
+    key = "k3y with/plus+"
+    error = requests.HTTPError(f"403 for url: ...?apikey={quote_plus(key)} - or {quote(key, safe='')}")
+    monkeypatch.setattr(outdoor_climate.requests, "get", RecordingOpenMeteo(error=error))
+    monkeypatch.setattr(outdoor_climate, "_today_and_now", lambda: (TODAY, NOW))
+    with override_settings(OPEN_METEO_API_KEY=key), pytest.raises(OutdoorClimateError) as caught:
+        fetch_outdoor_climate(LATITUDE, LONGITUDE, date(2026, 1, 1), date(2026, 1, 1))
+    message = str(caught.value)
+    assert quote_plus(key) not in message and quote(key, safe="") not in message
+    assert message.count("***") == 2

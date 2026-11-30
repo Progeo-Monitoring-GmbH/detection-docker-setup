@@ -1000,9 +1000,10 @@ def warm_favorite_locations(user_id: int):
 
 
 @shared_task(time_limit=60 * 60, soft_time_limit=55 * 60)
-def run_measure_event_scan(project_id, start=None, end=None, user_id=None):
+def run_measure_event_scan(project_id, start=None, end=None, user_id=None, full=False):
     """The search of the measure events (disturbance vs. leak) over a project,
-    started from the staff page (helper/measure_events/scan.py)."""
+    started from the staff page (helper/measure_events/scan.py) - without
+    start from the last scan on, with `full` over the whole history."""
     from datetime import datetime
 
     from django.contrib.auth.models import User
@@ -1015,6 +1016,7 @@ def run_measure_event_scan(project_id, start=None, end=None, user_id=None):
         start=datetime.fromisoformat(start) if start else None,
         end=datetime.fromisoformat(end) if end else None,
         user=user,
+        full=bool(full),
     )
     if "span" in result:
         result["span"] = {key: value.isoformat() if value else None for key, value in result["span"].items()}

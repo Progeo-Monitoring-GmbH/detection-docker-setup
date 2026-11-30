@@ -255,7 +255,7 @@ class MeasureEventViewSet(viewsets.ViewSet):
                                                      ?sensors=12,57 adds further sensors of the device
         POST /v1/measure-events/<index_id>/review/   {"ratings": {class: 0|25|50|75|100}, "comment"} (comment
                                                      at most 2000 characters)
-        POST /v1/measure-events/scan/                superuser: {"project_id", "from"?, "to"?} -> queued;
+        POST /v1/measure-events/scan/                superuser: {"project_id", "from"?, "to"?, "full"?} -> queued;
                                                      a day as "to" includes the whole day
         DELETE /v1/measure-events/<index_id>/        superuser: delete the event (reviews too)
         POST /v1/measure-events/bulk-delete/         superuser: {"ids": [index ids]}, at most 1000
@@ -461,5 +461,11 @@ class MeasureEventViewSet(viewsets.ViewSet):
         if end is not None and _is_day(end):
             # A day as "to" includes the whole day, like the command's --to.
             end = (datetime.fromisoformat(end) + timedelta(days=1) - timedelta(microseconds=1)).isoformat()
-        run_measure_event_scan.delay(project_id, start, end, request.user.id)
+        # Without "from" a scan goes on from the last one (scan.incremental_start); "full": the whole history.
+        full = request.data.get("full", False)
+        if not isinstance(full, bool):
+            return RequestFailed({"reason": "full: true or false expected"})
+        if full and start is not None:
+            return RequestFailed({"reason": "full and from exclude each other"})
+        run_measure_event_scan.delay(project_id, start, end, request.user.id, full)
         return Response({"success": True, "queued": True}, status=202)

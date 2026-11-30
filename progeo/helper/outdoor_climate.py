@@ -22,6 +22,7 @@ carries `apikey`; the key never shows in an error or a log line."""
 import logging
 from collections import Counter
 from datetime import date, datetime, timedelta
+from urllib.parse import quote, quote_plus
 from zoneinfo import ZoneInfo
 
 import requests
@@ -99,8 +100,14 @@ def endpoints() -> tuple[str, str]:
 
 
 def _redacted(text: str) -> str:
+    """`text` with the API key masked - as is and percent-encoded (quote / quote_plus), as it
+    stands in a URL."""
     key = _api_key()
-    return text.replace(key, "***") if key else text
+    if not key:
+        return text
+    for form in sorted({key, quote(key, safe=""), quote_plus(key)}, key=len, reverse=True):
+        text = text.replace(form, "***")
+    return text
 
 
 def _request(url, params):

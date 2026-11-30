@@ -187,13 +187,18 @@ def project_devices(db: str, project_id: int, device_id: int | None = None):
 
 def incremental_start(db: str, project_id: int, device, params: dict | None = None) -> datetime | None:
     """Where a scan of `device` without start begins: the end of the data the
-    newest successful scan covering it read (its stats "device_to"), minus
-    chunk_post_days. None - the whole history - without such a scan, or when
-    that scan ran another DETECTOR_VERSION (its events are scored anew).
-    Dry runs leave no scan row; failed and running scans do not count."""
+    newest successful scan of the chain covering it read (its stats
+    "device_to"), minus chunk_post_days. The chain: the scans without --from
+    and --to (full or incremental, stats "chain") - their coverage of a
+    device is gapless from its first data on. A scan of an explicit period
+    never moves the cursor: after a full scan up to June and one from
+    October on, the next incremental scan goes on from June. None - the
+    whole history - without such a scan, or when that scan ran another
+    DETECTOR_VERSION (its events are scored anew). Dry runs leave no scan
+    row; failed and running scans do not count."""
     params = dict(DEFAULT_PARAMS, **(params or {}))
     scans = ProgeoMeasureEventScan.objects.using(db) \
-        .filter(project_id=project_id, status=ProgeoMeasureEventScan.Status.DONE) \
+        .filter(project_id=project_id, status=ProgeoMeasureEventScan.Status.DONE, stats__chain=True) \
         .filter(Q(device__isnull=True) | Q(device_id=device.pk)) \
         .order_by("-finished_at", "-pk").only("detector_version", "stats")[:RECENT_SCANS]
     for scan in scans:
@@ -218,15 +223,20 @@ def scan_device(db: str, device, start: datetime | None, end: datetime | None, p
     if first is None:
         return [], None
     rain = rain_starts_of(db, device)
+    positions = None  # read once per device (wider if a later window measures more pairs)
     events = []
     for window in scan_windows(first, last, params):
         ts, ep, wp = load_device_series(db, device, window.load_from, window.load_to,
                                         include_archived=include_archived, lead_days=0)
         if not len(ts):
             continue
-        found = detect(ts, ep, wp, params=params, rain_starts=rain, positions=positions_of(db, device, ep.shape[1]))
+        if positions is None or len(positions) < ep.shape[1]:
+            positions = positions_of(db, device, max(ep.shape[1], int(device.sensor_count or 0)))
+        found = detect(ts, ep, wp, params=params, rain_starts=rain, positions=positions[:ep.shape[1]])
+        # Events just across the core's edges too: dedupe keeps one of those seen by both windows.
         found = dedupe(events, [event for event in found
-                                if window.holds(event.onset_at) and _in_period(event.onset_at, start, end)], params)
+                                if window.holds(event.onset_at, params) and _in_period(event.onset_at, start, end)],
+                       params)
         if found:
             # The climate only now, only around the events: Open-Meteo is asked for those days.
             extra = outdoor.prepare(device, event_days(found, params))
@@ -237,6 +247,7 @@ def scan_device(db: str, device, start: datetime | None, end: datetime | None, p
                         device_climate=(device_ts, device_dew))
         events += found
         del ts, ep, wp  # before the next window is read
+    events.sort(key=lambda event: (event.onset_at, event.pair_indices))
     return events, {"from": first, "to": last}
 
 
@@ -282,7 +293,7 @@ def run_scan(project_id: int, device_id: int | None = None, start: datetime | No
         saved = dict.fromkeys(SAVE_STATS, 0)
         scanned = skipped = 0
         span = {"from": None, "to": None}
-        device_to, incremental = {}, {}
+        device_from, device_to, incremental = {}, {}, {}
         outdoor = OutdoorClimate(db, dry_run)
         pair_devices = [device for device in devices if is_pair_device(device)]
         skipped += len(devices) - len(pair_devices)
@@ -298,6 +309,7 @@ def run_scan(project_id: int, device_id: int | None = None, start: datetime | No
                 skipped += 1
                 continue
             _widen(span, device_span["from"], device_span["to"])
+            device_from[str(device.pk)] = _iso(device_start)  # None: from the device's first data on
             device_to[str(device.pk)] = _iso(device_span["to"])
             in_period = [event for event in detected if _in_period(event.onset_at, device_start, end)]
             for event in in_period:
@@ -320,7 +332,9 @@ def run_scan(project_id: int, device_id: int | None = None, start: datetime | No
             scan.status = ProgeoMeasureEventScan.Status.DONE
             scan.stats = {**{key: value for key, value in result.items() if key not in ("scan_id", "span", "incremental")},
                           "span": {"from": _iso(span["from"]), "to": _iso(span["to"])}, "saved": saved,
-                          "device_to": device_to,
+                          "device_from": device_from, "device_to": device_to,
+                          # without --from/--to the coverage is gapless: the next incremental scan goes on here
+                          "chain": start is None and end is None,
                           "incremental": {str(pk): _iso(value) for pk, value in incremental.items()}}
             scan.finished_at = timezone.now()
             scan.save(update_fields=["status", "stats", "finished_at", "period_from", "period_to"])

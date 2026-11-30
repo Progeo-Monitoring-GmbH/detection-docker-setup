@@ -26,8 +26,13 @@ the same times of day in every block):
    neighbouring block's towards the block's edges: no jump between days.
 
 deseasonalise() returns the grid minus weight * profile (median, min and max alike) and keeps
-weight * amplitude per cell (Grid.daily_amp) - the daily swing the edge search has to clear
-(params c_daily, candidates.find_edges).
+weight * amplitude per cell (Grid.daily_amp): the daily swing taken out. A founding edge has to
+rise above c_daily (1.0) times it (candidates.find_edges, pipeline._high_enough) - what the
+profile cannot take out is the day-to-day variation of the swing (a sunny afternoon after a
+cloudy one), and it grows with the swing. Coupling the threshold to the spread of what is left
+instead (IQR / 1.349 per slot over the same +-diurnal_days days, the median or the maximum over
+the slots) was tried: 2149 then had 4 "leaks" on sunny days in August (26 and 27 Aug, 37 high
+against a swing of 60 and a spread of 3 - 12); 0.5 / 0.75 x the removed amplitude still 2 / 1.
 """
 
 import warnings
@@ -111,7 +116,8 @@ def daily_profile(med: np.ndarray, noise: np.ndarray, params: dict) -> tuple[np.
     smooth_lo, smooth_hi = float(params["diurnal_sharp_lo"]), float(params["diurnal_sharp_hi"])
     weight = weight * np.clip((smooth_hi - sharpness) / max(smooth_hi - smooth_lo, 1e-6), 0, 1)
     weight = np.nan_to_num(weight, nan=0.0)
-    correction = _blend(np.nan_to_num(profile, nan=0.0) * weight[:, None, :], cpd)
+    removed = np.nan_to_num(profile, nan=0.0) * weight[:, None, :]  # days x cpd x S
+    correction = _blend(removed, cpd)
     swing = np.broadcast_to((np.nan_to_num(amplitude, nan=0.0) * weight)[:, None, :], (days, cpd, sensors))
     swing = _blend(swing, cpd)
     return (correction.reshape(days * cpd, sensors)[:cells].astype(np.float32),
@@ -120,7 +126,7 @@ def daily_profile(med: np.ndarray, noise: np.ndarray, params: dict) -> tuple[np.
 
 def deseasonalise(grid: Grid, noise: np.ndarray, params: dict) -> Grid:
     """`grid` without the daily cycle of its sensors (daily_profile): median, min and max minus
-    the correction; daily_amp = the daily amplitude left per cell (0 where there is no cycle)."""
+    the correction; daily_amp = the daily swing taken out per cell (0 where there is no cycle)."""
     correction, amplitude = daily_profile(grid.med, noise, params)
     return Grid(grid.times, grid.med - correction, grid.lo - correction, grid.hi - correction,
                 grid.valid, grid.gap_before, daily_amp=amplitude)

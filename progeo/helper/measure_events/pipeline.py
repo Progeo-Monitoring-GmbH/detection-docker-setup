@@ -51,7 +51,7 @@ def _rain_cells(times, rain_starts, step_min):
 
 def _high_enough(features, params, kind):
     """The height measured for the features clears the edge threshold (median over the sensors);
-    an edge event also the daily swing left at its onset (c_daily * daily_amplitude)."""
+    an edge event also the daily swing taken out at its onset (c_daily * daily_amplitude)."""
     if not (features["rise_height"] >= params["min_height"] and features["rise_snr"] >= params["k_noise"]):
         return False
     return kind == "spike" or features["rise_height"] > params["c_daily"] * features["daily_amplitude"]
@@ -144,7 +144,7 @@ def detect(
 
     rules-4: the daily cycle of every sensor is taken out of D first (diurnal.deseasonalise);
     edges, spikes and the shape features are found on that series, with its own noise; an edge
-    clears max(k_noise * noise, min_height, c_daily * the daily swing left). daily_recurrence
+    clears max(k_noise * noise, min_height, c_daily * the daily swing taken out). daily_recurrence
     (candidates.daily_recurrence) and scoring.daily_score push daily disturbances to "none".
     Groups whose measured height (median over the sensors) is below those thresholds are dropped;
     the surviving edge groups then take in the sensors that rise moderately at the same time
@@ -201,15 +201,20 @@ def detect(
 @dataclass
 class ScanWindow:
     """One calendar month of a history: the events with their onset in [core_from, core_to) are
-    taken from detect() over the rows in [load_from, load_to]."""
+    taken from detect() over the rows in [load_from, load_to] - with params also those up to
+    group_cells cells across the core's edges (holds), so an event right at a month boundary is
+    not lost when only one of the two windows finds it; dedupe() keeps one if both do."""
 
     core_from: datetime
     core_to: datetime
     load_from: datetime
     load_to: datetime
 
-    def holds(self, at: datetime) -> bool:
-        return self.core_from <= at < self.core_to
+    def holds(self, at: datetime, params: dict | None = None) -> bool:
+        margin = timedelta(0)
+        if params is not None:
+            margin = timedelta(minutes=params["group_cells"] * params["step_min"])
+        return self.core_from - margin <= at < self.core_to + margin
 
 
 def _month_start(at: datetime) -> datetime:
@@ -273,11 +278,13 @@ def detect_windowed(ts: np.ndarray, ep: np.ndarray, wp: np.ndarray, params: dict
     if not inside.any():
         return []
     period = ts[inside]
+    params = dict(DEFAULT_PARAMS, **(params or {}))
     events = []
     for window in scan_windows(period[0].item(), period[-1].item(), params):
         rows = (ts >= np.datetime64(window.load_from, "us")) & (ts <= np.datetime64(window.load_to, "us"))
         found = [event for event in detect(ts[rows], np.asarray(ep)[rows], np.asarray(wp)[rows], params, **kwargs)
-                 if window.holds(event.onset_at)
+                 if window.holds(event.onset_at, params)
                  and (start is None or event.onset_at >= start) and (end is None or event.onset_at <= end)]
         events += dedupe(events, found, params)
+    events.sort(key=lambda event: (event.onset_at, event.pair_indices))
     return events

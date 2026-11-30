@@ -109,7 +109,7 @@ def find_edges(grid: Grid, noise: np.ndarray, params: dict, steps: Steps | None 
     score[np.isnan(score)] = 0
     threshold = _threshold(noise, params)
     if grid.daily_amp is not None and params.get("c_daily"):
-        # rules-4: a step also has to clear the daily swing left at its centre cell (row r <-> c = r + e)
+        # rules-4: a step also has to clear the daily swing taken out at its centre cell (diurnal.py) (row r <-> c = r + e)
         threshold = np.maximum(threshold[None, :], params["c_daily"] * grid.daily_amp[idx[e:e + len(score)]])
     score[score <= threshold] = 0
     score[steps.blocked] = 0

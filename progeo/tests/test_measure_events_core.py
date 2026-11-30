@@ -738,7 +738,8 @@ def test_daily_recurrence_counts_similar_onsets_a_day_apart():
 
 
 def test_the_minimum_rise_grows_with_the_daily_swing():
-    """A leak smaller than the daily swing left is not founded (c_daily)."""
+    """A leak smaller than the daily swing taken out is not founded (c_daily x the removed
+    amplitude: the day-to-day variation left grows with the swing)."""
     ts, ep, wp = flat(days=30, sensors=6)
     add_daily_cycle(wp, ts, [0, 1, 2], amplitude=60, seed=3)
     add_leak(wp, ts, [1, 2], at=day(15) + LATE, height=30)
@@ -820,3 +821,28 @@ def test_climate_added_after_detection_equals_detection_with_climate():
     for key in CLIMATE_KEYS:
         assert later[0].features[key] == pytest.approx(inline.features[key], nan_ok=True)
     assert inline.features["dew_corr"] > 0.8
+
+
+@pytest.mark.parametrize("minutes", [-60, 0, 30, 90])
+def test_an_event_right_at_a_month_boundary_is_found_once(minutes):
+    ts, ep, wp = flat(days=60, sensors=6)
+    at = np.datetime64("2026-02-01T00:00") + np.timedelta64(minutes, "m")
+    add_leak(wp, ts, [1, 2], at=at)
+    add_step(wp, ts, [4], at=day(10) + LATE)
+    whole = detect(ts, ep, wp)
+    windowed = detect_windowed(ts, ep, wp)
+    assert len(windowed) == 2 and summary(windowed) == summary(whole)
+
+
+@pytest.mark.parametrize("jitter, height", [
+    (10, 15),  # only January's window sees it (February's is noisier): kept across the edge
+    (20, 22),  # both see it, an hour apart: kept once (dedupe)
+])
+def test_a_month_boundary_event_seen_by_one_or_both_windows_is_kept_once(jitter, height):
+    ts, ep, wp = flat(days=90, sensors=6)
+    noisy = ts >= np.datetime64("2026-02-05")
+    wp[noisy] += np.random.default_rng(1).integers(-jitter, jitter + 1, size=(noisy.sum(), 6))
+    add_leak(wp, ts, [1, 2], at=np.datetime64("2026-02-01T00:00"), height=height)
+    near = [e for e in detect_windowed(ts, ep, wp) if datetime(2026, 1, 31) <= e.onset_at < datetime(2026, 2, 3)]
+    assert [(e.pair_indices, e.predicted) for e in near] == [([1, 2], "leak")]
+    assert near[0].onset_at >= datetime(2026, 2, 1)  # in February's core, found by January's window
