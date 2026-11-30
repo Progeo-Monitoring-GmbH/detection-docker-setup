@@ -211,3 +211,39 @@ def test_scan_task_runs_the_scan_with_parsed_dates(db):
         run.reset_mock()
         run_measure_event_scan(7)
         run.assert_called_once_with(7, start=None, end=None, user=None)
+
+
+def test_others_mean_ratings_hidden_until_own_review(index, staff_a, staff_b):
+    post(staff_a, f"{index.pk}/review/", {"ratings": {"leak": 100}})
+    assert get(staff_b, mine="all").json()["elements"][0]["mean_ratings"] == {}
+    assert get(staff_b, f"{index.pk}/").json()["index"]["mean_ratings"] == {}
+    assert get(staff_b, mine="all").json()["elements"][0]["review_count"] == 1
+    assert post(staff_b, f"{index.pk}/review/", {"ratings": {"leak": 50}}).json()["mean_ratings"] == {"leak": 75.0}
+    assert get(staff_b, mine="all").json()["elements"][0]["mean_ratings"] == {"leak": 75.0}
+    assert get(staff_b, f"{index.pk}/").json()["index"]["mean_ratings"] == {"leak": 75.0}
+
+
+@pytest.mark.parametrize("query", [
+    {"ordering": "--magnitude"}, {"ordering": "-"}, {"ordering": "id"}, {"project": "x"}, {"project": "1.5"},
+])
+def test_crafted_query_gives_400(db, staff_a, query):
+    assert get(staff_a, **query).status_code == 400
+
+
+def test_crafted_search_is_no_error(db, staff_a):
+    assert get(staff_a, search="٣").status_code == 200
+
+
+@pytest.mark.parametrize("body", [
+    [], "text", {"project_id": 0}, {"project_id": -3}, {"project_id": 7, "from": "2026-01-01T00:00:00+02:00"},
+    {"project_id": 7, "to": "2026-01-01T00:00:00Z"},
+])
+def test_scan_rejects_crafted_body(db, body):
+    with mock.patch("progeo.v1.viewsets.measure_events_viewset.run_measure_event_scan.delay") as delay:
+        assert post(make_user(is_superuser=True), "scan/", body).status_code == 400
+        delay.assert_not_called()
+
+
+@pytest.mark.parametrize("body", [[], "text", 5])
+def test_review_rejects_non_object_body(index, staff_a, body):
+    assert post(staff_a, f"{index.pk}/review/", body).status_code == 400

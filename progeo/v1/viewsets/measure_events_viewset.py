@@ -21,6 +21,7 @@ from progeo.v1.models import ProgeoMeasureEvent, ProgeoMeasureEventIndex, Progeo
 from progeo.v1.viewsets.base_viewsets import StandardResultsSetPagination
 
 ORDERINGS = {"onset_at", "magnitude", "predicted_score", "review_count"}
+ALLOWED_ORDERINGS = ORDERINGS | {f"-{name}" for name in ORDERINGS}
 WINDOW_BEFORE = timedelta(days=3)
 WINDOW_AFTER = timedelta(days=7)
 
@@ -50,6 +51,7 @@ def _iso(value):
 
 
 def _index_row(row, user):
+    mine = user.id in (row.reviewer_ids or [])
     return {
         "id": row.pk,
         "project_id": row.project_id,
@@ -65,8 +67,9 @@ def _index_row(row, user):
         "magnitude": row.magnitude,
         "complete": row.complete,
         "review_count": row.review_count,
-        "mean_ratings": row.mean_ratings,
-        "reviewed_by_me": user.id in (row.reviewer_ids or []),
+        # The others' ratings only after the own one, so they do not sway it.
+        "mean_ratings": row.mean_ratings if mine else {},
+        "reviewed_by_me": mine,
     }
 
 
@@ -150,7 +153,9 @@ class MeasureEventViewSet(viewsets.ViewSet):
             return denied
         params = request.query_params
         rows = ProgeoMeasureEventIndex.objects.select_related("location")
-        if params.get("project", "").isdigit():
+        if params.get("project"):
+            if not params["project"].isdecimal():
+                return RequestFailed({"reason": "project: integer expected"})
             rows = rows.filter(project_id=int(params["project"]))
         if params.get("predicted"):
             rows = rows.filter(predicted=params["predicted"])
@@ -161,13 +166,13 @@ class MeasureEventViewSet(viewsets.ViewSet):
         search = (params.get("search") or "").strip()
         if search:
             match = Q(location__name__icontains=search) | Q(device_label__icontains=search)
-            if search.isdigit():
+            if search.isdecimal():
                 match |= Q(project_id=int(search))
             rows = rows.filter(match)
 
         ordering = params.get("ordering")
         if ordering:
-            if ordering.lstrip("-") not in ORDERINGS:
+            if ordering not in ALLOWED_ORDERINGS:
                 return RequestFailed({"reason": "Unknown ordering"})
             rows = rows.order_by(ordering, "id")
         else:
@@ -223,6 +228,8 @@ class MeasureEventViewSet(viewsets.ViewSet):
         index = ProgeoMeasureEventIndex.objects.filter(pk=index_id).first()
         if index is None:
             return RequestFailed({"reason": "No such event"}, status=404)
+        if not isinstance(request.data, dict):
+            return RequestFailed({"reason": "JSON object expected"})
         ratings = request.data.get("ratings")
         if not isinstance(ratings, dict):
             return RequestFailed({"reason": "ratings: {class: level} expected"})
@@ -242,14 +249,16 @@ class MeasureEventViewSet(viewsets.ViewSet):
     def scan(self, request, *args, **kwargs):
         if denied := _require_reviewer(request) or _require_superuser(request):
             return denied
+        if not isinstance(request.data, dict):
+            return RequestFailed({"reason": "JSON object expected"})
         project_id = request.data.get("project_id")
-        if isinstance(project_id, bool) or not isinstance(project_id, int):
-            return RequestFailed({"reason": "project_id: integer expected"})
+        if isinstance(project_id, bool) or not isinstance(project_id, int) or project_id <= 0:
+            return RequestFailed({"reason": "project_id: positive integer expected"})
         start, end = request.data.get("from") or None, request.data.get("to") or None
         try:
             for value in (start, end):
-                if value is not None:
-                    datetime.fromisoformat(value)
+                if value is not None and datetime.fromisoformat(value).tzinfo is not None:
+                    return RequestFailed({"reason": "from/to: naive ISO date expected (no time zone)"})
         except (TypeError, ValueError):
             return RequestFailed({"reason": "from/to: ISO date expected"})
         run_measure_event_scan.delay(project_id, start, end, request.user.id)
