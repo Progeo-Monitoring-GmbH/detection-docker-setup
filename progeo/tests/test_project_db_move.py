@@ -9,6 +9,7 @@ from django.db import DEFAULT_DB_ALIAS, connections, transaction
 from django.test import override_settings
 
 from conftest import TEST_DATABASES
+from progeo.helper import project_db_move
 from progeo.helper.measure_events.store import save_review, sync_index
 from progeo.helper.project_db_copy import ID_MAP_TABLE, _raw, mirror_shared
 from progeo.helper.project_db_move import (
@@ -296,6 +297,42 @@ def test_a_moved_event_whose_id_is_taken_keeps_the_other_ones_index_row(project_
     assert ProgeoMeasureEventScan.objects.using(UNKNOWN).filter(pk=project_scan.pk).exists()
     rows = dict(ProgeoMeasureEventIndex.objects.filter(project_id=PROJECT).values_list("event_id", "device_id"))
     assert rows == {taken.pk: neighbour.pk, moved_event.pk: summary["device"]}
+
+
+@WITH_PROJECT_DBS
+@LOCMEM_CACHE
+def test_a_review_saved_in_the_source_during_the_move_takes_another_pass(project_dbs, monkeypatch):
+    reviewer, location = _events_world()
+    second = f.make_user(username=f.unique("ole-reviewer"), staff=True)
+    mirror_shared(UNKNOWN, None)
+    mirror_shared(TARGET, PROJECT)
+    device = ProgeoDevice.objects.using(UNKNOWN).create(pk=_free_pk(), raw_hash=f.unique("dev"),
+                                                        location_id=location.pk)
+    event = _event(UNKNOWN, device)
+    save_review(UNKNOWN, event, reviewer, {"leak": 25})
+    delete_source, calls = project_db_move._delete_source, []
+
+    def rated_meanwhile(source, device_pk, handled, event_state=None):
+        # Between staging and deleting: a re-rating and a new review land in the source.
+        if not calls:
+            save_review(UNKNOWN, event, reviewer, {"leak": 100}, comment="doch dicht")
+            save_review(UNKNOWN, event, second, {"step": 50})
+        calls.append(event_state)
+        return delete_source(source, device_pk, handled, event_state)
+
+    monkeypatch.setattr(project_db_move, "_delete_source", rated_meanwhile)
+
+    summary = move_device_to(device.pk, device.raw_hash, UNKNOWN, location, TARGET)
+
+    assert summary["passes"] == 2 and len(calls) == 2
+    moved_event = ProgeoMeasureEvent.objects.using(TARGET).get(device_id=summary["device"])
+    ratings = {review.user_id: (review.ratings, review.comment) for review in moved_event.reviews.all()}
+    assert ratings == {reviewer.pk: ({"leak": 100}, "doch dicht"), second.pk: ({"step": 50}, "")}
+    assert moved_event.review_count == 2
+    row = ProgeoMeasureEventIndex.objects.get()
+    assert (row.event_id, row.review_count, row.reviewer_ids) == (
+        moved_event.pk, 2, sorted([reviewer.pk, second.pk]))
+    assert not ProgeoMeasureEventReview.objects.using(UNKNOWN).exists()
 
 
 @WITH_PROJECT_DBS

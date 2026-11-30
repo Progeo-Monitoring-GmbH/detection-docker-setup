@@ -25,7 +25,8 @@ move_device() moves one device with everything hanging off it:
   measurement the target device already has (same device time, else same
   receive time) is dropped, its alarms go to the existing one;
 - measurements arriving in the source during the move are moved in further
-  passes; the source rows go last, once nothing new arrived.
+  passes, so are measure event reviews saved there meanwhile; the source
+  rows go last, once nothing new arrived.
 
 Rows travel with binary COPY like the split (project_db_copy), so values
 arrive byte-exact; no save(), no signals.
@@ -117,9 +118,9 @@ def _assign_ids(raw, model, temp):
     )
 
 
-def _insert_staged(raw, model, temp, overrides=None, where=None, params=()):
+def _insert_staged(raw, model, temp, overrides=None, where=None, params=(), conflict=None):
     """INSERT the staged rows with their new_id (and `overrides`: {column: SQL
-    over alias x}); returns the row count."""
+    over alias x}, `conflict`: an ON CONFLICT clause); returns the row count."""
     overrides = overrides or {}
     columns = _columns(model)
     values = sql.SQL(", ").join(
@@ -127,9 +128,11 @@ def _insert_staged(raw, model, temp, overrides=None, where=None, params=()):
         for c in columns
     )
     raw.execute(
-        sql.SQL("INSERT INTO {table} ({cols}) SELECT {values} FROM {temp} x WHERE {where}").format(
-            table=_table(model), cols=_ident_list(columns), values=values, temp=sql.Identifier(temp),
-            where=where or sql.SQL("TRUE"),
+        sql.SQL("INSERT INTO {table} ({cols}) SELECT {values} FROM {temp} x WHERE {where} {conflict}").format(
+            # The conflict clause names the existing row t.
+            table=sql.SQL("{} AS t").format(_table(model)) if conflict else _table(model),
+            cols=_ident_list(columns), values=values, temp=sql.Identifier(temp),
+            where=where or sql.SQL("TRUE"), conflict=conflict or sql.SQL(""),
         ),
         list(params),
     )
@@ -426,15 +429,20 @@ def _move_measure_events(raw, source, device_pk, target_pk, sensor_shift=0):
     counts[ProgeoMeasureEvent.__name__] = _insert_staged(raw, ProgeoMeasureEvent, "_mevent", overrides=overrides,
                                                          where=sql.SQL("NOT x.found"))
 
-    # Users are mirrored into every project database with their ids: user_id is kept.
+    # Users are mirrored into every project database with their ids: user_id is kept. A review
+    # the reviewer has there already (a later pass, a move run again) takes the newer rating.
     _stage(raw, ProgeoMeasureEventReview, "_mreview", source,
            sql.SQL("event_id IN (SELECT id FROM {} WHERE device_id = %s)").format(events), [device_pk])
     _assign_ids(raw, ProgeoMeasureEventReview, "_mreview")
     raw.execute("UPDATE _mreview x SET event_id = e.new_id FROM _mevent e WHERE x.event_id = e.id")
     counts[ProgeoMeasureEventReview.__name__] = _insert_staged(
         raw, ProgeoMeasureEventReview, "_mreview",
-        where=sql.SQL("NOT EXISTS (SELECT 1 FROM {} r WHERE r.event_id = x.event_id"
-                      " AND r.user_id IS NOT DISTINCT FROM x.user_id)").format(reviews),
+        # Without user (deleted) no unique key: not copied twice.
+        where=sql.SQL("x.user_id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM {} r WHERE r.event_id = x.event_id"
+                      " AND r.user_id IS NULL)").format(reviews),
+        conflict=sql.SQL("ON CONFLICT (event_id, user_id) DO UPDATE SET ratings = EXCLUDED.ratings,"
+                         " comment = EXCLUDED.comment, updated_at = EXCLUDED.updated_at"
+                         " WHERE t.updated_at < EXCLUDED.updated_at"),
     )
     raw.execute(sql.SQL("UPDATE {} t SET review_count = (SELECT count(*) FROM {} r WHERE r.event_id = t.id)"
                         " WHERE t.id IN (SELECT new_id FROM _mevent)").format(events, reviews))
@@ -643,9 +651,32 @@ def _reindex_measure_events(source, device_pk, target, target_pk, project_id):
     reindex_device(_project_id_of(source, device), old_ids, target, project_id, target_pk)
 
 
-def _delete_source(source, device_pk, handled):
+def _measure_event_state(raw, device_pk):
+    """(events, reviews, newest review change) of the device - read before its
+    measure events are staged, compared before the source rows go: a review
+    saved in the source meanwhile is moved in another pass, not lost."""
+    from progeo.v1.models import ProgeoMeasureEvent, ProgeoMeasureEventReview
+
+    events = _table(ProgeoMeasureEvent)
+    raw.execute(
+        sql.SQL("SELECT (SELECT count(*) FROM {e} WHERE device_id = %s), count(*), max(updated_at) FROM {r}"
+                " WHERE event_id IN (SELECT id FROM {e} WHERE device_id = %s)")
+        .format(e=events, r=_table(ProgeoMeasureEventReview)),
+        [device_pk, device_pk],
+    )
+    return tuple(raw.fetchone())
+
+
+def _source_measure_event_state(source, device_pk):
+    with connections[source].cursor() as cursor:
+        return _measure_event_state(_raw(cursor), device_pk)
+
+
+def _delete_source(source, device_pk, handled, event_state=None):
     """Delete the device and its rows in the source - unless measurements
-    newer than `handled` arrived meanwhile (then False: another pass)."""
+    newer than `handled` arrived meanwhile, or its measure events / reviews
+    changed since `event_state` (_measure_event_state when staged; None: not
+    checked) - then False: another pass."""
     from progeo.v1.models import (
         ProgeoAlarm,
         ProgeoDevice,
@@ -663,9 +694,15 @@ def _delete_source(source, device_pk, handled):
     with transaction.atomic(using=source), connections[source].cursor() as cursor:
         raw = _raw(cursor)
         raw.execute(sql.SQL("LOCK TABLE {} IN SHARE ROW EXCLUSIVE MODE").format(m_table))
+        # Reviews before events - save_review locks its event row (ROW SHARE, no conflict here),
+        # then writes the review: it waits on this lock instead of deadlocking.
+        for model in (ProgeoMeasureEventReview, ProgeoMeasureEvent):
+            raw.execute(sql.SQL("LOCK TABLE {} IN SHARE ROW EXCLUSIVE MODE").format(_table(model)))
         raw.execute(sql.SQL("SELECT EXISTS (SELECT 1 FROM {} WHERE device_id = %s AND id > %s)").format(m_table),
                     [device_pk, handled])
         if raw.fetchone()[0]:
+            return False
+        if event_state is not None and _measure_event_state(raw, device_pk) != tuple(event_state):
             return False
         measurements = sql.SQL("SELECT id FROM {} WHERE device_id = %s").format(m_table)
         if _has_id_map(source):
@@ -760,6 +797,7 @@ def _move(source, target, device_pk, raw_hash, location, project_id, force_locat
         for number in range(MAX_PASSES):
             for year in _measurement_years(source, device_pk, handled):
                 ensure_year_partition(target, year)
+            event_state = _source_measure_event_state(source, device_pk)
             with transaction.atomic(using=target), connections[target].cursor() as cursor:
                 raw = _raw(cursor)
                 if number == 0:
@@ -775,15 +813,19 @@ def _move(source, target, device_pk, raw_hash, location, project_id, force_locat
                                 _table(ProgeoMeasurePoint), _table(ProgeoDevice)),
                             [target_pk, device_pk, location.pk, device_pk],
                         )
+                else:
+                    # Reviews (and events) saved in the source meanwhile - the rest is there already.
+                    for name, count in _move_measure_events(raw, source, device_pk, summary["device"],
+                                                            sensor_shift=sensor_shift).items():
+                        summary[name] = summary.get(name, 0) + count
                 handled, moved, duplicates, alarms = _move_measurements(raw, source, device_pk, summary["device"],
                                                                         handled, sensor_shift=sensor_shift)
-            if number == 0:
-                _reindex_measure_events(source, device_pk, target, summary["device"], project_id)
+            _reindex_measure_events(source, device_pk, target, summary["device"], project_id)
             summary["measurements"] += moved
             summary["duplicates"] += duplicates
             summary["alarms"] += alarms
             _forget_routing(raw_hash, source)
-            if _delete_source(source, device_pk, handled):
+            if _delete_source(source, device_pk, handled, event_state):
                 _forget_routing(raw_hash, source)
                 summary["passes"] = number + 1
                 ilog(f"moved device #{device_pk} ({raw_hash}) {source} -> {target}: {summary}", tag="[PROJECT_DB]")
