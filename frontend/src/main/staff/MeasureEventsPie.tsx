@@ -107,7 +107,6 @@ const MeasureEventsPie = ({
             ],
           })}
           config={PIE_CONFIG}
-          style={{ width: '100%' }}
           useResizeHandler
           onClick={(event) => {
             const point = event.points?.[0] as

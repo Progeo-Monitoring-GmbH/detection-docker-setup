@@ -37,6 +37,8 @@ WINDOW_AFTER = timedelta(days=7)
 MAX_EXTRA_SENSORS = 30
 # Index ids of one POST bulk-delete/.
 MAX_BULK_DELETE = 1000
+# Events one POST delete-matching/ deletes at most (more: 400, nothing deleted).
+MAX_DELETE_MATCHING = 5000
 # ?seed= of the random order: a non-negative integer of at most this many digits.
 MAX_SEED_DIGITS = 18
 
@@ -259,6 +261,7 @@ class MeasureEventViewSet(viewsets.ViewSet):
         POST /v1/measure-events/bulk-delete/         superuser: {"ids": [index ids]}, at most 1000
         POST /v1/measure-events/delete-matching/     superuser: the list's filters as query params,
                                                      {"confirm_count": n} - 409 unless n events match
+                                                     (with the current "count"/"reviewed"), 400 over 5000
         The deletes answer {"deleted", "deleted_reviewed"} (store.delete_events).
     """
 
@@ -350,11 +353,19 @@ class MeasureEventViewSet(viewsets.ViewSet):
         if confirm is None:
             return RequestFailed({"reason": "confirm_count: non-negative integer expected"})
         # Exactly the rows counted are deleted - events indexed after this are not.
-        matching = list(rows.only("id", "project_id", "event_id"))
+        matching = list(rows.only("id", "project_id", "event_id", "review_count")[:MAX_DELETE_MATCHING + 1])
+        if len(matching) > MAX_DELETE_MATCHING:
+            # All or nothing: never a part of the filters' events.
+            return RequestFailed({
+                "reason": f"Too many matching events (more than {MAX_DELETE_MATCHING}) - narrow the filters",
+            })
         if len(matching) != confirm:
-            return RequestFailed(
-                {"reason": "The number of matching events changed", "count": len(matching)}, status=409
-            )
+            # The current numbers, so the dialog can ask again.
+            return RequestFailed({
+                "reason": "The number of matching events changed",
+                "count": len(matching),
+                "reviewed": sum(1 for row in matching if row.review_count > 0),
+            }, status=409)
         return RequestSuccess(delete_events(matching))
 
     def retrieve(self, request, index_id=None, *args, **kwargs):

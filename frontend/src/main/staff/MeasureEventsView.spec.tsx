@@ -455,7 +455,14 @@ describe('MeasureEventsView', () => {
     expect(byTestId('measure-events-server-search')).not.toBeNull();
   });
 
+  /** A list long enough for the pages the URLs ask for. */
+  const manyPages = (url: string) =>
+    isSummary(url)
+      ? SUMMARY
+      : { count: 1000, pages: 10, elements: [row({ id: 9 }), row({ id: 7 })] };
+
   it('asks the server for the page and page size of the URL', async () => {
+    api.get.mockImplementation(manyPages);
     await render('/staff/measure-events/?page=3&page_size=100');
     expect(lastUrl()).toContain('page=3');
     expect(lastUrl()).toContain('page_size=100');
@@ -515,6 +522,7 @@ describe('MeasureEventsView', () => {
     expect(lastUrl()).toContain('seed=500000000');
     random.mockRestore();
 
+    api.get.mockImplementation(manyPages);
     await render('/staff/measure-events/?seed=42&page=2');
     expect(lastUrl()).toContain('seed=42');
     expect(lastUrl()).toContain('page=2');
@@ -1337,6 +1345,45 @@ describe('MeasureEventsView: the next event across pages', () => {
     expect(renderedRowIds()).toEqual([9, 10]);
   });
 
+  it('all events: rated events move back, the ones that moved up open - none skipped', async () => {
+    // Like the server: fewer ratings first, so the rated events go to the end.
+    api.get.mockImplementation((url: string) => {
+      const rated = reviewedIds();
+      const order = [
+        ...four.filter((candidate) => !rated.has(candidate.id)),
+        ...four.filter((candidate) => rated.has(candidate.id)),
+      ];
+      return serveRows(order, 2)(url);
+    });
+    api.post.mockImplementation((url: string) =>
+      saved({ id: Number(/\/(\d+)\/review\/$/.exec(url)?.[1]) }),
+    );
+    await render('/staff/measure-events/?event=7&mine=all');
+    for (const key of ['1', '4', 'Enter']) {
+      await press(key);
+    }
+    expect(locationParams().get('event')).toBe('8');
+    for (const key of ['1', '4', 'Enter']) {
+      await press(key);
+    }
+
+    // 9 and 10 moved up onto page 1: they open, page 2 (7 and 8 now) is not where they are.
+    expect(locationParams().get('page')).toBeNull();
+    expect(locationParams().get('event')).toBe('9');
+    expect(renderedRowIds()).toEqual([9, 10]);
+  });
+
+  it('a page past the end: the URL takes the page the server answered with', async () => {
+    api.get.mockImplementation((url: string) =>
+      isSummary(url)
+        ? SUMMARY
+        : { count: 3, pages: 2, elements: [row({ id: 5 })] },
+    );
+    await render('/staff/measure-events/?page=9');
+    expect(locationParams().get('page')).toBe('2');
+    expect(lastUrl()).toContain('page=2');
+  });
+
   it('not rated by me: the page is read again, the row that moved up opens - none skipped', async () => {
     api.get.mockImplementation(serveRows(four, 2));
     api.post.mockImplementation(() => saved({ id: 8 }));
@@ -1494,11 +1541,11 @@ describe('MeasureEventsView: delete (superusers)', () => {
     expect(body).toEqual({ confirm_count: 5 });
   });
 
-  it('a changed count (409) deletes nothing and says so', async () => {
+  it('a changed count (409) deletes nothing and asks again with the server numbers', async () => {
     setUser({ is_superuser: true });
     await render();
     api.post.mockImplementation(() => ({
-      fail: { response: { status: 409, data: { count: 9 } } },
+      fail: { response: { status: 409, data: { count: 9, reviewed: 4 } } },
     }));
     await act(async () => byTestId('measure-events-delete-all')!.click());
     expect(dialogText()).toContain('me_delete_all_message {"count":6}');
@@ -1506,7 +1553,31 @@ describe('MeasureEventsView: delete (superusers)', () => {
     expect(api.snackbar).toHaveBeenCalledWith('me_delete_stale', {
       variant: 'error',
     });
+    expect(dialogText()).toContain('me_delete_all_message {"count":9}');
+    expect(byTestId('measure-events-delete-reviewed')!.textContent).toContain(
+      '"reviewed":4',
+    );
+
+    api.post.mockImplementation(() => ({ deleted: 9, deleted_reviewed: 4 }));
+    await confirm();
+    expect(api.post.mock.calls.slice(-1)[0][1]).toEqual({ confirm_count: 9 });
     expect(byTestId('measure-events-delete-dialog')).toBeNull();
+  });
+
+  it('more than the server allows at once: no dialog, a hint to narrow the filters', async () => {
+    setUser({ is_superuser: true });
+    await render();
+    api.get.mockImplementation((url: string) =>
+      isSummary(url)
+        ? { total: 5001, reviewed: 0, by_class: { leak: 5001 } }
+        : { count: 2, pages: 1, elements: [row({ id: 7 })] },
+    );
+    await act(async () => byTestId('measure-events-delete-all')!.click());
+    expect(byTestId('measure-events-delete-dialog')).toBeNull();
+    expect(api.snackbar).toHaveBeenCalledWith(
+      'me_delete_too_many {"count":5001,"max":5000}',
+      { variant: 'info' },
+    );
   });
 });
 

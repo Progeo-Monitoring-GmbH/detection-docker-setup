@@ -386,8 +386,16 @@ def _device_label(device):
 def sync_index(db: str, project_id: int, events: Iterable) -> None:
     """Write (insert or update) the index rows of `events` from database `db`
     as rows of project `project_id`, with the reviews' reviewer ids and
-    per-class means (over the reviewers who rated that class)."""
+    per-class means (over the reviewers who rated that class). Events no
+    longer in `db` are skipped: one deleted (delete_events) between a save's
+    commit and this sync must not come back as a ghost row of the index."""
     events = list(events)
+    if not events:
+        return
+    existing = set()
+    for chunk in _chunks([event.pk for event in events]):
+        existing.update(ProgeoMeasureEvent.objects.using(db).filter(pk__in=chunk).values_list("pk", flat=True))
+    events = [event for event in events if event.pk in existing]
     if not events:
         return
     ids = [event.pk for event in events]

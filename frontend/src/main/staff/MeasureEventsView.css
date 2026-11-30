@@ -77,6 +77,11 @@
   font-style: italic;
 }
 
+/* The figure fills the panel (Plotly's own inline style only sets display/position). */
+.me-page .me-pie-plot {
+  width: 100%;
+}
+
 .me-page .me-pie .js-plotly-plot .slice path {
   cursor: pointer;
 }

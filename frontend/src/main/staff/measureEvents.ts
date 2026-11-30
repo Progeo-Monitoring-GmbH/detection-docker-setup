@@ -178,6 +178,9 @@ export type MeasureEventSummary = {
 export const summaryUrl = (filters: MeasureEventFilters = {}) =>
   withQuery(`${MEASURE_EVENTS_URL}summary/`, filters);
 
+/** Events one "delete all of the filters" may take at most - the server's cap. */
+export const MAX_DELETE_MATCHING = 5000;
+
 /** Superusers: POST {ids} / POST {confirm_count} with the filters as query. */
 export const BULK_DELETE_URL = `${MEASURE_EVENTS_URL}bulk-delete/`;
 export const deleteMatchingUrl = (filters: MeasureEventFilters = {}) =>

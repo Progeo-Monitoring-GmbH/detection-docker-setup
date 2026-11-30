@@ -544,12 +544,23 @@ def test_bulk_delete_rejects_crafted_body(two_projects, data):
 def test_delete_matching_needs_the_current_count(two_projects):
     superuser = make_user(is_superuser=True)
     stale = post(superuser, "delete-matching/", {"confirm_count": 1}, mine="all", project=PROJECT)
-    assert stale.status_code == 409 and stale.json()["count"] == 2
+    assert stale.status_code == 409 and stale.json()["count"] == 2 and stale.json()["reviewed"] == 1
     assert remaining() == (3, 3)
     body = post(superuser, "delete-matching/", {"confirm_count": 2}, mine="all", project=PROJECT).json()
     assert body["deleted"] == 2 and body["deleted_reviewed"] == 1
     assert list(ProgeoMeasureEventIndex.objects.values_list("project_id", flat=True)) == [PROJECT + 1]
     assert ProgeoMeasureEvent.objects.count() == 1
+
+
+def test_delete_matching_refuses_more_than_the_cap_and_deletes_nothing(two_projects):
+    superuser = make_user(is_superuser=True)
+    with mock.patch("progeo.v1.viewsets.measure_events_viewset.MAX_DELETE_MATCHING", 2):
+        response = post(superuser, "delete-matching/", {"confirm_count": 3}, mine="all")
+        assert response.status_code == 400 and "narrow the filters" in response.json()["reason"]
+        assert remaining() == (3, 3)
+        # At the cap it still deletes.
+        assert post(superuser, "delete-matching/", {"confirm_count": 2}, mine="all", project=PROJECT).status_code == 200
+    assert remaining() == (1, 1)
 
 
 def test_delete_matching_uses_the_list_filters(two_projects):

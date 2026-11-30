@@ -480,6 +480,15 @@ def test_delete_events_matches_event_ids_per_project_and_drops_stale_index_rows(
     assert list(ProgeoMeasureEventIndex.objects.using(DB).values_list("project_id", flat=True)) == [PROJECT + 1]
 
 
+def test_sync_index_skips_events_deleted_meanwhile(location):
+    """A delete between a save's commit and its index sync leaves no ghost row."""
+    device = make_device(location, type=ProgeoDevice.DeviceType.NODE, hardware="smartex mx")
+    gone, kept = plain_event(device, PROJECT, hour=0), plain_event(device, PROJECT, hour=1)
+    store.delete_events([index_of(PROJECT, gone)])
+    sync_index(DB, PROJECT, [gone, kept])
+    assert list(ProgeoMeasureEventIndex.objects.using(DB).values_list("event_id", flat=True)) == [kept.pk]
+
+
 def test_delete_events_of_nothing_is_a_no_op():
     assert store.delete_events([]) == {"deleted": 0, "deleted_reviewed": 0}
 
@@ -600,10 +609,8 @@ def test_run_scan_hands_rain_and_positions_to_the_detector(monkeypatch, leak_dev
     positions = seen["positions"]
     assert positions.shape == (seen["sensors"], 2) and positions[2].tolist() == [1.5, 2.5]
     assert np.isnan(positions[[0, 1, 3, 4]]).all()
-    # the climate comes along on its own timestamps (no outdoor climate stored, the leak device has none)
-    assert len(seen["temp"]) == len(seen["rh"]) == len(seen["climate_ts"]) == len(seen["dew"]) == 0
-    device_ts, device_dew = seen["device_climate"]
-    assert len(device_ts) == len(device_dew) == 0
+    # rules-4: no climate for the detection - it is added afterwards, around the events (pipeline.add_climate)
+    assert not {"temp", "rh", "climate_ts", "dew", "device_climate"} & set(seen)
 
 
 def test_run_scan_saves_the_climate_features(location):

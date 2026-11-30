@@ -34,6 +34,7 @@ import {
   EVENT_CLASSES,
   formatScore,
   measureEventsUrl,
+  MAX_DELETE_MATCHING,
   measureEventUrl,
   newSeed,
   ORDERING_FIELDS,
@@ -179,30 +180,60 @@ const MeasureEventsView = () => {
     page_size: pageSize !== DEFAULT_PAGE_SIZE ? pageSize : null,
   });
 
-  // A saved review on the last row of a page (all events): the next page's first row opens once loaded.
-  const openFirstOnLoad = useRef(false);
+  // The rows shown so far in this order (any page) - the list without its page.
+  const listKey = measureEventsUrl({
+    ...filters,
+    ordering,
+    seed: ordering ? null : seed,
+    page_size: pageSize,
+  });
+  const seen = useRef({ key: '', ids: new Set<number>() });
+  // A saved review on the page's last row (all events): open the next row not yet shown once loaded.
+  const nextOnLoad = useRef(false);
   const { data, loading, setData, reload } = useRequest<MeasureEventPage>(
     listUrl,
     {
       auth,
       transform: pageOf,
       onSuccess: (loaded) => {
-        if (openFirstOnLoad.current) {
-          openFirstOnLoad.current = false;
-          const first = loaded.elements[0];
-          update({ event: first ? String(first.id) : null });
+        // Past the end (the list shrank): the server answered with its last page.
+        if (page > loaded.pages) {
+          update({ page: loaded.pages > 1 ? String(loaded.pages) : null });
+        }
+        if (seen.current.key !== listKey) {
+          seen.current = { key: listKey, ids: new Set() };
+        }
+        const shownBefore = new Set(seen.current.ids);
+        for (const row of loaded.elements) {
+          seen.current.ids.add(row.id);
+        }
+        if (!nextOnLoad.current) {
+          return;
+        }
+        // Rated events move back (fewer ratings first) and later ones move up
+        // onto this page: the first row not shown yet, else on to the next page.
+        const unseen = loaded.elements.find((row) => !shownBefore.has(row.id));
+        if (unseen) {
+          nextOnLoad.current = false;
+          update({ event: String(unseen.id) });
+        } else if (Math.min(page, loaded.pages) < loaded.pages) {
+          update({ page: String(Math.min(page, loaded.pages) + 1) });
+        } else {
+          nextOnLoad.current = false;
+          update({ event: null });
         }
       },
-      onError: (error) =>
+      onError: (error) => {
+        nextOnLoad.current = false;
         showErrorBar(
           enqueueSnackbar,
           t('me_load_failed', { reason: errorReason(error) }),
-        ),
+        );
+      },
     },
   );
   const rows = useMemo(() => data?.elements ?? [], [data]);
   const total = data?.count ?? 0;
-  const pages = data?.pages ?? 1;
 
   const { data: summary, reload: reloadSummary } =
     useRequest<MeasureEventSummary>(summaryUrl(otherFilters), {
@@ -283,11 +314,10 @@ const MeasureEventsView = () => {
     );
     if (next) {
       update({ event: String(next.id) });
-    } else if (page < pages) {
-      openFirstOnLoad.current = true;
-      update({ page: String(page + 1) });
     } else {
-      update({ event: null });
+      // Not straight to page + 1: every rating moved an event of this page
+      // back, as many later ones moved up onto it (onSuccess picks the row).
+      nextOnLoad.current = true;
       void reload();
     }
   };
@@ -343,6 +373,16 @@ const MeasureEventsView = () => {
           showInfoBar(enqueueSnackbar, t('me_delete_nothing'));
           return;
         }
+        if (current.total > MAX_DELETE_MATCHING) {
+          showInfoBar(
+            enqueueSnackbar,
+            t('me_delete_too_many', {
+              count: current.total,
+              max: MAX_DELETE_MATCHING,
+            }),
+          );
+          return;
+        }
         setPendingDelete({
           ids: null,
           count: current.total,
@@ -384,12 +424,21 @@ const MeasureEventsView = () => {
         finished();
       },
       (error: RequestError) => {
-        if (error?.response?.status === 409) {
+        const changed = error?.response?.data as
+          | { count?: number; reviewed?: number }
+          | undefined;
+        finished();
+        if (error?.response?.status === 409 && ids === null && changed?.count) {
+          // Nothing deleted: the same question again with the server's numbers.
           showErrorBar(enqueueSnackbar, t('me_delete_stale'));
+          setPendingDelete({
+            ids: null,
+            count: changed.count,
+            reviewed: changed.reviewed ?? 0,
+          });
         } else {
           deleteFailed(error);
         }
-        finished();
       },
     );
   };
