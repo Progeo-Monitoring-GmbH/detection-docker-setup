@@ -10,9 +10,10 @@ from progeo.helper.basics import elog, wlog
 from progeo.helper.device_overview import device_model_of
 from progeo.helper.measure_events.params import CLASSES
 from progeo.helper.measure_events.scan import ScanError, run_scan
-from progeo.helper.measure_events.store import TAG
+from progeo.helper.measure_events.store import TAG, events_db
+from progeo.helper.project_dbs import release_connection, split_enabled
 from progeo.management.commands._base import BaseCommand
-from progeo.v1.models import ProgeoDevice
+from progeo.v1.models import ProgeoDevice, ProgeoLocation
 
 
 def _day(value):
@@ -35,10 +36,23 @@ def _span_text(span):
 def pair_projects():
     """Sorted project ids (default database) with at least one pair device
     (is_pair_device: no smartex io, no IMEI); locations without project id left out."""
-    return sorted(ProgeoDevice.objects.using(DEFAULT_DB_ALIAS)
-                  .filter(location__project_id__isnull=False)
-                  .exclude(type__in=[ProgeoDevice.DeviceType.SMARTEX_IO, ProgeoDevice.DeviceType.IMEI])
-                  .values_list("location__project_id", flat=True).distinct())
+    pair_types = [ProgeoDevice.DeviceType.SMARTEX_IO, ProgeoDevice.DeviceType.IMEI]
+    if not split_enabled():
+        return sorted(ProgeoDevice.objects.using(DEFAULT_DB_ALIAS)
+                      .filter(location__project_id__isnull=False).exclude(type__in=pair_types)
+                      .values_list("location__project_id", flat=True).distinct())
+    # Devices live in the project databases: candidates by the locations, checked there.
+    candidates = (ProgeoLocation.objects.using(DEFAULT_DB_ALIAS).filter(project_id__isnull=False)
+                  .values_list("project_id", flat=True).distinct().order_by("project_id"))
+    found = []
+    for project in candidates:
+        db = events_db(project)
+        try:
+            if ProgeoDevice.objects.using(db).filter(location__project_id=project).exclude(type__in=pair_types).exists():
+                found.append(project)
+        finally:
+            release_connection(db)
+    return found
 
 
 class Command(BaseCommand):
@@ -99,13 +113,18 @@ class Command(BaseCommand):
 
         began = time.monotonic()
         projects = pair_projects()
-        totals, done, failed = dict.fromkeys(CLASSES, 0), 0, []
+        totals, done, failed, skipped = dict.fromkeys(CLASSES, 0), 0, [], []
         for project in projects:
             self.stdout.write(f"project {project}")
             try:  # run_scan releases the project database's connection itself
                 result = run_scan(project, start=options["start"], end=end,
                                   include_archived=options["include_archived"], dry_run=options["dry_run"],
                                   user=user, progress=progress)
+            except ScanError as exc:  # e.g. the project has no devices any more
+                skipped.append(project)
+                wlog(f"project {project}: skipped: {exc}", tag=TAG)
+                self.stdout.write(f"project {project}: skipped ({exc})")
+                continue
             except Exception as exc:  # noqa: BLE001 - one project's failure must not stop the others
                 failed.append(project)
                 elog(f"project {project}: scan failed: {exc!r}", tag=TAG)
@@ -117,7 +136,7 @@ class Command(BaseCommand):
             self.stdout.write(f"  project {project} Zeitraum: {_span_text(result['span'])}")
         for klass, count in totals.items():
             self.stdout.write(f"{klass}: {count}")
-        self.stdout.write(f"{done} projects scanned, {len(failed)} failed, {round(time.monotonic() - began, 1)}s")
+        self.stdout.write(f"{done} projects scanned, {len(skipped)} skipped, {len(failed)} failed, {round(time.monotonic() - began, 1)}s")
         if failed:
             wlog(f"{len(failed)} projects failed: {failed}", tag=TAG)
             raise CommandError(f"{len(failed)} projects failed: {failed}")

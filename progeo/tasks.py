@@ -1010,9 +1010,12 @@ def run_measure_event_scan(project_id, start=None, end=None, user_id=None):
     from progeo.helper.measure_events.scan import run_scan
 
     user = User.objects.filter(pk=user_id).first() if user_id else None
-    return run_scan(
+    result = run_scan(
         project_id,
         start=datetime.fromisoformat(start) if start else None,
         end=datetime.fromisoformat(end) if end else None,
         user=user,
     )
+    if "span" in result:
+        result["span"] = {key: value.isoformat() if value else None for key, value in result["span"].items()}
+    return result

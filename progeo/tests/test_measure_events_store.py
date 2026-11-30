@@ -555,7 +555,7 @@ def test_all_scans_projects_with_pair_devices_only(leak_device, capsys):
     out = capsys.readouterr().out
     assert f"project {PROJECT}\n" in out and f"project {PROJECT + 1}\n" in out
     assert f"project {PROJECT + 2}\n" not in out and f"project {PROJECT + 3}\n" not in out
-    assert "leak: 1" in out and "2 projects scanned, 0 failed" in out
+    assert "leak: 1" in out and "2 projects scanned, 0 skipped, 0 failed" in out
     assert not ProgeoMeasureEventScan.objects.exists()
 
 
@@ -575,7 +575,7 @@ def test_all_continues_after_a_failing_project(leak_device, monkeypatch, capsys)
     with pytest.raises(CommandError, match="1 projects failed"):
         call_command("detect_measure_events", "--all")
     out = capsys.readouterr().out
-    assert "1 projects scanned, 1 failed" in out and "leak: 1" in out
+    assert "1 projects scanned, 0 skipped, 1 failed" in out and "leak: 1" in out
     assert ProgeoMeasureEventScan.objects.get().project_id == PROJECT + 1
 
 
@@ -584,3 +584,31 @@ def test_command_rejects_bad_project_selection(leak_device, args):
     with pytest.raises(CommandError):
         call_command("detect_measure_events", *args)
     assert not ProgeoMeasureEventScan.objects.exists()
+
+
+def test_all_discovers_projects_in_their_own_databases_when_split(leak_device, monkeypatch, capsys):
+    """With the split on the devices are looked up in events_db(project), not in "default"."""
+    from progeo.management.commands import detect_measure_events as command
+
+    other = make_location(make_account(), project_id=PROJECT + 1)  # location, but no device in its database
+    asked = []
+
+    def fake_db(project):
+        asked.append(project)
+        return DB
+
+    monkeypatch.setattr(command, "split_enabled", lambda: True)
+    monkeypatch.setattr(command, "events_db", fake_db)
+    assert other and command.pair_projects() == [PROJECT]
+    assert asked == [PROJECT, PROJECT + 1]
+
+
+def test_all_counts_a_scan_error_as_skipped_not_failed(leak_device, monkeypatch, capsys):
+    from progeo.management.commands import detect_measure_events as command
+
+    def gone(project_id, **kwargs):
+        raise scan.ScanError("unknown project")
+
+    monkeypatch.setattr(command, "run_scan", gone)
+    call_command("detect_measure_events", "--all", "--dry-run")  # no CommandError
+    assert "1 skipped, 0 failed" in capsys.readouterr().out

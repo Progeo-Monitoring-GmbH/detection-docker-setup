@@ -95,9 +95,12 @@ def run_scan(project_id: int, device_id: int | None = None, start: datetime | No
              user=None, progress: Callable | None = None) -> dict:
     """Detect and save the events of the project's pair devices (or of one) in
     [start, end] (None: open), one device after the other. dry_run: nothing
-    is written (scan_id None). progress(device, events): called per scanned
-    device with its detected events in the period.
-    Returns {"scan_id", "devices", "skipped", "events": {class: n}, "seconds"}."""
+    is written (scan_id None). progress(device, events, span): called per scanned
+    device with its detected events in the period and its data span
+    ({"from", "to"}: first/last last_fetched loaded inside the period).
+    Returns {"scan_id", "devices", "skipped", "events": {class: n}, "seconds",
+    "span": {"from", "to"}} (datetimes, the overall span of the project).
+    Without start/end the scan row stores that span as its period."""
     began = time.monotonic()
     db = events_db(project_id)
     params = dict(DEFAULT_PARAMS)
