@@ -25,6 +25,7 @@ from progeo.helper.project_dbs import (
     project_key_from_alias,
     register_project_db,
     release_connection,
+    split_enabled,
 )
 from progeo.v1.models import (
     ProgeoDevice,
@@ -372,14 +373,24 @@ def _default_events(project_ids=None):
     return grouped
 
 
+def events_db(project_id) -> str:
+    """Database holding the measure events (and read measurements) of a
+    project: its project database once PROJECT_DB_SPLIT is on ("default"
+    while it has none), with the flag off "default" - even where a project
+    database exists, like the app reads the measurements then. Scan, API and
+    rebuild_index all resolve it here."""
+    return project_db_for(project_id) if split_enabled() else DEFAULT_DB_ALIAS
+
+
 def rebuild_index(project_ids: list[int] | None) -> dict:
-    """Rebuild the index rows of these projects (None: of all project
-    databases and of the events still in "default") from their events.
+    """Rebuild the index rows of these projects (None: of all projects) from
+    their events in events_db(): with PROJECT_DB_SPLIT on the project
+    databases plus the events still in "default", with it off "default" only.
     Returns {project id: rows}."""
     counts = {}
     if project_ids is not None:
         for project_id in project_ids:
-            db = project_db_for(project_id)
+            db = events_db(project_id)
             if db == DEFAULT_DB_ALIAS:
                 events = _default_events([project_id]).get(project_id, [])
             else:
@@ -390,7 +401,9 @@ def rebuild_index(project_ids: list[int] | None) -> dict:
                 release_connection(db)
         return counts
 
-    aliases = [register_project_db(alias) for alias in existing_project_aliases(refresh=True)]
+    aliases = []
+    if split_enabled():
+        aliases = [register_project_db(alias) for alias in existing_project_aliases(refresh=True)]
     projects = {alias: project_key_from_alias(alias) for alias in aliases}
 
     def work(alias):

@@ -8,10 +8,12 @@ from datetime import datetime
 import numpy as np
 import pytest
 from django.core.management import call_command
+from django.test import override_settings
 
-from progeo.helper.measure_events import DETECTOR_VERSION, detect
+from progeo.helper.measure_events import DETECTOR_VERSION, detect, store
 from progeo.helper.measure_events.store import (
     drop_index,
+    events_db,
     is_pair_device,
     load_device_series,
     rebuild_index,
@@ -20,7 +22,7 @@ from progeo.helper.measure_events.store import (
     sync_index,
 )
 from progeo.helper.project_db_copy import project_filters
-from progeo.helper.project_dbs import is_project_model
+from progeo.helper.project_dbs import is_project_model, project_alias
 from progeo.tests.factories import make_account, make_device, make_location, make_user
 from progeo.tests.measure_events_synth import START, add_leak, flat
 from progeo.v1.models import (
@@ -311,6 +313,34 @@ def test_command_rebuilds_only_the_given_projects(leak_device, capsys):
     call_command("rebuild_measure_event_index", "--project", str(PROJECT + 1), str(PROJECT))
     assert capsys.readouterr().out.splitlines() == [f"project {PROJECT}: 1", f"project {PROJECT + 1}: 0"]
     assert ProgeoMeasureEventIndex.objects.using(DB).get().project_id == PROJECT
+
+
+@pytest.fixture
+def project_db_exists(monkeypatch):
+    """A project database exists for PROJECT (simulated: the alias is listed
+    and resolved, but not configured - any query on it would fail)."""
+    alias = project_alias(PROJECT)
+    monkeypatch.setattr(store, "existing_project_aliases", lambda refresh=False: [alias])
+    monkeypatch.setattr(store, "project_db_for", lambda project: alias)
+    monkeypatch.setattr(store, "register_project_db", lambda name: name)
+    return alias
+
+
+def test_events_db_follows_the_split_flag(project_db_exists):
+    with override_settings(PROJECT_DB_SPLIT=False):
+        assert events_db(PROJECT) == DB
+    with override_settings(PROJECT_DB_SPLIT=True):
+        assert events_db(PROJECT) == project_db_exists
+
+
+@pytest.mark.parametrize("projects", [None, [PROJECT]])
+def test_rebuild_with_split_off_reads_default_although_a_project_db_exists(leak_device, project_db_exists, projects):
+    run_save(leak_device)
+    ProgeoMeasureEventIndex.objects.using(DB).filter(event_id__gt=0).update(sensor_count=0)
+    with override_settings(PROJECT_DB_SPLIT=False):
+        assert rebuild_index(projects) == {PROJECT: 1}
+    row = ProgeoMeasureEventIndex.objects.using(DB).get()
+    assert row.event_id == ProgeoMeasureEvent.objects.using(DB).get().pk and row.sensor_count == 3
 
 
 def test_sync_and_drop_index(leak_device):
