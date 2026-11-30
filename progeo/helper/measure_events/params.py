@@ -1,0 +1,17 @@
+DEFAULT_PARAMS = {
+    "step_min": 30,
+    "gap_hours": 24,
+    "baseline_days": 3,
+    "edge_cells": 6,
+    "k_noise": 6.0,
+    "min_height": 3.0,
+    "group_cells": 4,
+    "peak_days": 2,
+    "complete_days": 5,
+    "return_frac": 0.2,
+    "spike_max_cells": 2,
+    "saturation": 250,
+    "window_before_cells": 144,
+    "window_after_cells": 336,
+    "match_overlap": 0.34,
+}
