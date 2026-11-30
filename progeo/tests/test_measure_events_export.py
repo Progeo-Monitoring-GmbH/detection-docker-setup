@@ -104,3 +104,10 @@ def test_command_writes_files_and_refuses_overwrite(tmp_path, open_event, anna):
     with pytest.raises(CommandError):
         call_command("export_measure_events", "--out", str(out))
     call_command("export_measure_events", "--out", str(out), "--force", "--include-unreviewed")
+
+
+def test_project_named_twice_is_exported_once(tmp_path, open_event, anna):
+    save_review(DB, open_event, anna, {"leak": 100})
+    stats = export_dataset([PROJECT, PROJECT], tmp_path)
+    assert stats == {"events": 1, "windows": len(open_event.pair_indices)}
+    assert [row["event_id"] for row in labels(tmp_path)] == [str(open_event.pk)]

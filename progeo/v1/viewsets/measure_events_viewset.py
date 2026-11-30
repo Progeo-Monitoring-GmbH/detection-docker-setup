@@ -1,5 +1,5 @@
 import warnings
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import numpy as np
 from django.db.models import CharField, Q, Value
@@ -13,7 +13,7 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from progeo.authentication import ExpiringTokenAuthentication
 from progeo.helper.basics import RequestFailed, RequestSuccess
-from progeo.helper.measure_events.grid import resample
+from progeo.helper.measure_events.grid import anchored_medians, window_start
 from progeo.helper.measure_events.params import DEFAULT_PARAMS
 from progeo.helper.measure_events.store import events_db, load_device_series, save_review
 from progeo.tasks import run_measure_event_scan
@@ -84,20 +84,13 @@ def _review_row(review):
     }
 
 
-def _on_grid(ts, values, start, cells, step_min):
-    """values (N x S) as medians on the 30-min grid anchored at `start`: cells x S, NaN where empty."""
-    out = np.full((cells, values.shape[1]), np.nan)
-    keep = (ts >= start) & (ts < start + np.timedelta64(cells * step_min, "m"))
-    if not keep.any():
-        return out
-    # A NaN row at the anchor makes resample() count its cells from there.
-    ts_in = np.concatenate(([start], ts[keep]))
-    values_in = np.vstack([np.full((1, values.shape[1]), np.nan), values[keep]])
-    grid = resample(ts_in, values_in, step_min, DEFAULT_PARAMS["gap_hours"])
-    index = ((grid.times - start) // np.timedelta64(step_min, "m")).astype(int)
-    inside = index < cells
-    out[index[inside]] = grid.med[inside]
-    return out
+def _is_day(value):
+    """Whether the ISO value is a plain day (YYYY-MM-DD) without a time."""
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
 
 
 def _listed(array):
@@ -125,9 +118,9 @@ def _series(db, event, extra_orders=()):
     ValueError naming an extra sensor the device does not measure."""
     step = DEFAULT_PARAMS["step_min"]
     cells = DEFAULT_PARAMS["window_before_cells"] + DEFAULT_PARAMS["window_after_cells"]
-    onset = event.onset_at.replace(second=0, microsecond=0)
-    onset -= timedelta(minutes=onset.minute % step)
-    start = onset - timedelta(minutes=DEFAULT_PARAMS["window_before_cells"] * step)
+    # The cells of the export (window.event_window): anchored at the onset, not at the series' start.
+    start64 = window_start(event.onset_at, step, DEFAULT_PARAMS["window_before_cells"])
+    start = start64.astype(datetime)
     ts, ep, wp = load_device_series(db, event.device, event.onset_at - WINDOW_BEFORE, event.onset_at + WINDOW_AFTER)
 
     sensor_map = event.device.sensor_map()
@@ -142,10 +135,9 @@ def _series(db, event, extra_orders=()):
     if unknown:
         raise ValueError(f"sensors: {', '.join(map(str, unknown))} not measured by this device")
 
-    start64 = np.datetime64(start, "us")
-    d_grid = _on_grid(ts, np.abs(wp - ep), start64, cells, step)
-    ep_grid = _on_grid(ts, ep, start64, cells, step)
-    wp_grid = _on_grid(ts, wp, start64, cells, step)
+    d_grid = anchored_medians(ts, np.abs(wp - ep), start64, cells, step)
+    ep_grid = anchored_medians(ts, ep, start64, cells, step)
+    wp_grid = anchored_medians(ts, wp, start64, cells, step)
     if d_grid.shape[1]:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN cells
@@ -175,8 +167,10 @@ class MeasureEventViewSet(viewsets.ViewSet):
         GET  /v1/measure-events/                     list from the index, paginated
         GET  /v1/measure-events/<index_id>/          event, own review, series (others' reviews after own);
                                                      ?sensors=12,57 adds further sensors of the device
-        POST /v1/measure-events/<index_id>/review/   {"ratings": {class: 0|25|50|75|100}, "comment"}
-        POST /v1/measure-events/scan/                superuser: {"project_id", "from"?, "to"?} -> queued
+        POST /v1/measure-events/<index_id>/review/   {"ratings": {class: 0|25|50|75|100}, "comment"} (comment
+                                                     at most 2000 characters)
+        POST /v1/measure-events/scan/                superuser: {"project_id", "from"?, "to"?} -> queued;
+                                                     a day as "to" includes the whole day
     """
 
     authentication_classes = [JWTAuthentication, ExpiringTokenAuthentication, SessionAuthentication]
@@ -283,9 +277,15 @@ class MeasureEventViewSet(viewsets.ViewSet):
             return RequestFailed({"reason": "No such event"}, status=404)
         try:
             save_review(db, event, request.user, ratings, str(request.data.get("comment") or ""))
+        except ProgeoMeasureEvent.DoesNotExist:
+            # A search run deleted the (unreviewed) event between the lookup and the save.
+            return RequestFailed({"reason": "Event no longer exists (removed by a search run)"}, status=404)
         except ValueError as exc:
             return RequestFailed({"reason": str(exc)})
-        index = ProgeoMeasureEventIndex.objects.select_related("location").get(pk=index.pk)
+        # By event: an index row dropped and re-written meanwhile has a new pk.
+        index = ProgeoMeasureEventIndex.objects.select_related("location").filter(
+            project_id=index.project_id, event_id=event.pk
+        ).first() or index
         reviews = ProgeoMeasureEventReview.objects.using(db).filter(event_id=event.pk).select_related("user")
         return RequestSuccess({**_index_row(index, request.user), "reviews": [_review_row(r) for r in reviews]})
 
@@ -305,5 +305,8 @@ class MeasureEventViewSet(viewsets.ViewSet):
                     return RequestFailed({"reason": "from/to: naive ISO date expected (no time zone)"})
         except (TypeError, ValueError):
             return RequestFailed({"reason": "from/to: ISO date expected"})
+        if end is not None and _is_day(end):
+            # A day as "to" includes the whole day, like the command's --to.
+            end = (datetime.fromisoformat(end) + timedelta(days=1) - timedelta(microseconds=1)).isoformat()
         run_measure_event_scan.delay(project_id, start, end, request.user.id)
         return Response({"success": True, "queued": True}, status=202)

@@ -401,6 +401,7 @@ const MeasureEventDetail = ({ id, onReviewed }: MeasureEventDetailProps) => {
         rows={2}
         className="me-comment"
         value={comment}
+        maxLength={2000}
         placeholder={t('me_comment')}
         aria-label={t('me_comment')}
         onChange={(changed) => setComment(changed.target.value)}

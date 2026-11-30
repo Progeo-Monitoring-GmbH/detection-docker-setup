@@ -5,9 +5,9 @@ import numpy as np
 import pytest
 
 from progeo.helper.measure_events import CLASSES, DETECTOR_VERSION, RATING_LEVELS, clean_ratings, detect
-from progeo.helper.measure_events.candidates import Edge, Group, find_edges, find_spikes, group_edges
+from progeo.helper.measure_events.candidates import Edge, find_edges, find_spikes, group_edges
 from progeo.helper.measure_events.features import FEATURE_KEYS, event_features
-from progeo.helper.measure_events.grid import noise_scale, resample, rolling_baseline
+from progeo.helper.measure_events.grid import anchored_medians, noise_scale, resample, rolling_baseline, window_start
 from progeo.helper.measure_events.params import DEFAULT_PARAMS
 from progeo.helper.measure_events.window import event_window
 from progeo.tests.measure_events_synth import START, add_box, add_gap, add_leak, add_spike, add_step, flat
@@ -66,7 +66,7 @@ def test_rolling_baseline_is_nanmedian_of_preceding_cells():
 
 
 def test_synth_helpers_shape_events():
-    ts, ep, wp = flat(days=6, sensors=3)
+    ts, _ep, wp = flat(days=6, sensors=3)
     add_leak(wp, ts, [0, 1], at=day(2))
     add_step(wp, ts, 2, at=day(3), height=30)
     add_box(wp, ts, 0, at=day(4), hours=20, height=200)
@@ -102,7 +102,7 @@ def run_until_features(ts, ep, wp, params=DEFAULT_PARAMS, **kwargs):
     groups = group_edges(find_edges(grid, noise, params), params)
     groups += group_edges(find_spikes(grid, noise, params), params, kind="spike")
     feats = [event_features(grid, ep_grid, wp_grid, g, noise, params, **kwargs) for g in groups]
-    first = next((f for g, f in zip(groups, feats) if g.kind == "edge"), feats[0] if feats else None)
+    first = next((f for g, f in zip(groups, feats, strict=True) if g.kind == "edge"), feats[0] if feats else None)
     return groups, first
 
 
@@ -359,6 +359,29 @@ def test_window_aligns_to_onset_cell_independent_of_series_start():
     add_step(wp, ts, [1], at=day(8) + hours(0.5), height=30)
     x, _, _ = event_window(ts[7:], ep[7:], wp[7:], day(8) + hours(0.5), [1])  # series starts off-grid start
     assert x[0, 2, 143] < 3 and x[0, 2, 145] > 10
+
+
+@pytest.mark.parametrize("offset_min", [0, 7])
+def test_window_cells_are_anchored_at_the_onset_wherever_the_series_starts(offset_min):
+    """10-min data from :00 or :07: cell 144 is the 30-min cell of the onset
+    either way (regression: the export counted its cells from the series'
+    first timestamp and was one cell off for a start at :07)."""
+    ts = START + np.timedelta64(offset_min, "m") + np.arange(20 * 24 * 6) * np.timedelta64(10, "m")
+    number = ((ts - START) // np.timedelta64(30, "m")).astype(float)  # 30-min cell of each sample
+    ep = np.zeros((len(ts), 2))
+    wp = np.stack([number, number + 5], axis=1)  # D = cell number: a distinct value per cell
+    onset = day(8) + np.timedelta64(47, "m")  # inside the cell day(8) + 30 min
+    onset_number = (onset - START) // np.timedelta64(30, "m")
+
+    start = window_start(onset.astype(datetime), 30, 144)
+    assert start == day(8) + np.timedelta64(30, "m") - 144 * np.timedelta64(30, "m")
+    raw = anchored_medians(ts, np.abs(wp - ep), start, 480, 30)
+    assert np.array_equal(raw[:, 0], onset_number - 144 + np.arange(480))  # cell 144 = the onset's cell
+
+    x, mask, _ = event_window(ts, ep, wp, onset.astype(datetime), [0, 1])
+    assert mask.all()
+    # D steps by exactly 1 per cell (noise 1), baseline = median of the 144 cells before the onset
+    np.testing.assert_allclose(x[:, 2], np.tile(np.arange(480) - 71.5, (2, 1)))
 
 
 def test_window_masks_cells_before_series_start_and_averages_sensors():

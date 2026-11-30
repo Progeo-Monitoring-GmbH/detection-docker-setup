@@ -293,3 +293,76 @@ def test_scan_rejects_crafted_body(db, body):
 @pytest.mark.parametrize("body", [[], "text", 5])
 def test_review_rejects_non_object_body(index, staff_a, body):
     assert post(staff_a, f"{index.pk}/review/", body).status_code == 400
+
+
+@pytest.mark.parametrize("offset_min", [0, 7])
+def test_detail_shows_the_cells_of_the_export_window(index, staff_a, offset_min):
+    """The reviewer sees the cells the export trains on (window.event_window),
+    also for a series that does not start on the 30-min grid."""
+    import numpy as np
+
+    from progeo.helper.measure_events.window import event_window
+
+    event = ProgeoMeasureEvent.objects.get(pk=index.event_id)
+    first = np.datetime64(event.onset_at, "m") - np.timedelta64(4, "D")
+    ts = first + np.timedelta64(offset_min, "m") + np.arange(12 * 24 * 6) * np.timedelta64(10, "m")
+    number = ((ts - first) // np.timedelta64(30, "m")).astype(float)  # a distinct value per 30-min cell
+    ep = np.zeros((len(ts), 10))
+    wp = number[:, None] + np.arange(10)[None, :]
+    with mock.patch("progeo.v1.viewsets.measure_events_viewset.load_device_series",
+                    return_value=(ts.astype("datetime64[us]"), ep, wp)):
+        series = get(staff_a, f"{index.pk}/").json()["series"]
+
+    onset_floor = event.onset_at.replace(minute=event.onset_at.minute // 30 * 30, second=0, microsecond=0)
+    assert series["times"][144] == onset_floor.isoformat()
+    d = np.array(series["sensors"][0]["d"], dtype=float)
+    pair = event.pair_indices[0]
+    assert d[144] == (np.datetime64(onset_floor, "m") - first) // np.timedelta64(30, "m") + pair
+    x, mask, _ = event_window(ts, ep, wp, event.onset_at, event.pair_indices)
+    assert mask[0].all()
+    # The export is D minus its baseline (median of the 144 cells before) over the noise (1 here).
+    np.testing.assert_allclose(d - np.median(d[:144]), x[0, 2])
+
+
+def test_review_of_an_event_deleted_meanwhile_is_404(index, staff_a):
+    """A search run deletes the unreviewed event between the lookup and the save."""
+    from progeo.helper.measure_events.store import save_review
+
+    def deleted_first(db, event, *args, **kwargs):
+        ProgeoMeasureEvent.objects.using(db).filter(pk=event.pk).delete()
+        return save_review(db, event, *args, **kwargs)
+
+    with mock.patch("progeo.v1.viewsets.measure_events_viewset.save_review", side_effect=deleted_first):
+        response = post(staff_a, f"{index.pk}/review/", {"ratings": {"leak": 50}})
+    assert response.status_code == 404 and "no longer exists" in response.json()["reason"]
+
+
+def test_review_comment_is_limited_to_2000_characters(index, staff_a):
+    assert post(staff_a, f"{index.pk}/review/", {"ratings": {"leak": 50}, "comment": "x" * 2000}).status_code == 200
+    response = post(staff_a, f"{index.pk}/review/", {"ratings": {"leak": 50}, "comment": "x" * 2001})
+    assert response.status_code == 400 and "2000" in response.json()["reason"]
+    assert ProgeoMeasureEvent.objects.get(pk=index.event_id).reviews.get().comment == "x" * 2000
+
+
+def test_review_mirrors_the_user_into_the_events_database_first(index, staff_a):
+    """A staff user not yet mirrored into the project database must not break the review's foreign key."""
+    from progeo.helper.measure_events.store import events_db
+
+    calls = []
+
+    def spy(alias, user_ids):
+        calls.append((alias, list(user_ids), ProgeoMeasureEvent.objects.get(pk=index.event_id).reviews.count()))
+
+    with mock.patch("progeo.helper.project_db_signals.ensure_users_in", side_effect=spy):
+        assert post(staff_a, f"{index.pk}/review/", {"ratings": {"leak": 50}}).status_code == 200
+    assert calls == [(events_db(PROJECT), [staff_a.pk], 0)]  # before the review row was written
+
+
+def test_scan_to_day_includes_the_whole_day(db):
+    superuser = make_user(is_superuser=True)
+    with mock.patch("progeo.v1.viewsets.measure_events_viewset.run_measure_event_scan.delay") as delay:
+        assert post(superuser, "scan/", {"project_id": 7, "from": "2026-01-01", "to": "2026-02-01"}).status_code == 202
+        delay.assert_called_once_with(7, "2026-01-01", "2026-02-01T23:59:59.999999", superuser.id)
+        delay.reset_mock()
+        post(superuser, "scan/", {"project_id": 7, "to": "2026-02-01T10:00:00"})  # an explicit time stays
+        delay.assert_called_once_with(7, None, "2026-02-01T10:00:00", superuser.id)

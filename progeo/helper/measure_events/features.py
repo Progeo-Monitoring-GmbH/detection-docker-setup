@@ -88,7 +88,7 @@ def _sensor_features(rel, onset, peak_cells, cells_per_day, step_h, noise, param
     if len(steps) and not np.isnan(steps).all():
         out["max_step_frac"] = float(np.nanmax(steps)) / height
 
-    half = int(round(RETAIN_HALF_WINDOW_MIN / (step_h * 60)))
+    half = round(RETAIN_HALF_WINDOW_MIN / (step_h * 60))
     for days in RETAIN_DAYS:
         center = peak + days * cells_per_day
         if center < n:
@@ -166,7 +166,7 @@ def event_features(
     n_cells, n_all = grid.med.shape
     step_min = params["step_min"]
     step_h = step_min / 60
-    cells_per_day = int(round(24 * 60 / step_min))
+    cells_per_day = round(24 * 60 / step_min)
     baseline_cells = int(params["baseline_days"] * cells_per_day)
     onset = int(group.onset)
     sensors = [int(s) for s in group.sensors]
@@ -184,7 +184,7 @@ def event_features(
         per_sensor, rel_columns = [], []
         ep_change = wp_change = 0.0
         peak_values = []
-        for s, own_onset in zip(sensors, onsets):
+        for s, own_onset in zip(sensors, onsets, strict=True):
             if spike:
                 # spikes of one group may sit up to group_cells apart: use the sensor's own spike cell
                 start = int(own_onset)
@@ -206,7 +206,7 @@ def event_features(
         returned_sensors = [f for f in per_sensor if f["end"] is not None]
         returned = len(returned_sensors) * 2 > len(per_sensor)
         peaks = [f["peak"] for f in per_sensor if f["peak"] is not None]
-        end_cell = int(round(_nanmedian([f["end"] for f in returned_sensors]))) if returned else nan
+        end_cell = round(_nanmedian([f["end"] for f in returned_sensors])) if returned else nan
         duration_cells = (end_cell if returned else n_cells - 1) - onset
         valid_cells = np.flatnonzero(grid.valid)
         post_days = (int(valid_cells[-1]) - onset) * step_h / 24 if len(valid_cells) else 0.0
@@ -228,7 +228,7 @@ def event_features(
             shape_corr=_shape_corr(rel_columns),
             returned=bool(returned),
             end_cell=end_cell,
-            peak_cell=int(round(_nanmedian(peaks))) if peaks else nan,
+            peak_cell=round(_nanmedian(peaks)) if peaks else nan,
             duration_cells=int(duration_cells),
             duration_h=duration_cells * step_h,
             ep_share=ep_change / (ep_change + wp_change) if ep_change + wp_change > 0 else nan,

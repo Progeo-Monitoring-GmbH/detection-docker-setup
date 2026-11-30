@@ -84,6 +84,11 @@ def run_scan(project_id: int, device_id: int | None = None, start: datetime | No
     try:
         devices = project_devices(db, project_id, device_id)
         if not dry_run:
+            if user is not None:
+                from progeo.helper.project_db_signals import ensure_users_in
+
+                # A user created moments ago is not mirrored into the project database yet.
+                ensure_users_in(db, [user.pk])
             scan = ProgeoMeasureEventScan.objects.using(db).create(
                 project_id=project_id, device_id=device_id, period_from=start, period_to=end,
                 detector_version=DETECTOR_VERSION, params=params, status=ProgeoMeasureEventScan.Status.RUNNING,

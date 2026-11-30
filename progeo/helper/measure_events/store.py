@@ -43,6 +43,8 @@ from .pipeline import DetectedEvent
 TAG = "[MEASURE-EVENTS]"
 # Period of an event without end, for the matching of a re-run.
 OPEN_END = timedelta(days=5)
+# Longest review comment (characters).
+MAX_COMMENT = 2000
 
 # Updated on an event matched again: all of them while it is unreviewed, only
 # the first ones once it is reviewed (frozen: onset, peak, end, sensors keep).
@@ -180,7 +182,10 @@ def save_events(db: str, scan, device, detected: list[DetectedEvent], start: dat
     matched against the device's events already saved there: a match is
     updated (a reviewed event only in its scores, it stays frozen), an old
     event without match is deleted unless reviewed, a new one without match
-    is created. Pair indices without sensor (sensor_order_of: None) are left
+    is created. Old events up to OPEN_END before `start` take part in the
+    matching too (a re-detection of them just inside the period is no new
+    event), but they are only ever updated like frozen ones, never moved or
+    deleted. Pair indices without sensor (sensor_order_of: None) are left
     out. Returns {"created", "updated", "deleted", "kept_reviewed"}."""
     params = dict(DEFAULT_PARAMS, **(scan.params or {}))
     version = scan.detector_version or DETECTOR_VERSION
@@ -201,12 +206,14 @@ def save_events(db: str, scan, device, detected: list[DetectedEvent], start: dat
     with transaction.atomic(using=db):
         old = ProgeoMeasureEvent.objects.using(db).filter(device_id=device.pk)
         if start is not None:
-            old = old.filter(onset_at__gte=start)
+            # An event shortly before the period may be re-detected inside it.
+            old = old.filter(onset_at__gte=start - OPEN_END)
         if end is not None:
             old = old.filter(onset_at__lte=end)
         # Locked: a review arriving meanwhile (save_review locks the event too)
-        # waits, so a just reviewed event is never deleted or moved.
-        old = list(old.select_for_update().annotate(
+        # waits, so a just reviewed event is never deleted or moved. By pk, so
+        # two scans of the device lock in the same order (no deadlock).
+        old = list(old.select_for_update().order_by("pk").annotate(
             has_review=Exists(ProgeoMeasureEventReview.objects.using(db).filter(event_id=OuterRef("pk")))
         ))
         matches = _matches(new, old, params["match_overlap"])
@@ -218,7 +225,7 @@ def save_events(db: str, scan, device, detected: list[DetectedEvent], start: dat
         for i, event in matches:
             pairs, _, (found, orders) = new[i]
             _fill(event, found, scan, version, now)
-            if event.review_count > 0 or event.has_review:
+            if event.review_count > 0 or event.has_review or not _in_period(event.onset_at, start, end):
                 frozen.append(event)
             else:
                 event.onset_at, event.peak_at, event.end_at = found.onset_at, found.peak_at, found.end_at
@@ -236,7 +243,8 @@ def save_events(db: str, scan, device, detected: list[DetectedEvent], start: dat
             created.append(_fill(event, found, scan, version, now))
         created = ProgeoMeasureEvent.objects.using(db).bulk_create(created, batch_size=500)
 
-        unmatched = [event for event in old if event.pk not in matched_old]
+        unmatched = [event for event in old
+                     if event.pk not in matched_old and _in_period(event.onset_at, start, end)]
         deleted = [event.pk for event in unmatched if not (event.review_count > 0 or event.has_review)]
         ProgeoMeasureEvent.objects.using(db).filter(pk__in=deleted).delete()
 
@@ -268,8 +276,16 @@ def _fill(event, found, scan, version, now):
 
 def save_review(db: str, event, user, ratings: dict, comment: str = ""):
     """Save the rating of `user` for `event` (a second one replaces the
-    first), recount the event's reviews, then update its index row."""
+    first), recount the event's reviews, then update its index row.
+    ValueError: invalid ratings or a comment over MAX_COMMENT characters;
+    ProgeoMeasureEvent.DoesNotExist: the event was deleted meanwhile."""
+    from progeo.helper.project_db_signals import ensure_users_in
+
     cleaned = clean_ratings(ratings)
+    if len(comment or "") > MAX_COMMENT:
+        raise ValueError(f"comment: at most {MAX_COMMENT} characters")
+    # A staff user created moments ago is not mirrored into the project database yet.
+    ensure_users_in(db, [user.pk])
     with transaction.atomic(using=db):
         locked = ProgeoMeasureEvent.objects.using(db).select_for_update().get(pk=event.pk)
         review, _ = ProgeoMeasureEventReview.objects.using(db).update_or_create(

@@ -39,7 +39,7 @@ def resample(ts, values, step_min, gap_hours):
     cells = cell[starts]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN cells
-        for idx, chunk in zip(cells, np.split(values, bounds)):
+        for idx, chunk in zip(cells, np.split(values, bounds), strict=True):
             med[idx] = np.nanmedian(chunk, axis=0)
             lo[idx] = np.nanmin(chunk, axis=0)
             hi[idx] = np.nanmax(chunk, axis=0)
@@ -54,6 +54,39 @@ def resample(ts, values, step_min, gap_hours):
         gap_before[cell[bounds]] = (first_of_next - last_of_prev) > np.timedelta64(int(gap_hours * 60), "m")
     times = ts[0] + np.arange(n) * step
     return Grid(times, med, lo, hi, valid, gap_before)
+
+
+def window_start(onset_at, step_min, before_cells):
+    """First cell of a fixed window (datetime64[m]): `onset_at` floored to the
+    step, minus `before_cells` steps - so cell `before_cells` is the cell
+    containing the onset."""
+    step = np.timedelta64(step_min, "m")
+    onset = np.datetime64(onset_at, "m")
+    return onset - (onset - np.datetime64(0, "m")) % step - before_cells * step
+
+
+def anchored_medians(ts, values, start, cells, step_min):
+    """values (N x S) as per-cell medians on the grid anchored at `start`:
+    cell i = [start + i * step, start + (i + 1) * step) at minute resolution,
+    `cells` x S float64, NaN where a cell holds no data. Unlike resample(),
+    which counts its cells from the first timestamp, the cells do not depend
+    on where the series begins - export (window.py) and the staff detail
+    view both cut their windows here."""
+    values = np.asarray(values, dtype=np.float64)
+    if values.ndim == 1:
+        values = values[:, None]
+    out = np.full((cells, values.shape[1]), np.nan)
+    ts = np.asarray(ts).astype("datetime64[m]")
+    start = np.datetime64(start, "m")
+    keep = (ts >= start) & (ts < start + cells * np.timedelta64(step_min, "m"))
+    if not keep.any():
+        return out
+    # A NaN row at `start` makes resample() count its cells from there.
+    ts_in = np.concatenate((np.array([start]), ts[keep]))
+    values_in = np.vstack([np.full((1, values.shape[1]), np.nan), values[keep]])
+    med = resample(ts_in, values_in, step_min, gap_hours=0).med
+    out[:len(med)] = med
+    return out
 
 
 def noise_scale(med):

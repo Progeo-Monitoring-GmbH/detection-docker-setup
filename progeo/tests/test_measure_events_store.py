@@ -3,7 +3,7 @@
 a device, saving detected events with the re-run matching, the reviews and
 the index in "default" (helper/measure_events/store.py)."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import numpy as np
 import pytest
@@ -262,6 +262,44 @@ def test_events_outside_the_period_are_left_alone(leak_device):
     assert ProgeoMeasureEvent.objects.using(DB).filter(pk=event.pk).exists()
 
 
+def test_reviewed_event_just_before_the_period_is_not_detected_twice(leak_device, staff_a):
+    """A rescan from just after a reviewed event's onset re-detects it a little
+    later, inside the period: it matches the reviewed one (frozen update), no
+    near-duplicate."""
+    event = saved_event(leak_device)
+    save_review(DB, event, staff_a, {"leak": 100})
+    write_series(leak_device, *series(sensors=[2, 3, 4], shift_hours=3))
+    stats = run_save(leak_device, start=event.onset_at + timedelta(hours=1))
+    assert stats == {"created": 0, "updated": 1, "deleted": 0, "kept_reviewed": 0}
+    (again,) = events_of(leak_device)
+    assert again.pk == event.pk and again.onset_at == event.onset_at and again.pair_indices == event.pair_indices
+
+
+def test_unreviewed_event_just_before_the_period_is_neither_moved_nor_deleted(leak_device):
+    event = saved_event(leak_device)
+    write_series(leak_device, *series(sensors=[2, 3, 4], shift_hours=3))
+    start = event.onset_at + timedelta(hours=1)
+    assert run_save(leak_device, start=start)["created"] == 0
+    (again,) = events_of(leak_device)
+    assert again.pk == event.pk and again.onset_at == event.onset_at  # outside the period: only scores updated
+    write_series(leak_device, *series(sensors=None))
+    assert run_save(leak_device, start=start) == {"created": 0, "updated": 0, "deleted": 0, "kept_reviewed": 0}
+    assert events_of(leak_device) == [event]
+
+
+def test_save_events_locks_the_old_events_in_pk_order(leak_device):
+    """Two scans of one device lock its events in the same order (no deadlock)."""
+    from django.db import connections
+    from django.test.utils import CaptureQueriesContext
+
+    saved_event(leak_device)
+    with CaptureQueriesContext(connections[DB]) as queries:
+        run_save(leak_device)
+    (locking,) = [q["sql"] for q in queries.captured_queries if "FOR UPDATE" in q["sql"] and "measureevent" in q["sql"]]
+    assert "ORDER BY" in locking and locking.index("ORDER BY") < locking.index("FOR UPDATE")
+    assert '"id" ASC' in locking[locking.index("ORDER BY"):]
+
+
 def test_new_event_matches_old_one_only_with_enough_common_sensors(leak_device):
     event = saved_event(leak_device)
     write_series(leak_device, *series(sensors=[6, 7, 8]))  # same time, other sensors
@@ -392,6 +430,23 @@ def test_command_dry_run_writes_nothing(leak_device, capsys):
     assert ProgeoMeasureEvent.objects.count() == 0 and "leak" in out
     assert not ProgeoMeasureEventScan.objects.exists() and not ProgeoMeasureEventIndex.objects.exists()
     assert "leak: 1" in out and "dry run" in out
+
+
+def test_save_review_and_scan_mirror_the_user_into_the_events_database_first(leak_device, staff_a, monkeypatch):
+    """A staff user not yet mirrored into the project database must not break
+    the foreign key of the review or the scan's created_by."""
+    from progeo.helper import project_db_signals
+
+    calls = []
+    monkeypatch.setattr(project_db_signals, "ensure_users_in", lambda alias, user_ids: calls.append(
+        (alias, list(user_ids), ProgeoMeasureEventReview.objects.using(DB).count(),
+         ProgeoMeasureEventScan.objects.using(DB).count())))
+    scan.run_scan(PROJECT, user=staff_a)
+    assert calls == [(DB, [staff_a.pk], 0, 0)]  # before the scan row
+    save_review(DB, ProgeoMeasureEvent.objects.using(DB).get(), staff_a, {"leak": 50})
+    assert calls[1] == (DB, [staff_a.pk], 0, 1)  # before the review row
+    scan.run_scan(PROJECT, dry_run=True, user=staff_a)
+    assert len(calls) == 2  # a dry run writes nothing
 
 
 def test_command_creates_scan_and_events(leak_device, staff_a):

@@ -115,7 +115,7 @@ def find_edges(grid: Grid, noise: np.ndarray, params: dict, steps: Steps | None 
     keep = (score > 0) & (score > windows[..., :e].max(axis=-1)) & (score >= windows[..., e + 1:].max(axis=-1))
 
     edges = []
-    for r, s in zip(*np.nonzero(keep)):
+    for r, s in zip(*np.nonzero(keep), strict=True):
         k = int(r) + e
         direction = 1 if diff[r, s] > 0 else -1
         onset = _refine_onset(med[:, s], k, before[r, s], score[r, s], direction, noise[s], e)
@@ -211,7 +211,7 @@ def find_spikes(grid: Grid, noise: np.ndarray, params: dict) -> list[Edge]:
         for length in range(1, int(params["spike_max_cells"]) + 1):
             run[: rows - length + 1] &= exceed[length - 1:]
             run[rows - length + 1:] = False
-            for r, s in zip(*np.nonzero(run & near_before & near_after[length])):
+            for r, s in zip(*np.nonzero(run & near_before & near_after[length]), strict=True):
                 height = float(rise[r, s])
                 key = (int(s), days[r])
                 if key not in best or height > best[key].height:
@@ -232,7 +232,7 @@ def group_edges(edges: list[Edge], params: dict, kind: str = "edge") -> list[Gro
             group.sensors.append(edge.sensor)
             group.cells.append(edge.cell)
     for group in groups:
-        pairs = sorted(zip(group.sensors, group.cells))
+        pairs = sorted(zip(group.sensors, group.cells, strict=True))
         group.sensors = [s for s, _ in pairs]
         group.cells = [c for _, c in pairs]
     return groups

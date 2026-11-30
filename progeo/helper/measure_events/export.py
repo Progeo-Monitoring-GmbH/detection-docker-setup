@@ -1,5 +1,13 @@
 """Export of the training data: one fixed window per reviewed event
-(windows.npz) and the ratings and features of the events (labels.csv)."""
+(windows.npz) and the ratings and features of the events (labels.csv).
+
+For the consumer:
+- x (windows, 3, cells): EP, WP, D normalised by baseline and noise; cells
+  without data are NaN. `mask` is authoritative for which cells hold data -
+  fill or drop the NaN cells by it, never feed them to a model as they are.
+- The label features (retain_1d/3d/5d, fall_sharpness, max_step_frac,
+  roughness, ...) are ratios to the rise height and unbounded: a small rise
+  makes them large. Clip or robust-scale them before training."""
 
 import csv
 import json
@@ -89,7 +97,7 @@ def export_dataset(project_ids: list[int] | None, out_dir: Path, include_unrevie
     if project_ids is None:
         project_ids = sorted(ProgeoMeasureEventIndex.objects.values_list("project_id", flat=True).distinct())
     entries = []  # (project_id, event, reviews, device)
-    for project_id in sorted(project_ids):
+    for project_id in sorted(set(project_ids)):  # a project named twice is exported once
         entries.extend((project_id, *entry) for entry in _project_events(project_id, include_unreviewed))
 
     windows = _build_windows(entries)
