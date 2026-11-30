@@ -693,11 +693,12 @@ def _delete_source(source, device_pk, handled, event_state=None):
     m_table = _table(ProgeoMeasurement)
     with transaction.atomic(using=source), connections[source].cursor() as cursor:
         raw = _raw(cursor)
+        # In save_review's order: events, then reviews. EXCLUSIVE conflicts with the ROW SHARE of
+        # its select_for_update - a save_review under way is waited for, a later one waits at its
+        # first statement holding nothing; neither can hold an event row this transaction needs.
+        raw.execute(sql.SQL("LOCK TABLE {} IN EXCLUSIVE MODE").format(_table(ProgeoMeasureEvent)))
+        raw.execute(sql.SQL("LOCK TABLE {} IN SHARE ROW EXCLUSIVE MODE").format(_table(ProgeoMeasureEventReview)))
         raw.execute(sql.SQL("LOCK TABLE {} IN SHARE ROW EXCLUSIVE MODE").format(m_table))
-        # Reviews before events - save_review locks its event row (ROW SHARE, no conflict here),
-        # then writes the review: it waits on this lock instead of deadlocking.
-        for model in (ProgeoMeasureEventReview, ProgeoMeasureEvent):
-            raw.execute(sql.SQL("LOCK TABLE {} IN SHARE ROW EXCLUSIVE MODE").format(_table(model)))
         raw.execute(sql.SQL("SELECT EXISTS (SELECT 1 FROM {} WHERE device_id = %s AND id > %s)").format(m_table),
                     [device_pk, handled])
         if raw.fetchone()[0]:

@@ -336,6 +336,38 @@ def test_a_review_saved_in_the_source_during_the_move_takes_another_pass(project
 
 
 @WITH_PROJECT_DBS
+def test_deleting_the_source_locks_in_the_order_of_save_review(project_dbs, monkeypatch):
+    """save_review locks its event (select_for_update), then writes the review:
+    the source rows go under locks taken in that order - no deadlock cycle."""
+    _, location = _events_world()
+    device = ProgeoDevice.objects.using(UNKNOWN).create(raw_hash=f.unique("dev"), location_id=location.pk)
+    locks = []
+
+    class Recording:
+        def __init__(self, raw):
+            self._raw = raw
+
+        def execute(self, query, params=None):
+            text = query.as_string(self._raw) if hasattr(query, "as_string") else query
+            if text.startswith("LOCK TABLE"):
+                locks.append(text)
+            return self._raw.execute(query, params)
+
+        def __getattr__(self, name):
+            return getattr(self._raw, name)
+
+    monkeypatch.setattr(project_db_move, "_raw", lambda cursor: Recording(_raw(cursor)))
+
+    assert project_db_move._delete_source(UNKNOWN, device.pk, 0, (0, 0, None))
+
+    tables = [model._meta.db_table for model in (ProgeoMeasureEvent, ProgeoMeasureEventReview, ProgeoMeasurement)]
+    assert locks == [f'LOCK TABLE "{tables[0]}" IN EXCLUSIVE MODE',
+                     f'LOCK TABLE "{tables[1]}" IN SHARE ROW EXCLUSIVE MODE',
+                     f'LOCK TABLE "{tables[2]}" IN SHARE ROW EXCLUSIVE MODE']
+    assert not ProgeoDevice.objects.using(UNKNOWN).filter(pk=device.pk).exists()
+
+
+@WITH_PROJECT_DBS
 def test_events_of_a_move_run_again_are_not_copied_twice(project_dbs):
     reviewer, location = _events_world()
     device = ProgeoDevice.objects.using(UNKNOWN).create(pk=_free_pk(), raw_hash=f.unique("dev"),
