@@ -71,41 +71,90 @@ def _naive(value):
     return timezone.make_naive(value) if timezone.is_aware(value) else value
 
 
-def _measurements(db, device, start, end, include_archived):
-    """The device's rows from baseline_days before `start` to `end` (None: open)."""
+def _measurements(db, device, start, end, include_archived, lead_days=None):
+    """The device's rows from `lead_days` (None: baseline_days) before `start` to `end` (None: open)."""
     rows = ProgeoMeasurement.objects.using(db).filter(device_id=device.pk, last_fetched__isnull=False)
     if not include_archived:
         rows = rows.filter(archived=False)
     if start is not None:
-        rows = rows.filter(last_fetched__gte=start - timedelta(days=DEFAULT_PARAMS["baseline_days"]))
+        lead = DEFAULT_PARAMS["baseline_days"] if lead_days is None else lead_days
+        rows = rows.filter(last_fetched__gte=start - timedelta(days=lead))
     if end is not None:
         rows = rows.filter(last_fetched__lte=end)
     return rows
 
 
-def load_device_series(db: str, device, start: datetime | None, end: datetime | None,
-                       include_archived: bool = False) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(ts, ep, wp) of the device's stored EP/WP (without disturbance
-    profile), from baseline_days before `start` to `end` (None: open).
-    ts: N datetime64, ep/wp: N x S floats - shorter lists padded with NaN,
-    rows without EP or WP skipped. Archived rows only with include_archived."""
-    rows = _measurements(db, device, start, end, include_archived) \
-        .values_list("last_fetched", "eigenpotenzial", "wirkpotenzial").order_by("last_fetched", "pk")
+# Rows read from the database at a time (server-side cursor) - bounds the memory of a load.
+LOAD_CHUNK_ROWS = 2000
 
-    times, eps, wps = [], [], []
-    for at, ep, wp in rows.iterator(chunk_size=5000):
+
+def _widened(array, width):
+    """`array` (rows x columns, float32) with NaN columns added up to `width`."""
+    if array.shape[1] >= width:
+        return array
+    wider = np.full((array.shape[0], width), np.nan, dtype=np.float32)
+    wider[:, :array.shape[1]] = array
+    return wider
+
+
+def load_device_series(db: str, device, start: datetime | None, end: datetime | None,
+                       include_archived: bool = False, lead_days: float | None = None,
+                       ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(ts, ep, wp) of the device's stored EP/WP (without disturbance
+    profile), from `lead_days` (None: baseline_days; 0: exactly `start`)
+    before `start` to `end` (None: open). ts: N datetime64[us], ep/wp: N x S
+    float32 - shorter lists padded with NaN, rows without EP or WP skipped.
+    Archived rows only with include_archived.
+
+    Memory: the rows are counted first and written into preallocated float32
+    arrays, LOAD_CHUNK_ROWS rows at a time from a server-side cursor - no
+    Python list per row is kept (EP/WP are integers: float32 holds them
+    exactly). A long history is read in windows by the scan
+    (pipeline.scan_windows), not at once."""
+    rows = _measurements(db, device, start, end, include_archived, lead_days)
+    capacity = rows.count()  # rows arriving meanwhile: the arrays grow
+    width = int(device.sensor_count or 0)
+    times = np.empty(capacity, dtype="datetime64[us]")
+    ep_array = np.full((capacity, width), np.nan, dtype=np.float32)
+    wp_array = np.full((capacity, width), np.nan, dtype=np.float32)
+    filled = longest = 0
+    values = rows.values_list("last_fetched", "eigenpotenzial", "wirkpotenzial").order_by("last_fetched", "pk")
+    for at, ep, wp in values.iterator(chunk_size=LOAD_CHUNK_ROWS):
         if not ep or not wp:
             continue
-        times.append(_naive(at))
-        eps.append(ep)
-        wps.append(wp)
-    width = max((max(len(ep), len(wp)) for ep, wp in zip(eps, wps, strict=True)), default=0)
-    ep_array = np.full((len(times), width), np.nan)
-    wp_array = np.full((len(times), width), np.nan)
-    for row, (ep, wp) in enumerate(zip(eps, wps, strict=True)):
-        ep_array[row, :len(ep)] = np.array(ep, dtype=np.float64)
-        wp_array[row, :len(wp)] = np.array(wp, dtype=np.float64)
-    return np.array(times, dtype="datetime64[us]"), ep_array, wp_array
+        if filled == len(times):  # more rows than counted
+            grow = max(LOAD_CHUNK_ROWS, len(times) // 4)
+            times = np.concatenate((times, np.empty(grow, dtype=times.dtype)))
+            ep_array = np.concatenate((ep_array, np.full((grow, width), np.nan, dtype=np.float32)))
+            wp_array = np.concatenate((wp_array, np.full((grow, width), np.nan, dtype=np.float32)))
+        if max(len(ep), len(wp)) > width:
+            width = max(len(ep), len(wp))
+            ep_array, wp_array = _widened(ep_array, width), _widened(wp_array, width)
+        longest = max(longest, len(ep), len(wp))
+        times[filled] = _naive(at)
+        ep_array[filled, :len(ep)] = ep
+        wp_array[filled, :len(wp)] = wp
+        filled += 1
+    if filled < len(times):  # rows without EP/WP skipped
+        times, ep_array, wp_array = times[:filled].copy(), ep_array[:filled].copy(), wp_array[:filled].copy()
+    if longest < width:  # sensor_count above what was measured: as wide as the widest row, like before
+        ep_array, wp_array = ep_array[:, :longest].copy(), wp_array[:, :longest].copy()
+    return times, ep_array, wp_array
+
+
+def data_span(db: str, device, start: datetime | None, end: datetime | None,
+              include_archived: bool = False) -> tuple[datetime | None, datetime | None]:
+    """First and last time of the device's rows with EP and WP in [start, end]
+    (None: open) - the rows load_device_series reads without lead. (None, None)
+    without any. One aggregate query."""
+    from django.db.models import Max, Min
+
+    rows = _measurements(db, device, start, end, include_archived, lead_days=0) \
+        .filter(eigenpotenzial__len__gt=0, wirkpotenzial__len__gt=0)
+    span = rows.aggregate(first=Min("last_fetched"), last=Max("last_fetched"))
+    if span["first"] is None:
+        return None, None
+    return _naive(span["first"]), _naive(span["last"])
 
 
 def _climate_arrays(times, temps, rhs, dews):

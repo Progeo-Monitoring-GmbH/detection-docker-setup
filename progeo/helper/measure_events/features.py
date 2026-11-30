@@ -14,7 +14,7 @@ FEATURE_KEYS = (
     "retain_1d", "retain_3d", "retain_5d", "decay_r2", "decay_tau_h", "roughness",
     "fall_sharpness", "returned", "duration_h", "duration_cells", "peak_cell", "end_cell",
     "ep_share", "rain_48h", "gap_before", "saturated", "spatial_spread",
-    "post_days", "complete", *CLIMATE_KEYS,
+    "post_days", "complete", "return_h", "daily_amplitude", "daily_recurrence", *CLIMATE_KEYS,
 )
 
 DECAY_DAYS = 5  # fall/decay are evaluated up to end_cell or peak + 5 days
@@ -23,7 +23,7 @@ RETAIN_HALF_WINDOW_MIN = 180  # +-3 h around peak + x days
 
 _MEDIAN_KEYS = (
     "rise_height", "rise_snr", "rise_time_h", "max_step_frac",
-    "retain_1d", "retain_3d", "retain_5d", "decay_r2", "decay_tau_h", "roughness", "fall_sharpness",
+    "retain_1d", "retain_3d", "retain_5d", "decay_r2", "decay_tau_h", "roughness", "fall_sharpness", "return_h",
 )
 
 
@@ -36,6 +36,14 @@ def _nanmedian(values):
 def _first(mask):
     hits = np.flatnonzero(mask)
     return int(hits[0]) if len(hits) else None
+
+
+def _first_return(after, level):
+    """Index in `after` of the first (valid) cell from which two valid cells are below `level`; None: none."""
+    valid = np.flatnonzero(~np.isnan(after))
+    below = after[valid] < level
+    j = _first(below[:-1] & below[1:])
+    return None if j is None else int(valid[j])
 
 
 def _decay(rel, peak, stop, height, step_h):
@@ -62,10 +70,11 @@ def _decay(rel, peak, stop, height, step_h):
     return float(r2), float(tau), float(roughness)
 
 
-def _sensor_features(rel, onset, peak_cells, cells_per_day, step_h, noise, params):
+def _sensor_features(rel, onset, peak_cells, cells_per_day, step_h, noise, params, horizon=None):
     """Features of one sensor; `rel` is the signed deviation from the baseline (event goes up).
 
-    The peak is searched in [onset, onset + peak_cells].
+    The peak is searched in [onset, onset + peak_cells], the return up to cell `horizon`
+    (exclusive; None: the end of the series).
     """
     nan = float("nan")
     n = len(rel)
@@ -96,12 +105,16 @@ def _sensor_features(rel, onset, peak_cells, cells_per_day, step_h, noise, param
             out[f"retain_{days}d"] = _nanmedian(rel[max(center - half, 0):center + half + 1]) / height
 
     # return: first cell after the peak from which two (valid) cells are below the return level
-    after = rel[peak + 1:]
-    valid = np.flatnonzero(~np.isnan(after))
-    below = after[valid] < params["return_frac"] * height
-    j = _first(below[:-1] & below[1:])
+    j = _first_return(rel[peak + 1:horizon], params["return_frac"] * height)
     if j is not None:
-        out["end"] = peak + 1 + int(valid[j])
+        out["end"] = peak + 1 + j
+    # return_h: from the onset to the first return after the first cell half way up - unlike
+    # end (from the peak) it does not move when a later, higher rise within peak_days is the peak
+    half = _first(rel[onset:peak + 1] >= 0.5 * height)
+    if half is not None:
+        back = _first_return(rel[onset + half + 1:horizon], params["return_frac"] * height)
+        if back is not None:
+            out["return_h"] = (half + 1 + back) * step_h
     stop = out["end"] if out["end"] is not None else min(peak + DECAY_DAYS * cells_per_day, n - 1)
 
     drops = -np.diff(rel[peak:stop + 1])
@@ -158,8 +171,19 @@ def event_features(
     positions: np.ndarray | None = None,
     dew: np.ndarray | None = None,
     device_dew: np.ndarray | None = None,
+    raw: Grid | None = None,
 ) -> dict:
-    """Features of one event. `grid` is D = |WP - EP|, `ep`/`wp` are grids of the same timestamps.
+    """Features of one event. `grid` is D = |WP - EP| (rules-4: without the daily cycle,
+    diurnal.deseasonalise - the shape features rise, retain, decay, fall describe the event,
+    not the day), `ep`/`wp` are grids of the same timestamps; `raw`: D as measured (None:
+    `grid`) - for the climate features and the saturation.
+
+    rules-4: an event is followed for window_after_cells (7 days) after its onset at most: the
+    return is searched up to there, a later one counts as none, duration and post_days end
+    there - so a part of a long series gives the same features as the whole
+    (pipeline.scan_windows). daily_amplitude: median over the sensors of the daily swing left
+    at the onset (Grid.daily_amp, 0 without); daily_recurrence: NaN here, set by detect()
+    (candidates.daily_recurrence).
 
     rain_cells: grid cells where rain events start (or a bool mask per cell); None = unknown.
     positions: x/y per sensor (all sensors of the device, NaN where unknown).
@@ -179,6 +203,8 @@ def event_features(
     spike = group.kind == "spike"
     # a spike's peak is the spike itself, not a later outlier within peak_days
     peak_cells = int(params["spike_max_cells"]) - 1 if spike else int(params["peak_days"] * cells_per_day)
+    horizon = min(onset + int(params["window_after_cells"]), n_cells)
+    raw = grid if raw is None else raw
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
@@ -199,11 +225,14 @@ def event_features(
                 column, sign = grid.med[:, s].astype(np.float64), 1
             rel = sign * (column - base[s])
             rel_columns.append(rel[max(onset - params["edge_cells"], 0):min(onset + DECAY_DAYS * cells_per_day, n_cells)])
-            feats = _sensor_features(rel, start, peak_cells, cells_per_day, step_h, float(noise[s]), params)
+            feats = _sensor_features(rel, start, peak_cells, cells_per_day, step_h, float(noise[s]), params,
+                                     horizon)
             per_sensor.append(feats)
             if feats["peak"] is not None:
                 peak = feats["peak"]
-                peak_values.append(base[s] + sign * feats["height"])
+                # the value as measured at the peak (with the daily swing), for the saturation
+                peak_values.append(_spike_column(raw, s, start, base[s])[0][peak] if spike
+                                   else float(raw.med[peak, s]))
                 ep_change += float(np.nan_to_num(_level_change(ep, s, peak, ep_base[s], spike)))
                 wp_change += float(np.nan_to_num(_level_change(wp, s, peak, wp_base[s], spike)))
 
@@ -212,8 +241,8 @@ def event_features(
         returned = len(returned_sensors) * 2 > len(per_sensor)
         peaks = [f["peak"] for f in per_sensor if f["peak"] is not None]
         end_cell = round(_nanmedian([f["end"] for f in returned_sensors])) if returned else nan
-        duration_cells = (end_cell if returned else n_cells - 1) - onset
-        valid_cells = np.flatnonzero(grid.valid)
+        duration_cells = (end_cell if returned else horizon - 1) - onset
+        valid_cells = np.flatnonzero(grid.valid[:horizon])
         post_days = (int(valid_cells[-1]) - onset) * step_h / 24 if len(valid_cells) else 0.0
 
         if rain_cells is None:
@@ -243,7 +272,9 @@ def event_features(
             spatial_spread=_mean_distance(np.asarray(positions, dtype=np.float64)[sensors])
             if positions is not None else nan,
             post_days=float(post_days),
+            daily_amplitude=_nanmedian(grid.daily_amp[onset, sensors]) if grid.daily_amp is not None else 0.0,
+            daily_recurrence=nan,
         )
         out["complete"] = bool(returned or post_days >= params["complete_days"])
-    out.update(climate_features(grid.med, dew, onset, onset + int(duration_cells), params, device_dew))
+    out.update(climate_features(raw.med, dew, onset, onset + int(duration_cells), params, device_dew))
     return out

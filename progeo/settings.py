@@ -217,6 +217,14 @@ BOUNCE_IMAP_PASSWORD = os.getenv("BOUNCE_IMAP_PASSWORD") or ""
 BOUNCE_IMAP_FOLDER = (os.getenv("BOUNCE_IMAP_FOLDER") or "INBOX").strip()
 BOUNCE_IMAP_PROCESSED_FOLDER = (os.getenv("BOUNCE_IMAP_PROCESSED_FOLDER") or "progeo-bounces").strip()
 
+# Open-Meteo, outdoor climate of the measure-event detector (helper/outdoor_climate.py):
+# with an API key (commercial tier) the customer endpoints are asked and every request
+# carries the key; the base URLs override the endpoints (empty: the free ones without key,
+# customer-api / customer-archive-api.open-meteo.com with one) - see django.env.template.
+OPEN_METEO_API_KEY = (os.getenv("OPEN_METEO_API_KEY") or "").strip()
+OPEN_METEO_BASE_URL = (os.getenv("OPEN_METEO_BASE_URL") or "").strip()
+OPEN_METEO_ARCHIVE_URL = (os.getenv("OPEN_METEO_ARCHIVE_URL") or "").strip()
+
 # Airtable (pyairtable) integration - see django.env.template. The API key is
 # a placeholder until a real personal access token is configured.
 AIRTABLE_API_KEY = (os.getenv("AIRTABLE_API_KEY") or "").strip()

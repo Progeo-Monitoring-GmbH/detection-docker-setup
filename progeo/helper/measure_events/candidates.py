@@ -5,6 +5,7 @@ short hole in the series does not hide an edge; gaps longer than `gap_hours`
 are marked in `grid.gap_before` and block edges around them.
 """
 
+import math
 import warnings
 from dataclasses import dataclass, field
 
@@ -106,7 +107,11 @@ def find_edges(grid: Grid, noise: np.ndarray, params: dict, steps: Steps | None 
     idx, med, before, diff = steps.idx, steps.med, steps.before, steps.diff
     score = np.abs(diff)
     score[np.isnan(score)] = 0
-    score[score <= _threshold(noise, params)] = 0
+    threshold = _threshold(noise, params)
+    if grid.daily_amp is not None and params.get("c_daily"):
+        # rules-4: a step also has to clear the daily swing left at its centre cell (row r <-> c = r + e)
+        threshold = np.maximum(threshold[None, :], params["c_daily"] * grid.daily_amp[idx[e:e + len(score)]])
+    score[score <= threshold] = 0
     score[steps.blocked] = 0
 
     # keep the local maximum within +-e (first one on a plateau)
@@ -236,3 +241,37 @@ def group_edges(edges: list[Edge], params: dict, kind: str = "edge") -> list[Gro
         group.sensors = [s for s, _ in pairs]
         group.cells = [c for _, c in pairs]
     return groups
+
+
+def daily_recurrence(group: Group, edges: list[Edge], params: dict) -> float:
+    """How many more of the days k = -before .. -1, 1 .. after (the event window:
+    window_before_cells / window_after_cells in whole days) show a similar onset at the same time
+    of day - onset + k * 24 h +- recurrence_tol_h - than at the opposite time of day (onset +
+    (k + 1/2) * 24 h, the same number of places): an edge of `edges` (those the group was built
+    from) on one of the group's sensors whose height lies within a factor recurrence_ratio of
+    that sensor's height in the group. The control cancels a sensor that is merely busy (several
+    disturbances a day at any time); a disturbance coming back every day at its hour (the
+    day/night cycle the profile did not take out) counts high, a leak 0. Never below 0."""
+    step = params["step_min"]
+    cells_per_day = round(24 * 60 / step)
+    tolerance = round(params["recurrence_tol_h"] * 60 / step)
+    ratio = float(params["recurrence_ratio"])
+    before = int(params["window_before_cells"]) // cells_per_day
+    after = int(params["window_after_cells"]) // cells_per_day
+    own = {}  # sensor -> its height in the group
+    for edge in edges:
+        if edge.sensor in group.sensors and group.cells[group.sensors.index(edge.sensor)] == edge.cell:
+            own[edge.sensor] = max(own.get(edge.sensor, 0.0), edge.height)
+    daily, control = set(), set()
+    for edge in edges:
+        height = own.get(edge.sensor)
+        if not height or not height / ratio <= edge.height <= height * ratio:
+            continue
+        offset = edge.cell - group.onset
+        k = round(offset / cells_per_day)
+        if k and -before <= k <= after and abs(offset - k * cells_per_day) <= tolerance:
+            daily.add(k)
+        m = math.floor(offset / cells_per_day)  # half a day after day m
+        if -before <= m < after and abs(offset - (m + 0.5) * cells_per_day) <= tolerance:
+            control.add(m)
+    return float(max(len(daily) - len(control), 0))

@@ -1,11 +1,11 @@
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import numpy as np
 import pytest
 
 from progeo.helper.measure_events import CLASSES, DETECTOR_VERSION, RATING_LEVELS, clean_ratings, detect
-from progeo.helper.measure_events.candidates import Edge, find_edges, find_spikes, group_edges
+from progeo.helper.measure_events.candidates import Edge, daily_recurrence, find_edges, find_spikes, group_edges
 from progeo.helper.measure_events.climate import (
     CLIMATE_KEYS,
     DEVICE_KEYS,
@@ -16,11 +16,23 @@ from progeo.helper.measure_events.climate import (
     on_grid,
     plausible,
 )
+from progeo.helper.measure_events.diurnal import daily_profile, deseasonalise
 from progeo.helper.measure_events.features import FEATURE_KEYS, event_features
 from progeo.helper.measure_events.grid import anchored_medians, noise_scale, resample, rolling_baseline, window_start
 from progeo.helper.measure_events.params import DEFAULT_PARAMS
+from progeo.helper.measure_events.pipeline import add_climate, dedupe, detect_windowed, scan_windows
+from progeo.helper.measure_events.scoring import daily_score
 from progeo.helper.measure_events.window import climate_window, event_window
-from progeo.tests.measure_events_synth import START, add_box, add_gap, add_leak, add_spike, add_step, flat
+from progeo.tests.measure_events_synth import (
+    START,
+    add_box,
+    add_daily_cycle,
+    add_gap,
+    add_leak,
+    add_spike,
+    add_step,
+    flat,
+)
 
 
 def day(n):
@@ -90,7 +102,7 @@ def test_synth_helpers_shape_events():
 
 def test_constants_and_defaults():
     assert CLASSES == ("leak", "step", "box", "spike", "overlay", "none")
-    assert DETECTOR_VERSION == "rules-3"
+    assert DETECTOR_VERSION == "rules-4"
     assert RATING_LEVELS == (0, 25, 50, 75, 100)
     assert DEFAULT_PARAMS["step_min"] == 30 and DEFAULT_PARAMS["window_after_cells"] == 336
 
@@ -620,3 +632,191 @@ def test_climate_window_takes_hourly_outdoor_values_and_their_dew_point():
                              np.full(len(hourly), 3.0), None, None, day(8).astype(datetime))
     assert not np.isnan(climate[:3, :200]).any()  # the half hours filled between the hours
     assert (climate[2, :200] == 3).all()  # the given dew point, not the Magnus one
+
+
+# ---------------------------------------------------------------------------- rules-4: daily cycle
+
+LATE = hours(3)  # 03:00, at night: away from the afternoon rise of add_daily_cycle
+
+
+def summary(events):
+    return [(e.onset_at, e.predicted, e.pair_indices) for e in events]
+
+
+@pytest.mark.parametrize("seed", [None, 3])  # the same swing every day / +-20 % from day to day
+def test_a_pure_daily_cycle_is_no_event(seed):
+    """Like project 2149: D rises every afternoon by 50 and decays over the night (rules-3: a
+    leak or step a day); the daily profile takes it out."""
+    ts, ep, wp = flat(days=30, sensors=6)
+    add_daily_cycle(wp, ts, [0, 1, 2], amplitude=50, seed=seed)
+    assert detect(ts, ep, wp) == []
+
+
+@pytest.mark.parametrize("seed", [None, 3])
+def test_a_leak_on_top_of_a_daily_cycle_is_found_exactly(seed):
+    ts, ep, wp = flat(days=30, sensors=6)
+    add_daily_cycle(wp, ts, [0, 1, 2], amplitude=30, seed=seed)
+    add_leak(wp, ts, [1, 2], at=day(15) + LATE, height=80)
+    event = detect_one(ts, ep, wp)
+    assert event.predicted == "leak" and event.pair_indices == [1, 2]
+    assert abs((event.onset_at - (day(15) + LATE).astype(datetime)).total_seconds()) <= 2 * 3600
+    assert event.features["daily_amplitude"] > 10  # the swing was there, the leak clears it
+
+
+def test_a_step_on_top_of_a_daily_cycle_is_a_step():
+    ts, ep, wp = flat(days=30, sensors=6)
+    add_daily_cycle(wp, ts, [0, 1, 2], amplitude=30, seed=3)
+    add_step(wp, ts, [0, 1], at=day(15) + LATE, height=60)
+    event = detect_one(ts, ep, wp)
+    assert event.predicted == "step" and event.pair_indices == [0, 1]
+
+
+def test_daily_profile_leaves_flat_sensors_alone_and_finds_the_swing():
+    ts, ep, wp = flat(days=30, sensors=4)
+    add_daily_cycle(wp, ts, [0], amplitude=40)
+    raw = resample(ts, np.abs(wp - ep), 30, 24)
+    correction, amplitude = daily_profile(raw.med, noise_scale(raw.med), DEFAULT_PARAMS)
+    assert correction.shape == amplitude.shape == raw.med.shape
+    assert np.abs(correction[:, 1:]).max() == 0 and amplitude[:, 1:].max() == 0  # noise only: unchanged
+    middle = slice(10 * 48, 20 * 48)
+    assert 35 < np.median(amplitude[middle, 0]) < 45
+    deseasonalised = deseasonalise(raw, noise_scale(raw.med), DEFAULT_PARAMS)
+    assert np.ptp(deseasonalised.med[middle, 0]) < 0.25 * np.ptp(raw.med[middle, 0])
+    np.testing.assert_array_equal(deseasonalised.med[:, 1:], raw.med[:, 1:])
+    # too short for a profile: nothing taken out
+    short = resample(ts[:3 * 48], np.abs(wp - ep)[:3 * 48], 30, 24)
+    assert not daily_profile(short.med, noise_scale(short.med), DEFAULT_PARAMS)[0].any()
+
+
+def test_a_leak_like_swing_coming_back_daily_scores_none():
+    """A quick rise and a decay within hours at the same time on four days in a row (too few for
+    the 15-day profile): each is found, recurs daily and is back within hours - none, not leak."""
+    ts, ep, wp = flat(days=30, sensors=6)
+    for n in range(4):
+        add_leak(wp, ts, [3], at=day(12 + n) + hours(9), rise_h=2, height=40, decay_h=3)
+    events = detect(ts, ep, wp)
+    assert len(events) == 4 and {e.predicted for e in events} == {"none"}
+    assert all(e.features["daily_recurrence"] >= 2 and e.features["return_h"] < 18 for e in events)
+    single = flat(days=30, sensors=6)
+    add_leak(single[2], single[0], [3], at=day(12) + hours(9), rise_h=2, height=40, decay_h=3)
+    alone = detect_one(*single)
+    assert alone.predicted == "leak" and alone.features["daily_recurrence"] == 0
+
+
+def test_a_box_switched_on_at_the_same_hour_every_day_stays_a_box():
+    """Like project 5838, sensor 31: a box profile is sharp - not taken out as a day/night cycle,
+    and a daily box is still a box (daily_score damps leak, step and overlay only)."""
+    ts, ep, wp = flat(days=30, sensors=6)
+    for n in range(30):
+        add_box(wp, ts, [3], at=day(n) + hours(9), hours=6, height=40)
+    raw = resample(ts, np.abs(wp - ep), 30, 24)
+    assert not daily_profile(raw.med, noise_scale(raw.med), DEFAULT_PARAMS)[0].any()
+    events = detect(ts, ep, wp)
+    assert len(events) >= 25 and {e.predicted for e in events} == {"box"}
+
+
+def test_daily_score_formula():
+    assert daily_score({"daily_recurrence": 3, "return_h": 6}) > 0.9
+    assert daily_score({"daily_recurrence": 3, "return_h": 48}) < 0.01  # a leak lasts days
+    assert daily_score({"daily_recurrence": 3, "return_h": float("nan")}) == 0.0  # never back: a step
+    assert daily_score({"daily_recurrence": 0, "return_h": 6}) == 0.0  # one-off: rules-1 scores untouched
+    assert daily_score({"daily_recurrence": float("nan"), "return_h": 6}) == 0.0
+    assert daily_score({"daily_recurrence": 3, "return_h": 20}, {"daily_max_h": 30}) > 0.9
+
+
+def test_daily_recurrence_counts_similar_onsets_a_day_apart():
+    group = group_edges([Edge(1, 500, 1, 30.0)], DEFAULT_PARAMS)[0]
+    others = [Edge(1, 500 + 48, 1, 25.0), Edge(1, 500 - 2 * 48 + 3, 1, 40.0),  # +1 day, -2 days (1.5 h off)
+              Edge(1, 500 + 3 * 48 + 10, 1, 30.0),  # 5 h off: not the same time of day
+              Edge(1, 500 + 4 * 48, 1, 300.0),  # ten times higher: not similar
+              Edge(2, 500 + 5 * 48, 1, 30.0),  # another sensor
+              Edge(1, 500 + 9 * 48, 1, 30.0)]  # beyond the 7 days after
+    assert daily_recurrence(group, [Edge(1, 500, 1, 30.0), *others], DEFAULT_PARAMS) == 2
+    # a busy sensor: as many similar onsets half a day off - no daily rhythm
+    busy = [*others, Edge(1, 500 + 24, 1, 30.0), Edge(1, 500 - 24 - 2, 1, 30.0)]
+    assert daily_recurrence(group, [Edge(1, 500, 1, 30.0), *busy], DEFAULT_PARAMS) == 0
+
+
+def test_the_minimum_rise_grows_with_the_daily_swing():
+    """A leak smaller than the daily swing left is not founded (c_daily)."""
+    ts, ep, wp = flat(days=30, sensors=6)
+    add_daily_cycle(wp, ts, [0, 1, 2], amplitude=60, seed=3)
+    add_leak(wp, ts, [1, 2], at=day(15) + LATE, height=30)
+    assert not [e for e in detect(ts, ep, wp) if e.predicted == "leak"]
+    assert [e.predicted for e in detect(ts, ep, wp, params={"c_daily": 0.2})] == ["leak"]
+
+
+# ---------------------------------------------------------------------------- rules-4: grid, windows
+
+def test_resample_anchors_the_cells_at_the_step():
+    ts = START + np.timedelta64(17, "m") + np.arange(10) * np.timedelta64(10, "m")
+    grid = resample(ts, np.arange(10.0), 30, 24)
+    assert grid.times[0] == START  # 00:17 -> the cell 00:00 - 00:30, like the export window's
+    assert grid.med[:, 0].tolist() == [0.5, 3.0, 6.0, 8.5]
+    float32 = resample(ts, np.arange(10, dtype=np.float32), 30, 24)
+    np.testing.assert_array_equal(float32.med, grid.med)
+
+
+def test_scan_windows_are_calendar_months_with_lead_and_post():
+    windows = scan_windows(datetime(2026, 1, 20, 7), datetime(2026, 3, 2), DEFAULT_PARAMS)
+    assert [(w.core_from, w.core_to) for w in windows] == [
+        (datetime(2026, 1, 1), datetime(2026, 2, 1)), (datetime(2026, 2, 1), datetime(2026, 3, 1)),
+        (datetime(2026, 3, 1), datetime(2026, 4, 1))]
+    lead, post = DEFAULT_PARAMS["chunk_lead_days"], DEFAULT_PARAMS["chunk_post_days"]
+    assert windows[1].load_from == datetime(2026, 2, 1) - timedelta(days=lead)
+    assert windows[1].load_to == datetime(2026, 3, 1) + timedelta(days=post)
+    assert windows[0].holds(datetime(2026, 1, 31, 23, 30)) and not windows[0].holds(datetime(2026, 2, 1))
+    assert len(scan_windows(datetime(2026, 12, 3), datetime(2026, 12, 9), DEFAULT_PARAMS)) == 1
+    assert scan_windows(datetime(2026, 12, 3), datetime(2027, 1, 2), DEFAULT_PARAMS)[1].core_to == datetime(2027, 2, 1)
+
+
+def long_series():
+    """75 days from 1 Jan: a leak, a step, a box and a leak late on 31 Jan (its decay runs into February)."""
+    ts, ep, wp = flat(days=75, sensors=8)
+    add_leak(wp, ts, [1, 2], at=day(10) + LATE)
+    add_step(wp, ts, [4], at=day(40) + LATE)
+    add_box(wp, ts, [6], at=day(50) + hours(9))
+    add_leak(wp, ts, [3, 5], at=day(30) + hours(20))
+    return ts, ep, wp
+
+
+def known_features(event):
+    return {key: value for key, value in event.features.items() if not (isinstance(value, float) and np.isnan(value))}
+
+
+def test_detection_in_monthly_windows_equals_the_whole_series():
+    ts, ep, wp = long_series()
+    whole = detect(ts, ep, wp)
+    windowed = detect_windowed(ts, ep, wp)
+    assert len(windowed) == 4 and summary(windowed) == summary(whole)
+    for a, b in zip(windowed, whole, strict=True):
+        assert a.scores == b.scores and a.end_at == b.end_at and known_features(a) == known_features(b)
+    # a later start only drops the events before it - the months are the same
+    later = detect_windowed(ts, ep, wp, start=datetime(2026, 2, 5))
+    assert summary(later) == [entry for entry in summary(whole) if entry[0] >= datetime(2026, 2, 5)]
+
+
+def test_dedupe_keeps_an_event_seen_from_both_sides_of_a_boundary_once():
+    ts, ep, wp = flat(days=20, sensors=6)
+    add_leak(wp, ts, [1, 2, 3], at=day(8))
+    event, twin, other = (detect_one(ts, ep, wp) for _ in range(3))
+    twin.onset_at += timedelta(minutes=60)
+    other.pair_indices = [4, 5]
+    assert dedupe([event], [twin, other], DEFAULT_PARAMS) == [other]
+    twin.onset_at += timedelta(hours=5)
+    assert dedupe([event], [twin], DEFAULT_PARAMS) == [twin]
+
+
+def test_climate_added_after_detection_equals_detection_with_climate():
+    ts, ep, wp = flat(days=20, sensors=10)
+    add_leak(wp, ts, [2, 3, 4], at=day(8))
+    wp += np.rint(4 * daily_wave(ts)).astype(int)[:, None]
+    hourly = hourly_ts()
+    climate = {"climate_ts": hourly, "temp": np.full(len(hourly), 12.0), "rh": np.full(len(hourly), 70.0),
+               "dew": 6 + 2.5 * daily_wave(hourly), "device_climate": (ts, 14 + 0.5 * daily_wave(ts))}
+    inline = detect_one(ts, ep, wp, **climate)
+    later = add_climate(detect(ts, ep, wp), ts, ep, wp, None, **climate)
+    assert len(later) == 1 and later[0].scores == inline.scores
+    for key in CLIMATE_KEYS:
+        assert later[0].features[key] == pytest.approx(inline.features[key], nan_ok=True)
+    assert inline.features["dew_corr"] > 0.8

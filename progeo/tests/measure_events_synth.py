@@ -67,3 +67,20 @@ def add_gap(ts, ep, wp, at, hours=30):
     elapsed = _hours_since(ts, at)
     keep = ~((elapsed >= 0) & (elapsed < hours))
     return ts[keep], ep[keep], wp[keep]
+
+
+def add_daily_cycle(wp, ts, sensors, amplitude=40, start_hour=12, rise_h=8, decay_h=5, seed=None):
+    """A day/night cycle like a sensor following the sun: every day from `start_hour` a smooth
+    rise by `amplitude` over `rise_h` hours, then an exponential decay (`decay_h`) back over the
+    night - each day an edge and a decay that look like a small leak. seed: the amplitude
+    varies by +-20 % from day to day (weather)."""
+    hours = _hours_since(ts, START)
+    since = (hours - start_hour) % 24
+    shape = np.where(since < rise_h, _smooth(since / rise_h), np.exp(-(since - rise_h) / decay_h))
+    if seed is not None:
+        day = np.floor((hours - start_hour) / 24).astype(int)
+        factors = np.random.default_rng(seed).uniform(0.8, 1.2, size=day.max() - day.min() + 1)
+        shape = shape * factors[day - day.min()]
+    for s in _cols(sensors):
+        wp[:, s] += np.rint(amplitude * shape).astype(int)
+    return wp

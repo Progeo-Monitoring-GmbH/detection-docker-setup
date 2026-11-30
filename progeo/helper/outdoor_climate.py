@@ -11,7 +11,13 @@ leave the server - no name, id or address.
 
 ensure_outdoor_climate() reads only the days a location is still missing and
 stores them; the staff API only ever reads the table, it never calls
-Open-Meteo."""
+Open-Meteo. The scan asks only for the days around the events it found
+(measure_events/scan.py).
+
+Commercial tier: with settings.OPEN_METEO_API_KEY set, the customer
+endpoints are asked (customer-api / customer-archive-api.open-meteo.com,
+or settings.OPEN_METEO_BASE_URL / OPEN_METEO_ARCHIVE_URL) and every request
+carries `apikey`; the key never shows in an error or a log line."""
 
 import logging
 from collections import Counter
@@ -26,7 +32,12 @@ from progeo.helper.weather import OPEN_METEO_FORECAST_URL, valid_position
 
 logger = logging.getLogger(__name__)
 
+# The free endpoints (no key); the forecast one is OPEN_METEO_FORECAST_URL of weather.py.
 OPEN_METEO_ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
+# The commercial ones (settings.OPEN_METEO_API_KEY set).
+CUSTOMER_FORECAST_URL = "https://customer-api.open-meteo.com/v1/forecast"
+CUSTOMER_ARCHIVE_URL = "https://customer-archive-api.open-meteo.com/v1/archive"
+FORECAST_PATH, ARCHIVE_PATH = "/v1/forecast", "/v1/archive"
 SOURCE = "open-meteo"
 HOURLY = ("temperature_2m", "relative_humidity_2m", "dew_point_2m")
 FIELDS = {"temperature_2m": "temperature", "relative_humidity_2m": "humidity", "dew_point_2m": "dew_point"}
@@ -66,17 +77,47 @@ def _as_date(value) -> date:
     return value.date() if isinstance(value, datetime) else value
 
 
+def _api_key() -> str:
+    return (getattr(settings, "OPEN_METEO_API_KEY", "") or "").strip()
+
+
+def _endpoint(configured: str, path: str, customer: str, free: str) -> str:
+    """A configured base URL (with or without `path`), else the customer
+    endpoint with a key, the free one without."""
+    configured = (configured or "").strip().rstrip("/")
+    if configured:
+        return configured if configured.endswith(path) else configured + path
+    return customer if _api_key() else free
+
+
+def endpoints() -> tuple[str, str]:
+    """(forecast URL, archive URL) of Open-Meteo after the settings."""
+    return (_endpoint(getattr(settings, "OPEN_METEO_BASE_URL", ""), FORECAST_PATH, CUSTOMER_FORECAST_URL,
+                      OPEN_METEO_FORECAST_URL),
+            _endpoint(getattr(settings, "OPEN_METEO_ARCHIVE_URL", ""), ARCHIVE_PATH, CUSTOMER_ARCHIVE_URL,
+                      OPEN_METEO_ARCHIVE_URL))
+
+
+def _redacted(text: str) -> str:
+    key = _api_key()
+    return text.replace(key, "***") if key else text
+
+
 def _request(url, params):
+    key = _api_key()
+    if key:
+        params = {**params, "apikey": key}
     try:
         response = requests.get(url, params=params, timeout=TIMEOUT)
         response.raise_for_status()
         data = response.json()
     # requests' JSONDecodeError is a RequestException and a ValueError.
     except (requests.RequestException, ValueError) as error:
-        raise OutdoorClimateError(f"Open-Meteo: {error}") from error
+        # The URL in an HTTP error carries the query - and so the key.
+        raise OutdoorClimateError(_redacted(f"Open-Meteo: {error}")) from None
     if not isinstance(data, dict) or data.get("error"):
         reason = data.get("reason") if isinstance(data, dict) else None
-        raise OutdoorClimateError(f"Open-Meteo: {reason or 'unexpected answer'}")
+        raise OutdoorClimateError(_redacted(f"Open-Meteo: {reason or 'unexpected answer'}"))
     hourly = data.get("hourly")
     if not isinstance(hourly, dict) or not isinstance(hourly.get("time"), list):
         raise OutdoorClimateError("Open-Meteo: answer without hourly times")
@@ -109,16 +150,17 @@ def fetch_outdoor_climate(latitude, longitude, start: date, end: date) -> list[d
     base = {"latitude": round(float(latitude), 4), "longitude": round(float(longitude), 4),
             "hourly": ",".join(HOURLY), "timezone": settings.TIME_ZONE}
     first_recent = today - timedelta(days=ARCHIVE_AFTER_DAYS)
+    forecast_url, archive_url = endpoints()
     rows = []
     piece = start
     while piece <= min(end, first_recent - timedelta(days=1)):
         last = min(piece + timedelta(days=ARCHIVE_CHUNK_DAYS - 1), end, first_recent - timedelta(days=1))
-        rows += _request(OPEN_METEO_ARCHIVE_URL,
+        rows += _request(archive_url,
                          {**base, "start_date": piece.isoformat(), "end_date": last.isoformat()})
         piece = last + timedelta(days=1)
     if end >= first_recent:
         recent_start = max(start, first_recent)
-        rows += _request(OPEN_METEO_FORECAST_URL,
+        rows += _request(forecast_url,
                          {**base, "past_days": (today - recent_start).days, "forecast_days": 1})
     low, high = datetime.combine(start, datetime.min.time()), datetime.combine(end + timedelta(days=1),
                                                                              datetime.min.time())
@@ -151,7 +193,7 @@ def _missing_days(db, location_id, start: date, end: date) -> list[date]:
     return missing
 
 
-def _runs(days: list[date]) -> list[tuple[date, date]]:
+def day_runs(days: list[date]) -> list[tuple[date, date]]:
     """Sorted days as (first, last) ranges; gaps up to MERGE_GAP_DAYS are bridged (one request)."""
     runs = []
     for day in days:
@@ -176,7 +218,7 @@ def missing_outdoor_climate(db, location, start, end) -> list[dict]:
     if not missing:
         return []
     fetched = []
-    for first, last in _runs(missing):
+    for first, last in day_runs(missing):
         fetched += fetch_outdoor_climate(location.latitude, location.longitude, first, last)
     wanted = set(missing)
     fetched = [row for row in fetched if row["hour"].date() in wanted]

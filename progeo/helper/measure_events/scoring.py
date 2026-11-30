@@ -1,4 +1,6 @@
-"""Rule scores (formulas of detector "rules-1", unchanged since): one value 0..1 per class from the event features."""
+"""Rule scores: one value 0..1 per class from the event features - the formulas of detector
+"rules-1", since rules-4 leak, step and overlay damped by daily_score (an event coming back
+every day is no leak)."""
 
 import math
 
@@ -28,7 +30,28 @@ def _retain(features):
     return 0.5
 
 
-def score(features: dict, kind: str) -> dict[str, float]:
+def daily_score(features: dict, params: dict | None = None) -> float:
+    """0..1: how much the event looks like part of a day/night cycle (rules-4) -
+
+        daily = sig(3 * (daily_recurrence - 1.5)) * sig((daily_max_h - return_h) / 3)
+
+    high when similar onsets show at about the same time of day on at least two other days of
+    the window (candidates.daily_recurrence) AND the event is back down within less than
+    daily_max_h (18) hours of its onset (return_h); an event lasting days (a leak, a step) or
+    not returning at all gets ~0 whatever recurs. No recurrence (0, or NaN: unknown) gives
+    exactly 0 - the scores of a one-off event stay those of rules-1."""
+    max_h = (params or {}).get("daily_max_h", 18.0)
+    recurrence = _num(features.get("daily_recurrence"))
+    return_h = _num(features.get("return_h"))
+    if math.isnan(recurrence) or recurrence < 1 or math.isnan(return_h):
+        return 0.0
+    return _sig(3 * (recurrence - 1.5)) * _sig((max_h - return_h) / 3)
+
+
+def score(features: dict, kind: str, params: dict | None = None) -> dict[str, float]:
+    """Scores per class. Leak, step and overlay are multiplied by 1 - daily_score, so a daily
+    swing ends as "none" (none = 1 - the largest other score). Box and spike stay: a box
+    switched on at the same hour every day is still a box (a disturbance, no leak)."""
     spike = 1.0 if kind == "spike" else _sig(4 * (2.5 - _num(features["duration_cells"])))
     r5 = _retain(features)
     fall_sharpness = _num(features.get("fall_sharpness"))
@@ -42,6 +65,9 @@ def score(features: dict, kind: str) -> dict[str, float]:
     overlay = _sig(8 * (0.5 - r5)) * _sig(5 * (decay_r2 - 0.3)) * _sig(10 * (roughness - 0.15)) * (1 - spike)
     if not features.get("complete"):
         leak, step, box, overlay = (min(v, 0.5) for v in (leak, step, box, overlay))
+    if kind != "spike":
+        keep = 1 - daily_score(features, params)
+        leak, step, overlay = (v * keep for v in (leak, step, overlay))
     none = 1 - max(leak, step, box, spike, overlay)
     values = {"leak": leak, "step": step, "box": box, "spike": spike, "overlay": overlay, "none": none}
     return {klass: float(values[klass]) for klass in CLASSES}

@@ -1018,4 +1018,7 @@ def run_measure_event_scan(project_id, start=None, end=None, user_id=None):
     )
     if "span" in result:
         result["span"] = {key: value.isoformat() if value else None for key, value in result["span"].items()}
+    if "incremental" in result:  # {device id: start of an incremental scan, None: the whole history}
+        result["incremental"] = {str(key): value.isoformat() if value else None
+                                 for key, value in result["incremental"].items()}
     return result

@@ -61,13 +61,20 @@ class Command(BaseCommand):
         "measure events - leak, step, box, spike, overlay - and save them for the staff review\n"
         "(helper/measure_events/scan.py). A re-run updates the events found before; reviewed events\n"
         "are never deleted or moved. smartex io and IMEI devices are skipped.\n"
-        "The outdoor climate (Open-Meteo, at the location's coordinates) a location is missing is read\n"
-        "first and stored - with --dry-run only read and used, not stored.\n\n"
+        "Without --from a device is scanned from the end of its last successful scan on (minus the last\n"
+        "days, judged again with the new data); --full scans the whole history - done automatically\n"
+        "after a detector change (DETECTOR_VERSION). Long histories are read in monthly windows.\n"
+        "The outdoor climate (Open-Meteo, at the location's coordinates) is read only around the events\n"
+        "found, the days a location is missing - stored, with --dry-run only read and used.\n"
+        "Regular runs belong on a dedicated celery queue with concurrency 1 (e.g. a worker started with\n"
+        "-Q measure_events -c 1), with --pause, so a scan never crowds out the measurement intake.\n\n"
         "Examples:\n"
         "  python manage.py detect_measure_events 5968 --dry-run\n"
         "  python manage.py detect_measure_events 5968 --device 812 --from 2026-08-01 --to 2026-11-30\n"
         "  python manage.py detect_measure_events 5838 --include-archived --user USERNAME\n"
-        "  python manage.py detect_measure_events --all --dry-run"
+        "  python manage.py detect_measure_events 5968 --full\n"
+        "  python manage.py detect_measure_events --all --dry-run\n"
+        "  python manage.py detect_measure_events --all --pause 5"
     )
 
     def add_arguments(self, parser):
@@ -76,10 +83,14 @@ class Command(BaseCommand):
         parser.add_argument("--all", action="store_true", help="All projects with pair devices, one after the other.")
         parser.add_argument("--device", type=int, default=None, help="Only this device (id).")
         parser.add_argument("--from", dest="start", type=_day, default=None, metavar="YYYY-MM-DD",
-                            help="Events from this day on (default: all data).")
+                            help="Events from this day on (default: since the last scan, see --full).")
         parser.add_argument("--to", dest="end", type=_day, default=None, metavar="YYYY-MM-DD",
                             help="Events up to this day, inclusive (default: all data).")
         parser.add_argument("--include-archived", action="store_true", help="Also read archived measurements.")
+        parser.add_argument("--full", action="store_true",
+                            help="Scan the whole history, not only what came since the last scan.")
+        parser.add_argument("--pause", type=float, default=0.0, metavar="SECONDS",
+                            help="Pause between the devices and (with --all) the projects - less load.")
         parser.add_argument("--dry-run", action="store_true", help="Detect and count only, write nothing.")
         parser.add_argument("--user", default=None, metavar="USERNAME", help="Started by this user.")
 
@@ -89,6 +100,10 @@ class Command(BaseCommand):
             raise CommandError("give exactly one of project_id or --all")
         if everything and options["device"] is not None:
             raise CommandError("--device only works with a project_id")
+        if options["pause"] < 0:
+            raise CommandError("--pause must not be negative")
+        if options["full"] and options["start"] is not None:
+            raise CommandError("--full and --from exclude each other")
         user = None
         if options["user"]:
             user = User.objects.using(DEFAULT_DB_ALIAS).filter(username=options["user"]).first()
@@ -105,7 +120,7 @@ class Command(BaseCommand):
             try:
                 return run_scan(project, device_id=options["device"], start=options["start"], end=end,
                                 include_archived=options["include_archived"], dry_run=options["dry_run"],
-                                user=user, progress=progress)
+                                user=user, progress=progress, full=options["full"], pause=options["pause"])
             except ScanError as exc:
                 raise CommandError(str(exc)) from exc
 
@@ -116,12 +131,14 @@ class Command(BaseCommand):
         began = time.monotonic()
         projects = pair_projects()
         totals, done, failed, skipped = dict.fromkeys(CLASSES, 0), 0, [], []
-        for project in projects:
+        for number, project in enumerate(projects):
+            if options["pause"] and number:
+                time.sleep(options["pause"])
             self.stdout.write(f"project {project}")
             try:  # run_scan releases the project database's connection itself
                 result = run_scan(project, start=options["start"], end=end,
                                   include_archived=options["include_archived"], dry_run=options["dry_run"],
-                                  user=user, progress=progress)
+                                  user=user, progress=progress, full=options["full"], pause=options["pause"])
             except ScanError as exc:  # e.g. the project has no devices any more
                 skipped.append(project)
                 wlog(f"project {project}: skipped: {exc}", tag=TAG)

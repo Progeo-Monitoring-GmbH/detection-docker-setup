@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta
 import numpy as np
 import pytest
 import requests
+from django.test import override_settings
 
 from progeo.helper import outdoor_climate
 from progeo.helper.measure_events import scan
@@ -252,41 +253,56 @@ def field_device(field):
     return device
 
 
-def spy_detect(monkeypatch):
+def spy_add_climate(monkeypatch):
     seen = []
-    real = scan.detect
+    real = scan.add_climate
 
     def spy(*args, **kwargs):
         seen.append(kwargs)
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(scan, "detect", spy)
+    monkeypatch.setattr(scan, "add_climate", spy)
     return seen
 
 
-def test_scan_stores_the_outdoor_climate_once_and_uses_it(open_meteo, field, field_device, monkeypatch):
+# The leak of store_tests.series() starts on 9 Jan: its climate window is 6 .. 16 Jan.
+EVENT_DAYS = [date(2026, 1, d) for d in range(6, 17)]
+
+
+def test_scan_stores_the_outdoor_climate_only_around_the_events(open_meteo, field, field_device, monkeypatch):
     make_device(field, type=ProgeoDevice.DeviceType.NODE, hardware="smartex mx")  # no data: skipped
     second = make_device(field, type=ProgeoDevice.DeviceType.NODE, hardware="smartex mx")
-    store_tests.write_series(second, *store_tests.series(sensors=None))
-    seen = spy_detect(monkeypatch)
+    store_tests.write_series(second, *store_tests.series(sensors=None))  # no event: no climate asked
+    seen = spy_add_climate(monkeypatch)
     result = scan.run_scan(PROJECT)
     assert len(open_meteo.calls) == 1  # once for the location, not per device
-    assert stored_days(field) == [date(2026, 1, d) for d in range(1, 21)]
-    assert result["outdoor_climate"] == {"locations": 1, "rows": 20 * 24, "failed": [], "stored": True}
-    assert all(len(kwargs["dew"]) == 20 * 24 for kwargs in seen)
+    assert stored_days(field) == EVENT_DAYS  # not the whole series (1 .. 20 Jan)
+    assert result["outdoor_climate"] == {"locations": 1, "rows": len(EVENT_DAYS) * 24, "failed": [], "stored": True}
+    assert len(seen) == 1 and len(seen[0]["dew"]) == len(EVENT_DAYS) * 24
     features = ProgeoMeasureEvent.objects.using(DB).get(device=field_device).features
     assert features["dew_point_mean"] == pytest.approx(6.0)
 
-    scan.run_scan(PROJECT)
+    scan.run_scan(PROJECT, full=True)
     assert len(open_meteo.calls) == 1  # all there: nothing asked again
 
 
+def test_scan_asks_open_meteo_per_run_of_close_event_days(open_meteo, field, monkeypatch):
+    """Two events 30 days apart: two short ranges, not the month between them."""
+    device = make_device(field, type=ProgeoDevice.DeviceType.NODE, hardware="smartex mx")
+    ts, ep, wp = store_tests.series(days=50, at=8)
+    store_tests.add_leak(wp, ts, [5, 6], at=store_tests.day(38))
+    store_tests.write_series(device, ts, ep, wp)
+    scan.run_scan(PROJECT)
+    asked = sorted((params["start_date"], params["end_date"]) for _url, params, _ in open_meteo.calls)
+    assert asked == [("2026-01-06", "2026-01-16"), ("2026-02-05", "2026-02-15")]
+
+
 def test_dry_run_reads_the_outdoor_climate_but_stores_nothing(open_meteo, field, field_device, monkeypatch):
-    seen = spy_detect(monkeypatch)
+    seen = spy_add_climate(monkeypatch)
     result = scan.run_scan(PROJECT, dry_run=True)
     assert not ProgeoOutdoorClimate.objects.exists() and not ProgeoMeasureEvent.objects.exists()
-    assert result["outdoor_climate"]["rows"] == 20 * 24 and result["outdoor_climate"]["stored"] is False
-    assert len(seen[0]["dew"]) == 20 * 24 and set(seen[0]["dew"]) == {6.0}  # used all the same
+    assert result["outdoor_climate"]["rows"] == len(EVENT_DAYS) * 24 and result["outdoor_climate"]["stored"] is False
+    assert len(seen[0]["dew"]) == len(EVENT_DAYS) * 24 and set(seen[0]["dew"]) == {6.0}  # used all the same
 
 
 def test_scan_goes_on_without_outdoor_climate_when_open_meteo_fails(field, field_device, monkeypatch):
@@ -302,3 +318,71 @@ def test_scan_goes_on_without_outdoor_climate_when_open_meteo_fails(field, field
     assert warnings and warnings[0][1]["tag"] == scan.TAG and "no network" in warnings[0][0][0]
     features = ProgeoMeasureEvent.objects.using(DB).get(device=field_device).features
     assert features["dew_point_mean"] is None and features["diurnal_strength"] is not None
+
+
+# ---------------------------------------------------------------------------- commercial tier
+
+TEST_KEY = "k3y-for-tests-only"
+
+
+class RecordingOpenMeteo:
+    """requests.get answering one hour per call, recording url and params."""
+
+    def __init__(self, error=None):
+        self.calls, self.error = [], error
+
+    def __call__(self, url, params=None, timeout=None):
+        self.calls.append((url, dict(params)))
+        if self.error:
+            raise self.error
+        return FakeResponse({"hourly": {"time": ["2026-01-01T05:00"], "temperature_2m": [1.0],
+                                        "relative_humidity_2m": [90], "dew_point_2m": [-0.5]}})
+
+
+@pytest.fixture
+def recording(monkeypatch):
+    fake = RecordingOpenMeteo()
+    monkeypatch.setattr(outdoor_climate.requests, "get", fake)
+    monkeypatch.setattr(outdoor_climate, "_today_and_now", lambda: (TODAY, NOW))
+    return fake
+
+
+def test_without_a_key_the_free_endpoints_are_asked_without_one(recording):
+    fetch_outdoor_climate(LATITUDE, LONGITUDE, date(2026, 1, 1), date(2026, 1, 1))
+    fetch_outdoor_climate(LATITUDE, LONGITUDE, TODAY, TODAY)
+    assert [url for url, _ in recording.calls] == [OPEN_METEO_ARCHIVE_URL, OPEN_METEO_FORECAST_URL]
+    assert all("apikey" not in params for _, params in recording.calls)
+
+
+def test_with_a_key_the_customer_endpoints_are_asked_with_it(recording):
+    with override_settings(OPEN_METEO_API_KEY=TEST_KEY):
+        fetch_outdoor_climate(LATITUDE, LONGITUDE, date(2026, 1, 1), date(2026, 1, 1))
+        fetch_outdoor_climate(LATITUDE, LONGITUDE, TODAY, TODAY)
+    assert [url for url, _ in recording.calls] == [outdoor_climate.CUSTOMER_ARCHIVE_URL,
+                                                   outdoor_climate.CUSTOMER_FORECAST_URL]
+    assert all(params["apikey"] == TEST_KEY for _, params in recording.calls)
+
+
+@pytest.mark.parametrize("base, archive", [
+    ("https://weather.progeo.com", "https://weather.progeo.com/archive-api/"),
+    ("https://weather.progeo.com/v1/forecast", "https://weather.progeo.com/archive-api/v1/archive"),
+])
+def test_configured_endpoints_win(recording, base, archive):
+    with override_settings(OPEN_METEO_API_KEY=TEST_KEY, OPEN_METEO_BASE_URL=base, OPEN_METEO_ARCHIVE_URL=archive):
+        assert outdoor_climate.endpoints() == ("https://weather.progeo.com/v1/forecast",
+                                               "https://weather.progeo.com/archive-api/v1/archive")
+    with override_settings(OPEN_METEO_BASE_URL=base):  # also without key, then without apikey
+        fetch_outdoor_climate(LATITUDE, LONGITUDE, TODAY, TODAY)
+    assert recording.calls[-1][0] == "https://weather.progeo.com/v1/forecast"
+    assert "apikey" not in recording.calls[-1][1]
+
+
+def test_the_key_never_shows_in_an_error(monkeypatch):
+    error = requests.HTTPError(f"403 Client Error: Forbidden for url: {outdoor_climate.CUSTOMER_ARCHIVE_URL}"
+                               f"?latitude=51.2&apikey={TEST_KEY}")
+    monkeypatch.setattr(outdoor_climate.requests, "get", RecordingOpenMeteo(error=error))
+    monkeypatch.setattr(outdoor_climate, "_today_and_now", lambda: (TODAY, NOW))
+    with override_settings(OPEN_METEO_API_KEY=TEST_KEY), pytest.raises(OutdoorClimateError) as caught:
+        fetch_outdoor_climate(LATITUDE, LONGITUDE, date(2026, 1, 1), date(2026, 1, 1))
+    assert TEST_KEY not in str(caught.value) and "apikey=***" in str(caught.value)
+    assert caught.value.__cause__ is None and caught.value.__suppress_context__  # no traceback with the URL

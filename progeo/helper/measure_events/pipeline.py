@@ -1,12 +1,16 @@
-"""detect(): grid -> candidates -> groups -> features -> scores for one device."""
+"""detect(): grid -> daily cycle out -> candidates -> groups -> features -> scores for one device.
+add_climate(): the climate features of detected events (a step after detect, the scan reads the
+outdoor climate only around the events). scan_windows() / detect_windowed(): a history month
+by month, so the memory of a scan stays bounded."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import numpy as np
 
-from .candidates import edge_steps, find_edges, find_spikes, group_edges, recruit_members
-from .climate import dew_point, on_grid
+from .candidates import daily_recurrence, edge_steps, find_edges, find_spikes, group_edges, recruit_members
+from .climate import climate_features, dew_point, on_grid
+from .diurnal import deseasonalise
 from .features import event_features
 from .grid import noise_scale, resample
 from .params import DEFAULT_PARAMS
@@ -45,9 +49,73 @@ def _rain_cells(times, rain_starts, step_min):
     return ((starts - times[0]) // np.timedelta64(int(step_min), "m")).astype(np.int64)
 
 
-def _high_enough(features, params):
-    """The height measured for the features clears the edge threshold (median over the sensors)."""
-    return features["rise_height"] >= params["min_height"] and features["rise_snr"] >= params["k_noise"]
+def _high_enough(features, params, kind):
+    """The height measured for the features clears the edge threshold (median over the sensors);
+    an edge event also the daily swing left at its onset (c_daily * daily_amplitude)."""
+    if not (features["rise_height"] >= params["min_height"] and features["rise_snr"] >= params["k_noise"]):
+        return False
+    return kind == "spike" or features["rise_height"] > params["c_daily"] * features["daily_amplitude"]
+
+
+def _as_values(values):
+    """float32 stays float32 (store.load_device_series), anything else becomes float64."""
+    values = np.asarray(values)
+    return values if values.dtype == np.float32 else values.astype(np.float64)
+
+
+def _d_grid(ts, ep, wp, params):
+    return resample(ts, np.abs(_as_values(wp) - _as_values(ep)), params["step_min"], params["gap_hours"])
+
+
+def _climate_on_grid(grid, ts, params, temp, rh, climate_ts, dew, device_climate):
+    """(outdoor dew, device dew) on the cells of `grid` (None: no such source)."""
+    outdoor_dew = device_dew = None
+    if len(grid.times):
+        # On the cells of the D grid, wherever the climate's own timestamps lie.
+        if dew is None and temp is not None and rh is not None:
+            dew = dew_point(temp, rh)
+        if dew is not None:
+            outdoor_dew = on_grid(ts if climate_ts is None else climate_ts, dew, grid.times[0],
+                                  len(grid.times), params["step_min"])
+        if device_climate is not None:
+            device_dew = on_grid(*device_climate, grid.times[0], len(grid.times), params["step_min"])
+    return outdoor_dew, device_dew
+
+
+def _climate_into(events, grid, params, outdoor_dew, device_dew):
+    """The climate features (climate.CLIMATE_KEYS) of `events` on the D grid `grid` (as measured)."""
+    if not len(grid.times):
+        return
+    step = np.timedelta64(int(params["step_min"]), "m")
+    for event in events:
+        onset = int((np.datetime64(event.onset_at, "m") - grid.times[0]) // step)
+        if not 0 <= onset < len(grid.times):
+            continue
+        span_end = onset + int(event.features["duration_cells"])
+        event.features.update(climate_features(grid.med, outdoor_dew, onset, span_end, params, device_dew))
+
+
+def add_climate(
+    events: list[DetectedEvent],
+    ts: np.ndarray,
+    ep: np.ndarray,
+    wp: np.ndarray,
+    params: dict | None = None,
+    temp: np.ndarray | None = None,
+    rh: np.ndarray | None = None,
+    climate_ts: np.ndarray | None = None,
+    dew: np.ndarray | None = None,
+    device_climate: tuple[np.ndarray, np.ndarray] | None = None,
+) -> list[DetectedEvent]:
+    """Set the climate features of `events` (found by detect() on the same ts/ep/wp) in place,
+    from the climate arguments of detect() - the same values detect() would have given them
+    with those arguments. The scores do not use them. Returns `events`."""
+    params = dict(DEFAULT_PARAMS, **(params or {}))
+    if events:
+        grid = _d_grid(ts, ep, wp, params)
+        _climate_into(events, grid, params,
+                      *_climate_on_grid(grid, ts, params, temp, rh, climate_ts, dew, device_climate))
+    return events
 
 
 def detect(
@@ -71,48 +139,45 @@ def detect(
     points at `climate_ts` (None: from temp/rh, climate.dew_point) - the main climate source.
     device_climate: (timestamps, dew points) of the device's own climate sensor, the second source.
     The climate features (climate.CLIMATE_KEYS) of a source missing are NaN; diurnal_strength needs
-    none. Hourly values fill the half-hour cells between them (climate.on_grid).
-    Groups whose measured height (median over the sensors) is below max(min_height, k_noise * noise) are dropped;
-    the surviving edge groups then take in the sensors that rise moderately at the same time (recruit_members):
-    they count for the scope (SCOPE_KEYS, magnitude, pair_indices), not for the shape features and scores.
-    Datetimes in the result are naive and in the time zone of `ts`, sorted by onset.
+    none. Hourly values fill the half-hour cells between them (climate.on_grid). The same as
+    detect() without climate followed by add_climate().
+
+    rules-4: the daily cycle of every sensor is taken out of D first (diurnal.deseasonalise);
+    edges, spikes and the shape features are found on that series, with its own noise; an edge
+    clears max(k_noise * noise, min_height, c_daily * the daily swing left). daily_recurrence
+    (candidates.daily_recurrence) and scoring.daily_score push daily disturbances to "none".
+    Groups whose measured height (median over the sensors) is below those thresholds are dropped;
+    the surviving edge groups then take in the sensors that rise moderately at the same time
+    (recruit_members): they count for the scope (SCOPE_KEYS, magnitude, pair_indices), not for the
+    shape features and scores. Datetimes in the result are naive and in the time zone of `ts`,
+    sorted by onset.
     """
     params = dict(DEFAULT_PARAMS, **(params or {}))
     step, gap = params["step_min"], params["gap_hours"]
-    ep = np.asarray(ep, dtype=np.float64)
-    wp = np.asarray(wp, dtype=np.float64)
-    grid = resample(ts, np.abs(wp - ep), step, gap)
+    ep, wp = _as_values(ep), _as_values(wp)
+    raw = resample(ts, np.abs(wp - ep), step, gap)
     ep_grid, wp_grid = resample(ts, ep, step, gap), resample(ts, wp, step, gap)
+    grid = deseasonalise(raw, noise_scale(raw.med), params)
     noise = noise_scale(grid.med)
     steps = edge_steps(grid, params)
-    groups = group_edges(find_edges(grid, noise, params, steps), params)
-    groups += group_edges(find_spikes(grid, noise, params), params, kind="spike")
+    edges = [edge for edge in find_edges(grid, noise, params, steps) if edge.direction > 0]
+    spikes = find_spikes(grid, noise, params)
+    groups = group_edges(edges, params) + group_edges(spikes, params, kind="spike")
     rain_cells = None if rain_starts is None else _rain_cells(grid.times, rain_starts, step)
-    outdoor_dew = device_dew = None
-    if len(grid.times):
-        # On the cells of the D grid, wherever the climate's own timestamps lie.
-        if dew is None and temp is not None and rh is not None:
-            dew = dew_point(temp, rh)
-        if dew is not None:
-            outdoor_dew = on_grid(ts if climate_ts is None else climate_ts, dew, grid.times[0],
-                                  len(grid.times), step)
-        if device_climate is not None:
-            device_dew = on_grid(*device_climate, grid.times[0], len(grid.times), step)
 
     events = []
     for group in groups:
-        features = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions,
-                                  outdoor_dew, device_dew)
-        if not _high_enough(features, params):
-            continue  # tiny against the baseline: ratio features would be meaningless
+        features = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions, raw=raw)
+        if not _high_enough(features, params, group.kind):
+            continue  # tiny against the baseline (or the daily swing): ratio features would be meaningless
+        features["daily_recurrence"] = daily_recurrence(group, spikes if group.kind == "spike" else edges, params)
         # Moderately rising sensors join only now and widen the event's scope; the shape features
         # (and so the scores) stay those of the founding sensors - low-SNR members would blur them.
         founders = len(group.sensors)
         if group.kind == "edge" and len(recruit_members(grid, noise, [group], params, steps)[0].sensors) > founders:
-            # Climate left out: only the SCOPE_KEYS are taken from the widened features.
-            widened = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions)
+            widened = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions, raw=raw)
             features.update({key: widened[key] for key in SCOPE_KEYS})
-        scores = score(features, group.kind)
+        scores = score(features, group.kind, params)
         onset_at = _cell_time(grid.times, group.onset)
         events.append(DetectedEvent(
             onset_at=onset_at,
@@ -126,4 +191,93 @@ def detect(
             complete=bool(features["complete"]),
         ))
     events.sort(key=lambda event: (event.onset_at, event.pair_indices))
+    if temp is not None or dew is not None or device_climate is not None:
+        _climate_into(events, raw, params, *_climate_on_grid(raw, ts, params, temp, rh, climate_ts, dew, device_climate))
+    return events
+
+
+# ---------------------------------------------------------------------------- windows
+
+@dataclass
+class ScanWindow:
+    """One calendar month of a history: the events with their onset in [core_from, core_to) are
+    taken from detect() over the rows in [load_from, load_to]."""
+
+    core_from: datetime
+    core_to: datetime
+    load_from: datetime
+    load_to: datetime
+
+    def holds(self, at: datetime) -> bool:
+        return self.core_from <= at < self.core_to
+
+
+def _month_start(at: datetime) -> datetime:
+    return datetime(at.year, at.month, 1)
+
+
+def _next_month(at: datetime) -> datetime:
+    return datetime(at.year + at.month // 12, at.month % 12 + 1, 1)
+
+
+def scan_windows(first: datetime, last: datetime, params: dict | None = None) -> list[ScanWindow]:
+    """The calendar months holding [first, last] (the events' period), each read from
+    chunk_lead_days before the month (the baseline, the daily profile) to chunk_post_days after
+    it (the return within window_after_cells, the daily profile of those days). The windows
+    depend on the months only, not on where a scan starts or ends: an incremental scan reads the
+    same rows for a month as a full one and finds the same events there."""
+    params = dict(DEFAULT_PARAMS, **(params or {}))
+    lead, post = timedelta(days=params["chunk_lead_days"]), timedelta(days=params["chunk_post_days"])
+    windows = []
+    month = _month_start(first)
+    while month <= last:
+        following = _next_month(month)
+        windows.append(ScanWindow(month, following, month - lead, following + post))
+        month = following
+    return windows
+
+
+def dedupe(kept: list[DetectedEvent], found: list[DetectedEvent], params: dict | None = None) -> list[DetectedEvent]:
+    """`found` without the events already in `kept` (from the previous window): one whose onset
+    lies within group_cells cells of a kept one sharing at least match_overlap of the sensors
+    (of the smaller event) - the same event, seen from both sides of a window boundary."""
+    params = dict(DEFAULT_PARAMS, **(params or {}))
+    reach = timedelta(minutes=params["group_cells"] * params["step_min"])
+    if found:
+        earliest = min(event.onset_at for event in found) - reach
+        kept = [other for other in kept if other.onset_at >= earliest]
+    out = []
+    for event in found:
+        sensors = set(event.pair_indices)
+        twin = any(
+            abs(other.onset_at - event.onset_at) <= reach
+            and len(sensors & set(other.pair_indices)) >= params["match_overlap"] * min(len(sensors), len(other.pair_indices))
+            for other in kept
+        )
+        if not twin:
+            out.append(event)
+    return out
+
+
+def detect_windowed(ts: np.ndarray, ep: np.ndarray, wp: np.ndarray, params: dict | None = None,
+                    start: datetime | None = None, end: datetime | None = None, **kwargs) -> list[DetectedEvent]:
+    """detect() month by month (scan_windows) - what the scan does reading each window from the
+    database (scan.py) - for the events with their onset in [start, end] (None: open). kwargs
+    go to detect()."""
+    ts = np.asarray(ts).astype("datetime64[us]")
+    inside = np.ones(len(ts), dtype=bool)
+    if start is not None:
+        inside &= ts >= np.datetime64(start, "us")
+    if end is not None:
+        inside &= ts <= np.datetime64(end, "us")
+    if not inside.any():
+        return []
+    period = ts[inside]
+    events = []
+    for window in scan_windows(period[0].item(), period[-1].item(), params):
+        rows = (ts >= np.datetime64(window.load_from, "us")) & (ts <= np.datetime64(window.load_to, "us"))
+        found = [event for event in detect(ts[rows], np.asarray(ep)[rows], np.asarray(wp)[rows], params, **kwargs)
+                 if window.holds(event.onset_at)
+                 and (start is None or event.onset_at >= start) and (end is None or event.onset_at <= end)]
+        events += dedupe(events, found, params)
     return events
