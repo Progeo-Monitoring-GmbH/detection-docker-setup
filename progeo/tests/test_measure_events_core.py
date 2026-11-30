@@ -1,4 +1,5 @@
 import time
+from datetime import datetime
 
 import numpy as np
 import pytest
@@ -8,6 +9,7 @@ from progeo.helper.measure_events.candidates import Edge, Group, find_edges, fin
 from progeo.helper.measure_events.features import FEATURE_KEYS, event_features
 from progeo.helper.measure_events.grid import noise_scale, resample, rolling_baseline
 from progeo.helper.measure_events.params import DEFAULT_PARAMS
+from progeo.helper.measure_events.window import event_window
 from progeo.tests.measure_events_synth import START, add_box, add_gap, add_leak, add_spike, add_step, flat
 
 
@@ -333,3 +335,36 @@ def test_score_handles_nan_features():
     assert set(scores) == set(CLASSES)
     assert all(0 <= value <= 1 for value in scores.values())
     assert score(feats, "spike")["spike"] == 1.0 and score(feats, "spike")["none"] == 0.0
+
+
+def test_window_shape_and_onset_alignment():
+    ts, ep, wp = flat(days=20, sensors=6)
+    add_step(wp, ts, [2], at=day(8), height=30)
+    x, mask, mean = event_window(ts, ep, wp, day(8).astype(datetime), [2])
+    assert x.shape == (1, 3, 480) and mask.shape == (1, 480) and mean.shape == (480,)
+    assert x.dtype == np.float32 and mean.dtype == np.float32
+    assert abs(x[0, 2, 140]) < 3 and x[0, 2, 150] > 10
+    assert mask.all()
+
+
+def test_window_masks_missing_data_at_series_end():
+    ts, ep, wp = flat(days=20, sensors=6)
+    x, mask, _ = event_window(ts, ep, wp, ts[-1].astype(datetime), [0])
+    assert mask[0, :145].all() and not mask[0, 150:].any()
+    assert np.isnan(x[0, :, 150:]).all()
+
+
+def test_window_aligns_to_onset_cell_independent_of_series_start():
+    ts, ep, wp = flat(days=20, sensors=3)
+    add_step(wp, ts, [1], at=day(8) + hours(0.5), height=30)
+    x, _, _ = event_window(ts[7:], ep[7:], wp[7:], day(8) + hours(0.5), [1])  # series starts off-grid start
+    assert x[0, 2, 143] < 3 and x[0, 2, 145] > 10
+
+
+def test_window_masks_cells_before_series_start_and_averages_sensors():
+    ts, ep, wp = flat(days=20, sensors=4)
+    add_step(wp, ts, [0], at=day(1), height=40)
+    x, mask, mean = event_window(ts, ep, wp, day(1), [0, 3])
+    assert not mask[0, :96].any() and mask[0, 96:].all()
+    assert np.isnan(mean[:96]).all() and mean[200] > 1
+    assert x[0, 2, 200] > x[1, 2, 200]
