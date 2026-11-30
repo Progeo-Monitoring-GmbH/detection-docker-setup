@@ -5,7 +5,13 @@ import pytest
 from django.core.management import call_command
 
 from progeo.tests import factories as f
-from progeo.v1.legacy.executor import DataMeasurement, legacy_measurement_fields
+from progeo.v1.legacy.executor import (
+    PLAUSIBLE_HUMIDITY,
+    PLAUSIBLE_TEMPERATURE,
+    DataMeasurement,
+    legacy_measurement_fields,
+    plausible_climate,
+)
 from progeo.v1.models import Account, ProgeoMeasurement
 
 
@@ -100,3 +106,60 @@ def test_admin_list_renders_null_climate(rows):
     for name in model_admin.list_display:
         value = getattr(model_admin, name)(row) if hasattr(model_admin, name) else getattr(row, name, None)
         str(value() if callable(value) else value)
+
+
+@pytest.mark.parametrize("value, bounds, expected", [
+    (-40, PLAUSIBLE_TEMPERATURE, -40.0), (85, PLAUSIBLE_TEMPERATURE, 85.0),
+    (0, PLAUSIBLE_HUMIDITY, 0.0), (100, PLAUSIBLE_HUMIDITY, 100.0),
+    (-40.1, PLAUSIBLE_TEMPERATURE, None), (85.1, PLAUSIBLE_TEMPERATURE, None),
+    (-0.1, PLAUSIBLE_HUMIDITY, None), (100.1, PLAUSIBLE_HUMIDITY, None),
+    (float("nan"), PLAUSIBLE_TEMPERATURE, None), ("x", PLAUSIBLE_HUMIDITY, None),
+    (None, PLAUSIBLE_TEMPERATURE, None),
+])
+def test_plausible_climate_bounds(value, bounds, expected):
+    assert plausible_climate(value, bounds) == expected
+
+
+def test_apply_runs_over_several_batches(rows, monkeypatch):
+    from progeo.management.commands import clean_legacy_climate
+
+    monkeypatch.setattr(clean_legacy_climate, "BATCH_SIZE", 2)
+    device = rows["good"].device
+    extra = [f.make_measurement(device, temperature=150.3, humidity=1387.5, project_id=4711) for _ in range(5)]
+    call_command("clean_legacy_climate", "--project", "4711", "--apply")
+    for row in extra:
+        assert stored({"x": row}, "x") == (None, None)
+    assert stored(rows, "good") == (22.5, 40.0)
+    assert stored(rows, "edge") == (85.0, 100.0)
+
+
+def test_dry_run_says_counts_are_per_field(rows, capsys):
+    call_command("clean_legacy_climate", "--all")
+    assert "per field" in capsys.readouterr().out
+
+
+class TestSplitMode:
+    @pytest.fixture
+    def calls(self, monkeypatch):
+        from progeo.management.commands import clean_legacy_climate as cmd
+
+        calls = []
+        monkeypatch.setattr(cmd, "split_enabled", lambda: True)
+        monkeypatch.setattr(cmd, "existing_project_aliases", lambda refresh=False: ["db_4711", "db_4712"])
+        monkeypatch.setattr(cmd, "project_alias", lambda project: f"db_{project}")
+        monkeypatch.setattr(cmd, "register_project_db", lambda alias: None)
+        monkeypatch.setattr(cmd, "release_connection", lambda alias: None)
+        monkeypatch.setattr(
+            cmd, "clean_database",
+            lambda database, field, bounds, project_ids=None, apply=False: calls.append((database, project_ids)) or 0,
+        )
+        return calls
+
+    def test_all_reaches_default_and_every_project_db(self, calls):
+        call_command("clean_legacy_climate", "--all")
+        assert {database for database, _ in calls} == {"default", "db_4711", "db_4712"}
+
+    def test_project_reaches_default_and_only_its_db(self, calls, capsys):
+        call_command("clean_legacy_climate", "--project", "4712", "9999")
+        assert {database for database, _ in calls} == {"default", "db_4712"}
+        assert "keine Datenbank für Projekt 9999" in capsys.readouterr().out

@@ -72,7 +72,10 @@ class Command(BaseCommand):
                 if database != DEFAULT_DB_ALIAS:
                     release_connection(database)
             verb = "changed" if apply else "would change"
-            self.stdout.write(f"{database}: {verb} temperature: {temperature}, humidity: {humidity}")
+            self.stdout.write(
+                f"{database}: {verb} (rows per field, a row can count for both) "
+                f"temperature: {temperature}, humidity: {humidity}"
+            )
         if not apply:
             self.stdout.write(self.style.SUCCESS("Dry run - nothing written. Pass --apply to write."))
 
@@ -86,6 +89,9 @@ class Command(BaseCommand):
                 wanted = {project_alias(project) for project in projects}
             except ValueError as exc:
                 raise CommandError(f"Invalid --project: {exc}") from exc
+            for project in projects:
+                if project_alias(project) not in aliases:
+                    self.stdout.write(f"keine Datenbank für Projekt {project}")
             aliases = [alias for alias in aliases if alias in wanted]
         # "default" still holds measurements of devices not yet moved.
         return [(DEFAULT_DB_ALIAS, projects), *[(alias, None) for alias in aliases]]
