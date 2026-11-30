@@ -2,7 +2,7 @@ import warnings
 from datetime import date, datetime, timedelta
 
 import numpy as np
-from django.db.models import CharField, Q, Value
+from django.db.models import CharField, Count, Q, Value
 from django.db.models.functions import MD5, Cast, Concat
 from rest_framework import viewsets
 from rest_framework.authentication import SessionAuthentication
@@ -15,8 +15,9 @@ from progeo.authentication import ExpiringTokenAuthentication
 from progeo.helper.basics import RequestFailed, RequestSuccess
 from progeo.helper.measure_events.climate import on_grid
 from progeo.helper.measure_events.grid import anchored_medians, window_start
-from progeo.helper.measure_events.params import DEFAULT_PARAMS
+from progeo.helper.measure_events.params import CLASSES, DEFAULT_PARAMS
 from progeo.helper.measure_events.store import (
+    delete_events,
     events_db,
     load_climate,
     load_device_climate,
@@ -34,10 +35,26 @@ WINDOW_BEFORE = timedelta(days=3)
 WINDOW_AFTER = timedelta(days=7)
 # Sensors a reviewer may add to an event's chart (?sensors=).
 MAX_EXTRA_SENSORS = 30
+# Index ids of one POST bulk-delete/.
+MAX_BULK_DELETE = 1000
+# ?seed= of the random order: a non-negative integer of at most this many digits.
+MAX_SEED_DIGITS = 18
 
 
 class MeasureEventPagination(StandardResultsSetPagination):
-    page_size = 200
+    """?page= and ?page_size= (25/50/100/200 on the page; at most 200)."""
+
+    page_size = 50
+    max_page_size = 200
+
+    def get_page_number(self, request, paginator):
+        """A page past the last one is the last one: the list shrank meanwhile
+        (events rated or deleted) - no 404 for the page the reviewer is on."""
+        number = super().get_page_number(request, paginator)
+        if isinstance(number, str) and number.isascii() and number.isdigit() and len(number) < 10 \
+                and int(number) > paginator.num_pages:
+            return paginator.num_pages
+        return number
 
 
 def _require_reviewer(request):
@@ -99,6 +116,46 @@ def _is_day(value):
     except ValueError:
         return False
     return True
+
+
+def _filtered(request):
+    """(index rows matching the list's filters, None) - ?project, ?predicted,
+    ?complete=1|0, ?mine=unreviewed (default: not rated by the user) | all,
+    ?search (location name, device label, project id) - or (None, the 400
+    response). The list, the summary and delete-matching share them."""
+    params = request.query_params
+    rows = ProgeoMeasureEventIndex.objects.all()
+    if params.get("project"):
+        if not params["project"].isdecimal():
+            return None, RequestFailed({"reason": "project: integer expected"})
+        rows = rows.filter(project_id=int(params["project"]))
+    if params.get("predicted"):
+        rows = rows.filter(predicted=params["predicted"])
+    if params.get("complete") in ("1", "0"):
+        rows = rows.filter(complete=params["complete"] == "1")
+    if params.get("mine", "unreviewed") != "all":
+        rows = rows.filter(~Q(reviewer_ids__contains=[request.user.id]))
+    search = (params.get("search") or "").strip()
+    if search:
+        match = Q(location__name__icontains=search) | Q(device_label__icontains=search)
+        if search.isdecimal():
+            match |= Q(project_id=int(search))
+        rows = rows.filter(match)
+    return rows, None
+
+
+def _seed(raw):
+    """?seed= as int (absent: 0) - ValueError: not a non-negative integer."""
+    if raw is None or raw == "":
+        return 0
+    if not (raw.isascii() and raw.isdigit() and len(raw) <= MAX_SEED_DIGITS):
+        raise ValueError(f"seed: non-negative integer of at most {MAX_SEED_DIGITS} digits expected")
+    return int(raw)
+
+
+def _count(value):
+    """A non-negative JSON integer (bool is no count), else None."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
 
 def _listed(array):
@@ -189,13 +246,20 @@ def _series(db, event, extra_orders=()):
 class MeasureEventViewSet(viewsets.ViewSet):
     """Staff API of the measure events (disturbance vs. leak) - staff or superuser:
 
-        GET  /v1/measure-events/                     list from the index, paginated
+        GET  /v1/measure-events/                     list from the index, paginated (?page, ?page_size
+                                                     up to 200, ?ordering or the random order of ?seed)
+        GET  /v1/measure-events/summary/             {"total", "reviewed", "by_class"} for the same filters
         GET  /v1/measure-events/<index_id>/          event, own review, series (others' reviews after own);
                                                      ?sensors=12,57 adds further sensors of the device
         POST /v1/measure-events/<index_id>/review/   {"ratings": {class: 0|25|50|75|100}, "comment"} (comment
                                                      at most 2000 characters)
         POST /v1/measure-events/scan/                superuser: {"project_id", "from"?, "to"?} -> queued;
                                                      a day as "to" includes the whole day
+        DELETE /v1/measure-events/<index_id>/        superuser: delete the event (reviews too)
+        POST /v1/measure-events/bulk-delete/         superuser: {"ids": [index ids]}, at most 1000
+        POST /v1/measure-events/delete-matching/     superuser: the list's filters as query params,
+                                                     {"confirm_count": n} - 409 unless n events match
+        The deletes answer {"deleted", "deleted_reviewed"} (store.delete_events).
     """
 
     authentication_classes = [JWTAuthentication, ExpiringTokenAuthentication, SessionAuthentication]
@@ -206,39 +270,92 @@ class MeasureEventViewSet(viewsets.ViewSet):
     def list(self, request, *args, **kwargs):
         if denied := _require_reviewer(request):
             return denied
-        params = request.query_params
-        rows = ProgeoMeasureEventIndex.objects.select_related("location")
-        if params.get("project"):
-            if not params["project"].isdecimal():
-                return RequestFailed({"reason": "project: integer expected"})
-            rows = rows.filter(project_id=int(params["project"]))
-        if params.get("predicted"):
-            rows = rows.filter(predicted=params["predicted"])
-        if params.get("complete") in ("1", "0"):
-            rows = rows.filter(complete=params["complete"] == "1")
-        if params.get("mine", "unreviewed") != "all":
-            rows = rows.filter(~Q(reviewer_ids__contains=[request.user.id]))
-        search = (params.get("search") or "").strip()
-        if search:
-            match = Q(location__name__icontains=search) | Q(device_label__icontains=search)
-            if search.isdecimal():
-                match |= Q(project_id=int(search))
-            rows = rows.filter(match)
+        rows, failed = _filtered(request)
+        if failed:
+            return failed
+        rows = rows.select_related("location")
+        try:
+            seed = _seed(request.query_params.get("seed"))
+        except ValueError as exc:
+            return RequestFailed({"reason": str(exc)})
 
-        ordering = params.get("ordering")
+        ordering = request.query_params.get("ordering")
         if ordering:
             if ordering not in ALLOWED_ORDERINGS:
                 return RequestFailed({"reason": "Unknown ordering"})
             rows = rows.order_by(ordering, "id")
         else:
-            # Random per user, stable while paging: hash of user and event id.
+            # Random per user and seed, stable while paging: a hash of user,
+            # seed and index id ("Random" on the page draws a new seed).
             rows = rows.annotate(
-                shuffle=MD5(Concat(Value(f"{request.user.id}:"), Cast("id", CharField())))
+                shuffle=MD5(Concat(Value(f"{request.user.id}:{seed}:"), Cast("id", CharField())))
             ).order_by("review_count", "shuffle", "id")
 
         paginator = MeasureEventPagination()
         page = paginator.paginate_queryset(rows, request)
         return paginator.get_paginated_response([_index_row(row, request.user) for row in page])
+
+    @action(detail=False, methods=["GET"], url_path="summary")
+    def summary(self, request, *args, **kwargs):
+        """The events matching the list's filters by predicted class (the page's
+        pie chart leaves ?predicted out): {"total", "reviewed", "by_class"}."""
+        if denied := _require_reviewer(request):
+            return denied
+        rows, failed = _filtered(request)
+        if failed:
+            return failed
+        by_class, total, reviewed = dict.fromkeys(CLASSES, 0), 0, 0
+        # One query: a count per class (GROUP BY predicted).
+        for group in rows.order_by().values("predicted").annotate(
+            events=Count("id"), reviewed=Count("id", filter=Q(review_count__gt=0))
+        ):
+            by_class[group["predicted"]] = group["events"]
+            total += group["events"]
+            reviewed += group["reviewed"]
+        return RequestSuccess({"total": total, "reviewed": reviewed, "by_class": by_class})
+
+    def destroy(self, request, index_id=None, *args, **kwargs):
+        """Superuser: delete the event (with its reviews) and its index row."""
+        if denied := _require_reviewer(request) or _require_superuser(request):
+            return denied
+        rows = list(ProgeoMeasureEventIndex.objects.filter(pk=index_id))
+        if not rows:
+            return RequestFailed({"reason": "No such event"}, status=404)
+        return RequestSuccess(delete_events(rows))
+
+    @action(detail=False, methods=["POST"], url_path="bulk-delete")
+    def bulk_delete(self, request, *args, **kwargs):
+        """Superuser: {"ids": [index ids]} (at most MAX_BULK_DELETE) - unknown ids are skipped."""
+        if denied := _require_reviewer(request) or _require_superuser(request):
+            return denied
+        ids = request.data.get("ids") if isinstance(request.data, dict) else None
+        if not isinstance(ids, list) or not ids or not all(_count(value) for value in ids):
+            return RequestFailed({"reason": "ids: non-empty list of positive integers expected"})
+        if len(ids) > MAX_BULK_DELETE:
+            return RequestFailed({"reason": f"ids: at most {MAX_BULK_DELETE} expected"})
+        return RequestSuccess(delete_events(ProgeoMeasureEventIndex.objects.filter(pk__in=set(ids))))
+
+    @action(detail=False, methods=["POST"], url_path="delete-matching")
+    def delete_matching(self, request, *args, **kwargs):
+        """Superuser: delete all events matching the list's filters (query
+        params as the list) - only when {"confirm_count"} is their current
+        number, else 409 and nothing deleted: a dialog opened before more
+        events matched cannot delete more than it showed."""
+        if denied := _require_reviewer(request) or _require_superuser(request):
+            return denied
+        rows, failed = _filtered(request)
+        if failed:
+            return failed
+        confirm = _count(request.data.get("confirm_count")) if isinstance(request.data, dict) else None
+        if confirm is None:
+            return RequestFailed({"reason": "confirm_count: non-negative integer expected"})
+        # Exactly the rows counted are deleted - events indexed after this are not.
+        matching = list(rows.only("id", "project_id", "event_id"))
+        if len(matching) != confirm:
+            return RequestFailed(
+                {"reason": "The number of matching events changed", "count": len(matching)}, status=409
+            )
+        return RequestSuccess(delete_events(matching))
 
     def retrieve(self, request, index_id=None, *args, **kwargs):
         if denied := _require_reviewer(request):

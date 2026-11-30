@@ -93,8 +93,31 @@ vi.mock('react-plotly.js', () => ({
     return <div data-testid="plot" data-test-key={props.className} />;
   },
 }));
+// The dialog's bold message (tested in BoldTrans.spec) as the mocked t's text.
+vi.mock('../../components/ui/kit/BoldTrans', () => ({
+  default: ({
+    i18nKey,
+    values,
+  }: {
+    i18nKey: string;
+    values?: Record<string, unknown>;
+  }) => api.translation.t(i18nKey, values),
+}));
 
 const { default: MeasureEventsView } = await import('./MeasureEventsView');
+const { CATEGORICAL, OTHER } = await import('../../styles/chartTheme');
+
+/** The user of the session: staff by default, superuser where a test says so. */
+const setUser = (user: Record<string, boolean>) => {
+  (auth as { user?: unknown }).user = user;
+};
+
+const SUMMARY = {
+  total: 6,
+  reviewed: 2,
+  by_class: { leak: 3, step: 0, box: 2, spike: 0, overlay: 0, none: 1 },
+};
+const isSummary = (url: string) => url.includes('/summary/');
 
 const row = (changes: Partial<MeasureEventRow>): MeasureEventRow => ({
   id: 7,
@@ -268,11 +291,17 @@ beforeEach(() => {
   }));
   api.snackbar.mockReset();
   api.plots = {};
+  setUser({ is_staff: true });
   api.get.mockImplementation((url: string) => {
     const single = /\/measure-events\/(\d+)\/$/.exec(url);
-    return single
-      ? detail({}, Number(single[1]))
+    if (single) {
+      return detail({}, Number(single[1]));
+    }
+    return isSummary(url)
+      ? SUMMARY
       : {
+          count: 2,
+          pages: 1,
           elements: [
             row({ id: 9, predicted: 'leak', predicted_score: 0.82 }),
             row({ id: 7 }),
@@ -293,7 +322,7 @@ afterEach(() => {
 const render = async (entry = '/staff/measure-events/') => {
   await act(async () => {
     root.render(
-      <MemoryRouter initialEntries={[entry]}>
+      <MemoryRouter key={entry} initialEntries={[entry]}>
         <MeasureEventsView />
         <LocationProbe />
       </MemoryRouter>,
@@ -311,7 +340,10 @@ const renderedRowIds = () =>
   ].map((element) => Number(element.dataset.testKey));
 const text = () => document.body.textContent ?? '';
 const urls = () => api.get.mock.calls.map(([url]) => url as string);
-const lastUrl = () => urls()[urls().length - 1];
+/** The last request of the list or an event (the pie's summary aside). */
+const lastUrl = () => urls().filter((url) => !isSummary(url)).slice(-1)[0];
+/** The page's own query (after the router's replace). */
+const locationParams = () => new URLSearchParams(location.split('?')[1] ?? '');
 
 describe('MeasureEventsView', () => {
   it('loads my unreviewed events in server order by default', async () => {
@@ -423,17 +455,147 @@ describe('MeasureEventsView', () => {
     expect(byTestId('measure-events-server-search')).not.toBeNull();
   });
 
-  it('hints at the cap when 200 rows came back', async () => {
-    api.get.mockImplementation(() => ({
-      elements: Array.from({ length: 200 }, (_, i) => row({ id: i + 1 })),
-    }));
-    await render();
-    expect(text()).toContain('me_truncated');
+  it('asks the server for the page and page size of the URL', async () => {
+    await render('/staff/measure-events/?page=3&page_size=100');
+    expect(lastUrl()).toContain('page=3');
+    expect(lastUrl()).toContain('page_size=100');
+    // Defaults stay out of the request.
+    await render('/staff/measure-events/?page_size=7');
+    expect(lastUrl()).not.toContain('page');
   });
 
-  it('no cap hint below 200 rows', async () => {
+  it('the pager sets ?page; rows per page set ?page_size and go back to page 1', async () => {
+    api.get.mockImplementation((url: string) =>
+      isSummary(url)
+        ? SUMMARY
+        : { count: 120, pages: 3, elements: [row({ id: 9 }), row({ id: 7 })] },
+    );
     await render();
-    expect(text()).not.toContain('me_truncated');
+
+    await act(async () => {
+      document.body.querySelector<HTMLElement>('#pagination-next-page')!.click();
+    });
+    expect(locationParams().get('page')).toBe('2');
+    expect(lastUrl()).toContain('page=2');
+
+    const select = document.body.querySelector<HTMLSelectElement>(
+      'select.rdt_selectControl',
+    )!;
+    expect([...select.options].map((option) => option.value)).toEqual([
+      '25',
+      '50',
+      '100',
+      '200',
+    ]);
+    await act(async () => {
+      select.value = '100';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(locationParams().get('page_size')).toBe('100');
+    expect(locationParams().get('page')).toBeNull();
+    expect(lastUrl()).toContain('page_size=100');
+  });
+
+  it('a filter change goes back to page 1', async () => {
+    await render('/staff/measure-events/?page=4');
+    act(() => api.plots['me-pie-plot'].onClick!({ points: [{ customdata: 'box' }] }));
+    expect(locationParams().get('page')).toBeNull();
+  });
+
+  it('"random" draws a new seed each time; paging keeps it', async () => {
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.25);
+    await render('/staff/measure-events/?ordering=-onset_at');
+    await act(async () => byTestId('measure-events-random')!.click());
+    expect(locationParams().get('seed')).toBe('250000000');
+    expect(lastUrl()).toContain('seed=250000000');
+    expect(lastUrl()).not.toContain('ordering=');
+
+    random.mockReturnValue(0.5);
+    await act(async () => byTestId('measure-events-random')!.click());
+    expect(lastUrl()).toContain('seed=500000000');
+    random.mockRestore();
+
+    await render('/staff/measure-events/?seed=42&page=2');
+    expect(lastUrl()).toContain('seed=42');
+    expect(lastUrl()).toContain('page=2');
+  });
+
+  it('pie: the events of the filters by class, the class filter left out, in fixed colours', async () => {
+    await render('/staff/measure-events/?predicted=leak&complete=1&mine=all');
+    const summaryUrl = urls().find(isSummary)!;
+    expect(summaryUrl).toContain('complete=1');
+    expect(summaryUrl).toContain('mine=all');
+    expect(summaryUrl).not.toContain('predicted');
+
+    const { data, layout, config } = api.plots['me-pie-plot'] as PlotProps & {
+      config: any;
+    };
+    expect(data[0].type).toBe('pie');
+    expect(data[0].hole).toBeGreaterThan(0);
+    // Classes without events have no slice; the order stays the classes' one.
+    expect(data[0].customdata).toEqual(['leak', 'box', 'none']);
+    expect(data[0].values).toEqual([3, 2, 1]);
+    expect(data[0].marker.colors).toEqual([
+      CATEGORICAL[0],
+      CATEGORICAL[2],
+      OTHER,
+    ]);
+    // The filtered class is pulled out.
+    expect(data[0].pull).toEqual([0.08, 0, 0]);
+    expect(data[0].texttemplate).toContain('%{value}');
+    expect(data[0].texttemplate).toContain('%{percent}');
+    expect(layout.showlegend).toBe(true);
+    expect(layout.annotations[0].text).toContain('6');
+    expect(config.displayModeBar).toBe(false);
+    expect(config.scrollZoom).toBe(false);
+  });
+
+  it('a click on a slice filters the list to its class, a second click clears it', async () => {
+    await render();
+    act(() =>
+      api.plots['me-pie-plot'].onClick!({
+        points: [{ customdata: 'box', pointNumber: 1 }],
+      }),
+    );
+    expect(locationParams().get('predicted')).toBe('box');
+    expect(lastUrl()).toContain('predicted=box');
+    // The pie itself keeps all classes.
+    expect(urls().filter(isSummary).every((url) => !url.includes('predicted'))).toBe(
+      true,
+    );
+
+    act(() =>
+      api.plots['me-pie-plot'].onClick!({ points: [{ customdata: 'box' }] }),
+    );
+    expect(locationParams().get('predicted')).toBeNull();
+  });
+
+  it('pie on phones: no legend, the slices name their class', async () => {
+    const original = window.matchMedia;
+    window.matchMedia = (query: string) =>
+      ({
+        ...original(query),
+        matches: query.includes('max-width: 640px'),
+      }) as MediaQueryList;
+    try {
+      await render();
+      const pie = api.plots['me-pie-plot'];
+      expect(pie.layout.showlegend).toBe(false);
+      expect(pie.data[0].texttemplate).toContain('%{label}');
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
+  it('no pie slices without events: a hint instead', async () => {
+    api.get.mockImplementation((url: string) =>
+      isSummary(url)
+        ? { total: 0, reviewed: 0, by_class: {} }
+        : { count: 0, pages: 1, elements: [] },
+    );
+    await render();
+    expect(byTestId('measure-events-pie-empty')).not.toBeNull();
+    expect(api.plots['me-pie-plot']).toBeUndefined();
   });
 
   it('shows a busy indicator while a reload runs behind the old rows', async () => {
@@ -461,11 +623,40 @@ const press = (key: string, target: EventTarget = document.body) =>
 
 const singleId = (url: string) => /\/measure-events\/(\d+)\/$/.exec(url)?.[1];
 
+/** The events a review was posted for (the server drops them from "not rated by me"). */
+const reviewedIds = () =>
+  new Set(
+    api.post.mock.calls.map(([url]) =>
+      Number(/\/(\d+)\/review\/$/.exec(url as string)?.[1]),
+    ),
+  );
+
+/**
+ * The server's list: `rows` in their order, under "not rated by me"
+ * without the reviewed ones, `size` per page (?page).
+ */
+const serveRows = (rows: MeasureEventRow[], size = 50) => (url: string) => {
+  const id = singleId(url);
+  if (id) {
+    return detail({}, Number(id));
+  }
+  if (isSummary(url)) {
+    return SUMMARY;
+  }
+  const reviewed = reviewedIds();
+  const visible = url.includes('mine=unreviewed')
+    ? rows.filter((candidate) => !reviewed.has(candidate.id))
+    : rows;
+  const page = Number(/[?&]page=(\d+)/.exec(url)?.[1] ?? 1);
+  return {
+    count: visible.length,
+    pages: Math.max(1, Math.ceil(visible.length / size)),
+    elements: visible.slice((page - 1) * size, page * size),
+  };
+};
+
 const renderWithRows = async (rows: MeasureEventRow[], entry: string) => {
-  api.get.mockImplementation((url: string) => {
-    const id = singleId(url);
-    return id ? detail({}, Number(id)) : { elements: rows };
-  });
+  api.get.mockImplementation(serveRows(rows));
   await render(`/staff/measure-events/${entry}`);
 };
 
@@ -1129,3 +1320,194 @@ describe('MeasureEventDetail', () => {
     expect(paneSensor()).toContain('"order":3');
   });
 });
+
+describe('MeasureEventsView: the next event across pages', () => {
+  const four = [7, 8, 9, 10].map((id) => row({ id }));
+
+  it('all events: saving the last row of a page opens the first row of the next page', async () => {
+    api.get.mockImplementation(serveRows(four, 2));
+    api.post.mockImplementation(() => saved({ id: 8 }));
+    await render('/staff/measure-events/?event=8&mine=all');
+    await press('1');
+    await press('4');
+    await press('Enter');
+
+    expect(locationParams().get('page')).toBe('2');
+    expect(locationParams().get('event')).toBe('9');
+    expect(renderedRowIds()).toEqual([9, 10]);
+  });
+
+  it('not rated by me: the page is read again, the row that moved up opens - none skipped', async () => {
+    api.get.mockImplementation(serveRows(four, 2));
+    api.post.mockImplementation(() => saved({ id: 8 }));
+    await render('/staff/measure-events/?event=8');
+    await press('1');
+    await press('4');
+    await press('Enter');
+
+    // Event 9 moved from page 2 onto page 1 - the page stays.
+    expect(locationParams().get('page')).toBeNull();
+    expect(locationParams().get('event')).toBe('9');
+    expect(renderedRowIds()).toEqual([7, 9]);
+  });
+
+  it('not rated by me: after a save in the middle the page is read again as well', async () => {
+    api.get.mockImplementation(serveRows(four, 2));
+    api.post.mockImplementation(() => saved({ id: 7 }));
+    await render('/staff/measure-events/?event=7');
+    await press('1');
+    await press('4');
+    await press('Enter');
+
+    expect(locationParams().get('event')).toBe('8');
+    // The page's last row is the one of page 2 now; paging on skips nothing.
+    expect(renderedRowIds()).toEqual([8, 9]);
+  });
+});
+
+describe('MeasureEventsView: delete (superusers)', () => {
+  const dialogText = () => byTestId('measure-events-delete-dialog')?.textContent ?? '';
+  const confirm = () =>
+    act(async () => byTestId('measure-events-delete-dialog-confirm')!.click());
+  const rowCheckboxes = () => [
+    ...document.body.querySelectorAll<HTMLInputElement>(
+      '.rdt_TableBody .progeo-table-check',
+    ),
+  ];
+  const deleteCalls = () =>
+    api.post.mock.calls.filter(([url]) => !/\/review\/$/.test(url as string));
+
+  it('staff without superuser: no checkboxes and no delete buttons', async () => {
+    await render('/staff/measure-events/?event=7');
+    expect(byTestId('measure-events-delete-selected')).toBeNull();
+    expect(byTestId('measure-events-delete-all')).toBeNull();
+    expect(byTestId('measure-events-delete-one')).toBeNull();
+    expect(document.body.querySelector('.progeo-table-check')).toBeNull();
+  });
+
+  it('deletes the ticked rows after a dialog with the count and the rated ones', async () => {
+    setUser({ is_superuser: true });
+    await renderWithRows(
+      [row({ id: 9, review_count: 2 }), row({ id: 7 }), row({ id: 5 })],
+      '?event=9',
+    );
+    api.post.mockImplementation(() => ({ deleted: 2, deleted_reviewed: 1 }));
+    const selectedButton = byTestId(
+      'measure-events-delete-selected',
+    ) as HTMLButtonElement;
+    expect(selectedButton.disabled).toBe(true);
+
+    await act(async () => rowCheckboxes()[0].click());
+    await act(async () => rowCheckboxes()[1].click());
+    // Ticking does not open the row.
+    expect(locationParams().get('event')).toBe('9');
+    expect(selectedButton.textContent).toContain('"count":2');
+
+    await act(async () => selectedButton.click());
+    expect(dialogText()).toContain('me_delete_message {"count":2}');
+    const warning = byTestId('measure-events-delete-reviewed')!;
+    expect(warning.textContent).toBe('me_delete_reviewed {"reviewed":1}');
+    expect(warning.classList.contains('me-delete-warning')).toBe(true);
+    expect(deleteCalls()).toHaveLength(0);
+
+    const loadsBefore = urls().length;
+    await confirm();
+    expect(deleteCalls()).toEqual([
+      [
+        '/v1/measure-events/bulk-delete/',
+        { ids: [9, 7] },
+        expect.anything(),
+        expect.anything(),
+      ],
+    ]);
+    // The opened event was deleted: its detail closes; list and pie load again.
+    expect(locationParams().get('event')).toBeNull();
+    expect(byTestId('measure-events-delete-dialog')).toBeNull();
+    expect(urls().length).toBeGreaterThan(loadsBefore);
+    expect(urls().slice(loadsBefore).some(isSummary)).toBe(true);
+    expect(api.snackbar).toHaveBeenCalledWith(
+      'me_deleted {"count":2,"reviewed":1}',
+      { variant: 'success' },
+    );
+  });
+
+  it('cancel deletes nothing', async () => {
+    setUser({ is_superuser: true });
+    await render();
+    await act(async () => rowCheckboxes()[1].click());
+    await act(async () => byTestId('measure-events-delete-selected')!.click());
+    expect(dialogText()).toContain('me_delete_none_reviewed');
+    await act(async () =>
+      byTestId('measure-events-delete-dialog-cancel')!.click(),
+    );
+    expect(byTestId('measure-events-delete-dialog')).toBeNull();
+    expect(deleteCalls()).toHaveLength(0);
+  });
+
+  it('the opened event from the detail header', async () => {
+    setUser({ is_superuser: true });
+    await render('/staff/measure-events/?event=7');
+    api.post.mockImplementation(() => ({ deleted: 1, deleted_reviewed: 0 }));
+    await act(async () => byTestId('measure-events-delete-one')!.click());
+    expect(dialogText()).toContain('me_delete_message {"count":1}');
+    expect(byTestId('measure-events-delete-reviewed')).toBeNull();
+    await confirm();
+    expect(deleteCalls()[0].slice(0, 2)).toEqual([
+      '/v1/measure-events/bulk-delete/',
+      { ids: [7] },
+    ]);
+    expect(locationParams().get('event')).toBeNull();
+  });
+
+  it('all of the filters: the count read right before the dialog is sent as confirm_count', async () => {
+    setUser({ is_superuser: true });
+    api.get.mockImplementation((url: string) => {
+      if (isSummary(url)) {
+        return url.includes('predicted=box')
+          ? { total: 5, reviewed: 3, by_class: { box: 5 } }
+          : SUMMARY;
+      }
+      return { count: 5, pages: 1, elements: [row({ id: 7, predicted: 'box' })] };
+    });
+    api.post.mockImplementation(() => ({ deleted: 5, deleted_reviewed: 3 }));
+    await render('/staff/measure-events/?predicted=box&mine=all&q=halle');
+    expect(byTestId('measure-events-delete-all')!.textContent).toContain(
+      '"count":5',
+    );
+
+    await act(async () => byTestId('measure-events-delete-all')!.click());
+    expect(lastSummary()).toContain('predicted=box');
+    expect(dialogText()).toContain('me_delete_all_message {"count":5}');
+    expect(byTestId('measure-events-delete-reviewed')!.textContent).toContain(
+      '"reviewed":3',
+    );
+
+    await confirm();
+    const [url, body] = deleteCalls()[0];
+    expect(url).toMatch(/^\/v1\/measure-events\/delete-matching\/\?/);
+    const query = new URLSearchParams((url as string).split('?')[1]);
+    expect(Object.fromEntries(query)).toEqual({
+      predicted: 'box',
+      mine: 'all',
+      search: 'halle',
+    });
+    expect(body).toEqual({ confirm_count: 5 });
+  });
+
+  it('a changed count (409) deletes nothing and says so', async () => {
+    setUser({ is_superuser: true });
+    await render();
+    api.post.mockImplementation(() => ({
+      fail: { response: { status: 409, data: { count: 9 } } },
+    }));
+    await act(async () => byTestId('measure-events-delete-all')!.click());
+    expect(dialogText()).toContain('me_delete_all_message {"count":6}');
+    await confirm();
+    expect(api.snackbar).toHaveBeenCalledWith('me_delete_stale', {
+      variant: 'error',
+    });
+    expect(byTestId('measure-events-delete-dialog')).toBeNull();
+  });
+});
+
+const lastSummary = () => urls().filter(isSummary).slice(-1)[0];

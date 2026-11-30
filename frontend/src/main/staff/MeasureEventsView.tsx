@@ -1,12 +1,20 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Spinner } from 'react-bootstrap';
-import { Shuffle } from 'react-bootstrap-icons';
+import { Shuffle, Trash } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { useSnackbar } from 'notistack';
 import { useAuth } from '../../../hooks/CoreAuthProvider';
-import { useRequest } from '../../hooks/useRequest';
-import { errorReason, showErrorBar } from '../../components/ui/Snackbar.jsx';
+import axiosConfig from '../../axiosConfig';
+import { useRequest, type RequestError } from '../../hooks/useRequest';
+import {
+  errorReason,
+  showErrorBar,
+  showInfoBar,
+  showSuccessBar,
+} from '../../components/ui/Snackbar.jsx';
+import BoldTrans from '../../components/ui/kit/BoldTrans';
+import ConfirmDialog from '../../components/ui/kit/ConfirmDialog';
 import PanelCard from '../../components/ui/kit/PanelCard';
 import PillButton from '../../components/ui/kit/PillButton';
 import PillSelect from '../../components/ui/kit/PillSelect';
@@ -14,24 +22,37 @@ import SearchableDataTable, {
   ROW_CLICK,
   type SearchableColumn,
 } from '../../components/ui/kit/SearchableDataTable';
+import { staffFlags } from '../access';
 import { formatDate } from '../dateFormat';
 import { repeatedTestId } from '../../testIds';
 import MeasureEventDetail from './MeasureEventDetail';
+import MeasureEventsPie from './MeasureEventsPie';
 import {
+  BULK_DELETE_URL,
+  DEFAULT_PAGE_SIZE,
+  deleteMatchingUrl,
   EVENT_CLASSES,
   formatScore,
   measureEventsUrl,
+  measureEventUrl,
+  newSeed,
   ORDERING_FIELDS,
+  PAGE_SIZES,
   strongestClass,
+  summaryUrl,
+  type DeleteResult,
+  type EventClass,
+  type MeasureEventPage,
   type MeasureEventRow,
+  type MeasureEventSummary,
 } from './measureEvents';
 import './StaffInsights.css';
 import './MeasureEventsView.css';
 
 const ALL = 'all';
 const SEARCH_DEBOUNCE_MS = 300;
-/** The server's page size: a full page means there may be more events than shown. */
-const PAGE_SIZE = 200;
+/** ?seed= as the server takes it: a non-negative integer of at most 18 digits. */
+const SEED_PATTERN = /^\d{1,18}$/;
 
 const COLUMN_BY_ORDERING_FIELD = Object.fromEntries(
   Object.entries(ORDERING_FIELDS).map(([column, field]) => [field, column]),
@@ -50,21 +71,43 @@ const sortOf = (ordering: string | null) => {
   };
 };
 
+const pageOf = (body: any): MeasureEventPage => {
+  const elements = (body?.elements || []) as MeasureEventRow[];
+  return {
+    count: body?.count ?? elements.length,
+    pages: body?.pages ?? 1,
+    elements,
+  };
+};
+
+const summaryOf = (body: any): MeasureEventSummary => ({
+  total: body?.total ?? 0,
+  reviewed: body?.reviewed ?? 0,
+  by_class: body?.by_class ?? {},
+});
+
+/** A delete waiting for its confirmation: these index ids, or (null) all events of the filters. */
+type PendingDelete = { ids: number[] | null; count: number; reviewed: number };
+
 /**
  * /staff/measure-events/ - the detected disturbance / leak events of the
- * measurement series, to be rated by staff. The list comes in the server's
- * order (random per user, events with fewer ratings first) unless a column
- * is clicked. A click on a row opens it (?event=<id>, the detail panel).
+ * measurement series, to be rated by staff. The list comes page by page in
+ * the server's order (random per user and ?seed, events with fewer ratings
+ * first) unless a column is clicked. A click on a row opens it (?event=<id>,
+ * the detail panel). Above it a pie of the filtered events by class - a
+ * click on a slice filters the list to that class. Superusers may delete
+ * events (selected rows, the opened one or all of the filters).
  */
 const MeasureEventsView = () => {
   const { t } = useTranslation();
   const auth = useAuth();
+  const { isSuperuser } = staffFlags(auth?.user);
   const { enqueueSnackbar } = useSnackbar();
   const [searchParams, setSearchParams] = useSearchParams();
   // "Random" resets the table's sort indicator (it is only set when the table mounts).
   const [randomEpoch, setRandomEpoch] = useState(0);
 
-  // The filters live in the URL, so a filtered view can be linked.
+  // The filters and the page live in the URL, so a view can be linked.
   const project = searchParams.get('project');
   const predicted = searchParams.get('predicted');
   const mine = searchParams.get('mine') === 'all' ? 'all' : 'unreviewed';
@@ -73,6 +116,14 @@ const MeasureEventsView = () => {
     completeParam === '1' || completeParam === '0' ? completeParam : null;
   const q = searchParams.get('q') ?? '';
   const ordering = searchParams.get('ordering');
+  const seedParam = searchParams.get('seed');
+  const seed = seedParam && SEED_PATTERN.test(seedParam) ? seedParam : null;
+  const pageParam = Number(searchParams.get('page'));
+  const page = Number.isInteger(pageParam) && pageParam > 1 ? pageParam : 1;
+  const sizeParam = Number(searchParams.get('page_size'));
+  const pageSize = PAGE_SIZES.includes(sizeParam)
+    ? sizeParam
+    : DEFAULT_PAGE_SIZE;
   const eventParam = Number(searchParams.get('event'));
   const eventId =
     Number.isInteger(eventParam) && eventParam > 0 ? eventParam : null;
@@ -108,6 +159,7 @@ const MeasureEventsView = () => {
           } else {
             next.delete('q');
           }
+          next.delete('page');
           return next;
         },
         { replace: true },
@@ -116,18 +168,31 @@ const MeasureEventsView = () => {
     return () => clearTimeout(timer);
   }, [searchInput, q, setSearchParams]);
 
-  const { data, loading, setData, reload } = useRequest<MeasureEventRow[]>(
-    measureEventsUrl({
-      project,
-      predicted,
-      mine,
-      complete,
-      search: q,
-      ordering,
-    }),
+  // The pie leaves the class filter out: it shows all classes of the other filters.
+  const otherFilters = { project, mine, complete, search: q } as const;
+  const filters = { ...otherFilters, predicted };
+  const listUrl = measureEventsUrl({
+    ...filters,
+    ordering,
+    seed: ordering ? null : seed,
+    page: page > 1 ? page : null,
+    page_size: pageSize !== DEFAULT_PAGE_SIZE ? pageSize : null,
+  });
+
+  // A saved review on the last row of a page (all events): the next page's first row opens once loaded.
+  const openFirstOnLoad = useRef(false);
+  const { data, loading, setData, reload } = useRequest<MeasureEventPage>(
+    listUrl,
     {
       auth,
-      transform: (body) => (body?.elements || []) as MeasureEventRow[],
+      transform: pageOf,
+      onSuccess: (loaded) => {
+        if (openFirstOnLoad.current) {
+          openFirstOnLoad.current = false;
+          const first = loaded.elements[0];
+          update({ event: first ? String(first.id) : null });
+        }
+      },
       onError: (error) =>
         showErrorBar(
           enqueueSnackbar,
@@ -135,27 +200,201 @@ const MeasureEventsView = () => {
         ),
     },
   );
-  const rows = useMemo(() => data ?? [], [data]);
+  const rows = useMemo(() => data?.elements ?? [], [data]);
+  const total = data?.count ?? 0;
+  const pages = data?.pages ?? 1;
+
+  const { data: summary, reload: reloadSummary } =
+    useRequest<MeasureEventSummary>(summaryUrl(otherFilters), {
+      auth,
+      transform: summaryOf,
+      onError: (error) =>
+        showErrorBar(
+          enqueueSnackbar,
+          t('me_summary_failed', { reason: errorReason(error) }),
+        ),
+    });
+
+  // Superusers: the rows ticked on this page (another page or filter starts empty).
+  const [selected, setSelected] = useState<ReadonlySet<number>>(
+    () => new Set(),
+  );
+  const [selectionUrl, setSelectionUrl] = useState(listUrl);
+  if (selectionUrl !== listUrl) {
+    setSelectionUrl(listUrl);
+    setSelected(new Set());
+  }
+  const selectedRows = rows.filter((row) => selected.has(row.id));
+  const selection = useMemo(
+    () =>
+      isSuperuser
+        ? {
+            rowKey: (row: MeasureEventRow) => row.id,
+            selected,
+            onChange: setSelected,
+            // A row click opens the event; only the checkbox selects.
+            toggleOnRowClick: false,
+          }
+        : undefined,
+    [isSuperuser, selected],
+  );
 
   // A saved review: the row is updated (or leaves the "not rated by me" list)
-  // and the detail goes on to the next row of the list as it is ordered now.
+  // and the detail goes on to the next row of the list as it is ordered now -
+  // past the page's last row onto the next page.
   const handleReviewed = (saved: MeasureEventRow) => {
     const position = rows.findIndex((row) => row.id === saved.id);
     const next = position >= 0 ? rows[position + 1] : undefined;
+    void reloadSummary();
+    if (mine === 'unreviewed') {
+      setData((previous) =>
+        previous
+          ? {
+              ...previous,
+              count: Math.max(0, previous.count - 1),
+              elements: previous.elements.filter((row) => row.id !== saved.id),
+            }
+          : previous,
+      );
+      if (next) {
+        update({ event: String(next.id) });
+      }
+      // The server's page now starts one event later: read it again, so its
+      // last rows (and paging on) skip nothing. Without a next row here the
+      // row that moved up into the saved one's place opens.
+      void reload().then((fresh) => {
+        if (next || fresh === undefined) {
+          return;
+        }
+        const moved = fresh.elements[Math.max(0, position)];
+        update({ event: moved ? String(moved.id) : null });
+      });
+      return;
+    }
     setData((previous) =>
       previous
-        ? mine === 'unreviewed'
-          ? previous.filter((row) => row.id !== saved.id)
-          : previous.map((row) => (row.id === saved.id ? saved : row))
+        ? {
+            ...previous,
+            elements: previous.elements.map((row) =>
+              row.id === saved.id ? saved : row,
+            ),
+          }
         : previous,
     );
     if (next) {
       update({ event: String(next.id) });
+    } else if (page < pages) {
+      openFirstOnLoad.current = true;
+      update({ page: String(page + 1) });
     } else {
       update({ event: null });
       void reload();
     }
   };
+
+  // ------------------------------------------------------------------ delete (superusers)
+
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(
+    null,
+  );
+  const [deleting, setDeleting] = useState(false);
+
+  const deleteFailed = (error: RequestError) =>
+    showErrorBar(
+      enqueueSnackbar,
+      t('me_delete_failed', { reason: errorReason(error) }),
+    );
+
+  const askDeleteRows = (picked: MeasureEventRow[]) =>
+    setPendingDelete({
+      ids: picked.map((row) => row.id),
+      count: picked.length,
+      reviewed: picked.filter((row) => row.review_count > 0).length,
+    });
+
+  const askDeleteOne = (id: number) => {
+    const row = rows.find((candidate) => candidate.id === id);
+    if (row) {
+      askDeleteRows([row]);
+      return;
+    }
+    // Opened by a link, not on this page: its rating count from the event.
+    void axiosConfig.perform_get(
+      auth,
+      measureEventUrl(id),
+      (response: { data?: { index?: MeasureEventRow } }) =>
+        setPendingDelete({
+          ids: [id],
+          count: 1,
+          reviewed: (response?.data?.index?.review_count ?? 0) > 0 ? 1 : 0,
+        }),
+      deleteFailed,
+    );
+  };
+
+  // The count right before the dialog - the server deletes only if it still matches.
+  const askDeleteMatching = () =>
+    void axiosConfig.perform_get(
+      auth,
+      summaryUrl(filters),
+      (response: { data?: unknown }) => {
+        const current = summaryOf(response?.data);
+        if (!current.total) {
+          showInfoBar(enqueueSnackbar, t('me_delete_nothing'));
+          return;
+        }
+        setPendingDelete({
+          ids: null,
+          count: current.total,
+          reviewed: current.reviewed,
+        });
+      },
+      deleteFailed,
+    );
+
+  const confirmDelete = () => {
+    if (!pendingDelete) {
+      return;
+    }
+    const { ids, count } = pendingDelete;
+    const finished = () => {
+      setDeleting(false);
+      setPendingDelete(null);
+      setSelected(new Set());
+      void reload();
+      void reloadSummary();
+    };
+    setDeleting(true);
+    void axiosConfig.perform_post(
+      auth,
+      ids ? BULK_DELETE_URL : deleteMatchingUrl(filters),
+      ids ? { ids } : { confirm_count: count },
+      (response: { data?: Partial<DeleteResult> }) => {
+        showSuccessBar(
+          enqueueSnackbar,
+          t('me_deleted', {
+            count: response?.data?.deleted ?? 0,
+            reviewed: response?.data?.deleted_reviewed ?? 0,
+          }),
+        );
+        // "All of the filters" may well have taken the opened event along.
+        if (eventId !== null && (ids === null || ids.includes(eventId))) {
+          update({ event: null });
+        }
+        finished();
+      },
+      (error: RequestError) => {
+        if (error?.response?.status === 409) {
+          showErrorBar(enqueueSnackbar, t('me_delete_stale'));
+        } else {
+          deleteFailed(error);
+        }
+        finished();
+      },
+    );
+  };
+
+  // ------------------------------------------------------------------ table
 
   const columns = useMemo<SearchableColumn<MeasureEventRow>[]>(
     () => [
@@ -285,6 +524,7 @@ const MeasureEventsView = () => {
       label: t(`me_class_${cls}`),
     })),
   ];
+  const pieClass = EVENT_CLASSES.find((cls) => cls === predicted) ?? null;
 
   const toolbar = (
     <span className="me-filters">
@@ -310,7 +550,7 @@ const MeasureEventsView = () => {
         options={classOptions}
         value={predicted ?? ALL}
         onChange={(value) =>
-          update({ predicted: value === ALL ? null : value })
+          update({ predicted: value === ALL ? null : value, page: null })
         }
         testId="measure-events-predicted"
       />
@@ -321,7 +561,9 @@ const MeasureEventsView = () => {
           { value: ALL, label: t('me_mine_all') },
         ]}
         value={mine}
-        onChange={(value) => update({ mine: value === ALL ? 'all' : null })}
+        onChange={(value) =>
+          update({ mine: value === ALL ? 'all' : null, page: null })
+        }
         testId="measure-events-mine"
       />
       <PillSelect
@@ -332,7 +574,9 @@ const MeasureEventsView = () => {
           { value: '0', label: t('me_incomplete') },
         ]}
         value={complete ?? ALL}
-        onChange={(value) => update({ complete: value === ALL ? null : value })}
+        onChange={(value) =>
+          update({ complete: value === ALL ? null : value, page: null })
+        }
         testId="measure-events-complete"
       />
       <PillButton
@@ -341,11 +585,34 @@ const MeasureEventsView = () => {
         active={!ordering}
         variant="ghost"
         onClick={() => {
-          update({ ordering: null });
+          // A new seed: the server's order is fixed per user and seed.
+          update({ ordering: null, seed: newSeed(), page: null });
           setRandomEpoch((epoch) => epoch + 1);
         }}
         testId="measure-events-random"
       />
+      {isSuperuser && (
+        <>
+          <PillButton
+            label={t('me_delete_selected', { count: selectedRows.length })}
+            icon={<Trash size={12} />}
+            variant="ghost"
+            className="me-delete"
+            disabled={!selectedRows.length}
+            onClick={() => askDeleteRows(selectedRows)}
+            testId="measure-events-delete-selected"
+          />
+          <PillButton
+            label={t('me_delete_all', { count: total })}
+            icon={<Trash size={12} />}
+            variant="ghost"
+            className="me-delete"
+            disabled={!total}
+            onClick={askDeleteMatching}
+            testId="measure-events-delete-all"
+          />
+        </>
+      )}
     </span>
   );
 
@@ -362,6 +629,13 @@ const MeasureEventsView = () => {
           testId="measure-events-panel"
           foldable={false}
         >
+          <MeasureEventsPie
+            summary={summary}
+            selected={pieClass}
+            onSelect={(cls: EventClass | null) =>
+              update({ predicted: cls, page: null })
+            }
+          />
           {loading && data === null ? (
             <Spinner size="sm" />
           ) : (
@@ -370,11 +644,14 @@ const MeasureEventsView = () => {
               columns={columns}
               data={rows}
               testId="measure-events"
+              selection={selection}
               labels={{
                 placeholder: t('me_filter_shown'),
-                count: (shown: number, total: number) =>
-                  t('me_count', { shown, total }),
+                count: (shown: number, all: number) =>
+                  t('me_count', { shown, total: all }),
                 noMatches: t('me_no_matches'),
+                selectAll: t('me_select_all'),
+                selectRow: t('me_select_row'),
               }}
               toolbar={toolbar}
               hideSearch
@@ -385,11 +662,35 @@ const MeasureEventsView = () => {
                 if (field) {
                   update({
                     ordering: `${direction === 'desc' ? '-' : ''}${field}`,
+                    page: null,
                   });
                 }
               }}
               defaultSortFieldId={sort.fieldId}
               defaultSortAsc={sort.asc}
+              pagination
+              paginationServer
+              paginationTotalRows={total}
+              paginationPerPage={pageSize}
+              paginationDefaultPage={page}
+              paginationPage={page}
+              paginationRowsPerPageOptions={PAGE_SIZES}
+              paginationComponentOptions={{
+                rowsPerPageText: t('me_rows_per_page'),
+                rangeSeparatorText: t('me_range_separator'),
+              }}
+              onChangePage={(next) => {
+                if (next !== page) {
+                  update({ page: next > 1 ? String(next) : null });
+                }
+              }}
+              onChangeRowsPerPage={(size) =>
+                update({
+                  page_size:
+                    size === DEFAULT_PAGE_SIZE ? null : String(size),
+                  page: null,
+                })
+              }
               onRowClicked={(row) => update({ event: String(row.id) })}
               pointerOnHover
               mobileColumns={['onset', 'predicted', 'reviews']}
@@ -399,20 +700,24 @@ const MeasureEventsView = () => {
               }
             />
           )}
-          {rows.length >= PAGE_SIZE && (
-            <div
-              className="me-truncated text-muted small"
-              data-testid="measure-events-truncated"
-            >
-              {t('me_truncated', { count: PAGE_SIZE })}
-            </div>
-          )}
         </PanelCard>
         {eventId !== null && (
           <PanelCard
             title={t('me_detail_title')}
             testId="measure-events-detail"
             foldable={false}
+            actions={
+              isSuperuser && (
+                <PillButton
+                  label={t('me_delete_one')}
+                  icon={<Trash size={12} />}
+                  variant="ghost"
+                  className="me-delete"
+                  onClick={() => askDeleteOne(eventId)}
+                  testId="measure-events-delete-one"
+                />
+              )
+            }
           >
             <MeasureEventDetail
               key={eventId}
@@ -422,6 +727,49 @@ const MeasureEventsView = () => {
           </PanelCard>
         )}
       </div>
+      <ConfirmDialog
+        show={pendingDelete !== null}
+        title={t('me_delete_title')}
+        message={
+          pendingDelete && (
+            <>
+              <div data-testid="measure-events-delete-count">
+                <BoldTrans
+                  i18nKey={
+                    pendingDelete.ids
+                      ? 'me_delete_message'
+                      : 'me_delete_all_message'
+                  }
+                  values={{ count: pendingDelete.count }}
+                />
+              </div>
+              {pendingDelete.reviewed > 0 ? (
+                <div
+                  className="me-delete-warning"
+                  data-testid="measure-events-delete-reviewed"
+                >
+                  <BoldTrans
+                    i18nKey="me_delete_reviewed"
+                    values={{ reviewed: pendingDelete.reviewed }}
+                  />
+                </div>
+              ) : (
+                <div className="text-muted">
+                  {t('me_delete_none_reviewed')}
+                </div>
+              )}
+            </>
+          )
+        }
+        confirmLabel={t('me_delete_confirm', {
+          count: pendingDelete?.count ?? 0,
+        })}
+        cancelLabel={t('me_cancel')}
+        onConfirm={confirmDelete}
+        onCancel={() => setPendingDelete(null)}
+        confirming={deleting}
+        testId="measure-events-delete-dialog"
+      />
     </div>
   );
 };

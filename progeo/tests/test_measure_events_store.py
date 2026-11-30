@@ -105,6 +105,21 @@ def saved_event(device):
     return events[0]
 
 
+def plain_event(device, project_id, predicted="leak", hour=0):
+    """An event written directly (no detection run) and indexed as one of `project_id`."""
+    onset = datetime(2026, 1, 8) + timedelta(hours=hour)
+    event = ProgeoMeasureEvent.objects.using(DB).create(
+        device=device, onset_at=onset, peak_at=onset + timedelta(hours=2), complete=True,
+        sensor_orders=[3], pair_indices=[2], predicted=predicted, detector_version=DETECTOR_VERSION,
+    )
+    sync_index(DB, project_id, [event])
+    return event
+
+
+def index_of(project_id, event):
+    return ProgeoMeasureEventIndex.objects.using(DB).get(project_id=project_id, event_id=event.pk)
+
+
 @pytest.fixture
 def location():
     return make_location(make_account(), project_id=PROJECT)
@@ -428,6 +443,45 @@ def test_sync_and_drop_index(leak_device):
     sync_index(DB, PROJECT, [event])
     sync_index(DB, PROJECT, ProgeoMeasureEvent.objects.using(DB).all())
     assert ProgeoMeasureEventIndex.objects.using(DB).get().event_id == event.pk
+
+
+def test_delete_events_deletes_reviewed_ones_too_with_reviews_and_index_rows(location, staff_a, staff_b):
+    device = make_device(location, type=ProgeoDevice.DeviceType.NODE, hardware="smartex mx")
+    reviewed, plain, kept = (plain_event(device, PROJECT, hour=hour) for hour in (0, 1, 2))
+    save_review(DB, reviewed, staff_a, {"leak": 75})
+    save_review(DB, reviewed, staff_b, {"box": 25})
+    scan_row = ProgeoMeasureEventScan.objects.using(DB).create(
+        project_id=PROJECT, device=device, detector_version=DETECTOR_VERSION, params={}
+    )
+    rows = [index_of(PROJECT, reviewed), index_of(PROJECT, plain)]
+
+    assert store.delete_events(rows) == {"deleted": 2, "deleted_reviewed": 1}
+    assert list(ProgeoMeasureEvent.objects.using(DB).values_list("pk", flat=True)) == [kept.pk]
+    assert not ProgeoMeasureEventReview.objects.using(DB).exists()
+    assert list(ProgeoMeasureEventIndex.objects.using(DB).values_list("event_id", flat=True)) == [kept.pk]
+    # The scans stay.
+    assert ProgeoMeasureEventScan.objects.using(DB).filter(pk=scan_row.pk).exists()
+
+
+def test_delete_events_matches_event_ids_per_project_and_drops_stale_index_rows(location):
+    """Event ids are only unique per database: a row of another project with
+    the same event id is not touched; a row whose event is gone is removed."""
+    device = make_device(location, type=ProgeoDevice.DeviceType.NODE, hardware="smartex mx")
+    event = plain_event(device, PROJECT)
+    ProgeoMeasureEventIndex.objects.using(DB).create(
+        project_id=PROJECT + 1, event_id=event.pk, device_id=device.pk, onset_at=event.onset_at, predicted="leak",
+    )
+    stale = ProgeoMeasureEventIndex.objects.using(DB).create(
+        project_id=PROJECT, event_id=event.pk + 1000, device_id=device.pk, onset_at=event.onset_at, predicted="box",
+    )
+    assert store.delete_events([stale]) == {"deleted": 0, "deleted_reviewed": 0}
+    assert ProgeoMeasureEvent.objects.using(DB).filter(pk=event.pk).exists()
+    assert store.delete_events([index_of(PROJECT, event)]) == {"deleted": 1, "deleted_reviewed": 0}
+    assert list(ProgeoMeasureEventIndex.objects.using(DB).values_list("project_id", flat=True)) == [PROJECT + 1]
+
+
+def test_delete_events_of_nothing_is_a_no_op():
+    assert store.delete_events([]) == {"deleted": 0, "deleted_reviewed": 0}
 
 
 def test_second_review_by_same_user_replaces_first_and_means_are_per_class(leak_device, staff_a, staff_b):

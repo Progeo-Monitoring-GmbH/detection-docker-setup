@@ -1,11 +1,11 @@
 /**
  * The staff page of the measure events (MeasureEventsView): types of
- * GET /v1/measure-events/, GET /v1/measure-events/<id>/ and
- * POST /v1/measure-events/<id>/review/ (v1/viewsets/measure_events_viewset.py)
- * and the pure helpers.
+ * GET /v1/measure-events/ (+ summary/), GET /v1/measure-events/<id>/,
+ * POST /v1/measure-events/<id>/review/ and the superusers' deletes
+ * (v1/viewsets/measure_events_viewset.py) and the pure helpers.
  */
 
-import { INK, SEMANTIC } from '../../styles/chartTheme';
+import { CATEGORICAL, INK, OTHER, SEMANTIC } from '../../styles/chartTheme';
 import { median } from './chartTheme';
 
 export const MEASURE_EVENTS_URL = '/v1/measure-events/';
@@ -127,19 +127,73 @@ export type MeasureEventFilters = {
   mine?: 'unreviewed' | 'all' | null;
   complete?: '1' | '0' | null;
   search?: string | null;
+};
+
+type MeasureEventListQuery =MeasureEventFilters & {
   ordering?: string | null;
+  /** The random order's seed (no `ordering`); "Random" draws a new one. */
+  seed?: string | number | null;
+  page?: number | null;
+  page_size?: number | null;
+};
+
+/** `base` with the query; empty values stay out. */
+const withQuery = (base: string, query: Record<string, unknown>) => {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== null && value !== '') {
+      params.set(key, String(value));
+    }
+  }
+  const text = params.toString();
+  return text ? `${base}?${text}` : base;
 };
 
 /** The list URL; filters that are empty stay out (no `ordering`: the server's random order). */
-export const measureEventsUrl = (filters: MeasureEventFilters = {}) => {
-  const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(filters)) {
-    if (value !== undefined && value !== null && value !== '') {
-      query.set(key, String(value));
-    }
-  }
-  const text = query.toString();
-  return text ? `${MEASURE_EVENTS_URL}?${text}` : MEASURE_EVENTS_URL;
+export const measureEventsUrl = (query: MeasureEventListQuery = {}) =>
+  withQuery(MEASURE_EVENTS_URL, query);
+
+/** One page of the list (GET /v1/measure-events/). */
+export type MeasureEventPage = {
+  count: number;
+  pages: number;
+  elements: MeasureEventRow[];
+};
+
+/** Rows per page of the list - the server allows up to 200. */
+export const PAGE_SIZES = [25, 50, 100, 200];
+export const DEFAULT_PAGE_SIZE = 50;
+
+/** A new seed of the random order (a non-negative integer, as the server wants). */
+export const newSeed = () => String(Math.floor(Math.random() * 1_000_000_000));
+
+/** GET /v1/measure-events/summary/ - the events of the filters by predicted class. */
+export type MeasureEventSummary = {
+  total: number;
+  /** Of them rated at least once. */
+  reviewed: number;
+  by_class: Partial<Record<EventClass, number>>;
+};
+
+export const summaryUrl = (filters: MeasureEventFilters = {}) =>
+  withQuery(`${MEASURE_EVENTS_URL}summary/`, filters);
+
+/** Superusers: POST {ids} / POST {confirm_count} with the filters as query. */
+export const BULK_DELETE_URL = `${MEASURE_EVENTS_URL}bulk-delete/`;
+export const deleteMatchingUrl = (filters: MeasureEventFilters = {}) =>
+  withQuery(`${MEASURE_EVENTS_URL}delete-matching/`, filters);
+
+/** The answer of the deletes. */
+export type DeleteResult = { deleted: number; deleted_reviewed: number };
+
+/** The fixed colour of each class in the pie chart: the categorical palette in class order, "none" grey. */
+export const CLASS_COLORS: Record<EventClass, string> = {
+  leak: CATEGORICAL[0],
+  step: CATEGORICAL[1],
+  box: CATEGORICAL[2],
+  spike: CATEGORICAL[3],
+  overlay: CATEGORICAL[4],
+  none: OTHER,
 };
 
 export const measureEventUrl = (id: number, sensors: number[] = []) =>

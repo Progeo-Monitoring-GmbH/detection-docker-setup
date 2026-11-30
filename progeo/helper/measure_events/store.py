@@ -440,6 +440,54 @@ def drop_index(project_id: int, event_ids: list[int]) -> None:
         ProgeoMeasureEventIndex.objects.using(DEFAULT_DB_ALIAS).filter(project_id=project_id, event_id__in=event_ids).delete()
 
 
+# Ids per query of delete_events (PostgreSQL takes at most 65535 parameters).
+DELETE_CHUNK = 1000
+
+
+def _chunks(values: list, size: int = DELETE_CHUNK):
+    for start in range(0, len(values), size):
+        yield values[start:start + size]
+
+
+def delete_events(index_rows: Iterable) -> dict:
+    """Delete the events of these index rows (ProgeoMeasureEventIndex) - the
+    superusers' delete of the staff page. Per project (events_db): the events
+    with their reviews (cascade) in one transaction on that database, then
+    their index rows in "default"; the scans stay. Event ids are only unique
+    per database, so they are matched per project.
+
+    Unlike a search run (save_events never deletes a reviewed event), REVIEWED
+    events are deleted here too - an explicit decision of the superuser; their
+    ratings are lost as training data. The events are locked first, like a
+    scan does: a review arriving meanwhile waits and then finds no event
+    (save_review: DoesNotExist). An index row whose event is gone already is
+    removed as well. Returns {"deleted": events deleted, "deleted_reviewed":
+    how many of them were reviewed}."""
+    by_project = {}
+    for row in index_rows:
+        by_project.setdefault(row.project_id, []).append(row)
+    deleted = reviewed = 0
+    for project_id, rows in by_project.items():
+        db = events_db(project_id)
+        event_ids = sorted({row.event_id for row in rows})
+        with transaction.atomic(using=db):
+            for chunk in _chunks(event_ids):
+                # By pk, so two deletes (or a scan) lock in the same order.
+                locked = list(
+                    ProgeoMeasureEvent.objects.using(db).filter(pk__in=chunk).select_for_update().order_by("pk")
+                    .annotate(has_review=Exists(
+                        ProgeoMeasureEventReview.objects.using(db).filter(event_id=OuterRef("pk"))
+                    ))
+                    .values_list("pk", "review_count", "has_review")
+                )
+                reviewed += sum(1 for _, count, has_review in locked if count > 0 or has_review)
+                deleted += len(locked)
+                ProgeoMeasureEvent.objects.using(db).filter(pk__in=[pk for pk, _, _ in locked]).delete()
+        for chunk in _chunks([row.pk for row in rows]):
+            ProgeoMeasureEventIndex.objects.using(DEFAULT_DB_ALIAS).filter(pk__in=chunk).delete()
+    return {"deleted": deleted, "deleted_reviewed": reviewed}
+
+
 def shift_event_sensors(db: str, device_pk: int, shift: int) -> int:
     """The sensor numbers (sensor_orders) of the device's events in `db` moved
     by `shift` - a merge whose device stays in its database (the sensors keep

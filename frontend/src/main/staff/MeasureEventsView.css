@@ -63,8 +63,44 @@
   }
 }
 
-.me-page .me-truncated {
-  margin-top: 8px;
+/* Pie of the filtered events by class, above the table; a slice is a filter. */
+.me-page .me-pie {
+  margin-bottom: 8px;
+}
+
+.me-page .me-pie-title {
+  font-size: 12px;
+  color: var(--bs-secondary-color);
+}
+
+.me-page .me-pie-hint {
+  font-style: italic;
+}
+
+.me-page .me-pie .js-plotly-plot .slice path {
+  cursor: pointer;
+}
+
+.me-page .me-pie.me-pie--empty {
+  padding: 8px 0;
+}
+
+/* Superusers' deletes: red so they never read as an ordinary filter. */
+.me-page .progeo-pill.me-delete {
+  color: var(--bs-danger-text-emphasis, var(--bs-danger));
+}
+
+.me-page .progeo-pill.me-delete:disabled {
+  color: var(--bs-secondary-color);
+}
+
+/* In the confirm dialog (outside .me-page): ratings lost as training data. */
+.progeo-dialog .me-delete-warning {
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-weight: 700;
+  color: var(--bs-warning-text-emphasis);
+  background: var(--bs-warning-bg-subtle);
 }
 
 /* Detail */

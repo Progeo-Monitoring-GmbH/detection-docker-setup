@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from unittest import mock
+from urllib.parse import urlencode
 
 import pytest
 from rest_framework.test import APIClient
@@ -25,15 +26,18 @@ def call(user, method, path="", data=None, **query):
         client.force_authenticate(user=user)
     if method == "get":
         return client.get(URL + path, query)
-    return client.post(URL + path, data or {}, format="json")
+    if method == "delete":
+        return client.delete(URL + path)
+    url = URL + path + (f"?{urlencode(query)}" if query else "")
+    return client.post(url, {} if data is None else data, format="json")
 
 
 def get(user, path="", **query):
     return call(user, "get", path, **query)
 
 
-def post(user, path, data=None):
-    return call(user, "post", path, data)
+def post(user, path, data=None, **query):
+    return call(user, "post", path, data, **query)
 
 
 def ids(response):
@@ -407,3 +411,159 @@ def test_detail_climate_is_null_without_outdoor_climate_and_device_sensor(index,
     series = get(staff_a, f"{index.pk}/").json()["series"]
     assert all(set(series[key]) == {None} for key in ("temperature", "humidity", "dew_point", "device_dew_point"))
     assert series["climate_source"] is None
+
+
+# ---------------------------------------------------------------------------- paging, seed, summary
+
+def test_list_pages_with_page_size_up_to_200(db, staff_c):
+    make_rows(60)
+    first = get(staff_c)
+    assert first.json()["count"] == 60 and first.json()["pages"] == 2 and len(ids(first)) == 50
+    second = ids(get(staff_c, page=2))
+    assert len(second) == 10 and not set(second) & set(ids(first))
+    assert len(ids(get(staff_c, page_size=25))) == 25
+    assert get(staff_c, page_size=500).json()["pages"] == 1  # capped at 200
+
+
+def test_page_past_the_last_is_the_last_page(db, staff_c):
+    make_rows(60)
+    assert ids(get(staff_c, page=9)) == ids(get(staff_c, page=2))
+    assert get(staff_c, page="x").status_code == 404
+
+
+def test_seed_draws_another_order_and_keeps_it(db, staff_c):
+    make_rows(30)
+    default, zero = ids(get(staff_c)), ids(get(staff_c, seed=0))
+    first, again, other = ids(get(staff_c, seed=17)), ids(get(staff_c, seed=17)), ids(get(staff_c, seed=18))
+    assert default == zero and first == again
+    assert first != other and first != default and sorted(first) == sorted(other) == sorted(default)
+    # Paging keeps the order of the seed.
+    paged = ids(get(staff_c, seed=17, page_size=25)) + ids(get(staff_c, seed=17, page_size=25, page=2))
+    assert paged == first
+
+
+def test_seed_still_puts_less_reviewed_events_first(db, staff_c):
+    for count, row in zip([2, 0, 1, 0, 3], make_rows(5), strict=True):
+        row.review_count = count
+        row.save()
+    counts = [row["review_count"] for row in get(staff_c, mine="all", seed=99).json()["elements"]]
+    assert counts == [0, 0, 1, 2, 3]
+
+
+@pytest.mark.parametrize("seed", ["-1", "x", "1.5", "٣", "1" * 19])
+def test_invalid_seed_gives_400(db, staff_c, seed):
+    response = get(staff_c, seed=seed)
+    assert response.status_code == 400 and "seed" in response.json()["reason"]
+
+
+def test_summary_counts_by_class_for_the_filters(db, staff_c):
+    rows = make_rows(5)
+    for row, predicted, reviews in zip(rows, ["leak", "box", "box", "none", "leak"], [0, 1, 0, 2, 0], strict=True):
+        row.predicted, row.review_count = predicted, reviews
+        row.save()
+    rows[0].complete = True
+    rows[0].save()
+    body = get(staff_c, "summary/").json()
+    assert body["total"] == 5 and body["reviewed"] == 2
+    assert body["by_class"] == {"leak": 2, "step": 0, "box": 2, "spike": 0, "overlay": 0, "none": 1}
+    assert get(staff_c, "summary/", complete="1").json()["by_class"]["leak"] == 1
+    assert get(staff_c, "summary/", project=1).json()["total"] == 0
+    assert get(staff_c, "summary/", project="x").status_code == 400
+
+
+def test_summary_is_staff_and_superuser_only(db):
+    assert get(make_user(accounts=[make_account()]), "summary/").status_code == 403
+    assert get(make_user(staff=True), "summary/").status_code == 200
+    assert get(make_user(is_superuser=True), "summary/").status_code == 200
+    assert get(None, "summary/").status_code == 401
+
+
+# ---------------------------------------------------------------------------- delete (superuser)
+
+@pytest.fixture
+def two_projects(location, staff_a):
+    """Index rows of two events of PROJECT (the first reviewed) and one of a second project."""
+    other_location = store_tests.make_location(make_account(), project_id=PROJECT + 1)
+    device = store_tests.make_device(location, hardware="smartex mx")
+    other_device = store_tests.make_device(other_location, hardware="smartex mx")
+    reviewed = store_tests.plain_event(device, PROJECT, hour=0)
+    plain = store_tests.plain_event(device, PROJECT, predicted="box", hour=1)
+    other = store_tests.plain_event(other_device, PROJECT + 1, hour=2)
+    store_tests.save_review("default", reviewed, staff_a, {"leak": 100})
+    return [store_tests.index_of(project, event)
+            for project, event in ((PROJECT, reviewed), (PROJECT, plain), (PROJECT + 1, other))]
+
+
+def remaining():
+    return ProgeoMeasureEventIndex.objects.count(), ProgeoMeasureEvent.objects.count()
+
+
+@pytest.mark.parametrize("method, path", [("delete", "{id}/"), ("post", "bulk-delete/"), ("post", "delete-matching/")])
+def test_delete_is_superuser_only(two_projects, staff_a, method, path):
+    target = two_projects[1].pk
+    path = path.format(id=target)
+    data = {"ids": [target]} if path == "bulk-delete/" else {"confirm_count": 3}
+    query = {"mine": "all"} if path == "delete-matching/" else {}
+    customer = make_user(accounts=[make_account()])
+    assert call(None, method, path, data, **query).status_code == 401
+    assert call(customer, method, path, data, **query).status_code == 403
+    assert call(staff_a, method, path, data, **query).status_code == 403
+    assert remaining() == (3, 3)
+    response = call(make_user(is_superuser=True), method, path, data, **query)
+    assert response.status_code == 200 and response.json()["deleted"] >= 1
+
+
+def test_delete_one_returns_counts_and_404_for_unknown(two_projects):
+    superuser = make_user(is_superuser=True)
+    reviewed = two_projects[0]
+    body = call(superuser, "delete", f"{reviewed.pk}/").json()
+    assert body["deleted"] == 1 and body["deleted_reviewed"] == 1
+    assert not ProgeoMeasureEventIndex.objects.filter(pk=reviewed.pk).exists()
+    assert not ProgeoMeasureEvent.objects.filter(pk=reviewed.event_id).exists()
+    assert call(superuser, "delete", f"{reviewed.pk}/").status_code == 404
+
+
+def test_bulk_delete_across_two_projects(two_projects):
+    reviewed, plain, other = two_projects
+    response = post(make_user(is_superuser=True), "bulk-delete/", {"ids": [reviewed.pk, other.pk, reviewed.pk, 999999]})
+    assert response.status_code == 200
+    assert response.json()["deleted"] == 2 and response.json()["deleted_reviewed"] == 1
+    assert list(ProgeoMeasureEventIndex.objects.values_list("pk", flat=True)) == [plain.pk]
+    assert list(ProgeoMeasureEvent.objects.values_list("pk", flat=True)) == [plain.event_id]
+
+
+@pytest.mark.parametrize("data", [
+    None, [], "text", {"ids": []}, {"ids": "1"}, {"ids": [0]}, {"ids": [-1]}, {"ids": [True]}, {"ids": ["1"]},
+    {"ids": [1.5]}, {"ids": list(range(1, 1002))},
+])
+def test_bulk_delete_rejects_crafted_body(two_projects, data):
+    assert post(make_user(is_superuser=True), "bulk-delete/", data).status_code == 400
+    assert remaining() == (3, 3)
+
+
+def test_delete_matching_needs_the_current_count(two_projects):
+    superuser = make_user(is_superuser=True)
+    stale = post(superuser, "delete-matching/", {"confirm_count": 1}, mine="all", project=PROJECT)
+    assert stale.status_code == 409 and stale.json()["count"] == 2
+    assert remaining() == (3, 3)
+    body = post(superuser, "delete-matching/", {"confirm_count": 2}, mine="all", project=PROJECT).json()
+    assert body["deleted"] == 2 and body["deleted_reviewed"] == 1
+    assert list(ProgeoMeasureEventIndex.objects.values_list("project_id", flat=True)) == [PROJECT + 1]
+    assert ProgeoMeasureEvent.objects.count() == 1
+
+
+def test_delete_matching_uses_the_list_filters(two_projects):
+    superuser = make_user(is_superuser=True)
+    body = post(superuser, "delete-matching/", {"confirm_count": 1}, mine="all", predicted="box").json()
+    assert body == {"deleted": 1, "deleted_reviewed": 0, "success": True}
+    assert not ProgeoMeasureEventIndex.objects.filter(pk=two_projects[1].pk).exists()
+    assert remaining() == (2, 2)
+
+
+@pytest.mark.parametrize("data, query", [
+    ({}, {}), ({"confirm_count": -1}, {}), ({"confirm_count": "3"}, {}), ({"confirm_count": True}, {}),
+    ([], {}), ({"confirm_count": 3}, {"project": "x"}),
+])
+def test_delete_matching_rejects_crafted_input(two_projects, data, query):
+    assert post(make_user(is_superuser=True), "delete-matching/", data, mine="all", **query).status_code == 400
+    assert remaining() == (3, 3)
