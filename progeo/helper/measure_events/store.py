@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 import numpy as np
 from django.db import DEFAULT_DB_ALIAS, transaction
 from django.db.models import Exists, OuterRef
+from django.db.models.expressions import RawSQL
 from django.utils import timezone
 
 from progeo.helper.basics import wlog
@@ -347,6 +348,40 @@ def drop_index(project_id: int, event_ids: list[int]) -> None:
     """Remove the index rows of these events of project `project_id`."""
     if event_ids:
         ProgeoMeasureEventIndex.objects.using(DEFAULT_DB_ALIAS).filter(project_id=project_id, event_id__in=event_ids).delete()
+
+
+def shift_event_sensors(db: str, device_pk: int, shift: int) -> int:
+    """The sensor numbers (sensor_orders) of the device's events in `db` moved
+    by `shift` - a merge whose device stays in its database (the sensors keep
+    their measurements, only their numbers change; pair_indices stay).
+    Returns the number of events."""
+    if not shift:
+        return 0
+    return ProgeoMeasureEvent.objects.using(db).filter(device_id=device_pk).update(sensor_orders=RawSQL(
+        "ARRAY(SELECT o + %s FROM unnest(sensor_orders) WITH ORDINALITY AS t(o, i) ORDER BY i)", [shift],
+        output_field=ProgeoMeasureEvent._meta.get_field("sensor_orders")))
+
+
+def reindex_device(old_project_id: int | None, old_event_ids: list[int], db: str, project_id: int | None,
+                   device_pk: int) -> None:
+    """Index rows of a device whose events moved to `db` (project_db_move) or
+    whose project changed (location_merge): the rows of the old ids
+    (project `old_project_id`) dropped, the device's events in `db` written
+    as rows of `project_id`. An old id that is another event's in `db` (ids
+    are only unique per database) under the same project gets its row
+    (dropped with the old ones) written again."""
+    if old_project_id is not None:
+        drop_index(old_project_id, old_event_ids)
+    if project_id is None:
+        wlog(f"device {device_pk}: no project id, events not indexed", tag=TAG)
+    else:
+        sync_index(db, project_id, ProgeoMeasureEvent.objects.using(db).filter(device_id=device_pk))
+    if old_project_id is None:
+        return
+    others = ProgeoMeasureEvent.objects.using(db).filter(pk__in=old_event_ids).exclude(device_id=device_pk) \
+        .select_related("device")
+    again = [event for event in others if _project_id_of(db, event.device) == old_project_id]
+    sync_index(db, old_project_id, again)
 
 
 def _reindex(db, project_id, events):

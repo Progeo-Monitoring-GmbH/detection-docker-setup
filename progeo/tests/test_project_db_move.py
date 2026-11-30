@@ -5,12 +5,17 @@ import datetime
 from zoneinfo import ZoneInfo
 
 import pytest
+from django.db import DEFAULT_DB_ALIAS, connections, transaction
 from django.test import override_settings
 
 from conftest import TEST_DATABASES
-from progeo.helper.project_db_copy import ID_MAP_TABLE, mirror_shared
+from progeo.helper.measure_events.store import save_review, sync_index
+from progeo.helper.project_db_copy import ID_MAP_TABLE, _raw, mirror_shared
 from progeo.helper.project_db_move import (
+    _move_children,
+    _move_device_row,
     move_device,
+    move_device_to,
     orphaned_measurements,
     unknown_devices,
 )
@@ -22,6 +27,10 @@ from progeo.v1.models import (
     ProgeoAlarm,
     ProgeoDevice,
     ProgeoDeviceCommand,
+    ProgeoMeasureEvent,
+    ProgeoMeasureEventIndex,
+    ProgeoMeasureEventReview,
+    ProgeoMeasureEventScan,
     ProgeoMeasurement,
     ProgeoMeasurePoint,
 )
@@ -179,7 +188,6 @@ def test_old_measurement_ids_of_the_split_translate_to_the_target(project_dbs):
     location, _ = _world()
     device = ProgeoDevice.objects.using(UNKNOWN).create(raw_hash=f.unique("dev"), location_id=location.pk)
     measurement = _measurement(UNKNOWN, device, _at(2))
-    from django.db import connections
 
     with connections[UNKNOWN].cursor() as cursor:
         cursor.execute(f"CREATE TABLE IF NOT EXISTS {ID_MAP_TABLE} (old_id integer PRIMARY KEY, new_id integer NOT NULL)")
@@ -198,19 +206,128 @@ def test_old_measurement_ids_of_the_split_translate_to_the_target(project_dbs):
 
 @WITH_PROJECT_DBS
 @LOCMEM_CACHE
-def test_the_patch_only_reports_without_apply(project_dbs, settings):
+def test_the_patch_only_reports_without_apply(project_dbs):
     location, no_project = _world()
     device = ProgeoDevice.objects.using(UNKNOWN).create(raw_hash=f.unique("dev"), location_id=location.pk)
     stays = ProgeoDevice.objects.using(UNKNOWN).create(raw_hash=f.unique("imei"), location_id=no_project.pk)
     _measurement(UNKNOWN, device, _at(2))
-    settings.PROJECT_DB_SPLIT = True
 
-    dry = unknown_db_devices(apply=False)
-    assert ProgeoDevice.objects.using(UNKNOWN).filter(pk=device.pk).exists()
-    assert dry["moved"] == [] and dry["movable"] >= 1
+    # Nested in LOCMEM_CACHE: the settings fixture, undone after the decorator, left the test cache behind.
+    with override_settings(PROJECT_DB_SPLIT=True):
+        dry = unknown_db_devices(apply=False)
+        assert ProgeoDevice.objects.using(UNKNOWN).filter(pk=device.pk).exists()
+        assert dry["moved"] == [] and dry["movable"] >= 1
 
-    applied = unknown_db_devices(apply=True)
+        applied = unknown_db_devices(apply=True)
     assert device.pk in [pk for pk, _ in applied["moved"]] and not applied["failed"]
     assert ProgeoDevice.objects.using(TARGET).filter(pk=device.pk).exists()
     assert ProgeoDevice.objects.using(UNKNOWN).filter(pk=stays.pk).exists()
     assert orphaned_measurements() == 0
+
+
+# ---------------------------------------------------------------------------- measure events
+
+def _event(db, device, sensor_orders=(3, 4), pair_indices=(2, 3), scan=None, **fields):
+    return ProgeoMeasureEvent.objects.using(db).create(
+        device_id=device.pk, scan=scan, onset_at=_at(2), peak_at=_at(2, 18), sensor_orders=list(sensor_orders),
+        pair_indices=list(pair_indices), predicted="leak", detector_version="test-1", **fields)
+
+
+def _events_world():
+    """A reviewer (mirrored like every user) and the project location."""
+    reviewer = f.make_user(username=f.unique("ida-reviewer"), staff=True)
+    location, _ = _world()
+    return reviewer, location
+
+
+@WITH_PROJECT_DBS
+@LOCMEM_CACHE
+def test_move_carries_events_and_reviews_with_shift(project_dbs):
+    reviewer, location = _events_world()
+    device = ProgeoDevice.objects.using(UNKNOWN).create(pk=_free_pk(), raw_hash=f.unique("dev"),
+                                                        location_id=location.pk, sensor_count=4)
+    _measurement(UNKNOWN, device, _at(2))
+    scan = ProgeoMeasureEventScan.objects.using(UNKNOWN).create(project_id=PROJECT, device_id=device.pk,
+                                                                detector_version="test-1")
+    event = _event(UNKNOWN, device, scan=scan)
+    save_review(UNKNOWN, event, reviewer, {"leak": 75}, comment="tropft")  # indexed as the location's project
+    onset_at = ProgeoMeasureEvent.objects.using(UNKNOWN).get(pk=event.pk).onset_at
+
+    summary = move_device_to(device.pk, device.raw_hash, UNKNOWN, location, TARGET, sensor_shift=10)
+
+    moved_event = ProgeoMeasureEvent.objects.using(TARGET).get(device_id=summary["device"])
+    assert moved_event.sensor_orders == [13, 14] and moved_event.reviews.count() == 1
+    assert (moved_event.pair_indices, moved_event.review_count, moved_event.onset_at) == ([2, 3], 1, onset_at)
+    review = moved_event.reviews.get()
+    assert (review.user_id, review.ratings, review.comment) == (reviewer.pk, {"leak": 75}, "tropft")
+    # Its scan came along, now the moved device's.
+    assert ProgeoMeasureEventScan.objects.using(TARGET).get(pk=moved_event.scan_id).device_id == summary["device"]
+    row = ProgeoMeasureEventIndex.objects.get()
+    assert row.project_id == PROJECT
+    assert (row.event_id, row.device_id, row.review_count, row.reviewer_ids) == (
+        moved_event.pk, summary["device"], 1, [reviewer.pk])
+    assert row.sensor_count == 2
+    # Nothing of it is left in the source.
+    assert not ProgeoMeasureEvent.objects.using(UNKNOWN).exists()
+    assert not ProgeoMeasureEventReview.objects.using(UNKNOWN).exists()
+    assert not ProgeoMeasureEventScan.objects.using(UNKNOWN).filter(pk=scan.pk).exists()
+
+
+@WITH_PROJECT_DBS
+@LOCMEM_CACHE
+def test_a_moved_event_whose_id_is_taken_keeps_the_other_ones_index_row(project_dbs):
+    reviewer, location = _events_world()
+    neighbour = ProgeoDevice.objects.using(TARGET).create(raw_hash=f.unique("dev"), location_id=location.pk)
+    device = ProgeoDevice.objects.using(UNKNOWN).create(pk=_free_pk(), raw_hash=f.unique("dev"),
+                                                        location_id=location.pk)
+    # A project-wide scan (no device): copied for the event, left in the source for the others.
+    project_scan = ProgeoMeasureEventScan.objects.using(UNKNOWN).create(project_id=PROJECT,
+                                                                        detector_version="test-1")
+    event = _event(UNKNOWN, device, scan=project_scan)
+    taken = _event(TARGET, neighbour, sensor_orders=(1,), pair_indices=(0,), pk=event.pk)
+    save_review(UNKNOWN, event, reviewer, {"step": 50})
+    sync_index(TARGET, PROJECT, [taken])  # the same (project, id) - the neighbour's row wins
+
+    summary = move_device_to(device.pk, device.raw_hash, UNKNOWN, location, TARGET)
+
+    moved_event = ProgeoMeasureEvent.objects.using(TARGET).get(device_id=summary["device"])
+    assert moved_event.pk != event.pk and moved_event.reviews.get().user_id == reviewer.pk
+    assert ProgeoMeasureEventScan.objects.using(TARGET).get(pk=moved_event.scan_id).device_id is None
+    assert ProgeoMeasureEventScan.objects.using(UNKNOWN).filter(pk=project_scan.pk).exists()
+    rows = dict(ProgeoMeasureEventIndex.objects.filter(project_id=PROJECT).values_list("event_id", "device_id"))
+    assert rows == {taken.pk: neighbour.pk, moved_event.pk: summary["device"]}
+
+
+@WITH_PROJECT_DBS
+def test_events_of_a_move_run_again_are_not_copied_twice(project_dbs):
+    reviewer, location = _events_world()
+    device = ProgeoDevice.objects.using(UNKNOWN).create(pk=_free_pk(), raw_hash=f.unique("dev"),
+                                                        location_id=location.pk)
+    scan = ProgeoMeasureEventScan.objects.using(UNKNOWN).create(project_id=PROJECT, device_id=device.pk,
+                                                                detector_version="test-1")
+    event = _event(UNKNOWN, device, scan=scan)
+    save_review(UNKNOWN, event, reviewer, {"leak": 100})
+
+    with transaction.atomic(using=TARGET), connections[TARGET].cursor() as cursor:
+        raw = _raw(cursor)
+        for _ in range(2):  # the first run's source rows were left in place (still receiving)
+            target_pk = _move_device_row(raw, UNKNOWN, TARGET, device.pk, location.pk, PROJECT, sensor_shift=10)
+            _move_children(raw, UNKNOWN, device.pk, target_pk, sensor_shift=10)
+
+    moved_event = ProgeoMeasureEvent.objects.using(TARGET).get(device_id=target_pk)
+    assert moved_event.sensor_orders == [13, 14]
+    assert ProgeoMeasureEventReview.objects.using(TARGET).filter(event_id=moved_event.pk).count() == 1
+    assert ProgeoMeasureEventScan.objects.using(TARGET).filter(device_id=target_pk).count() == 1
+
+
+@WITH_PROJECT_DBS
+@LOCMEM_CACHE
+def test_a_device_without_events_moves_without_index_rows(project_dbs):
+    location, _ = _world()
+    device = ProgeoDevice.objects.using(UNKNOWN).create(raw_hash=f.unique("dev"), location_id=location.pk)
+    _measurement(UNKNOWN, device, _at(2))
+
+    summary = move_device(next(d for d in unknown_devices() if d.pk == device.pk))
+
+    assert summary["measurements"] == 1 and summary["ProgeoMeasureEvent"] == 0
+    assert not ProgeoMeasureEventIndex.objects.using(DEFAULT_DB_ALIAS).exists()

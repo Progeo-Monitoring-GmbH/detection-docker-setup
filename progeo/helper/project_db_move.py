@@ -17,6 +17,8 @@ move_device() moves one device with everything hanging off it:
   points and escalation cases refer to it); a device with the same raw_hash
   already there takes the rows instead (merge), its own values win;
 - commands, noise profiles and alarms keep their ids where free;
+- measure events go with their reviews and scans (ids kept where free),
+  their index rows in "default" follow (measure_events.store.reindex_device);
 - measurements are renumbered: the target's ids stay chronological (-pk is
   "newest", see copy_measurements) - its rows from the first moved
   measurement on are numbered again together with the moved ones. A moved
@@ -373,6 +375,70 @@ def _move_children(raw, source, device_pk, target_pk, sensor_shift=0):
         params=[target_pk],
     )
     raw.execute("DROP TABLE _sensormap")
+    counts.update(_move_measure_events(raw, source, device_pk, target_pk, sensor_shift=sensor_shift))
+    return counts
+
+
+def _move_measure_events(raw, source, device_pk, target_pk, sensor_shift=0):
+    """Measure events of the device (helper/measure_events) with their
+    reviews and scans - the scans its events refer to and its own, scan_id /
+    event_id following the new ids, the events' sensor numbers moved by
+    `sensor_shift`. A scan or event the target has already (a move run
+    again: same start / same device, onset and pairs) is not copied twice,
+    nor a review its reviewer has there already. Returns the counts."""
+    from progeo.v1.models import (
+        ProgeoMeasureEvent,
+        ProgeoMeasureEventReview,
+        ProgeoMeasureEventScan,
+    )
+
+    scans, events, reviews = (_table(model) for model in (ProgeoMeasureEventScan, ProgeoMeasureEvent,
+                                                          ProgeoMeasureEventReview))
+    counts = {}
+    _stage(raw, ProgeoMeasureEventScan, "_mscan", source,
+           sql.SQL("id IN (SELECT scan_id FROM {} WHERE device_id = %s) OR device_id = %s").format(events),
+           [device_pk, device_pk])
+    _assign_ids(raw, ProgeoMeasureEventScan, "_mscan")
+    raw.execute("ALTER TABLE _mscan ADD COLUMN found boolean NOT NULL DEFAULT false")
+    raw.execute(sql.SQL("UPDATE _mscan x SET new_id = s.id, found = true FROM {} s WHERE s.started_at = x.started_at"
+                        " AND s.detector_version = x.detector_version AND s.project_id IS NOT DISTINCT FROM x.project_id")
+                .format(scans))
+    # A scan over the whole project (no device) stays one, a scan of the device is the moved device's.
+    counts[ProgeoMeasureEventScan.__name__] = _insert_staged(
+        raw, ProgeoMeasureEventScan, "_mscan",
+        overrides={"device_id": sql.SQL("CASE WHEN x.device_id = {} THEN {} END").format(
+            sql.Literal(device_pk), sql.Literal(target_pk))},
+        where=sql.SQL("NOT x.found"),
+    )
+
+    _stage(raw, ProgeoMeasureEvent, "_mevent", source, sql.SQL("device_id = %s"), [device_pk])
+    _assign_ids(raw, ProgeoMeasureEvent, "_mevent")
+    raw.execute("ALTER TABLE _mevent ADD COLUMN found boolean NOT NULL DEFAULT false")
+    raw.execute(sql.SQL("UPDATE _mevent x SET new_id = e.id, found = true FROM {} e WHERE e.device_id = %s"
+                        " AND e.onset_at = x.onset_at AND e.pair_indices = x.pair_indices").format(events),
+                [target_pk])
+    overrides = {"device_id": sql.Literal(target_pk),
+                 "scan_id": sql.SQL("(SELECT s.new_id FROM _mscan s WHERE s.id = x.scan_id)")}
+    if sensor_shift:
+        overrides["sensor_orders"] = sql.SQL(
+            "ARRAY(SELECT o + {} FROM unnest(x.sensor_orders) WITH ORDINALITY AS t(o, i) ORDER BY i)"
+        ).format(sql.Literal(sensor_shift))
+    counts[ProgeoMeasureEvent.__name__] = _insert_staged(raw, ProgeoMeasureEvent, "_mevent", overrides=overrides,
+                                                         where=sql.SQL("NOT x.found"))
+
+    # Users are mirrored into every project database with their ids: user_id is kept.
+    _stage(raw, ProgeoMeasureEventReview, "_mreview", source,
+           sql.SQL("event_id IN (SELECT id FROM {} WHERE device_id = %s)").format(events), [device_pk])
+    _assign_ids(raw, ProgeoMeasureEventReview, "_mreview")
+    raw.execute("UPDATE _mreview x SET event_id = e.new_id FROM _mevent e WHERE x.event_id = e.id")
+    counts[ProgeoMeasureEventReview.__name__] = _insert_staged(
+        raw, ProgeoMeasureEventReview, "_mreview",
+        where=sql.SQL("NOT EXISTS (SELECT 1 FROM {} r WHERE r.event_id = x.event_id"
+                      " AND r.user_id IS NOT DISTINCT FROM x.user_id)").format(reviews),
+    )
+    raw.execute(sql.SQL("UPDATE {} t SET review_count = (SELECT count(*) FROM {} r WHERE r.event_id = t.id)"
+                        " WHERE t.id IN (SELECT new_id FROM _mevent)").format(events, reviews))
+    raw.execute("DROP TABLE _mscan, _mevent, _mreview")
     return counts
 
 
@@ -563,6 +629,20 @@ def _forget_routing(raw_hash, source):
         wlog(f"device database cache of {raw_hash} not cleared: {exc!r}", tag="[PROJECT_DB]")
 
 
+def _reindex_measure_events(source, device_pk, target, target_pk, project_id):
+    """The index rows ("default") of the device's measure events once they
+    are in the target: the source's rows dropped, the target's written as
+    rows of `project_id`."""
+    from progeo.helper.measure_events.store import _project_id_of, reindex_device
+    from progeo.v1.models import ProgeoDevice, ProgeoMeasureEvent
+
+    old_ids = list(ProgeoMeasureEvent.objects.using(source).filter(device_id=device_pk).values_list("pk", flat=True))
+    if not old_ids:
+        return
+    device = ProgeoDevice.objects.using(source).only("pk", "location_id").get(pk=device_pk)
+    reindex_device(_project_id_of(source, device), old_ids, target, project_id, target_pk)
+
+
 def _delete_source(source, device_pk, handled):
     """Delete the device and its rows in the source - unless measurements
     newer than `handled` arrived meanwhile (then False: another pass)."""
@@ -570,6 +650,9 @@ def _delete_source(source, device_pk, handled):
         ProgeoAlarm,
         ProgeoDevice,
         ProgeoDeviceCommand,
+        ProgeoMeasureEvent,
+        ProgeoMeasureEventReview,
+        ProgeoMeasureEventScan,
         ProgeoMeasurement,
         ProgeoMeasurePoint,
         ProgeoNoiseProfile,
@@ -592,6 +675,12 @@ def _delete_source(source, device_pk, handled):
                     [device_pk])
         raw.execute(sql.SQL("DELETE FROM {} WHERE device_id = %s").format(m_table), [device_pk])
         for model in (ProgeoDeviceCommand, ProgeoNoiseProfile, ProgeoSensorMapping):
+            raw.execute(sql.SQL("DELETE FROM {} WHERE device_id = %s").format(_table(model)), [device_pk])
+        # Measure events: reviews, events, then the device's own scans (a project-wide one stays).
+        events = sql.SQL("SELECT id FROM {} WHERE device_id = %s").format(_table(ProgeoMeasureEvent))
+        raw.execute(sql.SQL("DELETE FROM {} WHERE event_id IN ({})").format(_table(ProgeoMeasureEventReview), events),
+                    [device_pk])
+        for model in (ProgeoMeasureEvent, ProgeoMeasureEventScan):
             raw.execute(sql.SQL("DELETE FROM {} WHERE device_id = %s").format(_table(model)), [device_pk])
         raw.execute(sql.SQL("UPDATE {} SET device_id = NULL WHERE device_id = %s").format(_table(ProgeoMeasurePoint)),
                     [device_pk])
@@ -688,6 +777,8 @@ def _move(source, target, device_pk, raw_hash, location, project_id, force_locat
                         )
                 handled, moved, duplicates, alarms = _move_measurements(raw, source, device_pk, summary["device"],
                                                                         handled, sensor_shift=sensor_shift)
+            if number == 0:
+                _reindex_measure_events(source, device_pk, target, summary["device"], project_id)
             summary["measurements"] += moved
             summary["duplicates"] += duplicates
             summary["alarms"] += alarms

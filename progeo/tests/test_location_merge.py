@@ -11,6 +11,7 @@ import pytest
 from conftest import TEST_DATABASES
 from progeo import tasks
 from progeo.helper import location_merge, sensor_mapping
+from progeo.helper.measure_events.store import save_review, sync_index
 from progeo.helper.project_db_copy import mirror_shared
 from progeo.helper.project_dbs import ensure_project_db, project_alias
 from progeo.tests import factories as f
@@ -22,6 +23,8 @@ from progeo.v1.models import (
     ProgeoDevice,
     ProgeoLageplan,
     ProgeoLocation,
+    ProgeoMeasureEvent,
+    ProgeoMeasureEventIndex,
     ProgeoMeasurement,
     ProgeoMeasurePoint,
     ProgeoSensorMapping,
@@ -136,6 +139,34 @@ def test_merging_into_a_main_project_moves_the_devices_behind_its_sensors(api_cl
     part.refresh_from_db(using=f.DB)
     assert part.parent_location_id == main.pk and part.merged_at is not None
     assert (part.merge_shift, part.notifications_disabled) == (10, True)
+
+
+@pytest.mark.django_db
+def test_merge_shifts_event_sensors(world):
+    account, main, part, _admin = world
+    f.make_device(main, first_sensor_order=1, sensor_count=10)
+    device = f.make_device(part, first_sensor_order=1, sensor_count=5)
+    other = f.make_device(main, first_sensor_order=1, sensor_count=10)
+    event = ProgeoMeasureEvent.objects.using(f.DB).create(
+        device=device, onset_at=_at(2), peak_at=_at(2, 18), sensor_orders=[3, 4], pair_indices=[2, 3],
+        predicted="leak", detector_version="test-1")
+    untouched = ProgeoMeasureEvent.objects.using(f.DB).create(
+        device=other, onset_at=_at(2), peak_at=_at(2, 18), sensor_orders=[3], pair_indices=[2],
+        predicted="step", detector_version="test-1")
+    reviewer = f.make_user(username=f.unique("ole-reviewer"), staff=True)
+    save_review(f.DB, event, reviewer, {"leak": 100})  # indexed as the part's
+    sync_index(f.DB, main.project_id, [untouched])
+
+    location_merge.merge_into(None, main, account, [part])
+
+    event.refresh_from_db(using=f.DB)
+    assert event.sensor_orders == [13, 14] and event.pair_indices == [2, 3]
+    assert event.reviews.get().user_id == reviewer.pk
+    untouched.refresh_from_db(using=f.DB)
+    assert untouched.sensor_orders == [3]
+    rows = dict(ProgeoMeasureEventIndex.objects.using(f.DB).values_list("event_id", "project_id"))
+    assert rows == {event.pk: main.project_id, untouched.pk: main.project_id}
+    assert ProgeoMeasureEventIndex.objects.using(f.DB).get(event_id=event.pk).reviewer_ids == [reviewer.pk]
 
 
 @pytest.mark.django_db

@@ -4,13 +4,14 @@ main project - one of the selected, or a new one with a free project number -
 takes over the others ("parts"):
 
 - their devices move into the main project's location and database with
-  their whole history - measurements, alarms, commands, noise profiles
-  (helper/project_db_move.move_device_to; in the same database only the
+  their whole history - measurements, alarms, commands, noise profiles,
+  measure events with their reviews (helper/project_db_move.move_device_to; in the same database only the
   location changes). Ingestion finds a device by its own hash wherever it
   is, so the devices go on sending their old project numbers and land in the
   main project;
 - their sensor numbers move behind the main project's (merge_shift): the
-  devices' first_sensor_order, the measure points and the alarms' sensor ids;
+  devices' first_sensor_order, the measure points, the alarms' and the
+  measure events' sensor numbers;
 - their plans and measure points, their access rules (unless the user has
   one in the main project) and their open notification cases go along -
   from now on alarms and offline/online messages are the main project's.
@@ -191,9 +192,10 @@ def merge_into(user_id, main, account, parts, progress=None):
 
 
 def _merge_part(main, account, main_db, part, progress):
+    from progeo.helper.measure_events.store import _project_id_of, reindex_device, shift_event_sensors
     from progeo.helper.project_db_move import move_device_to, shift_alarm_sensors
     from progeo.helper.sensor_mapping import shift_mappings
-    from progeo.v1.models import ProgeoDevice, ProgeoLageplan, ProgeoMeasurePoint
+    from progeo.v1.models import ProgeoDevice, ProgeoLageplan, ProgeoMeasureEvent, ProgeoMeasurePoint
 
     part_db = location_db(part, account)
     # The shift is fixed once: a merge run again numbers the rest the same way.
@@ -214,12 +216,20 @@ def _merge_part(main, account, main_db, part, progress):
         for number, (device_pk, raw_hash) in enumerate(devices):
             progress(step="device", device=raw_hash, device_index=number, devices=len(devices))
             if part_db == main_db:
+                event_ids = list(ProgeoMeasureEvent.objects.using(main_db).filter(device_id=device_pk)
+                                 .values_list("pk", flat=True))
+                # Indexed as the part's until now - read before the device changes its location.
+                old_project = _project_id_of(main_db, ProgeoDevice.objects.using(main_db).only(
+                    "pk", "location_id").get(pk=device_pk)) if event_ids else None
                 with transaction.atomic(using=main_db):
                     # update(): only these two columns, no save signals (the device stays where it is).
                     ProgeoDevice.objects.using(main_db).filter(pk=device_pk).update(
                         location_id=main.pk, first_sensor_order=Coalesce(F("first_sensor_order"), 1) + shift)
                     result["alarms"] += shift_alarm_sensors(main_db, device_pk, shift)
                     shift_mappings(main_db, device_pk, shift)
+                    shift_event_sensors(main_db, device_pk, shift)
+                if event_ids:
+                    reindex_device(old_project, event_ids, main_db, main.project_id, device_pk)
                 moved[device_pk] = device_pk
             else:
                 done = move_device_to(device_pk, raw_hash, part_db, main, main_db, sensor_shift=shift)
