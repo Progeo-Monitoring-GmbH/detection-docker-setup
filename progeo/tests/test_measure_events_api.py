@@ -1,0 +1,213 @@
+"""Staff API of the measure events (/v1/measure-events/) and its scan task."""
+
+from datetime import datetime
+from unittest import mock
+
+import pytest
+from rest_framework.test import APIClient
+
+from progeo.tests import test_measure_events_store as store_tests
+from progeo.tests.factories import make_account, make_user
+from progeo.v1.models import ProgeoMeasureEvent, ProgeoMeasureEventIndex
+
+URL = "/v1/measure-events/"
+PROJECT = store_tests.PROJECT
+# The fixtures of the store tests (pytest finds them in this module).
+location = store_tests.location
+leak_device = store_tests.leak_device
+staff_a = store_tests.staff_a
+staff_b = store_tests.staff_b
+
+
+def call(user, method, path="", data=None, **query):
+    client = APIClient()
+    if user is not None:
+        client.force_authenticate(user=user)
+    if method == "get":
+        return client.get(URL + path, query)
+    return client.post(URL + path, data or {}, format="json")
+
+
+def get(user, path="", **query):
+    return call(user, "get", path, **query)
+
+
+def post(user, path, data=None):
+    return call(user, "post", path, data)
+
+
+def ids(response):
+    return [row["id"] for row in response.json()["elements"]]
+
+
+@pytest.fixture
+def index(leak_device):
+    store_tests.saved_event(leak_device)
+    return ProgeoMeasureEventIndex.objects.get(project_id=PROJECT)
+
+
+@pytest.fixture
+def staff_c():
+    return make_user(username="uma-reviewer", staff=True)
+
+
+def make_rows(count, **fields):
+    rows = [
+        ProgeoMeasureEventIndex(
+            project_id=PROJECT + 1, event_id=n, device_id=n, device_label="smartex mx", predicted="leak",
+            onset_at=datetime(2026, 1, 1 + n % 20), **fields
+        )
+        for n in range(1, count + 1)
+    ]
+    return ProgeoMeasureEventIndex.objects.bulk_create(rows)
+
+
+def test_list_is_staff_and_superuser_only(index):
+    customer = make_user(accounts=[make_account()])
+    assert get(customer).status_code == 403
+    assert get(make_user(staff=True)).status_code == 200
+    assert get(make_user(is_superuser=True)).status_code == 200
+    assert get(None).status_code == 401
+
+
+def test_list_row_format(index, staff_a):
+    body = get(staff_a).json()
+    assert body["count"] == 1 and body["pages"] == 1
+    row = body["elements"][0]
+    assert row["id"] == index.pk and row["project_id"] == PROJECT and row["reviewed_by_me"] is False
+    assert row["location_name"] == index.location.name and row["predicted"] == "leak"
+    assert set(row) == {
+        "id", "project_id", "event_id", "location_id", "location_name", "device_id", "device_label",
+        "onset_at", "sensor_count", "predicted", "predicted_score", "magnitude", "complete",
+        "review_count", "mean_ratings", "reviewed_by_me",
+    }
+
+
+def test_default_list_hides_events_i_already_reviewed(index, staff_a, staff_b):
+    assert post(staff_a, f"{index.pk}/review/", {"ratings": {"leak": 100}}).status_code == 200
+    assert index.pk not in ids(get(staff_a))
+    assert index.pk in ids(get(staff_b))
+    mine = get(staff_a, mine="all").json()["elements"]
+    assert [row["id"] for row in mine] == [index.pk] and mine[0]["reviewed_by_me"] is True
+
+
+def test_order_is_random_per_user_but_stable(db, staff_a, staff_b):
+    make_rows(30)
+    a1, a2, b = ids(get(staff_a)), ids(get(staff_a)), ids(get(staff_b))
+    assert a1 == a2 and a1 != b and sorted(a1) == sorted(b) and len(a1) == 30
+
+
+def test_less_reviewed_events_come_first(db, staff_c):
+    for count, row in zip([2, 0, 1, 0, 3], make_rows(5), strict=True):
+        row.review_count = count
+        row.save()
+    counts = [row["review_count"] for row in get(staff_c, mine="all").json()["elements"]]
+    assert counts == sorted(counts) == [0, 0, 1, 2, 3]
+
+
+def test_explicit_ordering_overrides_random(db, staff_c):
+    for magnitude, row in zip([5, 9, 1, 7], make_rows(4), strict=True):
+        row.magnitude = magnitude
+        row.save()
+    rows = get(staff_c, ordering="-magnitude").json()["elements"]
+    assert [row["magnitude"] for row in rows] == [9, 7, 5, 1]
+    assert get(staff_c, ordering="id; drop").status_code == 400
+
+
+def test_filters(db, staff_c):
+    first, second, _ = make_rows(3)
+    second.predicted, second.complete = "box", True
+    second.save()
+    assert ids(get(staff_c, predicted="box")) == [second.pk]
+    assert ids(get(staff_c, complete="1")) == [second.pk]
+    assert sorted(ids(get(staff_c, complete="0"))) == sorted([first.pk, first.pk + 2])
+    assert get(staff_c, project=PROJECT + 1).json()["count"] == 3
+    assert get(staff_c, project=1).json()["count"] == 0
+
+
+def test_search_matches_location_name_and_project_id(index, staff_a):
+    other = make_rows(2)
+    name = index.location.name
+    assert ids(get(staff_a, search=name[:-1].upper())) == [index.pk]
+    assert ids(get(staff_a, search=str(PROJECT))) == [index.pk]
+    assert sorted(ids(get(staff_a, search=str(PROJECT + 1)))) == sorted(row.pk for row in other)
+    assert ids(get(staff_a, search="no-such-place")) == []
+
+
+def test_detail_returns_window_series_and_hides_others_until_own_review(index, staff_a, staff_b):
+    assert post(staff_a, f"{index.pk}/review/", {"ratings": {"leak": 75}, "comment": "clear"}).status_code == 200
+    body = get(staff_b, f"{index.pk}/").json()
+    series = body["series"]
+    assert len(series["times"]) == 480 and len(series["mean"]) == 480
+    assert series["sensors"][0]["sensor_order"] == 3
+    assert all(len(series["sensors"][0][key]) == 480 for key in ("d", "ep", "wp"))
+    assert body["reviews"] == [] and body["index"]["review_count"] == 1 and body["my_review"] is None
+    assert body["event"]["detector_version"] and "features" in body["event"] and "scores" in body["event"]
+
+    event = ProgeoMeasureEvent.objects.get(pk=index.event_id)
+    onset_cell = series["times"].index(event.onset_at.replace(minute=event.onset_at.minute // 30 * 30).isoformat())
+    assert onset_cell == 144
+    # the leak raises D after the onset, the mean of all sensors too
+    first = series["sensors"][0]["d"]
+    assert max(v for v in first[144:200] if v is not None) > 20 > (first[100] or 0)
+    assert any(v is not None for v in series["mean"])
+
+    own = get(staff_a, f"{index.pk}/").json()
+    assert own["my_review"]["ratings"] == {"leak": 75} and own["my_review"]["comment"] == "clear"
+    assert [r["user"] for r in own["reviews"]] == [staff_a.username]
+
+
+def test_detail_unknown_index_is_404(db, staff_a):
+    assert get(staff_a, "999999/").status_code == 404
+    assert post(staff_a, "999999/review/", {"ratings": {"leak": 50}}).status_code == 404
+
+
+def test_two_reviewers_both_kept_and_mean_in_index(index, staff_a, staff_b):
+    post(staff_a, f"{index.pk}/review/", {"ratings": {"leak": 100}})
+    response = post(staff_b, f"{index.pk}/review/", {"ratings": {"leak": 50, "box": 25}})
+    index.refresh_from_db()
+    event = ProgeoMeasureEvent.objects.get(pk=index.event_id)
+    assert event.reviews.count() == 2 and index.mean_ratings == {"leak": 75.0, "box": 25.0}
+    body = response.json()
+    assert body["review_count"] == 2 and body["reviewed_by_me"] is True and len(body["reviews"]) == 2
+
+
+@pytest.mark.parametrize("ratings", [{"leak": 30}, {}, {"bogus": 50}, "leak", None])
+def test_review_rejects_invalid_ratings(index, staff_a, ratings):
+    response = post(staff_a, f"{index.pk}/review/", {"ratings": ratings})
+    assert response.status_code == 400 and response.json()["reason"]
+    assert ProgeoMeasureEvent.objects.get(pk=index.event_id).review_count == 0
+
+
+def test_review_is_staff_and_superuser_only(index):
+    customer = make_user(accounts=[make_account()])
+    assert post(customer, f"{index.pk}/review/", {"ratings": {"leak": 50}}).status_code == 403
+    assert get(customer, f"{index.pk}/").status_code == 403
+    assert post(make_user(is_superuser=True), f"{index.pk}/review/", {"ratings": {"leak": 50}}).status_code == 200
+
+
+def test_scan_is_superuser_only(db, staff_a):
+    superuser = make_user(is_superuser=True)
+    body = {"project_id": 7, "from": "2026-01-01", "to": "2026-02-01T10:00:00"}
+    with mock.patch("progeo.v1.viewsets.measure_events_viewset.run_measure_event_scan.delay") as delay:
+        assert post(staff_a, "scan/", body).status_code == 403
+        assert post(make_user(accounts=[make_account()]), "scan/", body).status_code == 403
+        delay.assert_not_called()
+        response = post(superuser, "scan/", body)
+        assert response.status_code == 202 and response.json()["queued"] is True
+        delay.assert_called_once_with(7, "2026-01-01", "2026-02-01T10:00:00", superuser.id)
+        assert post(superuser, "scan/", {"project_id": "x"}).status_code == 400
+        assert post(superuser, "scan/", {"project_id": 7, "from": "nonsense"}).status_code == 400
+        assert delay.call_count == 1
+
+
+def test_scan_task_runs_the_scan_with_parsed_dates(db):
+    from progeo.tasks import run_measure_event_scan
+
+    user = make_user(is_superuser=True)
+    with mock.patch("progeo.helper.measure_events.scan.run_scan", return_value={"scan_id": 1}) as run:
+        assert run_measure_event_scan(7, "2026-01-01T00:00:00", None, user.id) == {"scan_id": 1}
+        run.assert_called_once_with(7, start=datetime(2026, 1, 1), end=None, user=user)
+        run.reset_mock()
+        run_measure_event_scan(7)
+        run.assert_called_once_with(7, start=None, end=None, user=None)

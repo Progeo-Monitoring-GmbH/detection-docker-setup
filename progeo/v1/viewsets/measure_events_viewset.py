@@ -1,0 +1,256 @@
+import warnings
+from datetime import datetime, timedelta
+
+import numpy as np
+from django.db.models import CharField, Q, Value
+from django.db.models.functions import MD5, Cast, Concat
+from rest_framework import viewsets
+from rest_framework.authentication import SessionAuthentication
+from rest_framework.decorators import action
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework_simplejwt.authentication import JWTAuthentication
+
+from progeo.authentication import ExpiringTokenAuthentication
+from progeo.helper.basics import RequestFailed, RequestSuccess
+from progeo.helper.measure_events.grid import resample
+from progeo.helper.measure_events.params import DEFAULT_PARAMS
+from progeo.helper.measure_events.store import events_db, load_device_series, save_review
+from progeo.tasks import run_measure_event_scan
+from progeo.v1.models import ProgeoMeasureEvent, ProgeoMeasureEventIndex, ProgeoMeasureEventReview
+from progeo.v1.viewsets.base_viewsets import StandardResultsSetPagination
+
+ORDERINGS = {"onset_at", "magnitude", "predicted_score", "review_count"}
+WINDOW_BEFORE = timedelta(days=3)
+WINDOW_AFTER = timedelta(days=7)
+
+
+class MeasureEventPagination(StandardResultsSetPagination):
+    page_size = 200
+
+
+def _require_reviewer(request):
+    """None if the user may see and rate events (staff or superuser), else the failed response."""
+    user = request.user
+    if not user or not user.is_authenticated:
+        return RequestFailed({"reason": "Authentication required"}, status=401)
+    if not (user.is_staff or user.is_superuser):
+        return RequestFailed({"reason": "Staff access required"}, status=403)
+    return None
+
+
+def _require_superuser(request):
+    if not request.user.is_superuser:
+        return RequestFailed({"reason": "Superuser access required"}, status=403)
+    return None
+
+
+def _iso(value):
+    return value.isoformat() if value else None
+
+
+def _index_row(row, user):
+    return {
+        "id": row.pk,
+        "project_id": row.project_id,
+        "event_id": row.event_id,
+        "location_id": row.location_id,
+        "location_name": row.location.name if row.location_id else None,
+        "device_id": row.device_id,
+        "device_label": row.device_label,
+        "onset_at": _iso(row.onset_at),
+        "sensor_count": row.sensor_count,
+        "predicted": row.predicted,
+        "predicted_score": row.predicted_score,
+        "magnitude": row.magnitude,
+        "complete": row.complete,
+        "review_count": row.review_count,
+        "mean_ratings": row.mean_ratings,
+        "reviewed_by_me": user.id in (row.reviewer_ids or []),
+    }
+
+
+def _review_row(review):
+    return {
+        "user": review.user.get_username() if review.user_id else None,
+        "ratings": review.ratings,
+        "comment": review.comment,
+        "updated_at": _iso(review.updated_at),
+    }
+
+
+def _on_grid(ts, values, start, cells, step_min):
+    """values (N x S) as medians on the 30-min grid anchored at `start`: cells x S, NaN where empty."""
+    out = np.full((cells, values.shape[1]), np.nan)
+    keep = (ts >= start) & (ts < start + np.timedelta64(cells * step_min, "m"))
+    if not keep.any():
+        return out
+    # A NaN row at the anchor makes resample() count its cells from there.
+    ts_in = np.concatenate(([start], ts[keep]))
+    values_in = np.vstack([np.full((1, values.shape[1]), np.nan), values[keep]])
+    grid = resample(ts_in, values_in, step_min, DEFAULT_PARAMS["gap_hours"])
+    index = ((grid.times - start) // np.timedelta64(step_min, "m")).astype(int)
+    inside = index < cells
+    out[index[inside]] = grid.med[inside]
+    return out
+
+
+def _listed(array):
+    return [None if np.isnan(v) else round(float(v), 3) for v in array]
+
+
+def _series(db, event):
+    """The 30-min window of the export: onset-3d .. onset+7d, 480 cells (cell 144 = onset)."""
+    step = DEFAULT_PARAMS["step_min"]
+    cells = DEFAULT_PARAMS["window_before_cells"] + DEFAULT_PARAMS["window_after_cells"]
+    onset = event.onset_at.replace(second=0, microsecond=0)
+    onset -= timedelta(minutes=onset.minute % step)
+    start = onset - timedelta(minutes=DEFAULT_PARAMS["window_before_cells"] * step)
+    ts, ep, wp = load_device_series(db, event.device, event.onset_at - WINDOW_BEFORE, event.onset_at + WINDOW_AFTER)
+    start64 = np.datetime64(start, "us")
+    d_grid = _on_grid(ts, np.abs(wp - ep), start64, cells, step)
+    ep_grid = _on_grid(ts, ep, start64, cells, step)
+    wp_grid = _on_grid(ts, wp, start64, cells, step)
+    if d_grid.shape[1]:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN cells
+            mean = np.nanmean(d_grid, axis=1)
+    else:
+        mean = np.full(cells, np.nan)
+    empty = np.full(cells, np.nan)
+    sensors = []
+    for order, pair in zip(event.sensor_orders, event.pair_indices, strict=False):
+        known = pair < d_grid.shape[1]
+        sensors.append({
+            "sensor_order": order,
+            "d": _listed(d_grid[:, pair] if known else empty),
+            "ep": _listed(ep_grid[:, pair] if known else empty),
+            "wp": _listed(wp_grid[:, pair] if known else empty),
+        })
+    times = [(start + timedelta(minutes=step * i)).isoformat() for i in range(cells)]
+    return {"times": times, "sensors": sensors, "mean": _listed(mean)}
+
+
+class MeasureEventViewSet(viewsets.ViewSet):
+    """Staff API of the measure events (disturbance vs. leak) - staff or superuser:
+
+        GET  /v1/measure-events/                     list from the index, paginated
+        GET  /v1/measure-events/<index_id>/          event, own review, series (others' reviews after own)
+        POST /v1/measure-events/<index_id>/review/   {"ratings": {class: 0|25|50|75|100}, "comment"}
+        POST /v1/measure-events/scan/                superuser: {"project_id", "from"?, "to"?} -> queued
+    """
+
+    authentication_classes = [JWTAuthentication, ExpiringTokenAuthentication, SessionAuthentication]
+    permission_classes = [IsAuthenticated]
+    lookup_field = "index_id"
+    lookup_value_regex = r"\d+"
+
+    def list(self, request, *args, **kwargs):
+        if denied := _require_reviewer(request):
+            return denied
+        params = request.query_params
+        rows = ProgeoMeasureEventIndex.objects.select_related("location")
+        if params.get("project", "").isdigit():
+            rows = rows.filter(project_id=int(params["project"]))
+        if params.get("predicted"):
+            rows = rows.filter(predicted=params["predicted"])
+        if params.get("complete") in ("1", "0"):
+            rows = rows.filter(complete=params["complete"] == "1")
+        if params.get("mine", "unreviewed") != "all":
+            rows = rows.filter(~Q(reviewer_ids__contains=[request.user.id]))
+        search = (params.get("search") or "").strip()
+        if search:
+            match = Q(location__name__icontains=search) | Q(device_label__icontains=search)
+            if search.isdigit():
+                match |= Q(project_id=int(search))
+            rows = rows.filter(match)
+
+        ordering = params.get("ordering")
+        if ordering:
+            if ordering.lstrip("-") not in ORDERINGS:
+                return RequestFailed({"reason": "Unknown ordering"})
+            rows = rows.order_by(ordering, "id")
+        else:
+            # Random per user, stable while paging: hash of user and event id.
+            rows = rows.annotate(
+                shuffle=MD5(Concat(Value(f"{request.user.id}:"), Cast("id", CharField())))
+            ).order_by("review_count", "shuffle", "id")
+
+        paginator = MeasureEventPagination()
+        page = paginator.paginate_queryset(rows, request)
+        return paginator.get_paginated_response([_index_row(row, request.user) for row in page])
+
+    def retrieve(self, request, index_id=None, *args, **kwargs):
+        if denied := _require_reviewer(request):
+            return denied
+        index = ProgeoMeasureEventIndex.objects.select_related("location").filter(pk=index_id).first()
+        if index is None:
+            return RequestFailed({"reason": "No such event"}, status=404)
+        db = events_db(index.project_id)
+        event = ProgeoMeasureEvent.objects.using(db).select_related("device").filter(pk=index.event_id).first()
+        if event is None:
+            return RequestFailed({"reason": "No such event"}, status=404)
+        reviews = list(ProgeoMeasureEventReview.objects.using(db).filter(event_id=event.pk).select_related("user"))
+        mine = next((review for review in reviews if review.user_id == request.user.id), None)
+        return RequestSuccess({
+            "index": _index_row(index, request.user),
+            "event": {
+                "id": event.pk,
+                "device_id": event.device_id,
+                "onset_at": _iso(event.onset_at),
+                "peak_at": _iso(event.peak_at),
+                "end_at": _iso(event.end_at),
+                "complete": event.complete,
+                "sensor_orders": event.sensor_orders,
+                "pair_indices": event.pair_indices,
+                "features": event.features,
+                "scores": event.scores,
+                "predicted": event.predicted,
+                "magnitude": event.magnitude,
+                "detector_version": event.detector_version,
+                "review_count": event.review_count,
+            },
+            "my_review": _review_row(mine) if mine else None,
+            # The others' ratings only after the own one, so they do not sway it.
+            "reviews": [_review_row(review) for review in reviews] if mine else [],
+            "series": _series(db, event),
+        })
+
+    @action(detail=True, methods=["POST"], url_path="review")
+    def review(self, request, index_id=None, *args, **kwargs):
+        if denied := _require_reviewer(request):
+            return denied
+        index = ProgeoMeasureEventIndex.objects.filter(pk=index_id).first()
+        if index is None:
+            return RequestFailed({"reason": "No such event"}, status=404)
+        ratings = request.data.get("ratings")
+        if not isinstance(ratings, dict):
+            return RequestFailed({"reason": "ratings: {class: level} expected"})
+        db = events_db(index.project_id)
+        event = ProgeoMeasureEvent.objects.using(db).filter(pk=index.event_id).first()
+        if event is None:
+            return RequestFailed({"reason": "No such event"}, status=404)
+        try:
+            save_review(db, event, request.user, ratings, str(request.data.get("comment") or ""))
+        except ValueError as exc:
+            return RequestFailed({"reason": str(exc)})
+        index = ProgeoMeasureEventIndex.objects.select_related("location").get(pk=index.pk)
+        reviews = ProgeoMeasureEventReview.objects.using(db).filter(event_id=event.pk).select_related("user")
+        return RequestSuccess({**_index_row(index, request.user), "reviews": [_review_row(r) for r in reviews]})
+
+    @action(detail=False, methods=["POST"], url_path="scan")
+    def scan(self, request, *args, **kwargs):
+        if denied := _require_reviewer(request) or _require_superuser(request):
+            return denied
+        project_id = request.data.get("project_id")
+        if isinstance(project_id, bool) or not isinstance(project_id, int):
+            return RequestFailed({"reason": "project_id: integer expected"})
+        start, end = request.data.get("from") or None, request.data.get("to") or None
+        try:
+            for value in (start, end):
+                if value is not None:
+                    datetime.fromisoformat(value)
+        except (TypeError, ValueError):
+            return RequestFailed({"reason": "from/to: ISO date expected"})
+        run_measure_event_scan.delay(project_id, start, end, request.user.id)
+        return Response({"success": True, "queued": True}, status=202)

@@ -20,6 +20,7 @@ from progeo.v1.viewsets.firmware_viewset import (
 from progeo.v1.viewsets.interface_viewset import InterfaceViewSet
 from progeo.v1.viewsets.location_selection_viewset import LocationSelectionViewSet
 from progeo.v1.viewsets.locations_viewset import LocationViewSet
+from progeo.v1.viewsets.measure_events_viewset import MeasureEventViewSet
 from progeo.v1.viewsets.notification_viewset import (
     NotificationCaseViewSet,
     NotificationLocationViewSet,
@@ -95,6 +96,9 @@ screen_review_router.register(r'', ScreenReviewViewSet, basename='screen-review'
 threshold_fine_tune_router = CustomRouter()
 threshold_fine_tune_router.register(r'', ThresholdFineTuneViewSet, basename='threshold-fine-tune')
 
+measure_events_router = CustomRouter()
+measure_events_router.register(r'', MeasureEventViewSet, basename='measure-events')
+
 urlpatterns = [
     re_path(r'^', include(progeo_router.urls)),
     re_path(r'^device/', include(device_router.urls)),
@@ -114,6 +118,7 @@ urlpatterns = [
     re_path(r'^location-selection/', include(location_selection_router.urls)),
     re_path(r'^database-usage/', include(database_usage_router.urls)),
     re_path(r'^threshold-fine-tune/', include(threshold_fine_tune_router.urls)),
+    re_path(r'^measure-events/', include(measure_events_router.urls)),
     re_path(r'^notification-case/', include(notification_case_router.urls)),
     re_path(r'^notification-location/', include(notification_location_router.urls)),
     # Flash bundle uploads (release.sh); nginx serves them at /firmware/.

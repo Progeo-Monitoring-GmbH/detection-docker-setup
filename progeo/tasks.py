@@ -997,3 +997,22 @@ def warm_favorite_locations(user_id: int):
     from progeo.helper.login_warmup import warm
 
     return warm(user_id)
+
+
+@shared_task(time_limit=60 * 60, soft_time_limit=55 * 60)
+def run_measure_event_scan(project_id, start=None, end=None, user_id=None):
+    """The search of the measure events (disturbance vs. leak) over a project,
+    started from the staff page (helper/measure_events/scan.py)."""
+    from datetime import datetime
+
+    from django.contrib.auth.models import User
+
+    from progeo.helper.measure_events.scan import run_scan
+
+    user = User.objects.filter(pk=user_id).first() if user_id else None
+    return run_scan(
+        project_id,
+        start=datetime.fromisoformat(start) if start else None,
+        end=datetime.fromisoformat(end) if end else None,
+        user=user,
+    )
