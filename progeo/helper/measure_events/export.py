@@ -1,0 +1,145 @@
+"""Export of the training data: one fixed window per reviewed event
+(windows.npz) and the ratings and features of the events (labels.csv)."""
+
+import csv
+import json
+from collections import defaultdict
+from datetime import timedelta
+from pathlib import Path
+
+import numpy as np
+
+from progeo.helper.project_dbs import release_connection
+from progeo.v1.models import ProgeoDevice, ProgeoMeasureEvent, ProgeoMeasureEventIndex, ProgeoMeasureEventReview
+
+from .params import DEFAULT_PARAMS, DETECTOR_VERSION
+from .store import events_db, load_device_series
+from .window import event_window
+
+WINDOWS_FILE = "windows.npz"
+LABELS_FILE = "labels.csv"
+LABEL_COLUMNS = [
+    "row", "project_id", "event_id", "device_id", "sensor_orders", "onset_at", "complete", "detector_version",
+    "ratings", "mean_ratings", "review_count", "features", "scores", "export_params",
+]
+# The parameters that shape the window (what the consumer needs to know).
+PARAM_KEYS = ("step_min", "window_before_cells", "window_after_cells", "baseline_days")
+
+
+def _json(value) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def _ratings_of(reviews) -> dict:
+    """{username: {class: level}}; a deleted user is named "deleted-user", clashes get a number."""
+    ratings = {}
+    for review in reviews:
+        name = review.user.username if review.user else "deleted-user"
+        unique, n = name, 1
+        while unique in ratings:
+            n += 1
+            unique = f"{name}#{n}"
+        ratings[unique] = review.ratings
+    return ratings
+
+
+def _mean_ratings(ratings: dict) -> dict:
+    """{class: mean over the reviewers who rated that class} - like the index."""
+    levels = defaultdict(list)
+    for given in ratings.values():
+        for klass, level in given.items():
+            levels[klass].append(level)
+    return {klass: sum(values) / len(values) for klass, values in levels.items()}
+
+
+def _project_events(project_id: int, include_unreviewed: bool):
+    """[(event, reviews, device)] of the project's indexed events, by event id."""
+    event_ids = list(
+        ProgeoMeasureEventIndex.objects.filter(project_id=project_id).values_list("event_id", flat=True)
+    )
+    db = events_db(project_id)
+    try:
+        events = ProgeoMeasureEvent.objects.using(db).filter(pk__in=event_ids).order_by("pk")
+        if not include_unreviewed:
+            events = events.filter(review_count__gt=0)
+        events = list(events)
+        reviews = defaultdict(list)
+        for review in (
+            ProgeoMeasureEventReview.objects.using(db)
+            .filter(event__in=events).select_related("user").order_by("created_at", "pk")
+        ):
+            reviews[review.event_id].append(review)
+        devices = ProgeoDevice.objects.using(db).in_bulk({event.device_id for event in events})
+    finally:
+        release_connection(db)
+    return [(event, reviews[event.pk], devices[event.device_id]) for event in events]
+
+
+def export_dataset(project_ids: list[int] | None, out_dir: Path, include_unreviewed: bool = False,
+                   force: bool = False) -> dict:
+    """Write windows.npz and labels.csv into out_dir. Without project_ids all
+    projects with rows in the index; only reviewed events unless
+    include_unreviewed. Refuses to overwrite earlier files without force
+    (FileExistsError). Returns {"events": n, "windows": n}."""
+    out_dir = Path(out_dir)
+    existing = [name for name in (WINDOWS_FILE, LABELS_FILE) if (out_dir / name).exists()]
+    if existing and not force:
+        raise FileExistsError(f"{', '.join(existing)} already in {out_dir} (use force to overwrite)")
+
+    if project_ids is None:
+        project_ids = sorted(ProgeoMeasureEventIndex.objects.values_list("project_id", flat=True).distinct())
+    entries = []  # (project_id, event, reviews, device)
+    for project_id in sorted(project_ids):
+        entries.extend((project_id, *entry) for entry in _project_events(project_id, include_unreviewed))
+
+    windows = _build_windows(entries)
+
+    params = {key: DEFAULT_PARAMS[key] for key in PARAM_KEYS} | {"detector_version": DETECTOR_VERSION}
+    out_dir.mkdir(parents=True, exist_ok=True)
+    xs, masks, rows, means = [], [], [], []
+    with open(out_dir / LABELS_FILE, "w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(LABEL_COLUMNS)
+        for row, (project_id, event, reviews, _device) in enumerate(entries):
+            x, mask, mean = windows[(project_id, event.pk)]
+            xs.append(x)
+            masks.append(mask)
+            rows.extend([row] * len(x))
+            means.append(mean)
+            ratings = _ratings_of(reviews)
+            writer.writerow([
+                row, project_id, event.pk, event.device_id, _json(list(event.sensor_orders)),
+                event.onset_at.isoformat(), event.complete, event.detector_version,
+                _json(ratings), _json(_mean_ratings(ratings)), len(ratings),
+                _json(event.features), _json(event.scores), _json(params),
+            ])
+    cells = DEFAULT_PARAMS["window_before_cells"] + DEFAULT_PARAMS["window_after_cells"]
+    np.savez_compressed(
+        out_dir / WINDOWS_FILE,
+        x=np.concatenate(xs).astype(np.float32) if xs else np.empty((0, 3, cells), np.float32),
+        mask=np.concatenate(masks) if masks else np.empty((0, cells), bool),
+        event_row=np.array(rows, dtype=np.int32),
+        mean=np.stack(means).astype(np.float32) if means else np.empty((0, cells), np.float32),
+    )
+    return {"events": len(entries), "windows": len(rows)}
+
+
+def _build_windows(entries) -> dict:
+    """{(project_id, event id): (x, mask, mean)}; each device's series is loaded once."""
+    per_device = defaultdict(list)
+    for project_id, event, _reviews, device in entries:
+        per_device[(project_id, device.pk)].append((event, device))
+    before = timedelta(minutes=DEFAULT_PARAMS["step_min"] * DEFAULT_PARAMS["window_before_cells"])
+    after = timedelta(minutes=DEFAULT_PARAMS["step_min"] * DEFAULT_PARAMS["window_after_cells"])
+    windows = {}
+    for (project_id, _device_id), items in per_device.items():
+        device = items[0][1]
+        onsets = [event.onset_at for event, _ in items]
+        db = events_db(project_id)
+        try:
+            ts, ep, wp = load_device_series(db, device, min(onsets) - before, max(onsets) + after)
+        finally:
+            release_connection(db)
+        for event, _ in items:
+            windows[(project_id, event.pk)] = event_window(ts, ep, wp, event.onset_at, event.pair_indices)
+    return windows
