@@ -1,0 +1,412 @@
+"""Loading the series of a device, saving detected events and their reviews,
+and the index in "default" (ProgeoMeasureEventIndex) - the Django side of
+the measure_events detector (the rest of this package is numpy only).
+
+Scans, events and reviews live in the project database `db`; the index
+lives in "default". There is no transaction across the two: the project rows
+are written first (atomic on `db`), the index after - rebuild_index (command
+rebuild_measure_event_index) repairs any drift."""
+
+import math
+from collections.abc import Iterable
+from datetime import datetime, timedelta
+
+import numpy as np
+from django.db import DEFAULT_DB_ALIAS, transaction
+from django.db.models import Exists, OuterRef
+from django.utils import timezone
+
+from progeo.helper.basics import wlog
+from progeo.helper.device_overview import device_model_of
+from progeo.helper.project_dbs import (
+    existing_project_aliases,
+    map_databases,
+    project_db_for,
+    project_key_from_alias,
+    register_project_db,
+    release_connection,
+)
+from progeo.v1.models import (
+    ProgeoDevice,
+    ProgeoLocation,
+    ProgeoMeasureEvent,
+    ProgeoMeasureEventIndex,
+    ProgeoMeasureEventReview,
+    ProgeoMeasurement,
+)
+
+from . import clean_ratings
+from .params import DEFAULT_PARAMS, DETECTOR_VERSION
+from .pipeline import DetectedEvent
+
+TAG = "[MEASURE-EVENTS]"
+# Period of an event without end, for the matching of a re-run.
+OPEN_END = timedelta(days=5)
+
+# Updated on an event matched again: all of them while it is unreviewed, only
+# the first ones once it is reviewed (frozen: onset, peak, end, sensors keep).
+FROZEN_FIELDS = ["features", "scores", "predicted", "magnitude", "complete", "scan", "detector_version", "updated"]
+ALL_FIELDS = [*FROZEN_FIELDS, "onset_at", "peak_at", "end_at", "pair_indices", "sensor_orders"]
+
+INDEX_FIELDS = [
+    "device_id", "device_label", "location", "onset_at", "sensor_count", "predicted", "predicted_score",
+    "magnitude", "complete", "review_count", "reviewer_ids", "mean_ratings", "updated",
+]
+
+
+# ---------------------------------------------------------------------------- loading
+
+def is_pair_device(device) -> bool:
+    """Whether the device measures EP/WP pairs: not a smartex io climate
+    sensor, not an IMEI device (resistances only)."""
+    return device.type not in (ProgeoDevice.DeviceType.SMARTEX_IO, ProgeoDevice.DeviceType.IMEI)
+
+
+def _naive(value):
+    return timezone.make_naive(value) if timezone.is_aware(value) else value
+
+
+def load_device_series(db: str, device, start: datetime | None, end: datetime | None,
+                       include_archived: bool = False) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(ts, ep, wp) of the device's stored EP/WP (without disturbance
+    profile), from baseline_days before `start` to `end` (None: open).
+    ts: N datetime64, ep/wp: N x S floats - shorter lists padded with NaN,
+    rows without EP or WP skipped. Archived rows only with include_archived."""
+    rows = ProgeoMeasurement.objects.using(db).filter(device_id=device.pk, last_fetched__isnull=False)
+    if not include_archived:
+        rows = rows.filter(archived=False)
+    if start is not None:
+        rows = rows.filter(last_fetched__gte=start - timedelta(days=DEFAULT_PARAMS["baseline_days"]))
+    if end is not None:
+        rows = rows.filter(last_fetched__lte=end)
+    rows = rows.values_list("last_fetched", "eigenpotenzial", "wirkpotenzial").order_by("last_fetched", "pk")
+
+    times, eps, wps = [], [], []
+    for at, ep, wp in rows.iterator(chunk_size=5000):
+        if not ep or not wp:
+            continue
+        times.append(_naive(at))
+        eps.append(ep)
+        wps.append(wp)
+    width = max((max(len(ep), len(wp)) for ep, wp in zip(eps, wps, strict=True)), default=0)
+    ep_array = np.full((len(times), width), np.nan)
+    wp_array = np.full((len(times), width), np.nan)
+    for row, (ep, wp) in enumerate(zip(eps, wps, strict=True)):
+        ep_array[row, :len(ep)] = np.array(ep, dtype=np.float64)
+        wp_array[row, :len(wp)] = np.array(wp, dtype=np.float64)
+    return np.array(times, dtype="datetime64[us]"), ep_array, wp_array
+
+
+# ---------------------------------------------------------------------------- saving
+
+def _json_safe(value):
+    """Features/scores as JSON: numpy scalars to Python, NaN/inf to None."""
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, np.ndarray)):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, np.generic):
+        value = value.item()
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
+
+
+def _finite(value, default=0.0):
+    value = float(value) if value is not None else default
+    return value if math.isfinite(value) else default
+
+
+def _period(onset_at, end_at):
+    return onset_at, end_at or onset_at + OPEN_END
+
+
+def _sensor_overlap(a, b):
+    a, b = set(a), set(b)
+    return len(a & b) / min(len(a), len(b)) if a and b else 0.0
+
+
+def _time_overlap(a, b):
+    """Seconds the two periods share; None if they do not touch."""
+    start, end = max(a[0], b[0]), min(a[1], b[1])
+    return (end - start).total_seconds() if start <= end else None
+
+
+def _matches(new, old, min_overlap):
+    """[(new index, old event)] - each old event matched by at most one new
+    one and vice versa, greedily by descending overlap (common sensors
+    first, then shared time)."""
+    candidates = []
+    for i, (pairs, period, _) in enumerate(new):
+        for event in old:
+            shared_time = _time_overlap(period, _period(event.onset_at, event.end_at))
+            if shared_time is None:
+                continue
+            sensors = _sensor_overlap(pairs, event.pair_indices)
+            if sensors >= min_overlap:
+                candidates.append((sensors, shared_time, -i, -event.pk, i, event))
+    candidates.sort(key=lambda candidate: candidate[:4], reverse=True)
+    taken_new, taken_old, matches = set(), set(), []
+    for *_, i, event in candidates:
+        if i in taken_new or event.pk in taken_old:
+            continue
+        taken_new.add(i)
+        taken_old.add(event.pk)
+        matches.append((i, event))
+    return matches
+
+
+def _in_period(at, start, end):
+    return (start is None or at >= start) and (end is None or at <= end)
+
+
+def _project_id_of(db, device):
+    """Project id of the index rows: from the project database's alias, else
+    (rows in "default") the one of the device's location - as rebuild_index
+    groups them. None: not indexed."""
+    key = project_key_from_alias(db)
+    if isinstance(key, int):
+        return key
+    if device.location_id is None:
+        return None
+    return ProgeoLocation.objects.using(DEFAULT_DB_ALIAS).filter(pk=device.location_id) \
+        .values_list("project_id", flat=True).first()
+
+
+def save_events(db: str, scan, device, detected: list[DetectedEvent], start: datetime | None,
+                end: datetime | None) -> dict:
+    """Save the events detected for `device` in [start, end] (None: open),
+    matched against the device's events already saved there: a match is
+    updated (a reviewed event only in its scores, it stays frozen), an old
+    event without match is deleted unless reviewed, a new one without match
+    is created. Pair indices without sensor (sensor_order_of: None) are left
+    out. Returns {"created", "updated", "deleted", "kept_reviewed"}."""
+    params = dict(DEFAULT_PARAMS, **(scan.params or {}))
+    version = scan.detector_version or DETECTOR_VERSION
+
+    new = []  # (pair indices, period, (event, sensor orders))
+    for event in detected:
+        if not _in_period(event.onset_at, start, end):
+            continue  # in the baseline lead before `start`
+        pairs, orders = [], []
+        for index in event.pair_indices:
+            order = device.sensor_order_of(index, event.onset_at)
+            if order is not None:
+                pairs.append(int(index))
+                orders.append(int(order))
+        if pairs:
+            new.append((pairs, _period(event.onset_at, event.end_at), (event, orders)))
+
+    with transaction.atomic(using=db):
+        old = ProgeoMeasureEvent.objects.using(db).filter(device_id=device.pk)
+        if start is not None:
+            old = old.filter(onset_at__gte=start)
+        if end is not None:
+            old = old.filter(onset_at__lte=end)
+        # Locked: a review arriving meanwhile (save_review locks the event too)
+        # waits, so a just reviewed event is never deleted or moved.
+        old = list(old.select_for_update().annotate(
+            has_review=Exists(ProgeoMeasureEventReview.objects.using(db).filter(event_id=OuterRef("pk")))
+        ))
+        matches = _matches(new, old, params["match_overlap"])
+        matched_new = {i for i, _ in matches}
+        matched_old = {event.pk for _, event in matches}
+        now = timezone.now()
+
+        frozen, unfrozen = [], []
+        for i, event in matches:
+            pairs, _, (found, orders) = new[i]
+            _fill(event, found, scan, version, now)
+            if event.review_count > 0 or event.has_review:
+                frozen.append(event)
+            else:
+                event.onset_at, event.peak_at, event.end_at = found.onset_at, found.peak_at, found.end_at
+                event.pair_indices, event.sensor_orders = pairs, orders
+                unfrozen.append(event)
+        ProgeoMeasureEvent.objects.using(db).bulk_update(frozen, FROZEN_FIELDS, batch_size=500)
+        ProgeoMeasureEvent.objects.using(db).bulk_update(unfrozen, ALL_FIELDS, batch_size=500)
+
+        created = []
+        for i, (pairs, _, (found, orders)) in enumerate(new):
+            if i in matched_new:
+                continue
+            event = ProgeoMeasureEvent(device_id=device.pk, onset_at=found.onset_at, peak_at=found.peak_at,
+                                       end_at=found.end_at, pair_indices=pairs, sensor_orders=orders)
+            created.append(_fill(event, found, scan, version, now))
+        created = ProgeoMeasureEvent.objects.using(db).bulk_create(created, batch_size=500)
+
+        unmatched = [event for event in old if event.pk not in matched_old]
+        deleted = [event.pk for event in unmatched if not (event.review_count > 0 or event.has_review)]
+        ProgeoMeasureEvent.objects.using(db).filter(pk__in=deleted).delete()
+
+    stats = {"created": len(created), "updated": len(matches), "deleted": len(deleted),
+             "kept_reviewed": len(unmatched) - len(deleted)}
+    project_id = _project_id_of(db, device)
+    if project_id is None:
+        wlog(f"device {device.pk}: no project id, events not indexed", tag=TAG)
+    else:
+        drop_index(project_id, deleted)
+        sync_index(db, project_id, [*created, *frozen, *unfrozen])
+    return stats
+
+
+def _fill(event, found, scan, version, now):
+    """The values every saved event takes from a detection (frozen or not)."""
+    event.features = _json_safe(found.features)
+    event.scores = _json_safe(found.scores)
+    event.predicted = found.predicted
+    event.magnitude = _finite(found.magnitude)
+    event.complete = bool(found.complete)
+    event.scan = scan
+    event.detector_version = version
+    event.updated = now
+    return event
+
+
+# ---------------------------------------------------------------------------- reviews
+
+def save_review(db: str, event, user, ratings: dict, comment: str = ""):
+    """Save the rating of `user` for `event` (a second one replaces the
+    first), recount the event's reviews, then update its index row."""
+    cleaned = clean_ratings(ratings)
+    with transaction.atomic(using=db):
+        locked = ProgeoMeasureEvent.objects.using(db).select_for_update().get(pk=event.pk)
+        review, _ = ProgeoMeasureEventReview.objects.using(db).update_or_create(
+            event_id=locked.pk, user_id=user.id, defaults={"ratings": cleaned, "comment": comment or ""}
+        )
+        locked.review_count = ProgeoMeasureEventReview.objects.using(db).filter(event_id=locked.pk).count()
+        locked.save(update_fields=["review_count", "updated"])
+    event.review_count = locked.review_count
+    project_id = _project_id_of(db, locked.device)
+    if project_id is None:
+        wlog(f"event {locked.pk}: no project id, not indexed", tag=TAG)
+    else:
+        sync_index(db, project_id, [locked])
+    return review
+
+
+# ---------------------------------------------------------------------------- index
+
+def _device_label(device):
+    return (device_model_of(device) or device.type or "")[:64]
+
+
+def sync_index(db: str, project_id: int, events: Iterable) -> None:
+    """Write (insert or update) the index rows of `events` from database `db`
+    as rows of project `project_id`, with the reviews' reviewer ids and
+    per-class means (over the reviewers who rated that class)."""
+    events = list(events)
+    if not events:
+        return
+    ids = [event.pk for event in events]
+    reviews = {}
+    for event_id, user_id, ratings in ProgeoMeasureEventReview.objects.using(db) \
+            .filter(event_id__in=ids).values_list("event_id", "user_id", "ratings"):
+        reviews.setdefault(event_id, []).append((user_id, ratings or {}))
+    devices = ProgeoDevice.objects.using(db).in_bulk({event.device_id for event in events})
+    location_ids = {device.location_id for device in devices.values() if device.location_id}
+    known_locations = set(ProgeoLocation.objects.using(DEFAULT_DB_ALIAS).filter(pk__in=location_ids)
+                          .values_list("pk", flat=True))
+    now = timezone.now()
+
+    rows = []
+    for event in events:
+        device = devices.get(event.device_id)
+        event_reviews = reviews.get(event.pk, [])
+        sums, counts = {}, {}
+        for _, ratings in event_reviews:
+            for klass, level in ratings.items():
+                sums[klass] = sums.get(klass, 0.0) + level
+                counts[klass] = counts.get(klass, 0) + 1
+        location_id = device.location_id if device is not None else None
+        rows.append(ProgeoMeasureEventIndex(
+            project_id=project_id,
+            event_id=event.pk,
+            device_id=event.device_id,
+            device_label=_device_label(device) if device is not None else "",
+            location_id=location_id if location_id in known_locations else None,
+            onset_at=event.onset_at,
+            sensor_count=len(event.sensor_orders),
+            predicted=event.predicted,
+            predicted_score=_finite((event.scores or {}).get(event.predicted)),
+            magnitude=_finite(event.magnitude),
+            complete=event.complete,
+            review_count=len(event_reviews),
+            reviewer_ids=sorted(user_id for user_id, _ in event_reviews if user_id is not None),
+            mean_ratings={klass: sums[klass] / counts[klass] for klass in sums},
+            updated=now,
+        ))
+    ProgeoMeasureEventIndex.objects.using(DEFAULT_DB_ALIAS).bulk_create(
+        rows, batch_size=500, update_conflicts=True, unique_fields=["project_id", "event_id"],
+        update_fields=INDEX_FIELDS,
+    )
+
+
+def drop_index(project_id: int, event_ids: list[int]) -> None:
+    """Remove the index rows of these events of project `project_id`."""
+    if event_ids:
+        ProgeoMeasureEventIndex.objects.using(DEFAULT_DB_ALIAS).filter(project_id=project_id, event_id__in=event_ids).delete()
+
+
+def _reindex(db, project_id, events):
+    """Index rows of project `project_id` = `events`: sync them, drop the rest."""
+    events = list(events)
+    sync_index(db, project_id, events)
+    ProgeoMeasureEventIndex.objects.using(DEFAULT_DB_ALIAS).filter(project_id=project_id) \
+        .exclude(event_id__in=[event.pk for event in events]).delete()
+    return len(events)
+
+
+def _default_events(project_ids=None):
+    """{project id: [events]} of the events still in "default" (no project
+    database yet / PROJECT_DB_SPLIT off), by the project of their location."""
+    events = ProgeoMeasureEvent.objects.using(DEFAULT_DB_ALIAS).select_related("device__location")
+    if project_ids is not None:
+        events = events.filter(device__location__project_id__in=project_ids)
+    grouped = {}
+    for event in events:
+        location = event.device.location
+        if location is None or location.project_id is None:
+            continue
+        grouped.setdefault(location.project_id, []).append(event)
+    return grouped
+
+
+def rebuild_index(project_ids: list[int] | None) -> dict:
+    """Rebuild the index rows of these projects (None: of all project
+    databases and of the events still in "default") from their events.
+    Returns {project id: rows}."""
+    counts = {}
+    if project_ids is not None:
+        for project_id in project_ids:
+            db = project_db_for(project_id)
+            if db == DEFAULT_DB_ALIAS:
+                events = _default_events([project_id]).get(project_id, [])
+            else:
+                events = ProgeoMeasureEvent.objects.using(db).all()
+            try:
+                counts[project_id] = _reindex(db, project_id, events)
+            finally:
+                release_connection(db)
+        return counts
+
+    aliases = [register_project_db(alias) for alias in existing_project_aliases(refresh=True)]
+    projects = {alias: project_key_from_alias(alias) for alias in aliases}
+
+    def work(alias):
+        project_id = projects[alias]
+        if not isinstance(project_id, int):  # the database of devices without project
+            left_out = ProgeoMeasureEvent.objects.using(alias).count()
+            if left_out:
+                wlog(f"{alias}: {left_out} events without project id not indexed", tag=TAG)
+            return None, 0
+        return project_id, _reindex(alias, project_id, ProgeoMeasureEvent.objects.using(alias).all())
+
+    for project_id, rows in map_databases(work, aliases):
+        if project_id is not None:
+            counts[project_id] = rows
+    for project_id, events in _default_events().items():
+        if project_id not in counts:  # a project database's rows win over leftovers in "default"
+            counts[project_id] = _reindex(DEFAULT_DB_ALIAS, project_id, events)
+    ProgeoMeasureEventIndex.objects.using(DEFAULT_DB_ALIAS).exclude(project_id__in=list(counts)).delete()
+    return counts
