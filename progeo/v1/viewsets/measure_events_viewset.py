@@ -24,6 +24,8 @@ ORDERINGS = {"onset_at", "magnitude", "predicted_score", "review_count"}
 ALLOWED_ORDERINGS = ORDERINGS | {f"-{name}" for name in ORDERINGS}
 WINDOW_BEFORE = timedelta(days=3)
 WINDOW_AFTER = timedelta(days=7)
+# Sensors a reviewer may add to an event's chart (?sensors=).
+MAX_EXTRA_SENSORS = 30
 
 
 class MeasureEventPagination(StandardResultsSetPagination):
@@ -102,14 +104,44 @@ def _listed(array):
     return [None if np.isnan(v) else round(float(v), 3) for v in array]
 
 
-def _series(db, event):
-    """The 30-min window of the export: onset-3d .. onset+7d, 480 cells (cell 144 = onset)."""
+def _extra_orders(raw):
+    """The sensor_orders of ?sensors=12,57 in their order, without repeats -
+    ValueError: not a list of positive integers, or more than MAX_EXTRA_SENSORS."""
+    if not raw:
+        return []
+    parts = raw.split(",")
+    if len(parts) > MAX_EXTRA_SENSORS:
+        raise ValueError(f"sensors: at most {MAX_EXTRA_SENSORS} expected")
+    if not all(part.isascii() and part.isdigit() and int(part) > 0 for part in parts):
+        raise ValueError("sensors: comma-separated positive integers expected")
+    return list(dict.fromkeys(int(part) for part in parts))
+
+
+def _series(db, event, extra_orders=()):
+    """The 30-min window of the export: onset-3d .. onset+7d, 480 cells (cell
+    144 = onset) - the event's sensors, then the `extra_orders` (sensors of
+    the device the reviewer added; the event's own ones are skipped). Sensor
+    numbers map to the device's pairs as valid at the onset (sensor mapping).
+    ValueError naming an extra sensor the device does not measure."""
     step = DEFAULT_PARAMS["step_min"]
     cells = DEFAULT_PARAMS["window_before_cells"] + DEFAULT_PARAMS["window_after_cells"]
     onset = event.onset_at.replace(second=0, microsecond=0)
     onset -= timedelta(minutes=onset.minute % step)
     start = onset - timedelta(minutes=DEFAULT_PARAMS["window_before_cells"] * step)
     ts, ep, wp = load_device_series(db, event.device, event.onset_at - WINDOW_BEFORE, event.onset_at + WINDOW_AFTER)
+
+    sensor_map = event.device.sensor_map()
+    pairs = max(ep.shape[1], event.device.sensor_count or 0)
+    available = {}  # sensor_order -> 0-based pair index, at the onset
+    for pair in range(pairs):
+        order = sensor_map.order_of(pair, event.onset_at)
+        if order is not None:
+            available.setdefault(order, pair)
+    extras = [order for order in extra_orders if order not in event.sensor_orders]
+    unknown = [order for order in extras if order not in available]
+    if unknown:
+        raise ValueError(f"sensors: {', '.join(map(str, unknown))} not measured by this device")
+
     start64 = np.datetime64(start, "us")
     d_grid = _on_grid(ts, np.abs(wp - ep), start64, cells, step)
     ep_grid = _on_grid(ts, ep, start64, cells, step)
@@ -121,24 +153,28 @@ def _series(db, event):
     else:
         mean = np.full(cells, np.nan)
     empty = np.full(cells, np.nan)
+    rows = [(order, pair, True) for order, pair in zip(event.sensor_orders, event.pair_indices, strict=False)]
+    rows += [(order, available[order], False) for order in extras]
     sensors = []
-    for order, pair in zip(event.sensor_orders, event.pair_indices, strict=False):
+    for order, pair, in_event in rows:
         known = pair < d_grid.shape[1]
         sensors.append({
             "sensor_order": order,
+            "in_event": in_event,
             "d": _listed(d_grid[:, pair] if known else empty),
             "ep": _listed(ep_grid[:, pair] if known else empty),
             "wp": _listed(wp_grid[:, pair] if known else empty),
         })
     times = [(start + timedelta(minutes=step * i)).isoformat() for i in range(cells)]
-    return {"times": times, "sensors": sensors, "mean": _listed(mean)}
+    return {"times": times, "sensors": sensors, "mean": _listed(mean), "available_sensors": sorted(available)}
 
 
 class MeasureEventViewSet(viewsets.ViewSet):
     """Staff API of the measure events (disturbance vs. leak) - staff or superuser:
 
         GET  /v1/measure-events/                     list from the index, paginated
-        GET  /v1/measure-events/<index_id>/          event, own review, series (others' reviews after own)
+        GET  /v1/measure-events/<index_id>/          event, own review, series (others' reviews after own);
+                                                     ?sensors=12,57 adds further sensors of the device
         POST /v1/measure-events/<index_id>/review/   {"ratings": {class: 0|25|50|75|100}, "comment"}
         POST /v1/measure-events/scan/                superuser: {"project_id", "from"?, "to"?} -> queued
     """
@@ -188,6 +224,10 @@ class MeasureEventViewSet(viewsets.ViewSet):
     def retrieve(self, request, index_id=None, *args, **kwargs):
         if denied := _require_reviewer(request):
             return denied
+        try:
+            extra_orders = _extra_orders(request.query_params.get("sensors"))
+        except ValueError as exc:
+            return RequestFailed({"reason": str(exc)})
         index = ProgeoMeasureEventIndex.objects.select_related("location").filter(pk=index_id).first()
         if index is None:
             return RequestFailed({"reason": "No such event"}, status=404)
@@ -195,6 +235,10 @@ class MeasureEventViewSet(viewsets.ViewSet):
         event = ProgeoMeasureEvent.objects.using(db).select_related("device").filter(pk=index.event_id).first()
         if event is None:
             return RequestFailed({"reason": "No such event"}, status=404)
+        try:
+            series = _series(db, event, extra_orders)
+        except ValueError as exc:
+            return RequestFailed({"reason": str(exc)})
         reviews = list(ProgeoMeasureEventReview.objects.using(db).filter(event_id=event.pk).select_related("user"))
         mine = next((review for review in reviews if review.user_id == request.user.id), None)
         return RequestSuccess({
@@ -218,7 +262,7 @@ class MeasureEventViewSet(viewsets.ViewSet):
             "my_review": _review_row(mine) if mine else None,
             # The others' ratings only after the own one, so they do not sway it.
             "reviews": [_review_row(review) for review in reviews] if mine else [],
-            "series": _series(db, event),
+            "series": series,
         })
 
     @action(detail=True, methods=["POST"], url_path="review")

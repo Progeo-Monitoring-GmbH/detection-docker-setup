@@ -1,6 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Spinner } from 'react-bootstrap';
 import Plot from 'react-plotly.js';
 import { useTranslation } from 'react-i18next';
+import BadgePicker from '../../components/ui/kit/BadgePicker';
+import PillButton from '../../components/ui/kit/PillButton';
 import {
   FullscreenButton,
   FullscreenFrame,
@@ -12,135 +15,373 @@ import {
   useWheelHint,
   WheelZoomHint,
 } from '../../components/ui/wheelZoom';
-import { ACCENT, baseLayout, CATEGORICAL, plotConfig } from './chartTheme';
-import { INK } from '../../styles/chartTheme';
-import type { MeasureEventDetail } from './measureEvents';
+import {
+  AXIS,
+  baseLayout,
+  plotConfig,
+  SEMANTIC,
+  SEQUENTIAL,
+  SERIES,
+} from '../../styles/chartTheme';
+import {
+  baselineDelta,
+  markerShapes,
+  MAX_EXTRA_SENSORS,
+  onsetCell,
+  plotTime,
+  strongestSensor,
+  type MeasureEventDetail,
+} from './measureEvents';
 
-export type ChartMode = 'd' | 'ep' | 'wp';
+type Series = MeasureEventDetail['series'];
 
 type Props = {
-  series: MeasureEventDetail['series'];
+  series: Series;
   onsetAt: string;
   peakAt: string;
   endAt: string | null;
-  mode: ChartMode;
+  /** The sensor the reviewer pinned to the EP/WP pane (null: the hovered or strongest one). */
+  pinned: number | null;
+  onPin: (sensor: number | null) => void;
+  /** Sensors of the device added to the chart, and the picker's change. */
+  extraSensors: number[];
+  onExtraSensorsChange: (sensors: number[]) => void;
+  /** Added sensors are loading. */
+  loading: boolean;
 };
 
-const CHART_HEIGHT = 320;
+/** Curve numbers of the figure's traces. */
+const HEAT_CURVE = 1;
+/** Hovering a heat row shows its sensor below after this pause - no flicker while the pointer passes rows. */
+const HOVER_DELAY_MS = 80;
+const ROW_HEIGHT = 18;
 
-/** Plotly wants the naive "YYYY-MM-DD HH:MM:SS" of the server's local times; the offset (if any) is dropped. */
-const plotTime = (iso: string) => iso.slice(0, 19).replace('T', ' ');
+// Ctrl + wheel zooms (usePlotlyWheelZoom stops the plain wheel), so Plotly's scrollZoom is on.
+const CONFIG = { ...plotConfig, scrollZoom: true };
+
+type PlotPoint = { curveNumber: number; pointNumber?: number | number[] };
+type PlotEvent = Readonly<{ points: readonly PlotPoint[] }>;
+
+/** The sensor of a heat strip point - its row. */
+const heatRowOf = (event: PlotEvent) => {
+  const point = event.points.find((entry) => entry.curveNumber === HEAT_CURVE);
+  return Array.isArray(point?.pointNumber) ? point.pointNumber[0] : null;
+};
 
 /**
- * One line per sensor of the event (the window of the export: 3 days before
- * the onset to 7 days after) and, for |WP-EP|, the device mean dashed. The
- * onset, peak and end are vertical markers. Ctrl + wheel zooms.
+ * The event on one time axis (the export's window: 3 days before the onset
+ * to 7 after): the device mean of |WP-EP| on top, a heat strip with a row
+ * per sensor (|WP-EP| minus its baseline) in the middle, EP and WP of one
+ * sensor below - the strongest, the hovered row or the pinned one (click a
+ * row). The span and markers run over all three. Ctrl + wheel zooms.
  */
-const MeasureEventChart = ({ series, onsetAt, peakAt, endAt, mode }: Props) => {
-  const { t } = useTranslation();
+const MeasureEventChart = ({
+  series,
+  onsetAt,
+  peakAt,
+  endAt,
+  pinned,
+  onPin,
+  extraSensors,
+  onExtraSensorsChange,
+  loading,
+}: Props) => {
+  const { t, i18n } = useTranslation();
   const fullscreen = useFullscreen();
   const [graphDiv, setGraphDiv] = useState<HTMLElement | null>(null);
   const [wheelHint, showWheelHint] = useWheelHint();
   usePlotlyWheelZoom(graphDiv, showWheelHint);
   usePlotlyTouchScroll(graphDiv);
 
+  const [hovered, setHovered] = useState<number | null>(null);
+  const hoverTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
+
+  const { sensors } = series;
   const x = useMemo(() => series.times.map(plotTime), [series.times]);
+  const strongest = useMemo(() => strongestSensor(sensors), [sensors]);
+  const shownOrder = hovered ?? pinned ?? strongest?.sensor_order ?? null;
+  const shown =
+    sensors.find((sensor) => sensor.sensor_order === shownOrder) ?? strongest;
 
-  const data = useMemo(() => {
-    const lines = series.sensors.map((sensor, index) => ({
-      type: 'scatter' as const,
-      mode: 'lines' as const,
+  const label = useCallback(
+    (order: number, inEvent: boolean) =>
+      inEvent
+        ? t('me_chart_sensor_short', { order })
+        : t('me_chart_sensor_extra', { order }),
+    [t],
+  );
+
+  const meanTrace = useMemo(
+    () => ({
+      type: 'scatter',
+      mode: 'lines',
       x,
-      y: sensor[mode],
-      name: t('me_chart_sensor', { order: sensor.sensor_order }),
-      line: { width: 1.5, color: CATEGORICAL[index % CATEGORICAL.length] },
+      y: series.mean,
+      xaxis: 'x',
+      yaxis: 'y',
+      name: t('me_chart_mean'),
+      line: { width: 2, color: SERIES },
       connectgaps: false,
-    }));
-    // The mean is the one of |WP-EP|, so it only fits that view.
-    if (mode === 'd') {
-      lines.push({
-        type: 'scatter',
-        mode: 'lines',
-        x,
-        y: series.mean,
-        name: t('me_chart_mean'),
-        line: { width: 2, color: INK, dash: 'dash' } as never,
-        connectgaps: false,
-      });
-    }
-    return lines;
-  }, [series, x, mode, t]);
+      hovertemplate: `${t('me_chart_mean')}: <b>%{y:.1f}</b><extra></extra>`,
+    }),
+    [x, series.mean, t],
+  );
 
-  const layout = useMemo(() => {
-    const markers = [
-      { at: onsetAt, label: t('me_marker_onset'), color: ACCENT },
-      { at: peakAt, label: t('me_marker_peak'), color: ACCENT },
-      ...(endAt
-        ? [{ at: endAt, label: t('me_marker_end'), color: ACCENT }]
-        : []),
-    ];
+  // The heat strip: built once per answer - hovering only swaps the EP/WP traces.
+  const heatTrace = useMemo(() => {
+    const onset = onsetCell(series.times, onsetAt);
+    const number = new Intl.NumberFormat(i18n.language, {
+      maximumFractionDigits: 1,
+    });
+    const text = (value: number | null) =>
+      value == null ? '–' : number.format(value);
+    const z = sensors.map((sensor) => baselineDelta(sensor.d, onset));
+    const top = Math.max(
+      1,
+      ...z.flatMap((row) =>
+        row.filter((value): value is number => value != null),
+      ),
+    );
     return {
-      ...baseLayout(fullscreen.active ? undefined : CHART_HEIGHT, {
-        margin: { l: 8, r: 12, t: 24, b: 8 },
+      type: 'heatmap',
+      x,
+      y: sensors.map((sensor) => label(sensor.sensor_order, sensor.in_event)),
+      z,
+      customdata: sensors.map((sensor) =>
+        sensor.d.map((d, cell) => [
+          text(d),
+          text(sensor.ep[cell]),
+          text(sensor.wp[cell]),
+        ]),
+      ),
+      xaxis: 'x',
+      yaxis: 'y2',
+      colorscale: SEQUENTIAL,
+      zmin: 0,
+      zmax: top,
+      showscale: true,
+      showlegend: false,
+      colorbar: {
+        title: { text: t('me_chart_delta_short'), side: 'right' },
+        thickness: 10,
+        len: 0.4,
+        y: 0.56,
+      },
+      hovertemplate:
+        `<b>%{y}</b> · %{x|%d.%m. %H:%M}<br>` +
+        `${t('me_chart_delta')}: <b>%{z:.1f}</b><br>` +
+        `${t('me_mode_d')}: <b>%{customdata[0]}</b><br>` +
+        `EP: <b>%{customdata[1]}</b><br>WP: <b>%{customdata[2]}</b><extra></extra>`,
+    };
+  }, [sensors, series.times, onsetAt, x, label, t, i18n.language]);
+
+  const pairTraces = useMemo(() => {
+    if (!shown) {
+      return [];
+    }
+    const name = label(shown.sensor_order, shown.in_event);
+    return (['ep', 'wp'] as const).map((key) => ({
+      type: 'scatter',
+      mode: 'lines',
+      x,
+      y: shown[key],
+      xaxis: 'x',
+      yaxis: 'y3',
+      name: `${key.toUpperCase()} · ${name}`,
+      line: { width: 1.6, color: SEMANTIC[key] },
+      connectgaps: false,
+      hovertemplate: `${key.toUpperCase()}: <b>%{y:.1f}</b><extra></extra>`,
+    }));
+  }, [shown, x, label]);
+
+  const data = useMemo(
+    () => [meanTrace, heatTrace, ...pairTraces],
+    [meanTrace, heatTrace, pairTraces],
+  );
+
+  const eventRows = sensors.filter((sensor) => sensor.in_event).length;
+  const height = 160 + ROW_HEIGHT * sensors.length + 200;
+  const paneTitle = shown
+    ? `${t('me_chart_pane', { sensor: label(shown.sensor_order, shown.in_event) })}${
+        pinned === shown.sensor_order ? ` · ${t('me_chart_pinned')}` : ''
+      }`
+    : '';
+
+  const layout = useMemo(
+    () => ({
+      ...baseLayout(fullscreen.active ? undefined : height, {
+        margin: { l: 8, r: 12, t: 8, b: 8 },
         showlegend: true,
-        legend: { orientation: 'h', y: -0.2 },
+        legend: { orientation: 'h', x: 0, y: -0.08, font: { size: 11 } },
         hovermode: 'x unified',
-        uirevision: mode,
-        xaxis: { type: 'date' },
-        yaxis: {
-          title: { text: mode === 'd' ? t('me_mode_d') : mode.toUpperCase() },
+        // Zoom survives the swap of the EP/WP sensor.
+        uirevision: 'measure-event',
+        xaxis: { type: 'date', anchor: 'y3', tickformat: '%d.%m.<br>%H:%M' },
+        yaxis: { domain: [0.8, 1], title: { text: t('me_chart_mean_axis') } },
+        yaxis2: {
+          domain: [0.36, 0.76],
+          autorange: 'reversed',
+          showgrid: false,
+          tickfont: { size: 10 },
         },
+        yaxis3: { domain: [0, 0.3], title: { text: paneTitle } },
       }),
       autosize: true,
-      shapes: markers.map(({ at, color }) => ({
-        type: 'line',
-        xref: 'x',
-        yref: 'paper',
-        x0: plotTime(at),
-        x1: plotTime(at),
-        y0: 0,
-        y1: 1,
-        line: { color, width: 1.5, dash: 'dot' },
-      })),
-      annotations: markers.map(({ at, label, color }) => ({
-        x: plotTime(at),
-        xref: 'x',
-        y: 1,
-        yref: 'paper',
-        yanchor: 'bottom',
-        text: label,
-        showarrow: false,
-        font: { size: 10, color },
-      })),
-    };
-  }, [onsetAt, peakAt, endAt, mode, t, fullscreen.active]);
+      shapes: [
+        ...markerShapes(series.times, onsetAt, peakAt, endAt),
+        // The added sensors below a line under the event's ones.
+        ...(eventRows > 0 && eventRows < sensors.length
+          ? [
+              {
+                type: 'line',
+                xref: 'paper',
+                yref: 'y2',
+                x0: 0,
+                x1: 1,
+                y0: eventRows - 0.5,
+                y1: eventRows - 0.5,
+                line: { color: AXIS, width: 2 },
+              },
+            ]
+          : []),
+      ],
+    }),
+    [
+      fullscreen.active,
+      height,
+      t,
+      paneTitle,
+      series.times,
+      onsetAt,
+      peakAt,
+      endAt,
+      eventRows,
+      sensors.length,
+    ],
+  );
+
+  const onHover = (event: PlotEvent) => {
+    const row = heatRowOf(event);
+    if (row == null || !sensors[row]) {
+      return;
+    }
+    const order = sensors[row].sensor_order;
+    window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = window.setTimeout(
+      () => setHovered(order),
+      HOVER_DELAY_MS,
+    );
+  };
+
+  const leave = () => {
+    window.clearTimeout(hoverTimer.current);
+    setHovered(null);
+  };
+
+  const onClick = (event: PlotEvent) => {
+    const row = heatRowOf(event);
+    if (row == null || !sensors[row]) {
+      return;
+    }
+    const order = sensors[row].sensor_order;
+    onPin(order === pinned ? null : order);
+  };
+
+  const eventSensors = new Set(
+    sensors
+      .filter((sensor) => sensor.in_event)
+      .map((sensor) => sensor.sensor_order),
+  );
+  const addable = series.available_sensors.filter(
+    (order) => !eventSensors.has(order),
+  );
+  const toSensors = (text: string) =>
+    text
+      .split(/[,;\s]+/)
+      .map(Number)
+      .filter((order) => addable.includes(order));
+  const changeExtras = (next: number[]) =>
+    onExtraSensorsChange(next.slice(0, MAX_EXTRA_SENSORS));
 
   return (
     <FullscreenFrame state={fullscreen}>
       <div className="me-chart" data-testid="measure-events-chart">
-        <div className="me-chart-tools">
-          <FullscreenButton
-            state={fullscreen}
-            testId="measure-events-chart-fullscreen"
+        <div className="me-chart-head">
+          <div className="me-chart-title">
+            <b>{t('me_chart_title')}</b>
+            <div className="me-chart-sub">{t('me_chart_sub')}</div>
+          </div>
+          <div className="me-chart-tools">
+            <div className="me-extra-sensors">
+              <span className="me-extra-label">{t('me_extra_sensors')}</span>
+              <BadgePicker<number>
+                selected={extraSensors}
+                onChange={changeExtras}
+                keyOf={(order) => order}
+                badgeLabel={(order) => <b>{order}</b>}
+                optionLabel={(order) => t('me_chart_sensor', { order })}
+                search={(text) =>
+                  addable.filter(
+                    (order) =>
+                      String(order).includes(text) &&
+                      !extraSensors.includes(order),
+                  )
+                }
+                fromText={toSensors}
+                placeholder={t('me_extra_search')}
+                emptyLabel={t('me_extra_none')}
+                delay={0}
+                testId="measure-events-extra-sensors"
+              />
+              {loading && (
+                <Spinner
+                  size="sm"
+                  animation="border"
+                  data-testid="measure-events-extra-loading"
+                />
+              )}
+            </div>
+            <FullscreenButton
+              state={fullscreen}
+              testId="measure-events-chart-fullscreen"
+            />
+          </div>
+        </div>
+        {pinned != null && (
+          <div className="me-pinned" data-testid="measure-events-pinned">
+            {t('me_chart_pinned_hint', {
+              sensor: label(pinned, eventSensors.has(pinned)),
+            })}
+            <PillButton
+              label={t('me_chart_unpin')}
+              variant="ghost"
+              onClick={() => onPin(null)}
+              testId="measure-events-unpin"
+            />
+          </div>
+        )}
+        <div className="me-chart-body" onMouseLeave={leave}>
+          <WheelZoomHint
+            visible={wheelHint}
+            radius={0}
+            testId="measure-events-wheel-hint"
+          />
+          <Plot
+            data={data as never}
+            layout={layout as never}
+            config={CONFIG}
+            onInitialized={(_, div) => setGraphDiv(div as HTMLElement)}
+            onHover={onHover as never}
+            onClick={onClick as never}
+            useResizeHandler
+            className="me-chart-plot"
+            style={{
+              width: '100%',
+              height: fullscreen.active ? '85vh' : `${height}px`,
+            }}
           />
         </div>
-        <WheelZoomHint
-          visible={wheelHint}
-          radius={0}
-          testId="measure-events-wheel-hint"
-        />
-        <Plot
-          data={data as never}
-          layout={layout as never}
-          config={plotConfig}
-          onInitialized={(_, div) => setGraphDiv(div as HTMLElement)}
-          useResizeHandler
-          className="me-chart-plot"
-          style={{
-            width: '100%',
-            height: fullscreen.active ? '80vh' : `${CHART_HEIGHT}px`,
-          }}
-        />
       </div>
     </FullscreenFrame>
   );

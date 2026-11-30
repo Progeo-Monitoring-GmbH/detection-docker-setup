@@ -157,6 +157,44 @@ def test_detail_returns_window_series_and_hides_others_until_own_review(index, s
     assert [r["user"] for r in own["reviews"]] == [staff_a.username]
 
 
+def test_detail_marks_event_sensors_and_lists_the_device_sensors(index, staff_a):
+    series = get(staff_a, f"{index.pk}/").json()["series"]
+    assert [(s["sensor_order"], s["in_event"]) for s in series["sensors"]] == [(3, True), (4, True), (5, True)]
+    # The device measures 10 pairs, first_sensor_order 1: sensors 1-10.
+    assert series["available_sensors"] == list(range(1, 11))
+
+
+def test_detail_adds_extra_sensors_after_the_event_ones(index, staff_a):
+    series = get(staff_a, f"{index.pk}/", sensors="7,4,1,7").json()["series"]
+    # 4 is an event sensor (ignored as extra), 7 twice counts once.
+    assert [(s["sensor_order"], s["in_event"]) for s in series["sensors"]] == [
+        (3, True), (4, True), (5, True), (7, False), (1, False),
+    ]
+    extra = series["sensors"][3]
+    assert all(len(extra[key]) == 480 for key in ("d", "ep", "wp"))
+    assert any(v is not None for v in extra["ep"])
+    # Sensor 7 (pair 6) has no leak: its D stays flat after the onset.
+    assert max(v for v in extra["d"][144:200] if v is not None) < 20
+
+
+@pytest.mark.parametrize("sensors", [
+    "x", "1.5", "-3", "0", "3,,4", " ", "٣", ",".join(str(n) for n in range(1, 32)), "11", "99",
+])
+def test_detail_rejects_invalid_extra_sensors(index, staff_a, sensors):
+    response = get(staff_a, f"{index.pk}/", sensors=sensors)
+    assert response.status_code == 400 and response.json()["reason"]
+
+
+def test_detail_names_the_sensor_not_on_the_device(index, staff_a):
+    response = get(staff_a, f"{index.pk}/", sensors="2,11")
+    assert response.status_code == 400 and "11" in response.json()["reason"]
+
+
+def test_detail_with_extra_sensors_is_staff_and_superuser_only(index):
+    assert get(make_user(accounts=[make_account()]), f"{index.pk}/", sensors="7").status_code == 403
+    assert get(make_user(is_superuser=True), f"{index.pk}/", sensors="7").status_code == 200
+
+
 def test_detail_unknown_index_is_404(db, staff_a):
     assert get(staff_a, "999999/").status_code == 404
     assert post(staff_a, "999999/review/", {"ratings": {"leak": 50}}).status_code == 404

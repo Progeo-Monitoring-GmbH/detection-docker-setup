@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Form, Spinner } from 'react-bootstrap';
 import { useTranslation } from 'react-i18next';
 import { useSnackbar } from 'notistack';
@@ -9,10 +9,11 @@ import { errorReason, showErrorBar } from '../../components/ui/Snackbar.jsx';
 import { KeyChip } from '../../components/ui/KeyHints';
 import { isTypingTarget } from '../../components/ui/keys';
 import { useLatestRef } from '../../components/ui/useLatestRef';
-import SegmentedControl from '../../components/ui/kit/SegmentedControl';
 import { formatDate } from '../dateFormat';
 import { repeatedTestId } from '../../testIds';
-import MeasureEventChart, { type ChartMode } from './MeasureEventChart';
+import MeasureEventChart from './MeasureEventChart';
+import MeasureEventKpis from './MeasureEventKpis';
+import MeasureEventSensorGrid from './MeasureEventSensorGrid';
 import {
   EVENT_CLASSES,
   measureEventUrl,
@@ -126,32 +127,52 @@ type MeasureEventDetailProps = {
   onReviewed: (row: MeasureEventRow) => void;
 };
 
-/** One event: head, chart, features, scores and the rating form (keys 1-6, 0-4, Enter, Esc). */
+/**
+ * One event: head, feature cards, the combined chart (with further sensors
+ * of the device on request), a mini chart per sensor, scores and the rating
+ * form (keys 1-6, 0-4, Enter, Esc). Added and pinned sensors live here only -
+ * the page keys the detail by event, so they reset with the event.
+ */
 const MeasureEventDetail = ({ id, onReviewed }: MeasureEventDetailProps) => {
   const { t } = useTranslation();
   const auth = useAuth();
   const { enqueueSnackbar } = useSnackbar();
-  const [mode, setMode] = useState<ChartMode>('d');
+  const [extraSensors, setExtraSensors] = useState<number[]>([]);
+  const [pinned, setPinned] = useState<number | null>(null);
+  // The form is seeded by the first answer only - adding sensors loads again.
+  const seeded = useRef(false);
   const [ratings, setRatings] = useState<Ratings>({});
   const [comment, setComment] = useState('');
   const [activeClass, setActiveClass] = useState<EventClass | null>(null);
   const [saving, setSaving] = useState(false);
 
   const { data, loading, setData } = useRequest<MeasureEventDetailData>(
-    measureEventUrl(id),
+    measureEventUrl(id, extraSensors),
     {
       auth,
       onSuccess: (detail) => {
+        if (seeded.current) {
+          return;
+        }
+        seeded.current = true;
         setRatings(detail.my_review?.ratings ?? {});
         setComment(detail.my_review?.comment ?? '');
         setActiveClass(null);
       },
-      onError: (error) =>
+      onError: (error) => {
         showErrorBar(
           enqueueSnackbar,
           t('me_detail_load_failed', { reason: errorReason(error) }),
-        ),
+        );
+        // Back to the sensors the chart shows.
+        setExtraSensors(shownExtras.current);
+      },
     },
+  );
+  const shownExtras = useLatestRef(
+    (data?.series.sensors ?? [])
+      .filter((sensor) => !sensor.in_event)
+      .map((sensor) => sensor.sensor_order),
   );
 
   const hasRatings = Object.keys(ratings).length > 0;
@@ -251,8 +272,18 @@ const MeasureEventDetail = ({ id, onReviewed }: MeasureEventDetailProps) => {
   }
 
   const { index, event, series, reviews } = data;
+  // An added sensor taken out again is no longer pinned.
+  const changeExtraSensors = (sensors: number[]) => {
+    setExtraSensors(sensors);
+    if (
+      pinned !== null &&
+      !sensors.includes(pinned) &&
+      !event.sensor_orders.includes(pinned)
+    ) {
+      setPinned(null);
+    }
+  };
   const scoreEntries = EVENT_CLASSES.filter((cls) => event.scores[cls] != null);
-  const featureEntries = Object.entries(event.features);
 
   return (
     <div className="me-detail" data-testid="measure-events-detail-body">
@@ -298,46 +329,37 @@ const MeasureEventDetail = ({ id, onReviewed }: MeasureEventDetailProps) => {
         </div>
       )}
 
-      <SegmentedControl
-        options={[
-          { value: 'd', label: t('me_mode_d') },
-          { value: 'ep', label: 'EP' },
-          { value: 'wp', label: 'WP' },
-        ]}
-        value={mode}
-        onChange={(value) => setMode(value as ChartMode)}
-        testId="measure-events-mode"
+      <MeasureEventKpis
+        features={event.features}
+        sensorCount={event.sensor_orders.length}
+        complete={event.complete}
       />
+
       {event.onset_at && event.peak_at && (
-        <MeasureEventChart
-          series={series}
-          onsetAt={event.onset_at}
-          peakAt={event.peak_at}
-          endAt={event.end_at}
-          mode={mode}
-        />
+        <>
+          <MeasureEventChart
+            series={series}
+            onsetAt={event.onset_at}
+            peakAt={event.peak_at}
+            endAt={event.end_at}
+            pinned={pinned}
+            onPin={setPinned}
+            extraSensors={extraSensors}
+            onExtraSensorsChange={changeExtraSensors}
+            loading={loading}
+          />
+          <MeasureEventSensorGrid
+            series={series}
+            onsetAt={event.onset_at}
+            peakAt={event.peak_at}
+            endAt={event.end_at}
+            pinned={pinned}
+            onPin={setPinned}
+          />
+        </>
       )}
 
       <div className="me-facts">
-        {featureEntries.length > 0 && (
-          <table
-            className="table table-sm me-features"
-            data-testid="measure-events-features"
-          >
-            <tbody>
-              {featureEntries.map(([name, value]) => (
-                <tr key={name}>
-                  <th scope="row">{name}</th>
-                  <td>
-                    <b>
-                      {Number.isInteger(value) ? value : value.toPrecision(3)}
-                    </b>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
         {scoreEntries.length > 0 && (
           <div className="me-scores" data-testid="measure-events-scores">
             <div className="me-scores-title">{t('me_scores')}</div>

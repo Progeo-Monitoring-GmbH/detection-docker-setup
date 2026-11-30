@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -31,10 +31,19 @@ globalThis.ResizeObserver ??= class {
 type Ok = (response: unknown) => void;
 type Fail = (error: unknown) => void;
 
+type PlotProps = {
+  data: any[];
+  layout: any;
+  className?: string;
+  onHover?: (event: unknown) => void;
+  onClick?: (event: unknown) => void;
+};
+
 const api = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
-  plot: { props: null as null | { data: any[]; layout: any } },
+  // The props of each Plotly figure, by its class name (the last render).
+  plots: {} as Record<string, PlotProps>,
   snackbar: vi.fn(),
   translation: {
     t: (key: string, options?: Record<string, unknown>) =>
@@ -79,9 +88,9 @@ vi.mock('react-i18next', async (importOriginal) => ({
   useTranslation: () => api.translation,
 }));
 vi.mock('react-plotly.js', () => ({
-  default: (props: { data: any[]; layout: any }) => {
-    api.plot.props = props;
-    return <div data-testid="plot" />;
+  default: (props: PlotProps) => {
+    api.plots[props.className ?? 'plot'] = props;
+    return <div data-testid="plot" data-test-key={props.className} />;
   },
 }));
 
@@ -110,6 +119,35 @@ const row = (changes: Partial<MeasureEventRow>): MeasureEventRow => ({
 const TIMES = Array.from({ length: 480 }, (_, i) =>
   new Date(Date.UTC(2026, 10, 17) + i * 1800000).toISOString().slice(0, 19),
 );
+/** A sensor's series: flat at its number, sensor 2 rises by 10 after the onset (cell 150). */
+const sensorSeries = (order: number, inEvent: boolean) => ({
+  sensor_order: order,
+  in_event: inEvent,
+  d: TIMES.map((_, i) => order + (order === 2 && i >= 150 ? 10 : 0)),
+  ep: TIMES.map(() => order),
+  wp: TIMES.map((_, i) => order * 2 + (order === 2 && i >= 150 ? 10 : 0)),
+});
+
+/** Features of a leak: even decay, soft return edge, only WP jumps, 11 % left after 5 days. */
+const LEAK_FEATURES = {
+  n_sensors: 2,
+  sensor_fraction: 0.25,
+  onset_spread_h: 1,
+  rise_height: 42.4,
+  rise_time_h: 3,
+  retain_1d: 0.6,
+  retain_3d: 0.3,
+  retain_5d: 0.11,
+  decay_r2: 0.86,
+  decay_tau_h: 40,
+  fall_sharpness: 0.2,
+  returned: true,
+  duration_h: 100,
+  ep_share: 0.05,
+  rain_48h: false,
+  saturated: false,
+};
+
 const detail = (
   changes: Partial<MeasureEventDetail> = {},
   id = 7,
@@ -124,7 +162,7 @@ const detail = (
     complete: true,
     sensor_orders: [1, 2],
     pair_indices: [0, 1],
-    features: { rise: 1.5 },
+    features: LEAK_FEATURES,
     scores: { leak: 0.8 },
     predicted: null,
     magnitude: 0.4,
@@ -135,13 +173,9 @@ const detail = (
   reviews: [],
   series: {
     times: TIMES,
-    sensors: [1, 2].map((order) => ({
-      sensor_order: order,
-      d: TIMES.map(() => order),
-      ep: TIMES.map(() => order),
-      wp: TIMES.map(() => order),
-    })),
+    sensors: [1, 2].map((order) => sensorSeries(order, true)),
     mean: TIMES.map(() => 1.5),
+    available_sensors: [1, 2, 3, 4, 5, 6, 7, 8],
   },
   ...changes,
 });
@@ -152,7 +186,10 @@ let location = '';
 
 const LocationProbe = () => {
   const current = useLocation();
-  location = `${current.pathname}${current.search}`;
+  // After the render (act() flushes it before the checks).
+  useEffect(() => {
+    location = `${current.pathname}${current.search}`;
+  });
   return null;
 };
 
@@ -169,7 +206,7 @@ beforeEach(() => {
     reviews: [],
   }));
   api.snackbar.mockReset();
-  api.plot.props = null;
+  api.plots = {};
   api.get.mockImplementation((url: string) => {
     const single = /\/measure-events\/(\d+)\/$/.exec(url);
     return single
@@ -370,6 +407,20 @@ const renderWithRows = async (rows: MeasureEventRow[], entry: string) => {
   });
   await render(`/staff/measure-events/${entry}`);
 };
+
+const chart = () => api.plots['me-chart-plot'];
+const minis = () => api.plots['me-minis-plot'];
+const sleep = (ms: number) =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+
+const paneSensor = () =>
+  chart().data.find((trace) => trace.yaxis === 'y3').name as string;
+const kpi = (id: string) =>
+  document.body.querySelector(
+    `[data-testid="measure-events-kpi"][data-test-key="${id}"]`,
+  )!.textContent;
 
 const saveButton = () => byTestId('measure-events-save') as HTMLButtonElement;
 const levelButton = (cls: string, level: number) =>
@@ -576,12 +627,19 @@ describe('MeasureEventDetail', () => {
     expect(api.post).not.toHaveBeenCalled();
   });
 
-  it('draws onset, peak and end markers', async () => {
+  it('draws the event span with onset, peak and end markers', async () => {
     await renderWithRows([row({ id: 7 })], '?event=7');
 
-    expect(api.plot.props!.layout.shapes).toHaveLength(3);
-    // two sensors + the dashed device mean
-    expect(api.plot.props!.data).toHaveLength(3);
+    const { shapes } = chart().layout;
+    expect(shapes.map((shape: any) => shape.type)).toEqual([
+      'rect',
+      'line',
+      'line',
+      'line',
+    ]);
+    expect(shapes.every((shape: any) => shape.yref === 'paper')).toBe(true);
+    expect(shapes[1].line.dash).toBe('dash');
+    expect(shapes[3].line.dash).toBe('dot');
   });
 
   it('shows the incomplete hint', async () => {
@@ -595,6 +653,222 @@ describe('MeasureEventDetail', () => {
     await render('/staff/measure-events/?event=7');
 
     expect(text()).toContain('me_incomplete_hint');
-    expect(api.plot.props!.layout.shapes).toHaveLength(2);
+    // span + onset + peak, no end line
+    expect(chart().layout.shapes).toHaveLength(3);
+  });
+  it('chart: mean, heat strip (one row per sensor, baseline taken off) and EP/WP of the strongest sensor', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    const { data, layout } = chart();
+
+    expect(layout.yaxis.domain).toEqual([0.8, 1]);
+    expect(layout.yaxis2.domain).toEqual([0.36, 0.76]);
+    expect(layout.yaxis3.domain).toEqual([0, 0.3]);
+    expect(data[0].yaxis).toBe('y');
+    const heat = data.find((trace) => trace.type === 'heatmap');
+    expect(heat.yaxis).toBe('y2');
+    expect(heat.y).toEqual([
+      'me_chart_sensor_short {"order":1}',
+      'me_chart_sensor_short {"order":2}',
+    ]);
+    // Sensor 2: its baseline (2) taken off - 0 before the rise, 10 after.
+    expect(heat.z[1][100]).toBe(0);
+    expect(heat.z[1][200]).toBe(10);
+    // |WP-EP|, EP and WP of the cell for its tooltip.
+    expect(heat.customdata[1][200]).toEqual(['12', '2', '14']);
+    expect(heat.hovertemplate).toContain('%{customdata[2]}');
+    const pair = data.filter((trace) => trace.yaxis === 'y3');
+    expect(pair.map((trace) => trace.name)).toEqual([
+      'EP · me_chart_sensor_short {"order":2}',
+      'WP · me_chart_sensor_short {"order":2}',
+    ]);
+    expect(pair[0].line.color).not.toBe(pair[1].line.color);
+  });
+
+  it('feature cards read a leak: even decay, soft edge, only WP, 11 % left', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+
+    expect(
+      document.body.querySelectorAll('[data-testid="measure-events-kpi"]'),
+    ).toHaveLength(8);
+    expect(kpi('decay')).toContain('me_kpi_decay_even');
+    expect(kpi('decay')).toContain('me_kpi_leak_typical');
+    expect(kpi('edge')).toContain('me_kpi_edge_soft');
+    expect(kpi('jump')).toContain('me_kpi_jump_wp');
+    expect(kpi('retain')).toContain('11 %');
+    expect(kpi('retain')).toContain('me_kpi_retain_fades');
+    expect(kpi('context')).toContain('me_kpi_no_rain');
+    expect(byTestId('measure-events-features')).toBeNull();
+    expect(byTestId('measure-events-mode')).toBeNull();
+  });
+
+  it('feature cards clamp ratios outside 0..1', async () => {
+    api.get.mockImplementation((url: string) => {
+      if (singleId(url)) {
+        const d = detail();
+        return {
+          ...d,
+          event: {
+            ...d.event,
+            features: { ...LEAK_FEATURES, retain_5d: -7.35, decay_r2: 1.4 },
+          },
+        };
+      }
+      return { elements: [row({ id: 7 })] };
+    });
+    await render('/staff/measure-events/?event=7');
+
+    expect(kpi('retain')).toContain('0 %');
+    expect(kpi('retain')).not.toContain('-');
+    expect(kpi('decay')).toContain('"fit":"100 %"');
+  });
+
+  it('a further sensor is requested with ?sensors= and added as a marked heat row', async () => {
+    api.get.mockImplementation((url: string) => {
+      const match = /\/measure-events\/(\d+)\/(?:\?sensors=([\d,]+))?$/.exec(
+        url,
+      );
+      if (!match) {
+        return { elements: [row({ id: 7 })] };
+      }
+      const d = detail({}, Number(match[1]));
+      const extra = (match[2] ?? '')
+        .split(',')
+        .filter(Boolean)
+        .map((order) => sensorSeries(Number(order), false));
+      return {
+        ...d,
+        series: { ...d.series, sensors: [...d.series.sensors, ...extra] },
+      };
+    });
+    await render('/staff/measure-events/?event=7');
+    await act(async () => levelButton('step', 50).click());
+
+    const input = byTestId(
+      'measure-events-extra-sensors-input',
+    ) as HTMLInputElement;
+    const setValue = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!;
+    await act(async () => {
+      input.focus();
+      setValue.call(input, '7');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await sleep(10);
+    // Event sensors are no option.
+    expect(
+      document.body.querySelectorAll(
+        '[data-testid="measure-events-extra-sensors-option"]',
+      ),
+    ).toHaveLength(1);
+    const option = document.body.querySelector<HTMLElement>(
+      '[data-testid="measure-events-extra-sensors-option"][data-test-key="7"]',
+    )!;
+    await act(async () => {
+      option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    });
+
+    expect(lastUrl()).toMatch(/\/measure-events\/7\/\?sensors=7$/);
+    const heat = chart().data.find((trace) => trace.type === 'heatmap');
+    expect(heat.y).toEqual([
+      'me_chart_sensor_short {"order":1}',
+      'me_chart_sensor_short {"order":2}',
+      'me_chart_sensor_extra {"order":7}',
+    ]);
+    // A line between the event's rows and the added one.
+    expect(
+      chart().layout.shapes.filter((shape: any) => shape.yref === 'y2'),
+    ).toHaveLength(1);
+    // Loading the sensor keeps the rating in progress.
+    expect(levelButton('step', 50).classList.contains('me-level--set')).toBe(
+      true,
+    );
+  });
+
+  it('hovering a heat row shows that sensor in the EP/WP pane, a click pins it', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    expect(paneSensor()).toContain('"order":2');
+
+    act(() =>
+      chart().onHover!({
+        points: [{ curveNumber: 1, pointNumber: [0, 200] }],
+      }),
+    );
+    // Debounced: not at once.
+    expect(paneSensor()).toContain('"order":2');
+    await sleep(120);
+    expect(paneSensor()).toContain('"order":1');
+
+    // Leaving the chart: back to the strongest.
+    await act(async () => {
+      document.body.querySelector('.me-chart-body')!.dispatchEvent(
+        new MouseEvent('mouseout', {
+          bubbles: true,
+          relatedTarget: document.body,
+        }),
+      );
+    });
+    expect(paneSensor()).toContain('"order":2');
+
+    act(() =>
+      chart().onClick!({ points: [{ curveNumber: 1, pointNumber: [0, 10] }] }),
+    );
+    expect(paneSensor()).toContain('"order":1');
+    expect(chart().layout.yaxis3.title.text).toContain('me_chart_pinned');
+    // The sensor's label nested in the hint's options.
+    expect(byTestId('measure-events-pinned')!.textContent).toContain(
+      '{\\"order\\":1}',
+    );
+
+    await act(async () => byTestId('measure-events-unpin')!.click());
+    expect(byTestId('measure-events-pinned')).toBeNull();
+    expect(paneSensor()).toContain('"order":2');
+  });
+
+  it('mini charts: one per sensor up to 12, then "show all"; they fold and a click pins', async () => {
+    api.get.mockImplementation((url: string) => {
+      if (singleId(url)) {
+        const d = detail();
+        const sensors = Array.from({ length: 14 }, (_, i) =>
+          sensorSeries(i + 1, i < 2),
+        );
+        return { ...d, series: { ...d.series, sensors } };
+      }
+      return { elements: [row({ id: 7 })] };
+    });
+    await render('/staff/measure-events/?event=7');
+
+    expect(minis().data).toHaveLength(24);
+    expect(minis().layout.annotations).toHaveLength(12);
+    expect(minis().layout.annotations[0].text).toBe(
+      '<b>me_chart_sensor_short {"order":1}</b>',
+    );
+    expect(minis().layout.annotations[2].text).toContain(
+      'me_sensor_grid_extra',
+    );
+    // No zoom or drag: the page scrolls over the minis.
+    expect(minis().layout.dragmode).toBe(false);
+    expect(minis().layout.xaxis.fixedrange).toBe(true);
+    const all = byTestId('measure-events-sensor-grid-all')!;
+    expect(all.textContent).toContain('"count":14');
+    await act(async () => all.click());
+    expect(minis().data).toHaveLength(28);
+    expect(byTestId('measure-events-sensor-grid-all')).toBeNull();
+
+    const fold = document.body.querySelector<HTMLElement>(
+      '[data-testid="fold-toggle"][data-test-key="measure-events-sensor-grid"]',
+    )!;
+    expect(fold.getAttribute('aria-expanded')).toBe('true');
+    await act(async () => fold.click());
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+
+    // The fifth trace: EP of the third sensor.
+    act(() => minis().onClick!({ points: [{ curveNumber: 4 }] }));
+    // The sensor's label nested in the hint's options.
+    expect(byTestId('measure-events-pinned')!.textContent).toContain(
+      '{\\"order\\":3}',
+    );
+    expect(paneSensor()).toContain('"order":3');
   });
 });

@@ -85,16 +85,156 @@
   margin: 0;
 }
 
+/* Feature cards: as many per row as fit, two by two (or one) on phones. */
+.me-page .me-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+  margin: 8px 0 12px;
+}
+
+.me-page .me-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 96px;
+  padding: 10px 12px;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 10px;
+  background: var(--bs-body-bg);
+}
+
+.me-page .me-kpi-label,
+.me-page .me-kpi-sub {
+  font-size: 12px;
+  color: var(--bs-secondary-color);
+}
+
+.me-page .me-kpi-value {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--bs-body-color);
+}
+
+.me-page .me-kpi-unit {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--bs-secondary-color);
+}
+
+/* Reading aids: leak-typical blue, disturbance-typical red-orange, neutral grey. */
+.me-page .me-kpi-hint {
+  align-self: flex-start;
+  margin-top: auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.me-page .me-kpi-hint--leak {
+  background: var(--bs-primary-bg-subtle);
+  color: var(--bs-primary-text-emphasis);
+}
+
+.me-page .me-kpi-hint--dist {
+  background: var(--bs-danger-bg-subtle);
+  color: var(--bs-danger-text-emphasis);
+}
+
+.me-page .me-kpi-hint--neutral {
+  background: var(--bs-secondary-bg);
+  color: var(--bs-secondary-color);
+}
+
+.me-page .me-kpi-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 42px;
+  margin-top: 4px;
+}
+
+.me-page .me-kpi-bars > div {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-size: 10px;
+  color: var(--bs-secondary-color);
+}
+
+/* The bar's height is the share left (inline). */
+.me-page .me-kpi-bar {
+  display: block;
+  width: 100%;
+  min-height: 2px;
+  border-radius: 3px 3px 0 0;
+  background: var(--bs-primary);
+}
+
+@media (max-width: 640px) {
+  .me-page .me-kpis {
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  }
+
+  .me-page .me-kpi-value {
+    font-size: 18px;
+  }
+}
+
+/* Combined chart: title and tools (further sensors, fullscreen) above it. */
 .me-page .me-chart {
-  position: relative;
   margin: 8px 0;
 }
 
+.me-page .me-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 4px;
+}
+
+.me-page .me-chart-sub {
+  font-size: 12px;
+  color: var(--bs-secondary-color);
+}
+
 .me-page .me-chart-tools {
-  position: absolute;
-  top: 0;
-  right: 0;
-  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.me-page .me-extra-sensors {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.me-page .me-extra-label {
+  color: var(--bs-secondary-color);
+  white-space: nowrap;
+}
+
+.me-page .me-extra-sensors .badge-picker {
+  width: 170px;
+}
+
+.me-page .me-pinned {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.me-page .me-chart-body {
+  position: relative;
 }
 
 .me-page .me-facts {
@@ -103,18 +243,6 @@
   gap: 8px 24px;
   align-items: flex-start;
   margin-bottom: 8px;
-}
-
-.me-page .me-features {
-  width: auto;
-  font-size: 12px;
-  margin-bottom: 0;
-}
-
-.me-page .me-features th {
-  font-weight: 400;
-  color: var(--bs-secondary-color);
-  padding-right: 16px;
 }
 
 .me-page .me-scores {
