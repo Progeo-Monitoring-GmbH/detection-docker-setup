@@ -10,6 +10,8 @@ DEFAULT_PARAMS = {
     "baseline_days": 3,
     "edge_cells": 6,
     "k_noise": 6.0,
+    # a sensor joins an edge group with a rising step above k_member * noise (candidates.recruit_members)
+    "k_member": 3.0,
     "min_height": 3.0,
     "group_cells": 4,
     "peak_days": 2,

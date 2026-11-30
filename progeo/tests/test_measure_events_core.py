@@ -368,3 +368,40 @@ def test_window_masks_cells_before_series_start_and_averages_sensors():
     assert not mask[0, :96].any() and mask[0, 96:].all()
     assert np.isnan(mean[:96]).all() and mean[200] > 1
     assert x[0, 2, 200] > x[1, 2, 200]
+
+
+def test_stationary_minute_jitter_is_no_spike_but_a_real_spike_is():
+    # heavy jitter: every 30-min cell's min/max lies ~8 counts off its median
+    ts, ep, wp = flat(days=4, sensors=2, step_min=1, jitter=8)
+    groups, _ = run_until_features(ts, ep, wp)
+    assert [g for g in groups if g.kind == "spike"] == []
+    add_spike(wp, ts, 1, at=day(2) + hours(5))
+    groups, _ = run_until_features(ts, ep, wp)
+    assert [(g.kind, g.sensors) for g in groups if g.kind == "spike"] == [("spike", [1])]
+
+
+def leak_with_moderate_neighbours():
+    """A leak: 3 sensors rise strongly (40), 4 more within the next 1.5 h only
+    moderately (6-8 counts: above k_member, below k_noise times the noise)."""
+    ts, ep, wp = flat(days=20, sensors=10)
+    add_leak(wp, ts, [2, 3, 4], at=day(8))
+    for sensor, height, lag_h in ((5, 6, 0.5), (6, 7, 1), (7, 7, 1.5), (8, 8, 0)):
+        add_leak(wp, ts, [sensor], at=day(8) + hours(lag_h), height=height)
+    return ts, ep, wp
+
+
+def test_moderately_rising_sensors_join_the_leak():
+    ts, ep, wp = leak_with_moderate_neighbours()
+    without = detect_one(ts, ep, wp, params={"k_member": DEFAULT_PARAMS["k_noise"]})
+    assert without.pair_indices == [2, 3, 4]  # the moderate ones are no edges of their own
+    event = detect_one(ts, ep, wp)
+    assert event.pair_indices == [2, 3, 4, 5, 6, 7, 8]
+    assert event.features["n_sensors"] == 7 and event.magnitude > without.magnitude
+    # the scope widens, the shape (and so the class) stays that of the founding sensors
+    assert event.onset_at == without.onset_at and event.scores == without.scores and event.predicted == "leak"
+
+
+def test_recruitment_never_creates_an_event():
+    ts, ep, wp = flat(days=20, sensors=10)
+    add_leak(wp, ts, [5, 6], at=day(8), height=7)  # moderate only: no founding edge
+    assert detect(ts, ep, wp) == []

@@ -5,7 +5,7 @@ from datetime import datetime
 
 import numpy as np
 
-from .candidates import find_edges, find_spikes, group_edges
+from .candidates import edge_steps, find_edges, find_spikes, group_edges, recruit_members
 from .features import event_features
 from .grid import noise_scale, resample
 from .params import DEFAULT_PARAMS
@@ -23,6 +23,11 @@ class DetectedEvent:
     predicted: str
     magnitude: float
     complete: bool
+
+
+# Features describing which sensors an event covers: taken from all members, recruited ones included.
+SCOPE_KEYS = ("n_sensors", "sensor_fraction", "onset_spread_h", "spatial_spread", "shape_corr", "rise_height_sum",
+              "saturated")
 
 
 def _cell_time(times, cell):
@@ -56,7 +61,9 @@ def detect(
     """Events of one device. ts: N timestamps, ep/wp: N x S raw values (without disturbance profile).
 
     rain_starts: naive datetimes of rain event starts (None = unknown); positions: S x 2 (NaN where unknown).
-    Groups whose measured height (median over the sensors) is below max(min_height, k_noise * noise) are dropped.
+    Groups whose measured height (median over the sensors) is below max(min_height, k_noise * noise) are dropped;
+    the surviving edge groups then take in the sensors that rise moderately at the same time (recruit_members):
+    they count for the scope (SCOPE_KEYS, magnitude, pair_indices), not for the shape features and scores.
     Datetimes in the result are naive and in the time zone of `ts`, sorted by onset.
     """
     params = dict(DEFAULT_PARAMS, **(params or {}))
@@ -66,7 +73,8 @@ def detect(
     grid = resample(ts, np.abs(wp - ep), step, gap)
     ep_grid, wp_grid = resample(ts, ep, step, gap), resample(ts, wp, step, gap)
     noise = noise_scale(grid.med)
-    groups = group_edges(find_edges(grid, noise, params), params)
+    steps = edge_steps(grid, params)
+    groups = group_edges(find_edges(grid, noise, params, steps), params)
     groups += group_edges(find_spikes(grid, noise, params), params, kind="spike")
     rain_cells = None if rain_starts is None else _rain_cells(grid.times, rain_starts, step)
 
@@ -75,6 +83,12 @@ def detect(
         features = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions)
         if not _high_enough(features, params):
             continue  # tiny against the baseline: ratio features would be meaningless
+        # Moderately rising sensors join only now and widen the event's scope; the shape features
+        # (and so the scores) stay those of the founding sensors - low-SNR members would blur them.
+        founders = len(group.sensors)
+        if group.kind == "edge" and len(recruit_members(grid, noise, [group], params, steps)[0].sensors) > founders:
+            widened = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions)
+            features.update({key: widened[key] for key in SCOPE_KEYS})
         scores = score(features, group.kind)
         onset_at = _cell_time(grid.times, group.onset)
         events.append(DetectedEvent(

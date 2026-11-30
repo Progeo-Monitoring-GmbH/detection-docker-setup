@@ -5,6 +5,7 @@ short hole in the series does not hide an edge; gaps longer than `gap_hours`
 are marked in `grid.gap_before` and block edges around them.
 """
 
+import warnings
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -67,26 +68,46 @@ def _refine_onset(column, k, before, height, direction, noise, e):
     return j
 
 
-def find_edges(grid: Grid, noise: np.ndarray, params: dict) -> list[Edge]:
+@dataclass
+class Steps:
+    """Window-median steps on the valid cells: row r <-> centre row c = r + e."""
+
+    idx: np.ndarray  # grid cell of every valid row
+    med: np.ndarray  # valid rows x S
+    before: np.ndarray  # median(med[c - e:c]) per centre row
+    diff: np.ndarray  # median(med[c:c + e]) - before
+    blocked: np.ndarray  # a long gap lies within [c - e, c + e]
+
+
+def edge_steps(grid: Grid, params: dict) -> Steps | None:
+    """The steps find_edges and recruit_members look at; None with too few valid cells."""
     e = int(params["edge_cells"])
     idx = np.flatnonzero(grid.valid)
     med = grid.med[idx].astype(np.float32)
     rows = len(idx)
     if rows < 2 * e + 1:
-        return []
+        return None
     medians = window_nanmedian(med, e)  # medians[i] = median(med[i:i + e])
     before = medians[: rows - 2 * e + 1]  # row r <-> cell c = r + e
-    after = medians[e:]
-    diff = after - before
-    score = np.abs(diff)
-    score[np.isnan(score)] = 0
-    score[score <= _threshold(noise, params)] = 0
+    diff = medians[e:] - before
 
     # no edge if a long gap lies within [c - e, c + e]
     gaps = np.concatenate(([0], np.cumsum(grid.gap_before[idx])))
     centers = np.arange(e, rows - e + 1)
     blocked = (gaps[np.minimum(centers + e, rows - 1) + 1] - gaps[centers - e]) > 0
-    score[blocked] = 0
+    return Steps(idx, med, before, diff, blocked)
+
+
+def find_edges(grid: Grid, noise: np.ndarray, params: dict, steps: Steps | None = None) -> list[Edge]:
+    e = int(params["edge_cells"])
+    steps = steps if steps is not None else edge_steps(grid, params)
+    if steps is None:
+        return []
+    idx, med, before, diff = steps.idx, steps.med, steps.before, steps.diff
+    score = np.abs(diff)
+    score[np.isnan(score)] = 0
+    score[score <= _threshold(noise, params)] = 0
+    score[steps.blocked] = 0
 
     # keep the local maximum within +-e (first one on a plateau)
     padded = np.pad(score, ((e, e), (0, 0)))
@@ -102,6 +123,57 @@ def find_edges(grid: Grid, noise: np.ndarray, params: dict) -> list[Edge]:
     return edges
 
 
+def recruit_members(grid: Grid, noise: np.ndarray, groups: list[Group], params: dict,
+                    steps: Steps | None = None) -> list[Group]:
+    """Add to each edge group the sensors that rise only moderately at the
+    same time: a rising step (window medians, gap rule as find_edges) above
+    max(k_member * noise, min_height) at a cell within +-group_cells of the
+    group's onset. Only extends groups, never creates one."""
+    e, reach = int(params["edge_cells"]), int(params["group_cells"])
+    steps = steps if steps is not None else edge_steps(grid, params)
+    if steps is None:
+        return groups
+    threshold = np.maximum(params["k_member"] * np.asarray(noise, dtype=np.float64), params["min_height"])
+    rising = np.where(steps.blocked[:, None] | np.isnan(steps.diff), -np.inf, steps.diff)
+    for group in groups:
+        if group.kind != "edge":
+            continue
+        # centre rows c (r = c - e) whose cell lies within +-reach of the onset
+        first = max(int(np.searchsorted(steps.idx, group.onset - reach, "left")) - e, 0)
+        last = min(int(np.searchsorted(steps.idx, group.onset + reach, "right")) - e, len(rising))
+        if first >= last:
+            continue
+        window = rising[first:last]
+        best = window.argmax(axis=0)
+        for s in np.flatnonzero(window[best, np.arange(window.shape[1])] > threshold):
+            if int(s) in group.sensors:
+                continue
+            r = first + int(best[s])
+            onset = _refine_onset(steps.med[:, s], r + e, steps.before[r, s], float(steps.diff[r, s]), 1,
+                                  noise[s], e)
+            group.sensors.append(int(s))
+            group.cells.append(int(steps.idx[onset]))
+        pairs = sorted(zip(group.sensors, group.cells, strict=True))
+        group.sensors = [s for s, _ in pairs]
+        group.cells = [c for _, c in pairs]
+    return groups
+
+
+def spike_noise(hi, lo, env):
+    """Per-sensor scale of the cells' excursions around the neighbourhood
+    median: 1.4826 * MAD of hi - env and lo - env pooled (all valid cells,
+    floor 1). Busy but stationary minute jitter widens it, so it does not
+    count as spikes."""
+    with np.errstate(invalid="ignore"):
+        pooled = np.concatenate((hi - env, lo - env), axis=0).astype(np.float64)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # sensors without any value
+        center = np.nanmedian(pooled, axis=0)
+        mad = np.nanmedian(np.abs(pooled - center), axis=0)
+    scale = np.nan_to_num(1.4826 * mad, nan=0.0)
+    return np.maximum(scale, 1.0)
+
+
 def find_spikes(grid: Grid, noise: np.ndarray, params: dict) -> list[Edge]:
     e = int(params["edge_cells"])
     idx = np.flatnonzero(grid.valid)
@@ -113,7 +185,7 @@ def find_spikes(grid: Grid, noise: np.ndarray, params: dict) -> list[Edge]:
     env = np.full(med.shape, np.nan, dtype=np.float32)
     env[e:rows - e] = window_nanmedian(med, width)  # centered neighbourhood median
     noise = np.asarray(noise, dtype=np.float32)
-    threshold = _threshold(noise, params).astype(np.float32)
+    threshold = _threshold(spike_noise(hi, lo, env), params).astype(np.float32)
     tolerance = 2 * noise
 
     def near(offset):
