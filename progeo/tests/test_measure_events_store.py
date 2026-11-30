@@ -338,9 +338,8 @@ def test_index_mirrors_events_and_rebuild_restores_it(leak_device, capsys):
 
 def test_rebuild_of_one_project_removes_stale_rows(leak_device):
     run_save(leak_device)
-    ProgeoMeasureEventIndex.objects.using(DB).create(
-        project_id=PROJECT, event_id=999999, device_id=leak_device.pk, onset_at=datetime(2026, 1, 1), predicted="box"
-    )
+    ProgeoMeasureEventIndex.objects.using(DB).create(project_id=PROJECT, event_id=999999, device_id=leak_device.pk,
+                                                     onset_at=datetime(2026, 1, 1), predicted="box")
     ProgeoMeasureEventIndex.objects.using(DB).filter(event_id__lt=999999).delete()
     assert rebuild_index([PROJECT]) == {PROJECT: 1}
     assert list(ProgeoMeasureEventIndex.objects.using(DB).values_list("event_id", flat=True)) == \
@@ -516,4 +515,72 @@ def test_command_rejects_unknown_project_and_user(leak_device):
         call_command("detect_measure_events", str(PROJECT + 7), "--dry-run")
     with pytest.raises(CommandError, match="user"):
         call_command("detect_measure_events", str(PROJECT), "--user", "nobody-here")
+    assert not ProgeoMeasureEventScan.objects.exists()
+
+
+# ---------------------------------------------------------------------------- all projects, span
+
+def test_command_prints_and_stores_the_scanned_span(leak_device, capsys):
+    call_command("detect_measure_events", str(PROJECT))
+    out = capsys.readouterr().out
+    assert out.count("Zeitraum: 01.01.2026 00:00 – 20.01.2026 23:30") == 2  # device and project
+    row = ProgeoMeasureEventScan.objects.get()
+    assert (row.period_from, row.period_to) == (datetime(2026, 1, 1), datetime(2026, 1, 20, 23, 30))
+    assert row.stats["span"] == {"from": "2026-01-01T00:00:00", "to": "2026-01-20T23:30:00"}
+
+
+def test_command_keeps_given_period_and_spans_only_the_window(leak_device, capsys):
+    call_command("detect_measure_events", str(PROJECT), "--from", "2026-01-12", "--to", "2026-01-15")
+    out = capsys.readouterr().out
+    assert "Zeitraum: 12.01.2026 00:00 – 15.01.2026 23:30" in out  # without the baseline lead
+    row = ProgeoMeasureEventScan.objects.get()
+    assert row.period_from == datetime(2026, 1, 12)
+    assert row.period_to == datetime(2026, 1, 15, 23, 59, 59, 999999)
+
+
+def test_command_says_no_data(location, capsys):
+    make_device(location, type=ProgeoDevice.DeviceType.NODE)
+    call_command("detect_measure_events", str(PROJECT), "--dry-run")
+    assert "keine Daten" in capsys.readouterr().out
+
+
+def test_all_scans_projects_with_pair_devices_only(leak_device, capsys):
+    other = make_location(make_account(), project_id=PROJECT + 1)
+    write_series(make_device(other, type=ProgeoDevice.DeviceType.NODE), *series(sensors=None))
+    climate = make_location(make_account(), project_id=PROJECT + 2)
+    make_device(climate, type=ProgeoDevice.DeviceType.SMARTEX_IO)
+    make_device(make_location(make_account(), project_id=None), type=ProgeoDevice.DeviceType.NODE)
+    make_location(make_account(), project_id=PROJECT + 3)  # no device
+    call_command("detect_measure_events", "--all", "--dry-run")
+    out = capsys.readouterr().out
+    assert f"project {PROJECT}\n" in out and f"project {PROJECT + 1}\n" in out
+    assert f"project {PROJECT + 2}\n" not in out and f"project {PROJECT + 3}\n" not in out
+    assert "leak: 1" in out and "2 projects scanned, 0 failed" in out
+    assert not ProgeoMeasureEventScan.objects.exists()
+
+
+def test_all_continues_after_a_failing_project(leak_device, monkeypatch, capsys):
+    other = make_location(make_account(), project_id=PROJECT + 1)
+    write_series(make_device(other, type=ProgeoDevice.DeviceType.NODE), *series())
+    real = scan.run_scan
+
+    def flaky(project_id, **kwargs):
+        if project_id == PROJECT:
+            raise RuntimeError("detector broke")
+        return real(project_id, **kwargs)
+
+    from progeo.management.commands import detect_measure_events as command
+
+    monkeypatch.setattr(command, "run_scan", flaky)
+    with pytest.raises(CommandError, match="1 projects failed"):
+        call_command("detect_measure_events", "--all")
+    out = capsys.readouterr().out
+    assert "1 projects scanned, 1 failed" in out and "leak: 1" in out
+    assert ProgeoMeasureEventScan.objects.get().project_id == PROJECT + 1
+
+
+@pytest.mark.parametrize("args", [[str(PROJECT), "--all"], [], ["--all", "--device", "5"]])
+def test_command_rejects_bad_project_selection(leak_device, args):
+    with pytest.raises(CommandError):
+        call_command("detect_measure_events", *args)
     assert not ProgeoMeasureEventScan.objects.exists()

@@ -33,6 +33,27 @@ def _in_period(at, start, end):
     return (start is None or at >= start) and (end is None or at <= end)
 
 
+def _span_of(ts: np.ndarray, start: datetime | None) -> tuple[datetime | None, datetime | None]:
+    """First and last time of the series inside the requested window - the
+    baseline lead before `start` left out (the end is cut at loading)."""
+    if start is not None:
+        ts = ts[ts >= np.datetime64(start, "us")]
+    if not len(ts):
+        return None, None
+    return ts[0].astype("datetime64[us]").item(), ts[-1].astype("datetime64[us]").item()
+
+
+def _widen(span: dict, first: datetime | None, last: datetime | None) -> None:
+    if first is not None and (span["from"] is None or first < span["from"]):
+        span["from"] = first
+    if last is not None and (span["to"] is None or last > span["to"]):
+        span["to"] = last
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value else None
+
+
 def rain_starts_of(db: str, device) -> list[datetime]:
     """Starts of the rain events at the device's location (naive)."""
     if device.location_id is None:
@@ -97,14 +118,17 @@ def run_scan(project_id: int, device_id: int | None = None, start: datetime | No
         counts = dict.fromkeys(CLASSES, 0)
         saved = dict.fromkeys(SAVE_STATS, 0)
         scanned = skipped = 0
+        span = {"from": None, "to": None}
         for device in devices:
             if not is_pair_device(device):
                 skipped += 1
                 continue
             ts, ep, wp = load_device_series(db, device, start, end, include_archived=include_archived)
-            if not len(ts):
+            first, last = _span_of(ts, start)
+            if first is None:
                 skipped += 1
                 continue
+            _widen(span, first, last)
             detected = detect(ts, ep, wp, params=params, rain_starts=rain_starts_of(db, device),
                               positions=positions_of(db, device, ep.shape[1]))
             in_period = [event for event in detected if _in_period(event.onset_at, start, end)]
@@ -112,18 +136,23 @@ def run_scan(project_id: int, device_id: int | None = None, start: datetime | No
                 counts[event.predicted] += 1
             scanned += 1
             if progress is not None:
-                progress(device, in_period)
+                progress(device, in_period, {"from": first, "to": last})
             if scan is not None:
                 for key, value in save_events(db, scan, device, detected, start, end).items():
                     saved[key] += value
 
         result = {"scan_id": scan.pk if scan else None, "devices": scanned, "skipped": skipped,
-                  "events": counts, "seconds": round(time.monotonic() - began, 1)}
+                  "events": counts, "seconds": round(time.monotonic() - began, 1), "span": span}
         if scan is not None:
+            if start is None:
+                scan.period_from = span["from"]
+            if end is None:
+                scan.period_to = span["to"]
             scan.status = ProgeoMeasureEventScan.Status.DONE
-            scan.stats = {**{key: value for key, value in result.items() if key != "scan_id"}, "saved": saved}
+            scan.stats = {**{key: value for key, value in result.items() if key not in ("scan_id", "span")},
+                          "span": {"from": _iso(span["from"]), "to": _iso(span["to"])}, "saved": saved}
             scan.finished_at = timezone.now()
-            scan.save(update_fields=["status", "stats", "finished_at"])
+            scan.save(update_fields=["status", "stats", "finished_at", "period_from", "period_to"])
         ilog(f"project {project_id}: {scanned} devices, {sum(counts.values())} events"
              f"{' (dry run)' if dry_run else ''} in {result['seconds']}s", tag=TAG)
         return result
