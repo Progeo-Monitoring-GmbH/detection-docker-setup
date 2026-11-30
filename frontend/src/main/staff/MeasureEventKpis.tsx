@@ -37,6 +37,8 @@ const KpiCard = ({ id, label, value, sub, hint, children }: KpiCardProps) => (
 const RETAIN_DAYS = [1, 3, 5] as const;
 /** The tallest retain bar (px) - at 100 % of the rise left. */
 const BAR_HEIGHT = 26;
+/** From this share of explained variance the measurement "follows the daily cycle". */
+const DIURNAL_FOLLOWS = 0.4;
 
 type Props = {
   features: MeasureEventFeatures;
@@ -45,9 +47,10 @@ type Props = {
 };
 
 /**
- * The event's features as eight cards above the chart (the approved draft):
- * the reading aids are thresholds on the features only - the reviewer
- * decides. Ratio features are clamped to 0..1.
+ * The event's features as nine cards above the chart (the approved draft
+ * plus the day/night cycle, neutral without reading aid): the reading aids
+ * are thresholds on the features only - the reviewer decides. Ratio
+ * features are clamped to 0..1.
  */
 const MeasureEventKpis = ({ features, sensorCount, complete }: Props) => {
   const { t, i18n } = useTranslation();
@@ -81,6 +84,16 @@ const MeasureEventKpis = ({ features, sensorCount, complete }: Props) => {
   const epShare = f('ep_share');
   const rain = features.rain_48h;
   const saturated = features.saturated === true;
+  // The climate features (detector rules-2): all null without climate data.
+  const diurnal = f('diurnal_strength');
+  const dewRange = f('dew_point_range_24h');
+  const dewCorr = f('dew_corr');
+  const noClimate =
+    diurnal == null && dewRange == null && f('dew_point_mean') == null;
+  const corr = new Intl.NumberFormat(i18n.language, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 
   const decay =
     r2 == null
@@ -224,6 +237,32 @@ const MeasureEventKpis = ({ features, sensorCount, complete }: Props) => {
             : t('me_kpi_context_sub')
         }
         hint={saturated ? { tone: 'dist', text: t('me_kpi_saturation') } : null}
+      />
+      <KpiCard
+        id="diurnal"
+        label={t('me_kpi_diurnal')}
+        value={
+          noClimate ? (
+            t('me_kpi_no_climate')
+          ) : (
+            <>
+              {pct(diurnal)}{' '}
+              <small className="me-kpi-unit">
+                {diurnal != null && diurnal >= DIURNAL_FOLLOWS
+                  ? t('me_kpi_diurnal_follows')
+                  : t('me_kpi_diurnal_none')}
+              </small>
+            </>
+          )
+        }
+        sub={
+          noClimate
+            ? t('me_kpi_no_climate_sub')
+            : t('me_kpi_diurnal_sub', {
+                range: dewRange == null ? '–' : `${days.format(dewRange)} °C`,
+                corr: dewCorr == null ? '–' : corr.format(dewCorr),
+              })
+        }
       />
     </div>
   );

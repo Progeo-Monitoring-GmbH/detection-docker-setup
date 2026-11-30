@@ -11,7 +11,7 @@ from django.core.management.base import CommandError
 from progeo.helper.measure_events.export import export_dataset
 from progeo.helper.measure_events.params import DETECTOR_VERSION
 from progeo.helper.measure_events.store import load_device_series, save_review
-from progeo.helper.measure_events.window import event_window
+from progeo.helper.measure_events.window import climate_window, event_window
 from progeo.tests import test_measure_events_store as store_tests
 from progeo.tests.factories import make_user
 
@@ -52,6 +52,8 @@ def test_export_only_reviewed_by_default(tmp_path, open_event, anna):
     assert data["mask"].shape == (stats["windows"], 480) and data["mask"].dtype == bool
     assert data["mean"].shape == (1, 480) and data["event_row"].dtype == np.int32
     assert set(data["event_row"]) == {0} and data["mask"].any()
+    assert data["climate"].shape == (1, 3, 480) and data["climate"].dtype == np.float32
+    assert np.isnan(data["climate"]).all()  # the device measures no climate
 
 
 def test_export_unreviewed_on_request(tmp_path, open_event):
@@ -111,3 +113,17 @@ def test_project_named_twice_is_exported_once(tmp_path, open_event, anna):
     stats = export_dataset([PROJECT, PROJECT], tmp_path)
     assert stats == {"events": 1, "windows": len(open_event.pair_indices)}
     assert [row["event_id"] for row in labels(tmp_path)] == [str(open_event.pk)]
+
+
+def test_climate_channels_of_the_event(tmp_path, open_event, anna, leak_device):
+    ts, ep, wp = store_tests.series()
+    hours = (ts - store_tests.START) / np.timedelta64(1, "h")
+    temp, rh = 12 + 4 * np.sin(2 * np.pi * hours / 24), np.full(len(ts), 65.0)
+    store_tests.write_series(leak_device, ts, ep, wp, temp=temp, rh=rh)
+    save_review(DB, open_event, anna, {"leak": 100})
+    export_dataset([PROJECT], tmp_path)
+    climate = np.load(tmp_path / "windows.npz")["climate"]
+    assert climate.shape == (1, 3, 480)
+    np.testing.assert_allclose(climate[0], climate_window(ts, temp, rh, open_event.onset_at), equal_nan=True)
+    assert (climate[0, 1][~np.isnan(climate[0, 1])] == 65).all()
+    assert np.nanmax(climate[0, 2]) < np.nanmax(climate[0, 0])  # dew point below the temperature at 65 %

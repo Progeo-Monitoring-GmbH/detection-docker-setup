@@ -16,7 +16,7 @@ from progeo.v1.models import ProgeoDevice, ProgeoLocation, ProgeoMeasureEventSca
 
 from .params import CLASSES, DEFAULT_PARAMS, DETECTOR_VERSION
 from .pipeline import detect
-from .store import TAG, events_db, is_pair_device, load_device_series, save_events
+from .store import TAG, events_db, is_pair_device, load_climate, load_device_series, save_events
 
 SAVE_STATS = ("created", "updated", "deleted", "kept_reviewed")
 
@@ -132,8 +132,10 @@ def run_scan(project_id: int, device_id: int | None = None, start: datetime | No
                 skipped += 1
                 continue
             _widen(span, first, last)
+            climate_ts, temp, rh = load_climate(db, device, start, end, include_archived=include_archived)
             detected = detect(ts, ep, wp, params=params, rain_starts=rain_starts_of(db, device),
-                              positions=positions_of(db, device, ep.shape[1]))
+                              positions=positions_of(db, device, ep.shape[1]),
+                              temp=temp, rh=rh, climate_ts=climate_ts)
             in_period = [event for event in detected if _in_period(event.onset_at, start, end)]
             for event in in_period:
                 counts[event.predicted] += 1

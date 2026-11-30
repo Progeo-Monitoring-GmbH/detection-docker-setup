@@ -366,3 +366,32 @@ def test_scan_to_day_includes_the_whole_day(db):
         delay.reset_mock()
         post(superuser, "scan/", {"project_id": 7, "to": "2026-02-01T10:00:00"})  # an explicit time stays
         delay.assert_called_once_with(7, None, "2026-02-01T10:00:00", superuser.id)
+
+
+def test_detail_returns_the_device_climate_on_the_same_cells(index, staff_a, leak_device):
+    import numpy as np
+
+    from progeo.helper.measure_events.climate import dew_point
+
+    ts, ep, wp = store_tests.series()
+    temp = np.where(ts < store_tests.day(8), 20.0, 10.0)
+    rh = np.full(len(ts), 50.0)
+    rh[ts >= store_tests.day(9)] = np.nan  # a day without humidity, then none
+    store_tests.write_series(leak_device, ts, ep, wp, temp=temp, rh=rh)
+    series = get(staff_a, f"{index.pk}/").json()["series"]
+    assert all(len(series[key]) == 480 for key in ("temperature", "humidity", "dew_point"))
+    # cell 144 = the onset's cell (day 8 + a few hours): before it the 20 °C of the first days
+    first_cold = series["times"].index(datetime(2026, 1, 9).isoformat())
+    assert series["temperature"][first_cold - 1] == 20 and series["temperature"][first_cold] == 10
+    assert series["humidity"][first_cold] == 50 and series["humidity"][first_cold + 48] is None
+    assert series["dew_point"][first_cold] == round(float(dew_point(10, 50)), 3)
+    assert series["dew_point"][first_cold + 48] is None  # no humidity: no dew point
+
+
+def test_detail_climate_is_null_for_a_device_without_climate(index, staff_a, leak_device):
+    from progeo.v1.models import ProgeoMeasurement
+
+    # like the real leak controllers: the scaling of empty fields, no climate sensor
+    ProgeoMeasurement.objects.filter(device=leak_device).update(temperature=150.3, humidity=1387.5)
+    series = get(staff_a, f"{index.pk}/").json()["series"]
+    assert all(set(series[key]) == {None} for key in ("temperature", "humidity", "dew_point"))

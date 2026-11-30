@@ -16,6 +16,7 @@ from progeo.helper.measure_events.store import (
     drop_index,
     events_db,
     is_pair_device,
+    load_climate,
     load_device_series,
     rebuild_index,
     save_events,
@@ -68,13 +69,16 @@ def series(days=20, sensors=LEAK_SENSORS, at=8.0, shift_hours=0):
     return ts, ep, wp
 
 
-def write_series(device, ts, ep, wp, archived=False):
-    """Replace the measurements of `device` by the series."""
+def write_series(device, ts, ep, wp, archived=False, temp=None, rh=None):
+    """Replace the measurements of `device` by the series (temp/rh: per row, None: no climate)."""
     ProgeoMeasurement.objects.using(DB).filter(device=device).delete()
+    temp = [None] * len(ts) if temp is None else [float(v) for v in temp]
+    rh = [None] * len(ts) if rh is None else [float(v) for v in rh]
     ProgeoMeasurement.objects.using(DB).bulk_create([
         ProgeoMeasurement(device=device, raw_data={}, last_fetched=naive(t), archived=archived,
-                          eigenpotenzial=[int(v) for v in e], wirkpotenzial=[int(v) for v in w])
-        for t, e, w in zip(ts, ep, wp, strict=True)
+                          eigenpotenzial=[int(v) for v in e], wirkpotenzial=[int(v) for v in w],
+                          temperature=c, humidity=h)
+        for t, e, w, c, h in zip(ts, ep, wp, temp, rh, strict=True)
     ], batch_size=2000)
 
 
@@ -159,6 +163,34 @@ def test_load_device_series_reads_baseline_days_before_start(leak_device):
 def test_load_device_series_of_device_without_data_is_empty(location):
     ts, ep, wp = load_device_series(DB, make_device(location), None, None)
     assert len(ts) == 0 and ep.shape == wp.shape == (0, 0)
+
+
+def test_load_climate_reads_plausible_temperature_and_humidity(location):
+    device = make_device(location)
+    rows = [
+        (datetime(2026, 1, 2, 0, 0), [0, 0], [10, 11], 18.5, 61.0),
+        (datetime(2026, 1, 2, 1, 0), None, None, 19.0, 60.0),  # climate without EP/WP still counts
+        (datetime(2026, 1, 2, 2, 0), [0, 0], [30, 31], None, None),  # no climate: not loaded
+        (datetime(2026, 1, 2, 3, 0), [0, 0], [40, 41], 150.3, 1387.5),  # leak controller: no sensor
+        (datetime(2026, 1, 2, 4, 0), [0, 0], [40, 41], 17.25, 1387.5),  # only the temperature plausible
+    ]
+    ProgeoMeasurement.objects.using(DB).bulk_create([
+        ProgeoMeasurement(device=device, raw_data={}, last_fetched=at, eigenpotenzial=ep, wirkpotenzial=wp,
+                          temperature=temp, humidity=rh)
+        for at, ep, wp, temp, rh in rows
+    ])
+    ts, temp, rh = load_climate(DB, device, None, None)
+    assert [naive(t).hour for t in ts] == [0, 1, 4]
+    assert temp.dtype == rh.dtype == np.float64
+    np.testing.assert_array_equal(temp, [18.5, 19.0, 17.25])
+    np.testing.assert_array_equal(rh, [61.0, 60.0, np.nan])
+    assert [len(part) for part in load_climate(DB, make_device(location), None, None)] == [0, 0, 0]
+
+
+def test_load_climate_of_a_leak_controller_is_empty(leak_device):
+    """The controllers' columns hold the scaling of empty header fields (150.3 °C, 1387.5 %)."""
+    ProgeoMeasurement.objects.using(DB).filter(device=leak_device).update(temperature=150.3, humidity=1387.5)
+    assert [len(part) for part in load_climate(DB, leak_device, None, None)] == [0, 0, 0]
 
 
 def test_archived_rows_skipped_unless_requested(location):
@@ -451,7 +483,7 @@ def test_save_review_and_scan_mirror_the_user_into_the_events_database_first(lea
 def test_command_creates_scan_and_events(leak_device, staff_a):
     call_command("detect_measure_events", str(PROJECT), "--user", staff_a.username)
     scan_row = ProgeoMeasureEventScan.objects.get()
-    assert scan_row.status == "done" and scan_row.detector_version == "rules-1" and scan_row.params["step_min"] == 30
+    assert scan_row.status == "done" and scan_row.detector_version == "rules-2" and scan_row.params["step_min"] == 30
     assert scan_row.project_id == PROJECT and scan_row.created_by_id == staff_a.id and scan_row.finished_at
     assert scan_row.stats["devices"] == 1 and scan_row.stats["events"]["leak"] == 1
     event = ProgeoMeasureEvent.objects.get()
@@ -497,8 +529,9 @@ def test_run_scan_hands_rain_and_positions_to_the_detector(monkeypatch, leak_dev
                                              amount=4.0)
     seen = {}
 
-    def spy(ts, ep, wp, params=None, rain_starts=None, positions=None):
-        seen.update(params=params, rain_starts=rain_starts, positions=positions, sensors=ep.shape[1])
+    def spy(ts, ep, wp, params=None, rain_starts=None, positions=None, temp=None, rh=None, climate_ts=None):
+        seen.update(params=params, rain_starts=rain_starts, positions=positions, sensors=ep.shape[1],
+                    temp=temp, rh=rh, climate_ts=climate_ts)
         return []
 
     monkeypatch.setattr(scan, "detect", spy)
@@ -508,6 +541,28 @@ def test_run_scan_hands_rain_and_positions_to_the_detector(monkeypatch, leak_dev
     positions = seen["positions"]
     assert positions.shape == (seen["sensors"], 2) and positions[2].tolist() == [1.5, 2.5]
     assert np.isnan(positions[[0, 1, 3, 4]]).all()
+    # the climate comes along on its own timestamps (the leak device has none)
+    assert len(seen["temp"]) == len(seen["rh"]) == len(seen["climate_ts"]) == 0
+
+
+def test_run_scan_saves_the_climate_features(location):
+    device = make_device(location, type=ProgeoDevice.DeviceType.NODE, hardware="smartex mx")
+    ts, ep, wp = series()
+    hours = (ts - START) / np.timedelta64(1, "h")
+    write_series(device, ts, ep, wp, temp=15 + 5 * np.sin(2 * np.pi * hours / 24), rh=np.full(len(ts), 70.0))
+    scan.run_scan(PROJECT)
+    features = ProgeoMeasureEvent.objects.using(DB).get(device=device).features
+    assert 8 < features["dew_point_mean"] < 11 and 9 < features["dew_point_range_24h"] < 10
+    assert features["dew_corr"] is not None and features["diurnal_strength"] is not None
+
+
+def test_events_without_climate_store_null_climate_features(leak_device):
+    # like the real leak controllers: no climate sensor, the scaling of empty fields
+    ProgeoMeasurement.objects.using(DB).filter(device=leak_device).update(temperature=150.3, humidity=1387.5)
+    scan.run_scan(PROJECT)
+    features = ProgeoMeasureEvent.objects.using(DB).get(device=leak_device).features
+    assert all(features[key] is None for key in ("dew_point_mean", "dew_point_range_24h", "dew_corr",
+                                                 "diurnal_strength"))
 
 
 def test_command_rejects_unknown_project_and_user(leak_device):

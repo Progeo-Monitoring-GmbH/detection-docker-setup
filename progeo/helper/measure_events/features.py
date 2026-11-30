@@ -5,6 +5,7 @@ import warnings
 import numpy as np
 
 from .candidates import Group
+from .climate import CLIMATE_KEYS, climate_features
 from .grid import Grid, rolling_baseline
 
 FEATURE_KEYS = (
@@ -13,7 +14,7 @@ FEATURE_KEYS = (
     "retain_1d", "retain_3d", "retain_5d", "decay_r2", "decay_tau_h", "roughness",
     "fall_sharpness", "returned", "duration_h", "duration_cells", "peak_cell", "end_cell",
     "ep_share", "rain_48h", "gap_before", "saturated", "spatial_spread",
-    "post_days", "complete",
+    "post_days", "complete", *CLIMATE_KEYS,
 )
 
 DECAY_DAYS = 5  # fall/decay are evaluated up to end_cell or peak + 5 days
@@ -155,11 +156,13 @@ def event_features(
     params: dict,
     rain_cells: np.ndarray | None = None,
     positions: np.ndarray | None = None,
+    dew: np.ndarray | None = None,
 ) -> dict:
     """Features of one event. `grid` is D = |WP - EP|, `ep`/`wp` are grids of the same timestamps.
 
     rain_cells: grid cells where rain events start (or a bool mask per cell); None = unknown.
     positions: x/y per sensor (all sensors of the device, NaN where unknown).
+    dew: dew point per grid cell (climate.CLIMATE_KEYS); None = no climate data, those features NaN.
     Cells (`peak_cell`, `end_cell`, `duration_cells`) are ints; missing values are NaN.
     """
     nan = float("nan")
@@ -240,4 +243,5 @@ def event_features(
             post_days=float(post_days),
         )
         out["complete"] = bool(returned or post_days >= params["complete_days"])
+    out.update(climate_features(grid.med, dew, onset, onset + int(duration_cells), params))
     return out

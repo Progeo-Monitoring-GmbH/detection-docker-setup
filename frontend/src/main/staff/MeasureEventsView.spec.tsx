@@ -176,8 +176,33 @@ const detail = (
     sensors: [1, 2].map((order) => sensorSeries(order, true)),
     mean: TIMES.map(() => 1.5),
     available_sensors: [1, 2, 3, 4, 5, 6, 7, 8],
+    // Like the leak controllers: no climate sensor.
+    temperature: TIMES.map(() => null),
+    humidity: TIMES.map(() => null),
+    dew_point: TIMES.map(() => null),
   },
   ...changes,
+});
+
+/** The climate of a device with sensor: a day/night swing of the dew point (8 ± 3 °C). */
+const withClimate = (d: MeasureEventDetail): MeasureEventDetail => ({
+  ...d,
+  event: {
+    ...d.event,
+    features: {
+      ...LEAK_FEATURES,
+      dew_point_mean: 8.2,
+      dew_point_range_24h: 5.6,
+      dew_corr: 0.81,
+      diurnal_strength: 0.63,
+    },
+  },
+  series: {
+    ...d.series,
+    temperature: TIMES.map((_, i) => 15 + 5 * Math.sin((2 * Math.PI * i) / 48)),
+    humidity: TIMES.map(() => 70),
+    dew_point: TIMES.map((_, i) => 8 + 3 * Math.sin((2 * Math.PI * i) / 48)),
+  },
 });
 
 let container: HTMLDivElement;
@@ -689,7 +714,7 @@ describe('MeasureEventDetail', () => {
 
     expect(
       document.body.querySelectorAll('[data-testid="measure-events-kpi"]'),
-    ).toHaveLength(8);
+    ).toHaveLength(9);
     expect(kpi('decay')).toContain('me_kpi_decay_even');
     expect(kpi('decay')).toContain('me_kpi_leak_typical');
     expect(kpi('edge')).toContain('me_kpi_edge_soft');
@@ -699,6 +724,70 @@ describe('MeasureEventDetail', () => {
     expect(kpi('context')).toContain('me_kpi_no_rain');
     expect(byTestId('measure-events-features')).toBeNull();
     expect(byTestId('measure-events-mode')).toBeNull();
+  });
+
+  it('without climate data: no dew-point pane, the day/night card says so', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    const { data, layout } = chart();
+
+    expect(data.some((trace) => trace.yaxis === 'y4')).toBe(false);
+    expect(layout.yaxis4).toBeUndefined();
+    expect(layout.xaxis.anchor).toBe('y3');
+    expect(kpi('diurnal')).toContain('me_kpi_no_climate');
+    expect(kpi('diurnal')).not.toContain('%');
+  });
+
+  it('with climate data: a thin dew-point pane at the bottom, temperature in the legend', async () => {
+    api.get.mockImplementation((url: string) =>
+      singleId(url) ? withClimate(detail()) : { elements: [row({ id: 7 })] },
+    );
+    await render('/staff/measure-events/?event=7');
+    const { data, layout } = chart();
+
+    const climate = data.filter((trace) => trace.yaxis === 'y4');
+    expect(climate.map((trace) => trace.name)).toEqual([
+      'me_chart_dew_point',
+      'me_chart_temperature',
+    ]);
+    expect(climate[0].visible).toBe(true);
+    expect(climate[1].visible).toBe('legendonly');
+    expect(climate[0].y[12]).toBeCloseTo(11);
+    expect(climate[0].line.color).not.toBe(climate[1].line.color);
+    // Shared time axis below the new pane; the other panes keep their order.
+    expect(layout.xaxis.anchor).toBe('y4');
+    expect(layout.yaxis4.domain[0]).toBe(0);
+    expect(layout.yaxis4.domain[1]).toBeLessThan(layout.yaxis3.domain[0]);
+    expect(layout.yaxis3.domain[1]).toBeLessThan(layout.yaxis2.domain[0]);
+    expect(layout.shapes.every((shape: any) => shape.yref === 'paper')).toBe(
+      true,
+    );
+    // The heat strip stays curve 1 (hover and pinning read it).
+    expect(data[1].type).toBe('heatmap');
+
+    const card = kpi('diurnal');
+    expect(card).toContain('63 %');
+    expect(card).toContain('me_kpi_diurnal_follows');
+    expect(card).toContain('"range":"5,6 °C"');
+    expect(card).toContain('"corr":"0,81"');
+  });
+
+  it('a weak day/night share reads "no daily cycle"', async () => {
+    api.get.mockImplementation((url: string) => {
+      if (singleId(url)) {
+        const d = withClimate(detail());
+        return {
+          ...d,
+          event: {
+            ...d.event,
+            features: { ...d.event.features, diurnal_strength: 0.12 },
+          },
+        };
+      }
+      return { elements: [row({ id: 7 })] };
+    });
+    await render('/staff/measure-events/?event=7');
+    expect(kpi('diurnal')).toContain('12 %');
+    expect(kpi('diurnal')).toContain('me_kpi_diurnal_none');
   });
 
   it('feature cards clamp ratios outside 0..1', async () => {

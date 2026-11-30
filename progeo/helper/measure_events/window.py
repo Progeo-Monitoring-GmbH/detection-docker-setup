@@ -4,6 +4,7 @@ import warnings
 
 import numpy as np
 
+from .climate import dew_point, plausible
 from .grid import anchored_medians, noise_scale, window_start
 from .params import DEFAULT_PARAMS
 
@@ -43,3 +44,17 @@ def event_window(ts, ep, wp, onset_at, pair_indices, params=None):
     x = np.ascontiguousarray(out[:, :, pairs].transpose(2, 0, 1)).astype(np.float32)
     mask = ~np.isnan(x).any(axis=1)
     return x, mask, mean
+
+
+def climate_window(ts, temp, rh, onset_at, params=None):
+    """The device's climate in the cells of event_window: float32 (3, cells),
+    channels temperature (°C), relative humidity (%), dew point (°C) as cell
+    medians (the dew point per row first), NaN where a cell holds no
+    plausible value (climate.plausible)."""
+    p = dict(DEFAULT_PARAMS, **(params or {}))
+    step_min, before = p["step_min"], p["window_before_cells"]
+    cells = before + p["window_after_cells"]
+    start = window_start(onset_at, step_min, before)
+    temp, rh = plausible(temp, rh)
+    channels = [anchored_medians(ts, values, start, cells, step_min)[:, 0] for values in (temp, rh, dew_point(temp, rh))]
+    return np.stack(channels).astype(np.float32)

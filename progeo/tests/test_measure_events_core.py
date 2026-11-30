@@ -6,10 +6,11 @@ import pytest
 
 from progeo.helper.measure_events import CLASSES, DETECTOR_VERSION, RATING_LEVELS, clean_ratings, detect
 from progeo.helper.measure_events.candidates import Edge, find_edges, find_spikes, group_edges
+from progeo.helper.measure_events.climate import CLIMATE_KEYS, climate_features, detrend, dew_point, plausible
 from progeo.helper.measure_events.features import FEATURE_KEYS, event_features
 from progeo.helper.measure_events.grid import anchored_medians, noise_scale, resample, rolling_baseline, window_start
 from progeo.helper.measure_events.params import DEFAULT_PARAMS
-from progeo.helper.measure_events.window import event_window
+from progeo.helper.measure_events.window import climate_window, event_window
 from progeo.tests.measure_events_synth import START, add_box, add_gap, add_leak, add_spike, add_step, flat
 
 
@@ -80,7 +81,7 @@ def test_synth_helpers_shape_events():
 
 def test_constants_and_defaults():
     assert CLASSES == ("leak", "step", "box", "spike", "overlay", "none")
-    assert DETECTOR_VERSION == "rules-1"
+    assert DETECTOR_VERSION == "rules-2"
     assert RATING_LEVELS == (0, 25, 50, 75, 100)
     assert DEFAULT_PARAMS["step_min"] == 30 and DEFAULT_PARAMS["window_after_cells"] == 336
 
@@ -429,3 +430,114 @@ def test_recruitment_never_creates_an_event():
     ts, ep, wp = flat(days=20, sensors=10)
     add_leak(wp, ts, [5, 6], at=day(8), height=7)  # moderate only: no founding edge
     assert detect(ts, ep, wp) == []
+
+
+# ---------------------------------------------------------------------------- climate / dew point
+
+def daily_wave(ts):
+    """sin of the time of day: +1 at 06:00, -1 at 18:00."""
+    return np.sin(2 * np.pi * ((ts - START) / np.timedelta64(1, "h")) / 24)
+
+
+def test_dew_point_known_values():
+    np.testing.assert_allclose(dew_point(20, 50), 9.26, atol=0.01)
+    np.testing.assert_allclose(dew_point(0, 100), 0.0, atol=1e-9)
+    np.testing.assert_allclose(dew_point(30, 80), 26.17, atol=0.01)
+    np.testing.assert_allclose(dew_point(-10, 60), -16.31, atol=0.01)  # over water, as the sensors report
+    assert dew_point(25, 100) == pytest.approx(25.0)  # saturated air: dew point = temperature
+
+
+def test_dew_point_is_nan_for_missing_or_invalid_values():
+    out = dew_point([20, None, 20, 20, 20, np.nan], [50, 50, None, 0, 100.5, 50])
+    assert out.shape == (6,) and not np.isnan(out[0]) and np.isnan(out[1:]).all()
+    assert np.isnan(dew_point([20.0], [-5.0])).all()
+
+
+def test_implausible_climate_is_no_data():
+    """The leak controllers report the scaling of empty fields: 150.3 °C, 1387.5 %."""
+    assert np.isnan(dew_point(150.3, 1387.5))
+    assert np.isnan(dew_point(150.3, 50)) and np.isnan(dew_point(20, 1387.5)) and np.isnan(dew_point(-41, 50))
+    temp, rh = plausible([150.3, 20, -40, 85, None], [1387.5, 50, 0, 100, 50])
+    np.testing.assert_array_equal(temp, [np.nan, 20, -40, 85, np.nan])
+    np.testing.assert_array_equal(rh, [np.nan, 50, 0, 100, 50])
+
+
+def test_detect_with_implausible_climate_has_no_climate_features():
+    ts, ep, wp = flat(days=20, sensors=10)
+    add_leak(wp, ts, [2, 3, 4], at=day(8))
+    event = detect_one(ts, ep, wp, temp=np.full(len(ts), 150.3), rh=np.full(len(ts), 1387.5))
+    assert all(np.isnan(event.features[key]) for key in CLIMATE_KEYS)
+
+
+def test_detect_takes_climate_on_its_own_timestamps():
+    ts, ep, wp = flat(days=20, sensors=10)
+    add_leak(wp, ts, [2, 3, 4], at=day(8))
+    hourly = START + np.arange(20 * 24) * np.timedelta64(60, "m") + np.timedelta64(7, "m")
+    event = detect_one(ts, ep, wp, temp=np.full(len(hourly), 20.0), rh=np.full(len(hourly), 50.0),
+                       climate_ts=hourly)
+    assert event.features["dew_point_mean"] == pytest.approx(float(dew_point(20, 50)))
+    assert event.features["dew_point_range_24h"] == pytest.approx(0)
+
+
+def test_detrend_removes_the_slow_trend_and_keeps_the_daily_swing():
+    cells = np.arange(10 * 48)
+    wave = np.sin(2 * np.pi * cells / 48)
+    swing = detrend(0.005 * cells + wave, 48)  # a slow drift, 0.24 a day
+    np.testing.assert_allclose(swing[48:-48], wave[48:-48], atol=0.15)  # a median is no exact mean
+    assert np.corrcoef(swing[48:-48], wave[48:-48])[0, 1] > 0.99
+
+
+def test_climate_features_follow_a_shared_day_night_cycle():
+    ts = flat(days=20, sensors=1)[0]
+    wave = daily_wave(ts)
+    d =(10 + 4 * wave)[:, None] * np.ones((1, 6))
+    dew = 8 + 3 * wave
+    feats = climate_features(d, dew, onset=8 * 48, span_end=8 * 48 + 47, params=DEFAULT_PARAMS)
+    assert set(feats) == set(CLIMATE_KEYS)
+    assert feats["dew_point_mean"] == pytest.approx(8, abs=0.05)  # one whole day: the swing averages out
+    assert feats["dew_point_range_24h"] == pytest.approx(6, abs=0.05)
+    assert feats["dew_corr"] > 0.99 and feats["diurnal_strength"] > 0.99
+    against = climate_features(d, 8 - 3 * wave, 8 * 48, 8 * 48 + 47, DEFAULT_PARAMS)
+    assert against["dew_corr"] < -0.99  # opposite phase
+
+
+def test_climate_features_without_a_cycle_and_without_climate():
+    rng = np.random.default_rng(5)
+    d = rng.normal(10, 1, size=(20 * 48, 4))
+    dew = 8 + 3 * daily_wave(flat(days=20, sensors=1)[0])
+    feats = climate_features(d, dew, 8 * 48, 8 * 48 + 10, DEFAULT_PARAMS)
+    assert abs(feats["dew_corr"]) < 0.2 and feats["diurnal_strength"] < 0.1
+    assert all(np.isnan(value) for value in climate_features(d, None, 8 * 48, 8 * 48, DEFAULT_PARAMS).values())
+    gaps = climate_features(d, np.full(len(dew), np.nan), 8 * 48, 8 * 48 + 10, DEFAULT_PARAMS)
+    assert all(np.isnan(value) for value in gaps.values())  # no dew point at all: no climate data
+
+
+def test_detect_computes_climate_features_only_with_climate_data():
+    ts, ep, wp = flat(days=20, sensors=10)
+    add_leak(wp, ts, [2, 3, 4], at=day(8))
+    wave = daily_wave(ts)
+    wp += np.rint(4 * wave).astype(int)[:, None]  # the measurement follows the day/night cycle
+    temp, rh = 15 + 5 * wave, np.full(len(ts), 70.0)
+    rh[::7] = np.nan  # gaps in the climate data do no harm
+
+    without = detect_one(ts, ep, wp)
+    assert all(np.isnan(without.features[key]) for key in CLIMATE_KEYS)
+    event = detect_one(ts, ep, wp, temp=temp, rh=rh)
+    assert set(event.features) == set(FEATURE_KEYS)
+    assert 8 < event.features["dew_point_mean"] < 11 and 9 < event.features["dew_point_range_24h"] < 10
+    assert event.features["dew_corr"] > 0.8 and event.features["diurnal_strength"] > 0.8
+    # the climate features change no score (rules-1 formulas)
+    assert event.scores == without.scores and event.predicted == without.predicted
+
+
+def test_climate_window_is_anchored_like_the_event_window():
+    ts, _ep, _wp = flat(days=20, sensors=1)
+    temp = np.full(len(ts), 20.0)
+    rh = np.full(len(ts), 50.0)
+    temp[ts >= day(8)] = 10.0
+    climate = climate_window(ts, temp, rh, day(8).astype(datetime))
+    assert climate.shape == (3, 480) and climate.dtype == np.float32
+    assert climate[0, 143] == 20 and climate[0, 144] == 10 and (climate[1] == 50).all()
+    np.testing.assert_allclose(climate[2, 143], dew_point(20, 50), atol=1e-4)
+    late = climate_window(ts, temp, rh, ts[-1].astype(datetime))
+    assert np.isnan(late[:, 150:]).all()

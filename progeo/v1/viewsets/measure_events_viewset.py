@@ -13,9 +13,10 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from progeo.authentication import ExpiringTokenAuthentication
 from progeo.helper.basics import RequestFailed, RequestSuccess
+from progeo.helper.measure_events.climate import dew_point
 from progeo.helper.measure_events.grid import anchored_medians, window_start
 from progeo.helper.measure_events.params import DEFAULT_PARAMS
-from progeo.helper.measure_events.store import events_db, load_device_series, save_review
+from progeo.helper.measure_events.store import events_db, load_climate, load_device_series, save_review
 from progeo.tasks import run_measure_event_scan
 from progeo.v1.models import ProgeoMeasureEvent, ProgeoMeasureEventIndex, ProgeoMeasureEventReview
 from progeo.v1.viewsets.base_viewsets import StandardResultsSetPagination
@@ -115,13 +116,18 @@ def _series(db, event, extra_orders=()):
     144 = onset) - the event's sensors, then the `extra_orders` (sensors of
     the device the reviewer added; the event's own ones are skipped). Sensor
     numbers map to the device's pairs as valid at the onset (sensor mapping).
+    temperature/humidity/dew_point: the climate at the device (store.load_climate)
+    per cell (dew point per row, then the cell median like the detector), None
+    where missing or implausible.
     ValueError naming an extra sensor the device does not measure."""
     step = DEFAULT_PARAMS["step_min"]
     cells = DEFAULT_PARAMS["window_before_cells"] + DEFAULT_PARAMS["window_after_cells"]
     # The cells of the export (window.event_window): anchored at the onset, not at the series' start.
     start64 = window_start(event.onset_at, step, DEFAULT_PARAMS["window_before_cells"])
     start = start64.astype(datetime)
-    ts, ep, wp = load_device_series(db, event.device, event.onset_at - WINDOW_BEFORE, event.onset_at + WINDOW_AFTER)
+    period = (event.onset_at - WINDOW_BEFORE, event.onset_at + WINDOW_AFTER)
+    ts, ep, wp = load_device_series(db, event.device, *period)
+    climate_ts, temp, rh = load_climate(db, event.device, *period)
 
     sensor_map = event.device.sensor_map()
     pairs = max(ep.shape[1], event.device.sensor_count or 0)
@@ -157,8 +163,13 @@ def _series(db, event, extra_orders=()):
             "ep": _listed(ep_grid[:, pair] if known else empty),
             "wp": _listed(wp_grid[:, pair] if known else empty),
         })
+    climate = {
+        name: _listed(anchored_medians(climate_ts, values, start64, cells, step)[:, 0])
+        for name, values in (("temperature", temp), ("humidity", rh), ("dew_point", dew_point(temp, rh)))
+    }
     times = [(start + timedelta(minutes=step * i)).isoformat() for i in range(cells)]
-    return {"times": times, "sensors": sensors, "mean": _listed(mean), "available_sensors": sorted(available)}
+    return {"times": times, "sensors": sensors, "mean": _listed(mean), "available_sensors": sorted(available),
+            **climate}
 
 
 class MeasureEventViewSet(viewsets.ViewSet):

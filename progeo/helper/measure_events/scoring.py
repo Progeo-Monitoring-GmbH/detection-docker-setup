@@ -1,4 +1,4 @@
-"""Rule scores (detector "rules-1"): one value 0..1 per class from the event features."""
+"""Rule scores (formulas of detector "rules-1", unchanged since): one value 0..1 per class from the event features."""
 
 import math
 

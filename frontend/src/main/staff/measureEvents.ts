@@ -93,8 +93,20 @@ export type MeasureEventDetail = {
     mean: (number | null)[];
     /** All sensors of the device (sorted) - what the reviewer may add. */
     available_sensors: number[];
+    /**
+     * The climate at the device per cell (°C, % rH, °C) - null where missing
+     * or implausible; all null for devices without climate sensor (the leak
+     * controllers).
+     */
+    temperature: (number | null)[];
+    humidity: (number | null)[];
+    dew_point: (number | null)[];
   };
 };
+
+/** Whether a series holds any value (climate: all null without climate data). */
+export const hasValues = (values: (number | null)[] | undefined) =>
+  (values ?? []).some((value) => value != null);
 
 /** The event's features (helper/measure_events/features.py) - NaN arrives as null. */
 export type MeasureEventFeatures = Record<

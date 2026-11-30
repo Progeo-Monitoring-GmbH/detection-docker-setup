@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 
 import numpy as np
 from django.db import DEFAULT_DB_ALIAS, transaction
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
 from progeo.helper.basics import wlog
@@ -37,6 +37,7 @@ from progeo.v1.models import (
 )
 
 from . import clean_ratings
+from .climate import RH_RANGE, TEMP_RANGE, plausible
 from .params import DEFAULT_PARAMS, DETECTOR_VERSION
 from .pipeline import DetectedEvent
 
@@ -69,12 +70,8 @@ def _naive(value):
     return timezone.make_naive(value) if timezone.is_aware(value) else value
 
 
-def load_device_series(db: str, device, start: datetime | None, end: datetime | None,
-                       include_archived: bool = False) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(ts, ep, wp) of the device's stored EP/WP (without disturbance
-    profile), from baseline_days before `start` to `end` (None: open).
-    ts: N datetime64, ep/wp: N x S floats - shorter lists padded with NaN,
-    rows without EP or WP skipped. Archived rows only with include_archived."""
+def _measurements(db, device, start, end, include_archived):
+    """The device's rows from baseline_days before `start` to `end` (None: open)."""
     rows = ProgeoMeasurement.objects.using(db).filter(device_id=device.pk, last_fetched__isnull=False)
     if not include_archived:
         rows = rows.filter(archived=False)
@@ -82,7 +79,17 @@ def load_device_series(db: str, device, start: datetime | None, end: datetime | 
         rows = rows.filter(last_fetched__gte=start - timedelta(days=DEFAULT_PARAMS["baseline_days"]))
     if end is not None:
         rows = rows.filter(last_fetched__lte=end)
-    rows = rows.values_list("last_fetched", "eigenpotenzial", "wirkpotenzial").order_by("last_fetched", "pk")
+    return rows
+
+
+def load_device_series(db: str, device, start: datetime | None, end: datetime | None,
+                       include_archived: bool = False) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(ts, ep, wp) of the device's stored EP/WP (without disturbance
+    profile), from baseline_days before `start` to `end` (None: open).
+    ts: N datetime64, ep/wp: N x S floats - shorter lists padded with NaN,
+    rows without EP or WP skipped. Archived rows only with include_archived."""
+    rows = _measurements(db, device, start, end, include_archived) \
+        .values_list("last_fetched", "eigenpotenzial", "wirkpotenzial").order_by("last_fetched", "pk")
 
     times, eps, wps = [], [], []
     for at, ep, wp in rows.iterator(chunk_size=5000):
@@ -98,6 +105,30 @@ def load_device_series(db: str, device, start: datetime | None, end: datetime | 
         ep_array[row, :len(ep)] = np.array(ep, dtype=np.float64)
         wp_array[row, :len(wp)] = np.array(wp, dtype=np.float64)
     return np.array(times, dtype="datetime64[us]"), ep_array, wp_array
+
+
+def load_climate(db: str, device, start: datetime | None, end: datetime | None,
+                 include_archived: bool = False) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(ts, temp, rh): the climate at the device - the one source of
+    temperature (°C) and relative humidity (%) for the detector (scan), the
+    staff detail view and the export. Swap it here (e.g. an outdoor dew
+    point per location, or a climate device in the same object).
+
+    Currently the device's own temperature/humidity columns, same period as
+    load_device_series; values outside climate.TEMP_RANGE / RH_RANGE are NaN
+    (climate.plausible), rows with neither value plausible are not loaded.
+    The leak controllers have no climate sensor (their columns hold the
+    scaling of empty fields, 150.3 °C / 1387.5 %): for them it is empty."""
+    rows = _measurements(db, device, start, end, include_archived) \
+        .filter(Q(temperature__range=TEMP_RANGE) | Q(humidity__range=RH_RANGE)) \
+        .values_list("last_fetched", "temperature", "humidity").order_by("last_fetched", "pk")
+    times, temps, rhs = [], [], []
+    for at, temp, rh in rows.iterator(chunk_size=5000):
+        times.append(_naive(at))
+        temps.append(temp)
+        rhs.append(rh)
+    temp, rh = plausible(np.array(temps, dtype=np.float64), np.array(rhs, dtype=np.float64))  # None -> NaN
+    return np.array(times, dtype="datetime64[us]"), temp, rh
 
 
 # ---------------------------------------------------------------------------- saving

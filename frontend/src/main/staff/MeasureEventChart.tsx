@@ -16,6 +16,7 @@ import {
   WheelZoomHint,
 } from '../../components/ui/wheelZoom';
 import {
+  ACCENT,
   AXIS,
   baseLayout,
   plotConfig,
@@ -25,6 +26,7 @@ import {
 } from '../../styles/chartTheme';
 import {
   baselineDelta,
+  hasValues,
   markerShapes,
   MAX_EXTRA_SENSORS,
   onsetCell,
@@ -55,6 +57,8 @@ const HEAT_CURVE = 1;
 /** Hovering a heat row shows its sensor below after this pause - no flicker while the pointer passes rows. */
 const HOVER_DELAY_MS = 80;
 const ROW_HEIGHT = 18;
+/** The thin climate pane (dew point, temperature) below EP/WP - only with climate data. */
+const CLIMATE_HEIGHT = 90;
 
 // Ctrl + wheel zooms (usePlotlyWheelZoom stops the plain wheel), so Plotly's scrollZoom is on.
 const CONFIG = { ...plotConfig, scrollZoom: true };
@@ -73,7 +77,9 @@ const heatRowOf = (event: PlotEvent) => {
  * to 7 after): the device mean of |WP-EP| on top, a heat strip with a row
  * per sensor (|WP-EP| minus its baseline) in the middle, EP and WP of one
  * sensor below - the strongest, the hovered row or the pinned one (click a
- * row). The span and markers run over all three. Ctrl + wheel zooms.
+ * row). With climate data a thin pane at the bottom shows the dew point
+ * (the temperature hidden in the legend until toggled) - the day/night
+ * cycle. The span and markers run over all panes. Ctrl + wheel zooms.
  */
 const MeasureEventChart = ({
   series,
@@ -100,6 +106,8 @@ const MeasureEventChart = ({
   useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
 
   const { sensors } = series;
+  // The leak controllers measure no climate: then no pane at all.
+  const hasClimate = hasValues(series.dew_point);
   const x = useMemo(() => series.times.map(plotTime), [series.times]);
   const strongest = useMemo(() => strongestSensor(sensors), [sensors]);
   // A pinned sensor stays in the pane while the pointer crosses other rows.
@@ -168,8 +176,8 @@ const MeasureEventChart = ({
       colorbar: {
         title: { text: t('me_chart_delta_short'), side: 'right' },
         thickness: 10,
-        len: 0.4,
-        y: 0.56,
+        len: hasClimate ? 0.34 : 0.4,
+        y: hasClimate ? 0.62 : 0.56,
       },
       hovertemplate:
         `<b>%{y}</b> · %{x|%d.%m. %H:%M}<br>` +
@@ -177,7 +185,7 @@ const MeasureEventChart = ({
         `${t('me_mode_d')}: <b>%{customdata[0]}</b><br>` +
         `EP: <b>%{customdata[1]}</b><br>WP: <b>%{customdata[2]}</b><extra></extra>`,
     };
-  }, [sensors, series.times, onsetAt, x, label, t, i18n.language]);
+  }, [sensors, series.times, onsetAt, x, label, t, i18n.language, hasClimate]);
 
   const pairTraces = useMemo(() => {
     if (!shown) {
@@ -198,13 +206,43 @@ const MeasureEventChart = ({
     }));
   }, [shown, x, label]);
 
+  const climateTraces = useMemo(() => {
+    if (!hasClimate) {
+      return [];
+    }
+    const trace = (
+      y: (number | null)[],
+      name: string,
+      color: string,
+      visible: boolean,
+    ) => ({
+      type: 'scatter',
+      mode: 'lines',
+      x,
+      y,
+      xaxis: 'x',
+      yaxis: 'y4',
+      name,
+      // Hidden ones wait in the legend for a click.
+      visible: visible ? true : 'legendonly',
+      line: { width: 1.4, color },
+      connectgaps: false,
+      hovertemplate: `${name}: <b>%{y:.1f} °C</b><extra></extra>`,
+    });
+    return [
+      trace(series.dew_point, t('me_chart_dew_point'), SEMANTIC.rain, true),
+      trace(series.temperature, t('me_chart_temperature'), ACCENT, false),
+    ];
+  }, [hasClimate, x, series.dew_point, series.temperature, t]);
+
   const data = useMemo(
-    () => [meanTrace, heatTrace, ...pairTraces],
-    [meanTrace, heatTrace, pairTraces],
+    () => [meanTrace, heatTrace, ...pairTraces, ...climateTraces],
+    [meanTrace, heatTrace, pairTraces, climateTraces],
   );
 
   const eventRows = sensors.filter((sensor) => sensor.in_event).length;
-  const height = 160 + ROW_HEIGHT * sensors.length + 200;
+  const height =
+    160 + ROW_HEIGHT * sensors.length + 200 + (hasClimate ? CLIMATE_HEIGHT : 0);
   const paneTitle = shown
     ? `${t('me_chart_pane', { sensor: label(shown.sensor_order, shown.in_event) })}${
         pinned === shown.sensor_order ? ` · ${t('me_chart_pinned')}` : ''
@@ -220,15 +258,32 @@ const MeasureEventChart = ({
         hovermode: 'x unified',
         // Zoom survives the swap of the EP/WP sensor.
         uirevision: 'measure-event',
-        xaxis: { type: 'date', anchor: 'y3', tickformat: '%d.%m.<br>%H:%M' },
-        yaxis: { domain: [0.8, 1], title: { text: t('me_chart_mean_axis') } },
+        xaxis: {
+          type: 'date',
+          anchor: hasClimate ? 'y4' : 'y3',
+          tickformat: '%d.%m.<br>%H:%M',
+        },
+        yaxis: {
+          domain: hasClimate ? [0.83, 1] : [0.8, 1],
+          title: { text: t('me_chart_mean_axis') },
+        },
         yaxis2: {
-          domain: [0.36, 0.76],
+          domain: hasClimate ? [0.45, 0.79] : [0.36, 0.76],
           autorange: 'reversed',
           showgrid: false,
           tickfont: { size: 10 },
         },
-        yaxis3: { domain: [0, 0.3], title: { text: paneTitle } },
+        yaxis3: {
+          domain: hasClimate ? [0.17, 0.41] : [0, 0.3],
+          title: { text: paneTitle },
+        },
+        ...(hasClimate && {
+          yaxis4: {
+            domain: [0, 0.12],
+            title: { text: t('me_chart_climate_axis') },
+            tickfont: { size: 10 },
+          },
+        }),
       }),
       autosize: true,
       shapes: [
@@ -253,6 +308,7 @@ const MeasureEventChart = ({
     [
       fullscreen.active,
       height,
+      hasClimate,
       t,
       paneTitle,
       series.times,
