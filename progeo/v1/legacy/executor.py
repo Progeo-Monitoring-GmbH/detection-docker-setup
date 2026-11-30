@@ -172,6 +172,25 @@ def _legacy_measurement_datetime(measurement):
         return timezone.make_aware(local_time, timezone.get_default_timezone())
     return local_time
 
+# Controllers without a climate sensor send an empty 12-bit field (raw 0 / 14),
+# which norm_temperature / norm_humidity turn into fake values (~150 degC,
+# ~1390 %). Only physically possible readings are stored; the raw value stays
+# in raw_data for audit. Each field is judged on its own.
+PLAUSIBLE_TEMPERATURE = (-40.0, 85.0)  # degC
+PLAUSIBLE_HUMIDITY = (0.0, 100.0)  # % rH
+
+
+def plausible_climate(value, bounds):
+    """`value` when it lies within `bounds` (inclusive), else None."""
+    if value is None:
+        return None
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+    return value if bounds[0] <= value <= bounds[1] else None
+
+
 def legacy_measurement_fields(measurement):
     """ProgeoMeasurement fields of a parsed legacy measurement, without
     device and timestamps - shared by the ingestion and the migration's
@@ -181,8 +200,8 @@ def legacy_measurement_fields(measurement):
     potentials.set_potentials(data.get("samples"))
     return {
         "project_id": data.get("project_id"),
-        "humidity": data.get("m_hum"),
-        "temperature": data.get("m_temp"),
+        "humidity": plausible_climate(data.get("m_hum"), PLAUSIBLE_HUMIDITY),
+        "temperature": plausible_climate(data.get("m_temp"), PLAUSIBLE_TEMPERATURE),
         "eigenpotenzial": potentials.eigenpotenzial,
         "wirkpotenzial": potentials.wirkpotenzial,
         "raw_data": {
