@@ -7,6 +7,7 @@ import AnalyseClimateSection from './AnalyseClimateSection';
 import AnalyseDeviceSection from './AnalyseDeviceSection';
 import AnalyseFrameControl from './AnalyseFrameControl';
 import AnalyseNoiseBadge from './AnalyseNoiseBadge';
+import MeasureEventsLink from './MeasureEventsLink';
 import { combinedPoints, namingOf } from './analyseDevices';
 import { noiseBadgeOf } from './analyseNoiseView';
 import { pageKeyHintsOf, pageTipsOf } from './analysePageHelp';
@@ -277,6 +278,7 @@ const AnalysePanel = ({
 
   return (
     <div className="d-flex flex-column gap-4">
+      <MeasureEventsLink isStaff={isStaff} projectId={location?.project_id} />
       {/* The exports and the archive are the leak data's - not in the Klima tab. */}
       {!(isSmartexIo && mixed) && (
         <AnalyseActions
