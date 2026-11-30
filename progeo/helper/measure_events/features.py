@@ -184,14 +184,17 @@ def event_features(
         per_sensor, rel_columns = [], []
         ep_change = wp_change = 0.0
         peak_values = []
-        for s in sensors:
+        for s, own_onset in zip(sensors, onsets):
             if spike:
-                column, sign = _spike_column(grid, s, onset, base[s])
+                # spikes of one group may sit up to group_cells apart: use the sensor's own spike cell
+                start = int(own_onset)
+                column, sign = _spike_column(grid, s, start, base[s])
             else:
+                start = onset
                 column, sign = grid.med[:, s].astype(np.float64), 1
             rel = sign * (column - base[s])
             rel_columns.append(rel[max(onset - params["edge_cells"], 0):min(onset + DECAY_DAYS * cells_per_day, n_cells)])
-            feats = _sensor_features(rel, onset, peak_cells, cells_per_day, step_h, float(noise[s]), params)
+            feats = _sensor_features(rel, start, peak_cells, cells_per_day, step_h, float(noise[s]), params)
             per_sensor.append(feats)
             if feats["peak"] is not None:
                 peak = feats["peak"]

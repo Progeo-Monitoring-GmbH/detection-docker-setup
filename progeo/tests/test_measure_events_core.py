@@ -147,6 +147,16 @@ def test_spike_found_once_per_sensor_and_day():
     assert feats["duration_cells"] <= 2 and feats["returned"]
 
 
+def test_spike_group_uses_each_sensors_own_spike_cell():
+    ts, ep, wp = flat(days=10, sensors=4)
+    add_spike(wp, ts, 0, at=day(5))
+    add_spike(wp, ts, 1, at=day(5) + hours(1.5))  # 3 cells later, same group
+    groups, feats = run_until_features(ts, ep, wp)
+    g = only(groups, kind="spike")
+    assert g.sensors == [0, 1] and g.cells == [5 * 48, 5 * 48 + 3]
+    assert feats["rise_height"] > 140 and feats["max_step_frac"] > 0.9 and feats["fall_sharpness"] > 0.9
+
+
 def test_spike_in_minute_data_is_found_via_cell_max():
     ts, ep, wp = flat(days=4, sensors=2, step_min=1)
     add_spike(wp, ts, 1, at=day(2) + hours(5))
