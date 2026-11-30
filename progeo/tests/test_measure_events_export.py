@@ -11,9 +11,11 @@ from django.core.management.base import CommandError
 from progeo.helper.measure_events.export import export_dataset
 from progeo.helper.measure_events.params import DETECTOR_VERSION
 from progeo.helper.measure_events.store import load_device_series, save_review
-from progeo.helper.measure_events.window import climate_window, event_window
+from progeo.helper.measure_events.climate import dew_point
+from progeo.helper.measure_events.window import CLIMATE_CHANNELS, climate_window, event_window
 from progeo.tests import test_measure_events_store as store_tests
 from progeo.tests.factories import make_user
+from progeo.v1.models import ProgeoOutdoorClimate
 
 PROJECT = store_tests.PROJECT
 DB = store_tests.DB
@@ -52,8 +54,8 @@ def test_export_only_reviewed_by_default(tmp_path, open_event, anna):
     assert data["mask"].shape == (stats["windows"], 480) and data["mask"].dtype == bool
     assert data["mean"].shape == (1, 480) and data["event_row"].dtype == np.int32
     assert set(data["event_row"]) == {0} and data["mask"].any()
-    assert data["climate"].shape == (1, 3, 480) and data["climate"].dtype == np.float32
-    assert np.isnan(data["climate"]).all()  # the device measures no climate
+    assert data["climate"].shape == (1, 4, 480) and data["climate"].dtype == np.float32
+    assert np.isnan(data["climate"]).all()  # no outdoor climate stored, the device measures none
 
 
 def test_export_unreviewed_on_request(tmp_path, open_event):
@@ -115,15 +117,27 @@ def test_project_named_twice_is_exported_once(tmp_path, open_event, anna):
     assert [row["event_id"] for row in labels(tmp_path)] == [str(open_event.pk)]
 
 
-def test_climate_channels_of_the_event(tmp_path, open_event, anna, leak_device):
+def test_climate_channels_of_the_event(tmp_path, open_event, anna, leak_device, location):
+    """Outdoor temperature, humidity, dew point (Open-Meteo, stored) and the device's own dew point."""
     ts, ep, wp = store_tests.series()
     hours = (ts - store_tests.START) / np.timedelta64(1, "h")
     temp, rh = 12 + 4 * np.sin(2 * np.pi * hours / 24), np.full(len(ts), 65.0)
     store_tests.write_series(leak_device, ts, ep, wp, temp=temp, rh=rh)
+    hourly = store_tests.START + np.arange(20 * 24) * np.timedelta64(60, "m")
+    outdoor_temp = 3 + 2 * np.sin(2 * np.pi * np.arange(len(hourly)) / 24)
+    ProgeoOutdoorClimate.objects.using(DB).bulk_create([
+        ProgeoOutdoorClimate(location=location, hour=store_tests.naive(hour), temperature=float(value),
+                             humidity=85.0, dew_point=float(value) - 2.5)
+        for hour, value in zip(hourly, outdoor_temp, strict=True)
+    ])
     save_review(DB, open_event, anna, {"leak": 100})
     export_dataset([PROJECT], tmp_path)
     climate = np.load(tmp_path / "windows.npz")["climate"]
-    assert climate.shape == (1, 3, 480)
-    np.testing.assert_allclose(climate[0], climate_window(ts, temp, rh, open_event.onset_at), equal_nan=True)
-    assert (climate[0, 1][~np.isnan(climate[0, 1])] == 65).all()
-    assert np.nanmax(climate[0, 2]) < np.nanmax(climate[0, 0])  # dew point below the temperature at 65 %
+    assert climate.shape == (1, 4, 480) and CLIMATE_CHANNELS == (
+        "temperature", "humidity", "dew_point", "device_dew_point")
+    expected = climate_window(hourly, outdoor_temp, np.full(len(hourly), 85.0), outdoor_temp - 2.5,
+                              ts, dew_point(temp, rh), open_event.onset_at)
+    np.testing.assert_allclose(climate[0], expected, equal_nan=True, rtol=1e-6)
+    assert (climate[0, 1][~np.isnan(climate[0, 1])] == 85).all()
+    assert np.nanmax(climate[0, 0]) < 5.01 and np.nanmin(climate[0, 2]) > -2.01  # outdoor
+    assert np.nanmax(climate[0, 3]) < np.nanmax(temp)  # the device: dew point below its temperature at 65 %

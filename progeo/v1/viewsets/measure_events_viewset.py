@@ -13,10 +13,17 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from progeo.authentication import ExpiringTokenAuthentication
 from progeo.helper.basics import RequestFailed, RequestSuccess
-from progeo.helper.measure_events.climate import dew_point
+from progeo.helper.measure_events.climate import on_grid
 from progeo.helper.measure_events.grid import anchored_medians, window_start
 from progeo.helper.measure_events.params import DEFAULT_PARAMS
-from progeo.helper.measure_events.store import events_db, load_climate, load_device_series, save_review
+from progeo.helper.measure_events.store import (
+    events_db,
+    load_climate,
+    load_device_climate,
+    load_device_series,
+    save_review,
+)
+from progeo.helper.outdoor_climate import SOURCE as OUTDOOR_SOURCE
 from progeo.tasks import run_measure_event_scan
 from progeo.v1.models import ProgeoMeasureEvent, ProgeoMeasureEventIndex, ProgeoMeasureEventReview
 from progeo.v1.viewsets.base_viewsets import StandardResultsSetPagination
@@ -116,9 +123,12 @@ def _series(db, event, extra_orders=()):
     144 = onset) - the event's sensors, then the `extra_orders` (sensors of
     the device the reviewer added; the event's own ones are skipped). Sensor
     numbers map to the device's pairs as valid at the onset (sensor mapping).
-    temperature/humidity/dew_point: the climate at the device (store.load_climate)
-    per cell (dew point per row, then the cell median like the detector), None
-    where missing or implausible.
+    temperature/humidity/dew_point: the outdoor climate at the location
+    (store.load_climate, Open-Meteo as stored - never fetched here), hourly
+    values filling the half-hour cells (climate.on_grid, like the detector);
+    device_dew_point: the dew point of the device's own sensor
+    (store.load_device_climate); None where missing or implausible.
+    climate_source: "open-meteo" when the window holds outdoor values, else None.
     ValueError naming an extra sensor the device does not measure."""
     step = DEFAULT_PARAMS["step_min"]
     cells = DEFAULT_PARAMS["window_before_cells"] + DEFAULT_PARAMS["window_after_cells"]
@@ -127,7 +137,8 @@ def _series(db, event, extra_orders=()):
     start = start64.astype(datetime)
     period = (event.onset_at - WINDOW_BEFORE, event.onset_at + WINDOW_AFTER)
     ts, ep, wp = load_device_series(db, event.device, *period)
-    climate_ts, temp, rh = load_climate(db, event.device, *period)
+    climate_ts, temp, rh, dew = load_climate(db, event.device, *period)
+    device_ts, _, _, device_dew = load_device_climate(db, event.device, *period)
 
     sensor_map = event.device.sensor_map()
     pairs = max(ep.shape[1], event.device.sensor_count or 0)
@@ -163,13 +174,16 @@ def _series(db, event, extra_orders=()):
             "ep": _listed(ep_grid[:, pair] if known else empty),
             "wp": _listed(wp_grid[:, pair] if known else empty),
         })
-    climate = {
-        name: _listed(anchored_medians(climate_ts, values, start64, cells, step)[:, 0])
-        for name, values in (("temperature", temp), ("humidity", rh), ("dew_point", dew_point(temp, rh)))
+    outdoor = {
+        name: on_grid(climate_ts, values, start64, cells, step)
+        for name, values in (("temperature", temp), ("humidity", rh), ("dew_point", dew))
     }
+    has_outdoor = any(np.isfinite(values).any() for values in outdoor.values())
     times = [(start + timedelta(minutes=step * i)).isoformat() for i in range(cells)]
     return {"times": times, "sensors": sensors, "mean": _listed(mean), "available_sensors": sorted(available),
-            **climate}
+            **{name: _listed(values) for name, values in outdoor.items()},
+            "device_dew_point": _listed(on_grid(device_ts, device_dew, start64, cells, step)),
+            "climate_source": OUTDOOR_SOURCE if has_outdoor else None}
 
 
 class MeasureEventViewSet(viewsets.ViewSet):

@@ -157,12 +157,14 @@ def event_features(
     rain_cells: np.ndarray | None = None,
     positions: np.ndarray | None = None,
     dew: np.ndarray | None = None,
+    device_dew: np.ndarray | None = None,
 ) -> dict:
     """Features of one event. `grid` is D = |WP - EP|, `ep`/`wp` are grids of the same timestamps.
 
     rain_cells: grid cells where rain events start (or a bool mask per cell); None = unknown.
     positions: x/y per sensor (all sensors of the device, NaN where unknown).
-    dew: dew point per grid cell (climate.CLIMATE_KEYS); None = no climate data, those features NaN.
+    dew: outdoor dew point per grid cell, device_dew: the device's own one (climate.CLIMATE_KEYS);
+    None = no such climate data, those features NaN (diurnal_strength needs none).
     Cells (`peak_cell`, `end_cell`, `duration_cells`) are ints; missing values are NaN.
     """
     nan = float("nan")
@@ -243,5 +245,5 @@ def event_features(
             post_days=float(post_days),
         )
         out["complete"] = bool(returned or post_days >= params["complete_days"])
-    out.update(climate_features(grid.med, dew, onset, onset + int(duration_cells), params))
+    out.update(climate_features(grid.med, dew, onset, onset + int(duration_cells), params, device_dew))
     return out

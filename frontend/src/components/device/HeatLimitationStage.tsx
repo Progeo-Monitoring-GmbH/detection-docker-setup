@@ -31,7 +31,7 @@ const PROPOSAL_COLOR = plotTheme.brandBlue;
 
 /** An area proposed by heat-limitations/detect/: a building outline on the
  * plan, or around sensors outside every outline (cluster). */
-type ProposedArea = Pick<HeatLimitation, 'name' | 'points'> & { sensors: number; kind: 'outline' | 'cluster' };
+type ProposedArea = Pick<HeatLimitation, 'name' | 'points'> & { sensors: number; source: 'outline' | 'cluster' };
 type Proposal = { areas: ProposedArea[]; sensors: number; clustered: number };
 
 type Segment = { start: [number, number]; end: [number, number] | null };
@@ -556,7 +556,7 @@ const ProposalBar = ({
   onDiscard: () => void;
   testId?: string;
 }) => {
-  const outlines = proposal.areas.filter((area) => area.kind === 'outline').length;
+  const outlines = proposal.areas.filter((area) => area.source === 'outline').length;
   const clusters = proposal.areas.length - outlines;
   return (
     <div

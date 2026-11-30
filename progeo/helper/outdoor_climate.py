@@ -1,0 +1,206 @@
+"""Outdoor climate of locations (ProgeoOutdoorClimate) from Open-Meteo:
+hourly air temperature, relative humidity and dew point 2 m above ground at
+the location's coordinates - the main climate source of the measure-event
+detector (helper/measure_events).
+
+Days older than ARCHIVE_AFTER_DAYS come from the archive API (reanalysis),
+the recent days from the forecast API (past_days). Times are asked for in
+settings.TIME_ZONE (Europe/Berlin), so the hours arrive as the naive local
+times every other time in the database is stored as. Only the coordinates
+leave the server - no name, id or address.
+
+ensure_outdoor_climate() reads only the days a location is still missing and
+stores them; the staff API only ever reads the table, it never calls
+Open-Meteo."""
+
+import logging
+from collections import Counter
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import requests
+from django.conf import settings
+from django.utils import timezone
+
+from progeo.helper.weather import OPEN_METEO_FORECAST_URL, valid_position
+
+logger = logging.getLogger(__name__)
+
+OPEN_METEO_ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
+SOURCE = "open-meteo"
+HOURLY = ("temperature_2m", "relative_humidity_2m", "dew_point_2m")
+FIELDS = {"temperature_2m": "temperature", "relative_humidity_2m": "humidity", "dew_point_2m": "dew_point"}
+
+# Days older than this come from the archive (the reanalysis lags ~5 days behind).
+ARCHIVE_AFTER_DAYS = 5
+# Longest archive request; a longer range is read in pieces of this size.
+ARCHIVE_CHUNK_DAYS = 366
+# (connect, read) seconds - a scan waits for these.
+TIMEOUT = (5, 20)
+# A past day with this many hours stored counts as complete (23: the day the clocks go forward).
+COMPLETE_HOURS = 23
+# Missing days closer than this are read in one request.
+MERGE_GAP_DAYS = 7
+
+
+class OutdoorClimateError(Exception):
+    """Open-Meteo could not be read (network, HTTP status, malformed answer)."""
+
+
+def _today_and_now():
+    """(today, the current hour) in settings.TIME_ZONE, naive - also on a server running in UTC."""
+    now = datetime.now(ZoneInfo(settings.TIME_ZONE)).replace(tzinfo=None, minute=0, second=0, microsecond=0)
+    return now.date(), now
+
+
+def _stored(moment):
+    """A naive local time as the database stores it (aware with USE_TZ)."""
+    return timezone.make_aware(moment) if settings.USE_TZ else moment
+
+
+def _naive(moment):
+    return timezone.make_naive(moment) if timezone.is_aware(moment) else moment
+
+
+def _as_date(value) -> date:
+    return value.date() if isinstance(value, datetime) else value
+
+
+def _request(url, params):
+    try:
+        response = requests.get(url, params=params, timeout=TIMEOUT)
+        response.raise_for_status()
+        data = response.json()
+    # requests' JSONDecodeError is a RequestException and a ValueError.
+    except (requests.RequestException, ValueError) as error:
+        raise OutdoorClimateError(f"Open-Meteo: {error}") from error
+    if not isinstance(data, dict) or data.get("error"):
+        reason = data.get("reason") if isinstance(data, dict) else None
+        raise OutdoorClimateError(f"Open-Meteo: {reason or 'unexpected answer'}")
+    hourly = data.get("hourly")
+    if not isinstance(hourly, dict) or not isinstance(hourly.get("time"), list):
+        raise OutdoorClimateError("Open-Meteo: answer without hourly times")
+    rows = []
+    columns = {key: hourly.get(key) or [] for key in HOURLY}
+    for i, raw in enumerate(hourly["time"]):
+        try:
+            hour = datetime.fromisoformat(raw)
+        except (TypeError, ValueError) as error:
+            raise OutdoorClimateError(f"Open-Meteo: bad time {raw!r}") from error
+        row = {"hour": hour}
+        for key, name in FIELDS.items():
+            value = columns[key][i] if i < len(columns[key]) else None
+            row[name] = float(value) if isinstance(value, (int, float)) else None
+        if any(row[name] is not None for name in FIELDS.values()):
+            rows.append(row)
+    return rows
+
+
+def fetch_outdoor_climate(latitude, longitude, start: date, end: date) -> list[dict]:
+    """[{"hour", "temperature", "humidity", "dew_point"}] of every hour of the
+    days start..end (inclusive, cut at the current hour) at the coordinates,
+    ascending; hours without any value are left out. hour: naive local time
+    (settings.TIME_ZONE). Raises OutdoorClimateError on any network, HTTP or
+    format error."""
+    today, now = _today_and_now()
+    start, end = _as_date(start), min(_as_date(end), today)
+    if start > end:
+        return []
+    base = {"latitude": round(float(latitude), 4), "longitude": round(float(longitude), 4),
+            "hourly": ",".join(HOURLY), "timezone": settings.TIME_ZONE}
+    first_recent = today - timedelta(days=ARCHIVE_AFTER_DAYS)
+    rows = []
+    piece = start
+    while piece <= min(end, first_recent - timedelta(days=1)):
+        last = min(piece + timedelta(days=ARCHIVE_CHUNK_DAYS - 1), end, first_recent - timedelta(days=1))
+        rows += _request(OPEN_METEO_ARCHIVE_URL,
+                         {**base, "start_date": piece.isoformat(), "end_date": last.isoformat()})
+        piece = last + timedelta(days=1)
+    if end >= first_recent:
+        recent_start = max(start, first_recent)
+        rows += _request(OPEN_METEO_FORECAST_URL,
+                         {**base, "past_days": (today - recent_start).days, "forecast_days": 1})
+    low, high = datetime.combine(start, datetime.min.time()), datetime.combine(end + timedelta(days=1),
+                                                                             datetime.min.time())
+    by_hour = {row["hour"]: row for row in rows if low <= row["hour"] < high and row["hour"] <= now}
+    return [by_hour[hour] for hour in sorted(by_hour)]
+
+
+def _missing_days(db, location_id, start: date, end: date) -> list[date]:
+    """The days start..end (cut at today) the location has too few hours of."""
+    from progeo.v1.models import ProgeoOutdoorClimate
+
+    today, now = _today_and_now()
+    end = min(end, today)
+    if start > end:
+        return []
+    hours = ProgeoOutdoorClimate.objects.using(db).filter(
+        location_id=location_id,
+        hour__gte=_stored(datetime.combine(start, datetime.min.time())),
+        hour__lt=_stored(datetime.combine(end + timedelta(days=1), datetime.min.time())),
+    ).values_list("hour", flat=True)
+    per_day = Counter(_naive(hour).date() for hour in hours)
+    missing = []
+    day = start
+    while day <= end:
+        # Today: complete up to the current hour.
+        wanted = now.hour + 1 if day == today else COMPLETE_HOURS
+        if per_day[day] < wanted:
+            missing.append(day)
+        day += timedelta(days=1)
+    return missing
+
+
+def _runs(days: list[date]) -> list[tuple[date, date]]:
+    """Sorted days as (first, last) ranges; gaps up to MERGE_GAP_DAYS are bridged (one request)."""
+    runs = []
+    for day in days:
+        if runs and (day - runs[-1][1]).days <= MERGE_GAP_DAYS:
+            runs[-1] = (runs[-1][0], day)
+        else:
+            runs.append((day, day))
+    return runs
+
+
+def missing_outdoor_climate(db, location, start, end) -> list[dict]:
+    """The hours of the days start..end the location (in `db`) is missing,
+    read from Open-Meteo but not stored (fetch_outdoor_climate rows; hours
+    already stored are left out). [] without valid coordinates - no request
+    then. Raises OutdoorClimateError."""
+    from progeo.v1.models import ProgeoOutdoorClimate
+
+    if not valid_position(location.latitude, location.longitude):
+        return []
+    start, end = _as_date(start), _as_date(end)
+    missing = _missing_days(db, location.pk, start, end)
+    if not missing:
+        return []
+    fetched = []
+    for first, last in _runs(missing):
+        fetched += fetch_outdoor_climate(location.latitude, location.longitude, first, last)
+    wanted = set(missing)
+    fetched = [row for row in fetched if row["hour"].date() in wanted]
+    if not fetched:
+        return []
+    have = {_naive(hour) for hour in ProgeoOutdoorClimate.objects.using(db).filter(
+        location_id=location.pk, hour__gte=_stored(fetched[0]["hour"]), hour__lte=_stored(fetched[-1]["hour"]),
+    ).values_list("hour", flat=True)}
+    return [row for row in fetched if row["hour"] not in have]
+
+
+def ensure_outdoor_climate(db, location, start, end) -> int:
+    """Store the hours of the days start..end the location is missing in
+    ProgeoOutdoorClimate (in `db`, the location's project database) - only
+    days with too few hours are read again. Returns the rows added; 0 without
+    valid coordinates (no request). Raises OutdoorClimateError."""
+    from progeo.v1.models import ProgeoOutdoorClimate
+
+    rows = missing_outdoor_climate(db, location, start, end)
+    ProgeoOutdoorClimate.objects.using(db).bulk_create(
+        [ProgeoOutdoorClimate(location_id=location.pk, source=SOURCE, **{**row, "hour": _stored(row["hour"])})
+         for row in rows],
+        batch_size=2000, ignore_conflicts=True,  # a second scan storing the same hours meanwhile
+    )
+    if rows:
+        logger.info(f"outdoor climate: location {location.pk}: {len(rows)} hours stored")
+    return len(rows)

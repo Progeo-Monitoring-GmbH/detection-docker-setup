@@ -6,9 +6,9 @@ from datetime import datetime
 import numpy as np
 
 from .candidates import edge_steps, find_edges, find_spikes, group_edges, recruit_members
-from .climate import dew_point
+from .climate import dew_point, on_grid
 from .features import event_features
-from .grid import anchored_medians, noise_scale, resample
+from .grid import noise_scale, resample
 from .params import DEFAULT_PARAMS
 from .scoring import score
 
@@ -60,13 +60,18 @@ def detect(
     temp: np.ndarray | None = None,
     rh: np.ndarray | None = None,
     climate_ts: np.ndarray | None = None,
+    dew: np.ndarray | None = None,
+    device_climate: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> list[DetectedEvent]:
     """Events of one device. ts: N timestamps, ep/wp: N x S raw values (without disturbance profile).
 
     rain_starts: naive datetimes of rain event starts (None = unknown); positions: S x 2 (NaN where unknown).
-    temp/rh: temperatures (°C) and relative humidities (%) at `climate_ts` (None: the rows of `ts`),
-    NaN where missing (implausible values count as missing, climate.plausible); with both given the
-    climate features (climate.CLIMATE_KEYS) are computed - NaN without (valid) climate data.
+    temp/rh: outdoor temperatures (°C) and relative humidities (%) at `climate_ts` (None: the rows of
+    `ts`), NaN where missing (implausible values count as missing, climate.plausible); dew: the dew
+    points at `climate_ts` (None: from temp/rh, climate.dew_point) - the main climate source.
+    device_climate: (timestamps, dew points) of the device's own climate sensor, the second source.
+    The climate features (climate.CLIMATE_KEYS) of a source missing are NaN; diurnal_strength needs
+    none. Hourly values fill the half-hour cells between them (climate.on_grid).
     Groups whose measured height (median over the sensors) is below max(min_height, k_noise * noise) are dropped;
     the surviving edge groups then take in the sensors that rise moderately at the same time (recruit_members):
     they count for the scope (SCOPE_KEYS, magnitude, pair_indices), not for the shape features and scores.
@@ -83,15 +88,21 @@ def detect(
     groups = group_edges(find_edges(grid, noise, params, steps), params)
     groups += group_edges(find_spikes(grid, noise, params), params, kind="spike")
     rain_cells = None if rain_starts is None else _rain_cells(grid.times, rain_starts, step)
-    dew = None
-    if temp is not None and rh is not None and len(grid.times):
+    outdoor_dew = device_dew = None
+    if len(grid.times):
         # On the cells of the D grid, wherever the climate's own timestamps lie.
-        dew = anchored_medians(ts if climate_ts is None else climate_ts, dew_point(temp, rh),
-                               grid.times[0], len(grid.times), step)[:, 0]
+        if dew is None and temp is not None and rh is not None:
+            dew = dew_point(temp, rh)
+        if dew is not None:
+            outdoor_dew = on_grid(ts if climate_ts is None else climate_ts, dew, grid.times[0],
+                                  len(grid.times), step)
+        if device_climate is not None:
+            device_dew = on_grid(*device_climate, grid.times[0], len(grid.times), step)
 
     events = []
     for group in groups:
-        features = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions, dew)
+        features = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions,
+                                  outdoor_dew, device_dew)
         if not _high_enough(features, params):
             continue  # tiny against the baseline: ratio features would be meaningless
         # Moderately rising sensors join only now and widen the event's scope; the shape features

@@ -2687,8 +2687,11 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
             return RequestFailed({"reason": str(exc)})
         return RequestSuccess({
             "lageplan_id": lageplan.pk,
+            # "source" (outline | cluster), not "kind": that is the heat
+            # limitation's kind (area | cutout | barrier) - the proposals go
+            # to heat-limitations/replace/ as they are.
             "areas": [
-                {"name": area.name, "points": area.points, "sensors": area.sensors, "kind": area.kind}
+                {"name": area.name, "points": area.points, "sensors": area.sensors, "source": area.kind}
                 for area in detection.areas
             ],
             "sensors": detection.sensors,

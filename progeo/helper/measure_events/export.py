@@ -5,15 +5,22 @@ For the consumer:
 - x (windows, 3, cells): EP, WP, D normalised by baseline and noise; cells
   without data are NaN. `mask` is authoritative for which cells hold data -
   fill or drop the NaN cells by it, never feed them to a model as they are.
-- climate (events, 3, cells): temperature (°C), relative humidity (%) and
-  dew point (°C) at the device (store.load_climate) in the same cells, raw
-  (not normalised), one row per event like `mean`; NaN where a cell holds no
-  plausible value (the leak controllers have no climate sensor: all NaN).
+- climate (events, 4, cells), channels window.CLIMATE_CHANNELS: outdoor
+  temperature (°C), outdoor relative humidity (%), outdoor dew point (°C) at
+  the location (Open-Meteo as stored, store.load_climate - the main source;
+  hourly values fill the half-hour cells) and the dew point of the device's
+  own sensor (°C, store.load_device_climate - the second source) in the same
+  cells, raw (not normalised), one row per event like `mean`; NaN where a
+  cell holds no plausible value (a location without coordinates or not
+  scanned since: no outdoor values; the leak controllers have no climate
+  sensor: no device dew point).
 - The label features (retain_1d/3d/5d, fall_sharpness, max_step_frac,
   roughness, ...) are ratios to the rise height and unbounded: a small rise
   makes them large. Clip or robust-scale them before training. The climate
-  features (dew_point_mean, dew_point_range_24h, dew_corr, diurnal_strength;
-  detector rules-2 on) are NaN/null where the device has no climate data."""
+  features (dew_point_mean, dew_point_range_24h, dew_corr from the outdoor
+  dew point, device_dew_point_mean, device_dew_corr from the device's own;
+  detector rules-3 on - rules-2 took the device's own one) are NaN/null where
+  that source has no data; diurnal_strength needs none."""
 
 import csv
 import json
@@ -27,8 +34,8 @@ from progeo.helper.project_dbs import release_connection
 from progeo.v1.models import ProgeoDevice, ProgeoMeasureEvent, ProgeoMeasureEventIndex, ProgeoMeasureEventReview
 
 from .params import DEFAULT_PARAMS, DETECTOR_VERSION
-from .store import events_db, load_climate, load_device_series
-from .window import climate_window, event_window
+from .store import events_db, load_climate, load_device_climate, load_device_series
+from .window import CLIMATE_CHANNELS, climate_window, event_window
 
 WINDOWS_FILE = "windows.npz"
 LABELS_FILE = "labels.csv"
@@ -135,7 +142,7 @@ def export_dataset(project_ids: list[int] | None, out_dir: Path, include_unrevie
         mask=np.concatenate(masks) if masks else np.empty((0, cells), bool),
         event_row=np.array(rows, dtype=np.int32),
         mean=np.stack(means).astype(np.float32) if means else np.empty((0, cells), np.float32),
-        climate=np.stack(climates).astype(np.float32) if climates else np.empty((0, 3, cells), np.float32),
+        climate=np.stack(climates).astype(np.float32) if climates else np.empty((0, len(CLIMATE_CHANNELS), cells), np.float32),
     )
     return {"events": len(entries), "windows": len(rows)}
 
@@ -155,10 +162,11 @@ def _build_windows(entries) -> dict:
         try:
             period = (min(onsets) - before, max(onsets) + after)
             ts, ep, wp = load_device_series(db, device, *period)
-            climate_ts, temp, rh = load_climate(db, device, *period)
+            outdoor = load_climate(db, device, *period)
+            device_ts, _, _, device_dew = load_device_climate(db, device, *period)
         finally:
             release_connection(db)
         for event, _ in items:
             windows[(project_id, event.pk)] = (*event_window(ts, ep, wp, event.onset_at, event.pair_indices),
-                                               climate_window(climate_ts, temp, rh, event.onset_at))
+                                               climate_window(*outdoor, device_ts, device_dew, event.onset_at))
     return windows

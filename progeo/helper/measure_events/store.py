@@ -34,10 +34,11 @@ from progeo.v1.models import (
     ProgeoMeasureEventIndex,
     ProgeoMeasureEventReview,
     ProgeoMeasurement,
+    ProgeoOutdoorClimate,
 )
 
 from . import clean_ratings
-from .climate import RH_RANGE, TEMP_RANGE, plausible
+from .climate import RH_RANGE, TEMP_RANGE, dew_point, plausible
 from .params import DEFAULT_PARAMS, DETECTOR_VERSION
 from .pipeline import DetectedEvent
 
@@ -107,16 +108,60 @@ def load_device_series(db: str, device, start: datetime | None, end: datetime | 
     return np.array(times, dtype="datetime64[us]"), ep_array, wp_array
 
 
-def load_climate(db: str, device, start: datetime | None, end: datetime | None,
-                 include_archived: bool = False) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(ts, temp, rh): the climate at the device - the one source of
-    temperature (°C) and relative humidity (%) for the detector (scan), the
-    staff detail view and the export. Swap it here (e.g. an outdoor dew
-    point per location, or a climate device in the same object).
+def _climate_arrays(times, temps, rhs, dews):
+    """(ts, temp, rh, dew) arrays: temp/rh through climate.plausible (None ->
+    NaN), dew NaN outside TEMP_RANGE and taken from temp/rh (Magnus) where
+    it is missing."""
+    temp, rh = plausible(np.array(temps, dtype=np.float64), np.array(rhs, dtype=np.float64))
+    dew = plausible(np.array(dews, dtype=np.float64), np.full(len(dews), np.nan))[0]
+    gaps = np.isnan(dew)
+    dew[gaps] = dew_point(temp[gaps], rh[gaps])
+    return np.array(times, dtype="datetime64[us]"), temp, rh, dew
 
-    Currently the device's own temperature/humidity columns, same period as
-    load_device_series; values outside climate.TEMP_RANGE / RH_RANGE are NaN
-    (climate.plausible), rows with neither value plausible are not loaded.
+
+def load_outdoor_climate(db: str, location_id: int | None, start: datetime | None, end: datetime | None,
+                         extra: Iterable[dict] | None = None):
+    """(ts, temp, rh, dew) of the outdoor climate stored for the location
+    (ProgeoOutdoorClimate, hourly, Open-Meteo) from baseline_days before
+    `start` to `end` (None: open), plus the `extra` rows (fetched, not
+    stored - a dry run; {"hour", "temperature", "humidity", "dew_point"}) in
+    that period. Empty without location. Only reads the database."""
+    rows = {}
+    if location_id is not None:
+        stored = ProgeoOutdoorClimate.objects.using(db).filter(location_id=location_id)
+        if start is not None:
+            stored = stored.filter(hour__gte=start - timedelta(days=DEFAULT_PARAMS["baseline_days"]))
+        if end is not None:
+            stored = stored.filter(hour__lte=end)
+        for hour, temp, rh, dew in stored.values_list("hour", "temperature", "humidity", "dew_point"):
+            rows[_naive(hour)] = (temp, rh, dew)
+    lead = None if start is None else start - timedelta(days=DEFAULT_PARAMS["baseline_days"])
+    for row in extra or ():
+        hour = _naive(row["hour"])
+        if _in_period(hour, lead, end):
+            rows.setdefault(hour, (row.get("temperature"), row.get("humidity"), row.get("dew_point")))
+    hours = sorted(rows)
+    return _climate_arrays(hours, *(([rows[hour][i] for hour in hours]) for i in range(3)))
+
+
+def load_climate(db: str, device, start: datetime | None, end: datetime | None,
+                 extra: Iterable[dict] | None = None):
+    """(ts, temp, rh, dew): the MAIN climate source of the detector (scan),
+    the staff detail view and the export - the outdoor climate at the
+    device's location (load_outdoor_climate: hourly temperature °C, relative
+    humidity %, dew point °C from Open-Meteo, stored by scan.run_scan).
+    Empty for a device without location or a location without coordinates /
+    not fetched yet. The device's own sensor is the second source
+    (load_device_climate)."""
+    return load_outdoor_climate(db, device.location_id, start, end, extra)
+
+
+def load_device_climate(db: str, device, start: datetime | None, end: datetime | None,
+                        include_archived: bool = False):
+    """(ts, temp, rh, dew): the SECOND climate source - the device's own
+    temperature/humidity columns, same period as load_device_series; values
+    outside climate.TEMP_RANGE / RH_RANGE are NaN (climate.plausible), rows
+    with neither value plausible are not loaded, dew by the Magnus formula.
     The leak controllers have no climate sensor (their columns hold the
     scaling of empty fields, 150.3 °C / 1387.5 %): for them it is empty."""
     rows = _measurements(db, device, start, end, include_archived) \
@@ -127,8 +172,7 @@ def load_climate(db: str, device, start: datetime | None, end: datetime | None,
         times.append(_naive(at))
         temps.append(temp)
         rhs.append(rh)
-    temp, rh = plausible(np.array(temps, dtype=np.float64), np.array(rhs, dtype=np.float64))  # None -> NaN
-    return np.array(times, dtype="datetime64[us]"), temp, rh
+    return _climate_arrays(times, temps, rhs, [None] * len(times))
 
 
 # ---------------------------------------------------------------------------- saving

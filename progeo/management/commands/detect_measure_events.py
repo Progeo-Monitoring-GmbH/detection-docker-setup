@@ -60,7 +60,9 @@ class Command(BaseCommand):
         "Search the measurement series (EP/WP without disturbance profile) of a project's devices for\n"
         "measure events - leak, step, box, spike, overlay - and save them for the staff review\n"
         "(helper/measure_events/scan.py). A re-run updates the events found before; reviewed events\n"
-        "are never deleted or moved. smartex io and IMEI devices are skipped.\n\n"
+        "are never deleted or moved. smartex io and IMEI devices are skipped.\n"
+        "The outdoor climate (Open-Meteo, at the location's coordinates) a location is missing is read\n"
+        "first and stored - with --dry-run only read and used, not stored.\n\n"
         "Examples:\n"
         "  python manage.py detect_measure_events 5968 --dry-run\n"
         "  python manage.py detect_measure_events 5968 --device 812 --from 2026-08-01 --to 2026-11-30\n"
@@ -145,6 +147,12 @@ class Command(BaseCommand):
         for klass, count in result["events"].items():
             self.stdout.write(f"{klass}: {count}")
         self.stdout.write(f"Zeitraum: {_span_text(result['span'])}")
+        outdoor = result.get("outdoor_climate") or {}
+        if outdoor:
+            self.stdout.write(f"Außenklima (Open-Meteo): {outdoor['rows']} Stunden "
+                              f"{'gespeichert' if outdoor['stored'] else 'gelesen (dry run, nicht gespeichert)'}"
+                              f", {outdoor['locations']} Orte"
+                              f"{', fehlgeschlagen: ' + str(outdoor['failed']) if outdoor['failed'] else ''}")
         saved = "dry run, nothing saved" if result["scan_id"] is None else f"scan {result['scan_id']}"
         self.stdout.write(f"{result['devices']} devices, {result['skipped']} skipped, "
                           f"{result['seconds']}s ({saved})")

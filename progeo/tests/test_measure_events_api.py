@@ -368,30 +368,42 @@ def test_scan_to_day_includes_the_whole_day(db):
         delay.assert_called_once_with(7, None, "2026-02-01T10:00:00", superuser.id)
 
 
-def test_detail_returns_the_device_climate_on_the_same_cells(index, staff_a, leak_device):
+def test_detail_returns_the_outdoor_and_the_device_climate_on_the_same_cells(index, staff_a, leak_device, location):
     import numpy as np
 
     from progeo.helper.measure_events.climate import dew_point
+    from progeo.v1.models import ProgeoOutdoorClimate
 
     ts, ep, wp = store_tests.series()
     temp = np.where(ts < store_tests.day(8), 20.0, 10.0)
     rh = np.full(len(ts), 50.0)
     rh[ts >= store_tests.day(9)] = np.nan  # a day without humidity, then none
     store_tests.write_series(leak_device, ts, ep, wp, temp=temp, rh=rh)
-    series = get(staff_a, f"{index.pk}/").json()["series"]
-    assert all(len(series[key]) == 480 for key in ("temperature", "humidity", "dew_point"))
-    # cell 144 = the onset's cell (day 8 + a few hours): before it the 20 °C of the first days
+    hourly = store_tests.START + np.arange(20 * 24) * np.timedelta64(60, "m")
+    ProgeoOutdoorClimate.objects.bulk_create([
+        ProgeoOutdoorClimate(location=location, hour=store_tests.naive(hour), temperature=4.0 if n < 8 * 24 else 6.0,
+                             humidity=90.0, dew_point=2.5)
+        for n, hour in enumerate(hourly)
+    ])
+    with mock.patch("requests.get", side_effect=AssertionError("the API must not call Open-Meteo")):
+        series = get(staff_a, f"{index.pk}/").json()["series"]
+    assert all(len(series[key]) == 480 for key in ("temperature", "humidity", "dew_point", "device_dew_point"))
+    assert series["climate_source"] == "open-meteo"
     first_cold = series["times"].index(datetime(2026, 1, 9).isoformat())
-    assert series["temperature"][first_cold - 1] == 20 and series["temperature"][first_cold] == 10
-    assert series["humidity"][first_cold] == 50 and series["humidity"][first_cold + 48] is None
-    assert series["dew_point"][first_cold] == round(float(dew_point(10, 50)), 3)
-    assert series["dew_point"][first_cold + 48] is None  # no humidity: no dew point
+    # The outdoor climate, hourly: the half hours between filled.
+    assert series["temperature"][first_cold - 2:first_cold + 1] == [4, 5, 6]  # 23:00, 23:30 (between), 00:00
+    assert set(series["humidity"]) == {90} and set(series["dew_point"]) == {2.5}
+    # The device's own dew point: per row, None without humidity.
+    assert series["device_dew_point"][first_cold] == round(float(dew_point(10, 50)), 3)
+    assert series["device_dew_point"][first_cold - 1] == round(float(dew_point(20, 50)), 3)
+    assert series["device_dew_point"][first_cold + 48] is None
 
 
-def test_detail_climate_is_null_for_a_device_without_climate(index, staff_a, leak_device):
+def test_detail_climate_is_null_without_outdoor_climate_and_device_sensor(index, staff_a, leak_device):
     from progeo.v1.models import ProgeoMeasurement
 
     # like the real leak controllers: the scaling of empty fields, no climate sensor
     ProgeoMeasurement.objects.filter(device=leak_device).update(temperature=150.3, humidity=1387.5)
     series = get(staff_a, f"{index.pk}/").json()["series"]
-    assert all(set(series[key]) == {None} for key in ("temperature", "humidity", "dew_point"))
+    assert all(set(series[key]) == {None} for key in ("temperature", "humidity", "dew_point", "device_dew_point"))
+    assert series["climate_source"] is None

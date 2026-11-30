@@ -62,6 +62,7 @@ from progeo.v1.models.measurements import (
     ProgeoMeasurement,
     ProgeoRainEvent,
 )
+from progeo.v1.models.outdoor_climate import ProgeoOutdoorClimate
 from progeo.v1.models.measure_events import (
     ProgeoMeasureEvent,
     ProgeoMeasureEventIndex,
@@ -148,6 +149,7 @@ __all__ = [
     "ProgeoMeasurement",
     "ProgeoModel",
     "ProgeoNoiseProfile",
+    "ProgeoOutdoorClimate",
     "ProgeoPolyModel",
     "ProgeoQA",
     "ProgeoRainEvent",

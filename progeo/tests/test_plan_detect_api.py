@@ -97,7 +97,7 @@ def test_detect_proposes_the_buildings_with_sensors(staff, location, plan):
     assert response.status_code == 200, response.content
     body = response.json()
     assert (body["sensors"], body["clustered"]) == (7, 0)
-    assert [(area["kind"], area["sensors"]) for area in body["areas"]] == [("outline", 4), ("outline", 3)]
+    assert [(area["source"], area["sensors"]) for area in body["areas"]] == [("outline", 4), ("outline", 3)]
     plan.refresh_from_db(using=f.DB)
     assert plan.heat_limitations == []  # nothing stored yet
 

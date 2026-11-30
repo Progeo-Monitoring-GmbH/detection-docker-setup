@@ -2,7 +2,9 @@
 
 CLASSES = ("leak", "step", "box", "spike", "overlay", "none")
 # rules-2: + climate features (dew point, day/night cycle); the scores are those of rules-1.
-DETECTOR_VERSION = "rules-2"
+# rules-3: dew point outdoors (Open-Meteo) as main source, the device's as second one
+# (device_dew_*), the event's own cells left out of the day/night features.
+DETECTOR_VERSION = "rules-3"
 RATING_LEVELS = (0, 25, 50, 75, 100)
 
 DEFAULT_PARAMS = {

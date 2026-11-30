@@ -4,7 +4,7 @@ import warnings
 
 import numpy as np
 
-from .climate import dew_point, plausible
+from .climate import dew_point, on_grid, plausible
 from .grid import anchored_medians, noise_scale, window_start
 from .params import DEFAULT_PARAMS
 
@@ -46,15 +46,25 @@ def event_window(ts, ep, wp, onset_at, pair_indices, params=None):
     return x, mask, mean
 
 
-def climate_window(ts, temp, rh, onset_at, params=None):
-    """The device's climate in the cells of event_window: float32 (3, cells),
-    channels temperature (°C), relative humidity (%), dew point (°C) as cell
-    medians (the dew point per row first), NaN where a cell holds no
-    plausible value (climate.plausible)."""
+CLIMATE_CHANNELS = ("temperature", "humidity", "dew_point", "device_dew_point")
+
+
+def climate_window(outdoor_ts, temp, rh, dew, device_ts, device_dew, onset_at, params=None):
+    """The climate in the cells of event_window: float32 (4, cells), channels
+    (CLIMATE_CHANNELS) outdoor temperature (°C), outdoor relative humidity
+    (%), outdoor dew point (°C; None: from temp/rh) - the main source, hourly
+    values filling the half-hour cells between them (climate.on_grid) - and
+    the dew point of the device's own sensor (°C, None: none). NaN where a
+    cell holds no plausible value (climate.plausible)."""
     p = dict(DEFAULT_PARAMS, **(params or {}))
     step_min, before = p["step_min"], p["window_before_cells"]
     cells = before + p["window_after_cells"]
     start = window_start(onset_at, step_min, before)
     temp, rh = plausible(temp, rh)
-    channels = [anchored_medians(ts, values, start, cells, step_min)[:, 0] for values in (temp, rh, dew_point(temp, rh))]
+    dew = dew_point(temp, rh) if dew is None else np.asarray(dew, dtype=np.float64)
+    channels = [on_grid(outdoor_ts, values, start, cells, step_min) for values in (temp, rh, dew)]
+    if device_ts is None or device_dew is None:
+        channels.append(np.full(cells, np.nan))
+    else:
+        channels.append(on_grid(device_ts, device_dew, start, cells, step_min))
     return np.stack(channels).astype(np.float32)

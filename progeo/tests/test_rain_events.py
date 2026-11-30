@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from progeo.helper import weather
 from progeo.tests import factories as f
-from progeo.v1.models import Account, ProgeoRainEvent
+from progeo.v1.models import Account, ProgeoLocation, ProgeoRainEvent
 
 HOUR = datetime.timedelta(hours=1)
 NOW = timezone.now().replace(minute=0, second=0, microsecond=0)
@@ -125,6 +125,62 @@ def test_only_enabled_locations_with_coordinates_are_checked(location, monkeypat
     assert not {disabled.pk, no_coordinates.pk} & checked
     assert result == {"locations": 1, "events": 1, "failed": []}
     assert len(_events(location)) == 1
+
+
+def test_a_location_at_0_0_is_not_checked(location):
+    unknown = f.make_location(location.account, latitude=0, longitude=0, rain_check_enabled=True)
+
+    checked = {found.pk for found, _db in weather.rain_check_locations()}
+
+    assert location.pk in checked and unknown.pk not in checked
+
+
+@pytest.fixture
+def positions(location):
+    """Locations with the rain check off: one with a valid position, and
+    without / at 0/0 / off the globe."""
+    account = location.account
+    return {
+        "valid": f.make_location(account, latitude=48.1, longitude=11.6),
+        "none": f.make_location(account),
+        "zero": f.make_location(account, latitude=0, longitude=0),
+        "off_globe": f.make_location(account, latitude=123.0, longitude=11.6),
+    }
+
+
+def _rain_check(locations):
+    enabled = dict(
+        ProgeoLocation.objects.using(f.DB).filter(pk__in=[found.pk for found in locations.values()])
+        .values_list("pk", "rain_check_enabled")
+    )
+    return {key: enabled[found.pk] for key, found in locations.items()}
+
+
+def test_enable_rain_check_only_reports_without_apply(positions, monkeypatch):
+    fetcher = FakeFetcher()
+    monkeypatch.setattr(weather, "RainFetcher", lambda: fetcher)
+
+    result = weather.enable_rain_check(now=NOW)
+
+    assert positions["valid"].pk in result["enabled"]
+    assert {positions[key].pk for key in ("none", "zero", "off_globe")} <= set(result["no_position"])
+    assert not any(_rain_check(positions).values())
+    assert fetcher.requests == []
+
+
+def test_enable_rain_check_switches_on_and_reads_30_days(location, positions, monkeypatch):
+    fetcher = FakeFetcher({NOW - 10 * 24 * HOUR: 1.5})
+    monkeypatch.setattr(weather, "RainFetcher", lambda: fetcher)
+
+    result = weather.enable_rain_check(apply=True, now=NOW)
+
+    assert _rain_check(positions) == {"valid": True, "none": False, "zero": False, "off_globe": False}
+    # Read 30 days back - the newly enabled location and the one on already.
+    starts = {(lat, lon): start for lat, lon, start, _end in fetcher.requests}
+    assert starts[(48.1, 11.6)] == NOW - weather.RAIN_BACKFILL_DAYS * 24 * HOUR
+    assert starts[(52.5, 13.4)] == NOW - weather.RAIN_BACKFILL_DAYS * 24 * HOUR
+    assert _events(positions["valid"]) == [(NOW - 240 * HOUR, NOW - 239 * HOUR, 1.5)]
+    assert result["failed"] == [] and result["sync"]["failed"] == []
 
 
 def test_the_hourly_task_backfills_with_hours(location, monkeypatch):

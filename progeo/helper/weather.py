@@ -32,6 +32,20 @@ RAIN_THRESHOLD_MM = 0.1
 
 HOUR = timedelta(hours=1)
 
+# How far back patch_live --patch enable_rain_check reads the rain.
+RAIN_BACKFILL_DAYS = 30
+
+
+def valid_position(latitude, longitude) -> bool:
+    """A position the weather service can be asked for: set, not 0/0 (what
+    old imports wrote for "unknown", legacy.geo.has_position) and on the
+    globe (-90..90, -180..180)."""
+    from progeo.helper.legacy.geo import has_position
+
+    if not has_position(latitude, longitude):
+        return False
+    return -90 <= float(latitude) <= 90 and -180 <= float(longitude) <= 180
+
 
 def _floor_hour(moment):
     return moment.replace(minute=0, second=0, microsecond=0)
@@ -145,7 +159,7 @@ def sync_rain_events(location, db, fetcher=None, since=None, now=None):
 
 def rain_check_locations(location_id=None):
     """[(location, database of its rain events)] of every location with
-    rain_check_enabled and coordinates - from "default" and from the
+    rain_check_enabled and a valid_position - from "default" and from the
     accounts with a database of their own (e.g. the demo)."""
     from django.db import DEFAULT_DB_ALIAS
 
@@ -170,7 +184,8 @@ def rain_check_locations(location_id=None):
         if location_id is not None:
             locations = locations.filter(pk=location_id)
         for location in locations.order_by("pk"):
-            found.append((location, location_db(location, accounts.get(location.account_id))))
+            if valid_position(location.latitude, location.longitude):
+                found.append((location, location_db(location, accounts.get(location.account_id))))
     return found
 
 
@@ -201,3 +216,59 @@ def sync_all_rain_events(location_id=None, since=None):
     ilog(f"[rain] synced {totals['locations']} location(s), {totals['events']} rain event(s) in the window, "
          f"failed: {totals['failed'] or 'none'}")
     return totals
+
+
+def enable_rain_check(apply=False, days=RAIN_BACKFILL_DAYS, now=None):
+    """patch_live --patch enable_rain_check: switches the rain check on for
+    every location with a valid_position (in every location database), then
+    reads the rain of the last `days` days for all rain-check locations - the
+    hourly task only looks RAIN_LOOKBACK back. Locations without a valid
+    position are left alone. Read only unless `apply`. Returns what it found."""
+    from progeo.helper.basics import elog, ilog
+    from progeo.helper.location_access import location_databases
+    from progeo.v1.models import ProgeoLocation
+
+    result = {"enabled": [], "already": 0, "no_position": [], "failed": [], "sync": None}
+    databases = location_databases()
+    ilog(f"Enabling the rain check for the locations with a valid position in {len(databases)} database(s)"
+         f"{'' if apply else ' (dry run, use --apply)'}")
+    for db_name in databases:
+        for location in ProgeoLocation.objects.using(db_name).order_by("pk"):
+            if not valid_position(location.latitude, location.longitude):
+                result["no_position"].append(location.pk)
+                continue
+            if location.rain_check_enabled:
+                result["already"] += 1
+                continue
+            result["enabled"].append(location.pk)
+            ilog(f"{db_name}: location {location.pk} (project {location.project_id}, {location.name!r}) at "
+                 f"{float(location.latitude):.4f}, {float(location.longitude):.4f}: rain check on"
+                 f"{'' if apply else ' (dry run)'}")
+            if apply:
+                try:
+                    location.rain_check_enabled = True
+                    location.save(using=db_name, update_fields=["rain_check_enabled"])
+                except Exception as exc:  # noqa: BLE001 - one failing location must not stop the others
+                    elog(f"location {location.pk} (project {location.project_id}): {exc!r}")
+                    result["failed"].append(location.pk)
+
+    if result["failed"]:
+        elog(f"{len(result['failed'])} location(s) failed: {result['failed']}")
+    ilog(f"{len(result['enabled']) - len(result['failed'])} location(s) "
+         f"{'switched' if apply else 'to switch'} on, {result['already']} on already, "
+         f"{len(result['no_position'])} without a valid position (left alone)")
+    if not apply:
+        ilog(f"With --apply the rain of the last {days} days is read for "
+             f"{len(result['enabled']) + result['already']} location(s)")
+        return result
+
+    if result["enabled"]:
+        from progeo.helper.cacher import forget_location_answers
+
+        forget_location_answers()
+    ilog(f"Reading the rain of the last {days} days")
+    result["sync"] = sync_all_rain_events(since=(now or timezone.now()) - timedelta(days=days))
+    if result["sync"]["failed"]:
+        elog(f"Rain not read for {len(result['sync']['failed'])} location(s) - again for them: "
+             f"python manage.py fetch_weather --days {days} [--location <pk>]")
+    return result

@@ -914,7 +914,10 @@ class Command(BaseCommand):
         '                            unless --apply\n'
         '  english_abroad            set the language of the locations whose position lies outside the\n'
         '                            rectangle around Germany to English - a chosen language is kept,\n'
-        '                            locations without a position are left alone; read only unless --apply\n\n'
+        '                            locations without a position are left alone; read only unless --apply\n'
+        '  enable_rain_check         switch the rain check on for every location with a valid position\n'
+        '                            (not 0/0, on the globe), then read the rain of the last 30 days for\n'
+        '                            all rain-check locations - read only unless --apply\n\n'
         'Examples:\n'
         '  python manage.py patch_live --patch fix_dragino_usage\n'
         '  python manage.py patch_live --patch fetch_legacy_data\n'
@@ -928,7 +931,8 @@ class Command(BaseCommand):
         '  python manage.py patch_live --patch unknown_db_devices [--apply]\n'
         '  python manage.py patch_live --patch clean_heat_limits [--apply]\n'
         '  python manage.py patch_live --patch airtable_fill_missing [--apply]\n'
-        '  python manage.py patch_live --patch english_abroad [--apply]'
+        '  python manage.py patch_live --patch english_abroad [--apply]\n'
+        '  python manage.py patch_live --patch enable_rain_check [--apply]'
     )
 
     def add_arguments(self, parser):
@@ -938,7 +942,8 @@ class Command(BaseCommand):
         parser.add_argument("--apply", action="store_true",
                             help="drop_duplicate_locations, drop_is_plans, koords_to_points, "
                                  "sensor_count_from_samples, unknown_db_devices, clean_heat_limits, "
-                                 "airtable_fill_missing, english_abroad: change the data (default: only report)")
+                                 "airtable_fill_missing, english_abroad, enable_rain_check: change the data "
+                                 "(default: only report)")
 
 
 
@@ -984,6 +989,11 @@ class Command(BaseCommand):
             from progeo.helper.location_language import english_abroad
 
             english_abroad(apply=options["apply"])
+
+        if patch == "enable_rain_check":
+            from progeo.helper.weather import enable_rain_check
+
+            enable_rain_check(apply=options["apply"])
 
         if patch == "fetch_koords":
             fetch_koords()
