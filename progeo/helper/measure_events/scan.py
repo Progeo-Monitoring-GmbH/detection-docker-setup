@@ -122,7 +122,7 @@ def run_scan(project_id: int, device_id: int | None = None, start: datetime | No
         ilog(f"project {project_id}: {scanned} devices, {sum(counts.values())} events"
              f"{' (dry run)' if dry_run else ''} in {result['seconds']}s", tag=TAG)
         return result
-    except Exception:
+    except BaseException:  # also Ctrl+C: the scan is marked failed, then re-raised
         if scan is not None:
             scan.status = ProgeoMeasureEventScan.Status.FAILED
             scan.finished_at = timezone.now()

@@ -26,7 +26,7 @@ class Command(BaseCommand):
         "Examples:\n"
         "  python manage.py detect_measure_events 5968 --dry-run\n"
         "  python manage.py detect_measure_events 5968 --device 812 --from 2026-08-01 --to 2026-11-30\n"
-        "  python manage.py detect_measure_events 5838 --include-archived --user ida"
+        "  python manage.py detect_measure_events 5838 --include-archived --user USERNAME"
     )
 
     def add_arguments(self, parser):

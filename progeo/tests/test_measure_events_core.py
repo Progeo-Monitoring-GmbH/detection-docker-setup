@@ -399,6 +399,7 @@ def test_moderately_rising_sensors_join_the_leak():
     assert event.features["n_sensors"] == 7 and event.magnitude > without.magnitude
     # the scope widens, the shape (and so the class) stays that of the founding sensors
     assert event.onset_at == without.onset_at and event.scores == without.scores and event.predicted == "leak"
+    assert event.features["shape_corr"] == without.features["shape_corr"]  # a shape feature: founders only
 
 
 def test_recruitment_never_creates_an_event():

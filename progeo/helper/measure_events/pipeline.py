@@ -26,8 +26,7 @@ class DetectedEvent:
 
 
 # Features describing which sensors an event covers: taken from all members, recruited ones included.
-SCOPE_KEYS = ("n_sensors", "sensor_fraction", "onset_spread_h", "spatial_spread", "shape_corr", "rise_height_sum",
-              "saturated")
+SCOPE_KEYS = ("n_sensors", "sensor_fraction", "onset_spread_h", "spatial_spread", "rise_height_sum", "saturated")
 
 
 def _cell_time(times, cell):
