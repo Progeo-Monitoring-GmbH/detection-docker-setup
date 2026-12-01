@@ -11,6 +11,7 @@ from progeo.helper.measure_events.features import FEATURE_KEYS
 from progeo.helper.measure_events.grid import resample
 from progeo.helper.measure_events.pipeline import detect_windowed
 from progeo.helper.measure_events.quality import (
+    KINDS,
     QUALITY_KEYS,
     _ceiling,
     corrupt_groups,
@@ -67,7 +68,7 @@ def only_corrupt(events, sensors, near_day, tolerance_h=3):
 def test_clean_lively_data_has_no_corrupt_flags_and_no_event():
     ts, ep, wp = series()
     quality = quality_of(ts, ep, wp)
-    assert quality.counts() == dict.fromkeys(("frozen", "glitch", "range", "identical", "length"), 0)
+    assert quality.counts() == dict.fromkeys(KINDS, 0)
     assert corrupt_groups(quality, DEFAULT_PARAMS) == []
     assert corrupt_events(detect(ts, ep, wp)) == []
 
@@ -136,12 +137,34 @@ def test_a_sensor_stuck_at_the_ceiling_after_moving_is_corrupt():
     assert event.features["corrupt_frozen"] == 1
 
 
-def test_a_sensor_never_seen_moving_is_not_frozen():
-    """Constant all along the window (even at the ceiling): unknown whether it moves - no flag
-    (the moving check applies to the ceiling too)."""
+def test_a_sensor_never_seen_moving_is_not_frozen_but_stuck_at_the_ceiling():
+    """Constant all along the window: unknown whether it moves - not frozen; but EP and WP both at
+    the ceiling (project 5959, sensor 324) is stuck_ceiling - one corrupt event."""
     ts, ep, wp = series()
     ep[:, 5] = wp[:, 5] = 1048
-    assert quality_of(ts, ep, wp).counts()["frozen"] == 0
+    quality = quality_of(ts, ep, wp)
+    assert quality.counts()["frozen"] == 0 and quality.flags["stuck_ceiling"][:, 5].all()
+    assert quality.flags["stuck_ceiling"][:, :5].sum() == 0
+    event = only_corrupt(detect(ts, ep, wp), [5], 0, tolerance_h=1)
+    assert event.features["corrupt_stuck_ceiling"] == 1
+
+
+def test_a_sensor_stuck_at_the_ceiling_all_history_is_one_event_over_many_windows():
+    """1048/1048 over three months, detected month by month: each window reports its part, joined
+    into exactly one corrupt event from the first to the last day."""
+    ts, ep, wp = synth.flat(95, SENSORS, level=LEVEL, jitter=2, seed=5)  # 2026-01-01 .. 04-05
+    ep[:, 5] = wp[:, 5] = 1048
+    events = detect_windowed(ts, ep, wp)
+    stuck = [event for event in events if 5 in event.pair_indices]
+    assert [(event.predicted, event.pair_indices) for event in stuck] == [("corrupt", [5])]
+    assert stuck[0].onset_at.date().isoformat() == "2026-01-01"
+    assert stuck[0].end_at.date().isoformat() == "2026-04-05"
+
+
+def test_wp_alone_at_the_ceiling_is_not_stuck():
+    ts, ep, wp = series()
+    wp[:, 5] = 1048  # EP keeps moving below: a reading pinned by WP alone
+    assert quality_of(ts, ep, wp).counts()["stuck_ceiling"] == 0
 
 
 def test_a_whole_device_repeating_its_values_is_no_frozen_sensor():
@@ -292,7 +315,7 @@ def test_a_leak_saturating_at_the_ceiling_stays_a_leak():
     wp[:, :2] = np.minimum(wp[:, :2], 1048)
     ep[:, :2] = np.where(wp[:, :2] == 1048, 2, ep[:, :2])  # the pinned pair: exactly the same readings
     quality = quality_of(ts, ep, wp)
-    assert quality.flags["frozen"][:, :2].any()
+    assert quality.flags["frozen"][:, :2].any() and not quality.flags["stuck_ceiling"].any()
     events = detect(ts, ep, wp)
     assert [event.predicted for event in events] == ["leak"]
     assert events[0].scores["corrupt"] < 0.1

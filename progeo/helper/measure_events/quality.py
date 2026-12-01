@@ -16,6 +16,9 @@ cell and sensor a flag of each kind (KINDS):
   same quantised value for weeks, and a wet one at a 1 kOhm pulldown for days, flickering by one
   mV now and then (projects 5838, 4091): no fault. (`saturation`, 250, is no limit there: such
   wet sensors read 200-300 mV.)
+- stuck_ceiling: EP AND WP both at or above the ceiling in every row for frozen_hours (24 h)
+  or longer (the time with rows) - stuck, even on a sensor never seen moving (project 5959,
+  sensor 324: 1048/1048 all along). A leak raises WP against EP, it never pins both there.
 - glitch: EP or WP jumps to exactly 0 - from at least glitch_min_level and back to it - or to
   the ceiling and above - from at most glitch_back_frac of it and back - for at most
   glitch_max_rows rows: contact / ADC faults. The ceiling, the top of the device's range:
@@ -52,7 +55,7 @@ import numpy as np
 
 from .candidates import Edge, Group, group_edges
 
-KINDS = ("frozen", "glitch", "range", "identical", "length")
+KINDS = ("frozen", "stuck_ceiling", "glitch", "range", "identical", "length")
 QUALITY_KEYS = ("corrupt_share", "corrupt_rise", *(f"corrupt_{kind}" for kind in KINDS), "gap_share")
 
 _SENSOR_CHUNK = 64
@@ -172,6 +175,31 @@ def _frozen(hours, ep, wp, cell, n_cells, floor, top, params):
         varying = (others[last] - others[first]) >= share * span
         for a, b in zip(first[long & notable & varying], last[long & notable & varying], strict=True):
             out[cell[a]:cell[b] + 1, s] = True
+    return out
+
+
+def _stuck_ceiling(hours, ep, wp, cell, n_cells, top, params):
+    """stuck_ceiling flags (n_cells x S): EP and WP both at or above the ceiling `top` in every
+    row for frozen_hours or longer (the time with rows) - module docstring."""
+    sensors = ep.shape[1]
+    out = np.zeros((n_cells, sensors), dtype=bool)
+    min_hours = float(params["frozen_hours"])
+    for first in range(0, sensors, _SENSOR_CHUNK):
+        part = slice(first, first + _SENSOR_CHUNK)
+        with np.errstate(invalid="ignore"):
+            high = (ep[:, part] >= top) & (wp[:, part] >= top)
+        for offset in np.flatnonzero(high.any(axis=0)):
+            s = first + int(offset)
+            idx = np.flatnonzero(np.isfinite(ep[:, s]) & np.isfinite(wp[:, s]))
+            if len(idx) < 2:
+                continue
+            dt = np.diff(hours[idx])
+            cap = max(3 * float(np.median(dt)), params["step_min"] / 60)
+            covered = np.concatenate(([0.0], np.cumsum(np.where(dt <= cap, dt, 0.0))))
+            starts, ends = _runs(high[idx, offset])  # rows idx[j] .. idx[k - 1] at the ceiling
+            for j, k in zip(starts, ends, strict=True):
+                if covered[k - 1] - covered[j] >= min_hours:
+                    out[cell[idx[j]]:cell[idx[k - 1]] + 1, s] = True
     return out
 
 
@@ -309,7 +337,8 @@ def raw_quality(ts, ep, wp, origin, n_cells, params, floor, pairs=None) -> Quali
     floor = np.broadcast_to(np.asarray(floor, dtype=np.float64), (sensors,))
 
     top = _ceiling(ep, wp, params)
-    flags = {"frozen": _frozen(hours, ep, wp, cell, n_cells, floor, top, params)}
+    flags = {"frozen": _frozen(hours, ep, wp, cell, n_cells, floor, top, params),
+             "stuck_ceiling": _stuck_ceiling(hours, ep, wp, cell, n_cells, top, params)}
     glitch = np.zeros((n_cells, sensors), dtype=bool)
     out_of_range = np.zeros((n_cells, sensors), dtype=bool)
     low, high = 0.0, float(params["range_max_mv"])

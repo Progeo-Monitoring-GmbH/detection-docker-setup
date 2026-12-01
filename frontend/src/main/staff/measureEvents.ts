@@ -241,6 +241,7 @@ export const CLASS_COLORS: Record<EventClass, string> = {
 /** The kinds of corrupt data the detector flags (features corrupt_<kind>, detector rules-6). */
 export const CORRUPT_KINDS = [
   'frozen',
+  'stuck_ceiling',
   'glitch',
   'range',
   'identical',
