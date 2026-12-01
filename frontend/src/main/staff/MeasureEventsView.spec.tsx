@@ -411,6 +411,64 @@ describe('MeasureEventsView', () => {
     expect(location).toContain('q=halle');
   });
 
+  it('shows the project filter of the link as a chip; removing it drops ?project', async () => {
+    await render('/staff/measure-events/?project=5968&page=2');
+
+    expect(lastUrl()).toContain('project=5968');
+    expect(byTestId('measure-events-project-chip')!.textContent).toContain(
+      'me_chip_project',
+    );
+    await act(async () => {
+      byTestId('measure-events-project-remove')!.click();
+    });
+    expect(locationParams().has('project')).toBe(false);
+    expect(locationParams().has('page')).toBe(false);
+    expect(lastUrl()).not.toContain('project=');
+    expect(byTestId('measure-events-project-chip')).toBeNull();
+  });
+
+  it('empty list with filters: names them, "reset" clears all but seed/page_size', async () => {
+    api.get.mockImplementation((url: string) =>
+      isSummary(url) ? SUMMARY : { count: 0, pages: 1, elements: [] },
+    );
+    await render(
+      '/staff/measure-events/?project=5968&predicted=leak&complete=0&seed=5&page_size=100',
+    );
+
+    const empty = byTestId('measure-events-empty')!;
+    expect(empty.textContent).toContain('me_none_filtered');
+    expect(empty.textContent).toContain('me_class_leak');
+    await act(async () => {
+      byTestId('measure-events-reset')!.click();
+    });
+    const params = locationParams();
+    expect(params.has('project')).toBe(false);
+    expect(params.has('predicted')).toBe(false);
+    expect(params.has('complete')).toBe(false);
+    expect(params.get('mine')).toBe('all');
+    expect(params.get('seed')).toBe('5');
+    expect(params.get('page_size')).toBe('100');
+  });
+
+  it('a numeric search next to another project filter shows a hint to remove it', async () => {
+    await render('/staff/measure-events/?project=5968&q=4091');
+
+    expect(byTestId('measure-events-project-hint')).not.toBeNull();
+    await act(async () => {
+      byTestId('measure-events-hint-remove')!.click();
+    });
+    expect(locationParams().has('project')).toBe(false);
+    expect(locationParams().get('q')).toBe('4091');
+    expect(byTestId('measure-events-project-hint')).toBeNull();
+  });
+
+  it('no hint when the search is the project itself or not a number', async () => {
+    await render('/staff/measure-events/?project=5968&q=5968');
+    expect(byTestId('measure-events-project-hint')).toBeNull();
+    await render('/staff/measure-events/?project=5968&q=halle');
+    expect(byTestId('measure-events-project-hint')).toBeNull();
+  });
+
   it('filters by class, mine and completeness through the server', async () => {
     await render('/staff/measure-events/?predicted=leak&mine=all&complete=0');
 

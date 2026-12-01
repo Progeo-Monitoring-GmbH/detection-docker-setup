@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Spinner } from 'react-bootstrap';
-import { Shuffle, Trash } from 'react-bootstrap-icons';
+import { Shuffle, Trash, X } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { useSnackbar } from 'notistack';
@@ -575,6 +575,33 @@ const MeasureEventsView = () => {
   ];
   const pieClass = EVENT_CLASSES.find((cls) => cls === predicted) ?? null;
 
+  // Active filters the toolbar's controls do not show (the project comes from a link).
+  const projectName = project
+    ? rows.find((candidate) => String(candidate.project_id) === project)
+        ?.location_name
+    : null;
+  const projectLabel = projectName ?? project;
+  const searchIsProject =
+    project !== null && /^\d+$/.test(q) && q !== project;
+  const activeFilters: string[] = [
+    ...(project ? [t('me_chip_project', { project: projectLabel })] : []),
+    ...(pieClass ? [t(`me_class_${pieClass}`)] : []),
+    ...(complete ? [complete === '1' ? t('me_complete') : t('me_incomplete')] : []),
+    ...(mine === 'unreviewed' ? [t('me_mine_unreviewed')] : []),
+    ...(q ? [`"${q}"`] : []),
+  ];
+  const resetFilters = () => {
+    setSearchInput('');
+    update({
+      project: null,
+      predicted: null,
+      complete: null,
+      mine: 'all',
+      q: null,
+      page: null,
+    });
+  };
+
   const toolbar = (
     <span className="me-filters">
       {loading && data !== null && (
@@ -594,6 +621,35 @@ const MeasureEventsView = () => {
         onChange={(event) => setSearchInput(event.target.value)}
         data-testid="measure-events-server-search"
       />
+      {project && (
+        <span className="me-chip" data-testid="measure-events-project-chip">
+          <b>{t('me_chip_project', { project: projectLabel })}</b>
+          <button
+            type="button"
+            className="me-chip-remove"
+            aria-label={t('me_chip_remove')}
+            title={t('me_chip_remove')}
+            onClick={() => update({ project: null, page: null })}
+            data-testid="measure-events-project-remove"
+          >
+            <X size={14} />
+          </button>
+        </span>
+      )}
+      {searchIsProject && (
+        <span className="me-hint" data-testid="measure-events-project-hint">
+          <BoldTrans
+            i18nKey="me_search_in_project"
+            values={{ project: projectLabel }}
+          />
+          <PillButton
+            label={t('me_search_remove_project')}
+            variant="ghost"
+            onClick={() => update({ project: null, page: null })}
+            testId="measure-events-hint-remove"
+          />
+        </span>
+      )}
       <PillSelect
         label={t('me_filter_class')}
         options={classOptions}
@@ -745,7 +801,32 @@ const MeasureEventsView = () => {
               mobileColumns={['onset', 'predicted', 'reviews']}
               columnWidthsKey="measure_events"
               noDataComponent={
-                <div className="progeo-table-empty">{t('me_none')}</div>
+                <div
+                  className="progeo-table-empty"
+                  data-testid="measure-events-empty"
+                >
+                  {activeFilters.length ? (
+                    <>
+                      <div>
+                        {t('me_none_filtered')}{' '}
+                        {activeFilters.map((label, index) => (
+                          <span key={label}>
+                            {index > 0 && ', '}
+                            <b>{label}</b>
+                          </span>
+                        ))}
+                      </div>
+                      <PillButton
+                        label={t('me_filters_reset')}
+                        variant="ghost"
+                        onClick={resetFilters}
+                        testId="measure-events-reset"
+                      />
+                    </>
+                  ) : (
+                    t('me_none')
+                  )}
+                </div>
               }
             />
           )}
