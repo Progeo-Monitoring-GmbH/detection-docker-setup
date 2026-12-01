@@ -242,6 +242,19 @@ def test_slightly_negative_readings_in_the_noise_are_no_fault():
     assert corrupt_events(detect(ts, ep, wp)) == []
 
 
+def test_a_device_reading_above_the_adc_scale_all_along_has_its_own_scale():
+    """smartex is devices (projects 8094, 8100): EP 0, WP 2000 .. 9000 in every row - another
+    scale, not impossible values."""
+    ts, ep, wp = series()
+    rng = np.random.default_rng(7)
+    ep[:] = 0
+    wp[:] = rng.integers(2000, 9500, wp.shape)
+    assert quality_of(ts, ep, wp).counts()["range"] == 0
+    wp[:] = rng.integers(2000, 4096, wp.shape)  # above the ADC's scale in a few rows only (8094)
+    wp[::9] = 4200
+    assert quality_of(ts, ep, wp).counts()["range"] == 0
+
+
 def test_short_rows_are_corrupt_for_their_missing_pairs():
     ts, ep, wp = series()
     short = rows_between(ts, 11, 4)
@@ -301,6 +314,19 @@ def test_quiet_sensors_dropping_together_inside_the_noise_are_not_identical():
     ep[1::6], wp[1::6] = 2, 2
     assert quality_of(ts, ep, wp).counts()["identical"] == 0
     assert corrupt_events(detect(ts, ep, wp)) == []
+
+
+def test_quiet_sensors_shifting_together_by_less_than_the_floor_are_not_identical():
+    """All sensors at (13..14, 17), then together at (6, 9) (project 5790): the whole device moved
+    by a few mV - inside the noise floor, no value copied."""
+    ts, ep, wp = series()
+    rng = np.random.default_rng(9)
+    ep[:] = rng.integers(13, 15, ep.shape)
+    wp[:] = 17
+    ep[::6], wp[::6] = 6, 9
+    ep[3::6], wp[3::6] = 7, 9  # a halving: 7 + 8 mV, as much as the floor - |WP - EP| stays tiny
+    low_pulldown = {**DEFAULT_PARAMS, "noise_floor": 15.0}  # 17 mV is above the floor there
+    assert quality_of(ts, ep, wp, params=low_pulldown).counts()["identical"] == 0
 
 
 # ---------------------------------------------------------------------------- leaks keep their class

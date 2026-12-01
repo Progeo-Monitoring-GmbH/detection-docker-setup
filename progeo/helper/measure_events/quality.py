@@ -29,16 +29,19 @@ cell and sensor a flag of each kind (KINDS):
 - range: EP or WP below minus the sensor's noise floor or above range_max_mv - physically
   impossible. A quiet sensor around 0 mV reads -1 now and then (ADC offset, project 6001): noise,
   no fault. 1000 mV is the top of the M5's divider, but older smartboxes report up to about
-  2100 mV (project 5725): the limit is the 12-bit ADC's full scale.
+  2100 mV (project 5725): the limit is the 12-bit ADC's full scale. A device with readings above
+  it in at least range_scale_share of its rows reads on another scale (smartex is, projects 8094,
+  8100: EP 0, WP 2000 .. 9000 all along): no upper limit there.
 - identical: in one row at least identical_share of the device's pairs (and at least
   identical_min_sensors) show exactly the same EP/WP pair, all of them having jumped there (by
   at least identical_jump mV, |dEP| + |dWP| against the row before) from pairs that differed
   (in the row before, fewer than identical_share of them shared one) - a transmission error
   copying one value. Sensors sitting on the same idle value anyway, or toggling together
   between two quantised idle states (project 4091), do not count; nor does a sensor whose
-  readings stay inside its noise floor (EP and WP, before and after the jump, below it): quiet
-  sensors dropping together from a few mV to (0, 0) or (2, 2) (projects 4113, 5919) copied
-  no value worth the name.
+  |WP - EP| stays inside its noise floor (before and after the jump) or that jumped by less
+  than its floor: quiet sensors dropping together from a few mV to (0, 0) or (2, 2) (projects
+  4113, 5919), a whole quiet device halving its readings for a row (5790: (14, 17) -> (7, 9))
+  copied no value worth the name.
 - length: a short stretch (at most length_max_hours, not at the window's edge) of rows with
   another number of pairs than expected - the device's declared one (sensor_count) where rows
   have it, else the window's most frequent one: the pairs missing in a short row, the surplus
@@ -239,7 +242,8 @@ def _identical(ep, wp, floor, params):
     out = np.zeros((rows, sensors), dtype=bool)
     if rows < 2 or sensors < int(params["identical_min_sensors"]):
         return out
-    jump, share = float(params["identical_jump"]), float(params["identical_share"])
+    share = float(params["identical_share"])
+    jump = np.maximum(float(params["identical_jump"]), floor)[None, :]  # at least the noise floor
     minimum = int(params["identical_min_sensors"])
     top = int(params["range_max_mv"]) + 1
     # one code per pair that jumped (0 .. top**2 - 1, impossible readings clipped into it); every
@@ -252,8 +256,8 @@ def _identical(ep, wp, floor, params):
         pe, pw = ep[first - 1:stop - 1], wp[first - 1:stop - 1]
         present = np.isfinite(e) & np.isfinite(w)
         with np.errstate(invalid="ignore"):
-            # only sensors leaving the noise band, before or after the jump (NaN: not loud)
-            loud = np.fmax(np.fmax(e, w), np.fmax(pe, pw)) >= floor[None, :]
+            # only sensors leaving the noise band - |WP - EP|, before or after the jump (NaN: not loud)
+            loud = np.fmax(np.abs(w - e), np.abs(pw - pe)) >= floor[None, :]
             jumped = present & loud & ((np.abs(e - pe) + np.abs(w - pw)) >= jump)
         if not (jumped.sum(axis=1) >= minimum).any():
             continue
@@ -348,6 +352,10 @@ def raw_quality(ts, ep, wp, origin, n_cells, params, floor, pairs=None) -> Quali
     glitch = np.zeros((n_cells, sensors), dtype=bool)
     out_of_range = np.zeros((n_cells, sensors), dtype=bool)
     high = float(params["range_max_mv"])
+    with np.errstate(invalid="ignore"):
+        above = ((ep > high) | (wp > high)).any(axis=1).mean()
+    if above >= float(params["range_scale_share"]):
+        high = np.inf  # another scale (smartex is): only negative readings are impossible
     for first in range(0, sensors, _SENSOR_CHUNK):
         part = slice(first, first + _SENSOR_CHUNK)
         e, w = ep[:, part], wp[:, part]

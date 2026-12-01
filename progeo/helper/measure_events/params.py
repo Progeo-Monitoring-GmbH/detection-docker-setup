@@ -117,9 +117,12 @@ DEFAULT_PARAMS = {
     # range: EP or WP below minus the noise floor or above range_max_mv (the 12-bit ADC's full scale - older
     # smartboxes report up to about 2100 mV, project 5725)
     "range_max_mv": 4095.0,
+    # a device above range_max_mv in at least this share of its rows reads on another scale
+    # (smartex is: EP 0, WP 2000 .. 9000) - no upper limit for it
+    "range_scale_share": 0.05,
     # identical: >= identical_share of the row's pairs (and >= identical_min_sensors) jumped (by
     # >= identical_jump mV, |dEP| + |dWP|) to exactly the same EP/WP pair - sensors staying inside
-    # the noise floor (EP and WP, before and after) do not count
+    # the noise floor (|WP - EP|, before and after) or jumping by less than it do not count
     "identical_share": 0.5,
     "identical_min_sensors": 4,
     "identical_jump": 10.0,
