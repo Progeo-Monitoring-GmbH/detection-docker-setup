@@ -1,11 +1,10 @@
 import { seriesRange } from './heatmapGrid';
 import { heatColorAt, type HeatColorScale } from './heatmapCanvas';
-import { heatPositionRatio, heatRatioPosition } from '../../styles/chartTheme';
+import { HEAT_VIOLET_RATIO, HEAT_YELLOW_RATIO } from '../../styles/chartTheme';
 import {
   absoluteTick,
   type ChartLayout,
   type FieldRange,
-  HEAT_FULL_MULTIPLIER,
   type PlotSensor,
 } from './heatmapChart';
 import { formatNumber } from '../../main/numberFormat';
@@ -14,9 +13,9 @@ import type { HeatProfile } from './sensorHeatmapTypes';
 
 /**
  * The colour scale of SensorHeatmap2D and how values on it read: heat
- * (0..1 of a multiple of the alarm threshold), staff's absolute scale (the
- * period's peak reading) or - field mode - readings with their unit on a
- * min-max scale over all frames.
+ * (0..1 of the period's highest reading, at least the alarm threshold - as
+ * multiples of it, or in mV on staff's absolute scale) or - field mode -
+ * readings with their unit on a min-max scale over all frames.
  */
 
 type Translate = (key: string) => string;
@@ -122,31 +121,56 @@ export const scaleTitle = ({
 
 /**
  * The colour bar: which heat (0..1 of the scale) each point of it (0 bottom
- * .. 1 top) shows, and its ticks there. On the threshold's scale the bar runs
- * along the colours - linear up to the threshold, logarithmic above it, so
- * 2x, 5x and 10x get room of their own; every other scale is linear.
+ * .. 1 top) shows, and its ticks there - linear, unless a
+ * "Potenzierungsfaktor" bends it (colorBarOf).
  */
 export type ColorBar = {
   heatAt: (bar: number) => number;
   ticks: Array<{ at: number; label: string }>;
 };
 
-/** Multiples of the threshold marked on its colour bar. */
-const RATIO_TICKS = [0, 1, 2, 5, 10];
+/** Multiples of the threshold marked on its colour bar - where the colours
+ * turn (yellow, red, violet); only those the scale reaches. */
+const RATIO_TICKS = [0, HEAT_YELLOW_RATIO, 1, HEAT_VIOLET_RATIO];
+/** Ticks closer than this (0..1 of the bar) would overlap - the lower goes. */
+const MIN_TICK_GAP = 0.07;
+/** With a "Potenzierungsfaktor": evenly spaced ticks, each with the value
+ * there - the bar's lower part spans most of the values then. */
+const EVEN_TICKS = [0, 0.25, 0.5, 0.75, 1];
 
+/** A multiple of the threshold: "0.8x", "1x", "2.4x". */
+const ratioLabel = (ratio: number) => `${formatNumber(ratio, Number.isInteger(ratio) ? 0 : 1)}x`;
+
+/** The colour bar of a scale - with the "Potenzierungsfaktor" `exponent`
+ * (heatColorTable): the bar shows the colours evenly, so a point of it
+ * stands for the heat whose colour position (^exponent) it is. On the
+ * threshold's scale (`topRatio`: its top as a multiple of the threshold)
+ * the ticks mark where the colours turn - 0.8x, 1x, 2x, as far as the scale
+ * reaches - and its top; in mV on staff's absolute scale. */
 export const colorBarOf = (
   colorScale: HeatColorScale,
   fieldScale: FieldScale | null,
   absoluteScale: number | null,
+  exponent = 1,
+  topRatio = 1,
 ): ColorBar => {
+  const powered = colorScale !== 'field' && exponent > 1;
+  // The colour position a point of the bar shows, back to its heat position.
+  const unpower = (bar: number) => (powered ? Math.min(Math.max(bar, 0), 1) ** (1 / exponent) : bar);
   if (colorScale === 'ratio') {
-    return {
-      heatAt: (bar) => heatPositionRatio(bar) / HEAT_FULL_MULTIPLIER,
-      ticks: RATIO_TICKS.filter((ratio) => ratio <= HEAT_FULL_MULTIPLIER).map((ratio) => ({
-        at: heatRatioPosition(ratio),
-        label: `${formatNumber(ratio, 0)}x`,
-      })),
-    };
+    const top = Math.max(topRatio, 1);
+    const label = (ratio: number) =>
+      absoluteScale != null ? absoluteTick((ratio / top) * absoluteScale) : ratioLabel(ratio);
+    const ratios = [...RATIO_TICKS.filter((ratio) => ratio < top - 1e-9), top];
+    // From the top down: a tick too close to the one above it is left out.
+    const ticks: ColorBar['ticks'] = [];
+    [...ratios].reverse().forEach((ratio) => {
+      const at = poweredMark(ratio / top, exponent);
+      if (ticks.length === 0 || ticks[ticks.length - 1].at - at >= MIN_TICK_GAP) {
+        ticks.push({ at, label: label(ratio) });
+      }
+    });
+    return { heatAt: unpower, ticks: ticks.reverse() };
   }
   const label = (value: number) => {
     if (fieldScale) {
@@ -158,11 +182,21 @@ export const colorBarOf = (
     // Relative to the period's top (no threshold to scale against).
     return `${formatNumber(value * 100, 0)} %`;
   };
+  if (powered) {
+    return {
+      heatAt: unpower,
+      ticks: EVEN_TICKS.map((at) => ({ at, label: label(unpower(at)) })),
+    };
+  }
   return {
     heatAt: (bar) => bar,
     ticks: [0, 1, 2, 3, 4, 5].map((tick) => ({ at: tick / 5, label: label(tick / 5) })),
   };
 };
+
+/** A mark on the colour bar (e.g. the threshold, 0..1 of a linear scale's
+ * heat) where the "Potenzierungsfaktor" puts its colour. */
+export const poweredMark = (mark: number, exponent = 1) => (exponent > 1 ? Math.max(mark, 0) ** exponent : mark);
 
 /** The text next to a sensor's marker: in field mode the sensors are devices,
  * named like their lines in the climate charts; otherwise the sensor number -
@@ -182,10 +216,13 @@ export const heatReadout = (
   {
     fieldScale,
     absoluteScale,
+    topRatio = 1,
     t,
   }: {
     fieldScale: FieldScale | null;
     absoluteScale: number | null;
+    /** The top of the threshold's scale as a multiple of the threshold. */
+    topRatio?: number;
     t: Translate;
   },
 ) => {
@@ -195,7 +232,7 @@ export const heatReadout = (
   if (absoluteScale != null) {
     return `${t('heatmap_heat')} ${absoluteTick(heat * absoluteScale)} ${t('heatmap_scale_unit')}`;
   }
-  return `${formatRatio(heat * HEAT_FULL_MULTIPLIER)} ${t('heatmap_ratio_readout')}`;
+  return `${formatRatio(heat * topRatio)} ${t('heatmap_ratio_readout')}`;
 };
 
 /** Field mode: the colour of a reading on the field's scale - none for a

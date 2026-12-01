@@ -113,31 +113,27 @@ export const SEQUENTIAL: Array<[number, string]> = [
 ];
 
 /**
- * The heat scale (heatmap, its colour bar, alarm markers): one hue, light
- * orange to an orange red - its lightness only ever falls, so a stronger
- * reading always looks stronger, and it never turns brown or black (validated
- * as an ordinal ramp: OKLCH L 0.77 down to 0.46).
+ * The heat scale (heatmap, its colour bar, alarm markers) by a reading's
+ * ratio to the alarm threshold: green while calm, yellow from 0.8x, red at
+ * the threshold (1x), violet from 2x - in between the colours blend.
  *
- * The stops sit at multiples of the alarm threshold: up to it the scale is
- * linear (and fades out, heatRatioOpacity), above it logarithmic up to
- * HEAT_RATIO_MAX - 2x, 4x and 10x each get a clearly darker step, so strong
- * exceedances stand apart instead of all saturating. The last stop, a touch
- * redder, is reserved for them.
+ * The heatmap gauges it on the real readings: its top is the period's
+ * highest one, at least the threshold (heatTopRatio) - a range that doesn't
+ * occur (no 2x: no violet) isn't shown, neither on the plan nor on the bar.
+ * The "Potenzierungsfaktor" (heatColorTable's exponent) pushes everything
+ * but the peaks back to green.
  */
-export const HEAT_RATIO_MAX = 10;
+export const HEAT_YELLOW_RATIO = 0.8;
+export const HEAT_VIOLET_RATIO = 2;
 const HEAT_RATIO_STOPS: Array<[number, string]> = [
-  [0, '#f29a74'],
-  [1, '#eb633b'], // the alarm threshold: the brand orange
-  [2, '#d04f27'],
-  [4, '#b03d18'],
-  [HEAT_RATIO_MAX, '#9c2416'],
+  [0, '#78be4b'], // calm: green
+  [HEAT_YELLOW_RATIO, '#fbbc15'], // close to the threshold: yellow
+  [1, '#d93025'], // the alarm threshold: red
+  [HEAT_VIOLET_RATIO, '#8e3fb5'], // twice the threshold: violet
 ];
-/** Where the threshold sits on the scale (0..1): the rest is the logarithmic range above it. */
-const THRESHOLD_POSITION = 0.2;
 
-/** The heat's highest opacity over the plan - the only one applied (the
- * heatmap draws its field as the colour table says): even the strongest
- * reading lets the plan show through. */
+/** The heat's opacity over the plan - the same for every heat (the
+ * monitored area is green, not transparent): the plan still shows through. */
 export const HEAT_MAX_OPACITY = 0.6;
 
 const clamp01 = (value: number) => Math.min(Math.max(Number.isFinite(value) ? value : 0, 0), 1);
@@ -146,58 +142,28 @@ const smoothstep = (from: number, to: number, value: number) => {
   return t * t * (3 - 2 * t);
 };
 
-/** Position (0..1) of a reading on the scale by its ratio to the alarm
- * threshold: linear up to 1x, logarithmic from there to HEAT_RATIO_MAX. */
-export const heatRatioPosition = (ratio: number) => {
-  const value = Number.isFinite(ratio) ? ratio : 0;
-  if (value <= 1) {
-    return THRESHOLD_POSITION * Math.max(0, value);
-  }
-  return THRESHOLD_POSITION + (1 - THRESHOLD_POSITION) * clamp01(Math.log(value) / Math.log(HEAT_RATIO_MAX));
-};
-
-/** The ratio to the threshold at a position (0..1) of the scale - heatRatioPosition reversed. */
-export const heatPositionRatio = (position: number) => {
-  const value = clamp01(position);
-  if (value <= THRESHOLD_POSITION) {
-    return value / THRESHOLD_POSITION;
-  }
-  return HEAT_RATIO_MAX ** ((value - THRESHOLD_POSITION) / (1 - THRESHOLD_POSITION));
-};
-
-/** The scale's stops by position (0..1). */
-export const HEAT_STOPS: Array<[number, string]> = HEAT_RATIO_STOPS.map(([ratio, hex]) => [
-  heatRatioPosition(ratio),
-  hex,
-]);
-
-/**
- * Emphasis ("Zuspitzung"): low heat is damped so the hot spots stand out -
- * below it the plan shows through. On the threshold's scale the opacity rises
- * from 0 at 15 % of the threshold to its full HEAT_MAX_OPACITY at 90 %; on a
- * relative scale (no threshold) from 5 % to 30 % of the top.
- */
-/**
- * The heat field where there is no heat: a soft transparent blue (the brand
- * blue ramp's light step) - the monitored area stays visible and calm. It
- * fades out as the heat fades in, so a reading keeps its own orange.
- */
-export const HEAT_EMPTY_COLOR = '#8fb5dc';
-export const HEAT_EMPTY_OPACITY = 0.22;
-
-export const heatRatioOpacity = (ratio: number) => HEAT_MAX_OPACITY * smoothstep(0.15, 0.9, ratio);
+/** Field mode (readings that don't add up, e.g. humidity): low readings fade
+ * out - from 5 % to 30 % of the scale - a low reading is no field. */
 export const heatOpacity = (heat: number) => HEAT_MAX_OPACITY * smoothstep(0.05, 0.3, heat);
+
+/** The "Potenzierungsfaktor": the colour of a position (0..1) of the scale
+ * is taken at position^exponent - 1 changes nothing, a larger one keeps only
+ * the peaks out of the green. */
+export const HEAT_EXPONENT_MIN = 1;
+export const HEAT_EXPONENT_MAX = 10;
+export const heatExponentPosition = (position: number, exponent = 1) =>
+  clamp01(position) ** Math.max(exponent, HEAT_EXPONENT_MIN);
 
 const hexRgb = (hex: string): [number, number, number] => {
   const value = Number.parseInt(hex.replace('#', ''), 16);
   return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
 };
-const HEAT_RGB = HEAT_STOPS.map(([at, hex]) => [at, ...hexRgb(hex)] as const);
+const HEAT_RGB = HEAT_RATIO_STOPS.map(([ratio, hex]) => [ratio, ...hexRgb(hex)] as const);
 
-/** RGB (0..255, rounded) at a position (0..1, clamped) of the scale - a
- * relative scale (normalized, field) runs along it linearly. */
-export const heatRgb = (position: number): [number, number, number] => {
-  const at = clamp01(position);
+/** RGB (0..255, rounded) of a reading by its ratio to the alarm threshold -
+ * blended between the stops, violet above 2x. */
+export const heatRatioRgb = (ratio: number): [number, number, number] => {
+  const at = Math.min(Math.max(Number.isFinite(ratio) ? ratio : 0, 0), HEAT_VIOLET_RATIO);
   const upper = Math.max(1, HEAT_RGB.findIndex(([stop]) => stop >= at));
   const [fromAt, fr, fg, fb] = HEAT_RGB[upper - 1];
   const [toAt, tr, tg, tb] = HEAT_RGB[upper];
@@ -205,8 +171,13 @@ export const heatRgb = (position: number): [number, number, number] => {
   return [Math.round(fr + (tr - fr) * t), Math.round(fg + (tg - fg) * t), Math.round(fb + (tb - fb) * t)];
 };
 
-/** RGB of a reading by its ratio to the alarm threshold (heatRatioPosition). */
-export const heatRatioRgb = (ratio: number) => heatRgb(heatRatioPosition(ratio));
+/** RGB at a position (0..1) of a scale without a threshold (relative,
+ * field): green at its bottom, yellow at 80 %, red at its top - as if the
+ * top were the threshold (no violet). */
+export const heatRgb = (position: number): [number, number, number] => heatRatioRgb(clamp01(position));
+
+/** The light (calm) and the strongest end of the scale. */
+export const HEAT_STOPS: Array<[number, string]> = HEAT_RATIO_STOPS;
 
 export const plotConfig: Partial<Config> = { responsive: true, displaylogo: false, displayModeBar: false };
 

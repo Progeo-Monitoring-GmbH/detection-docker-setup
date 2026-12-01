@@ -70,6 +70,7 @@ export const HeatmapHeader = ({
   hideFrameSlider,
   alarms,
   frameToolbar,
+  withVideo = true,
   testId,
 }: {
   toolbarStart: ReactNode;
@@ -88,6 +89,8 @@ export const HeatmapHeader = ({
   hideFrameSlider: boolean;
   alarms: AlarmSpan[] | undefined;
   frameToolbar: ReactNode;
+  /** The video export - not for a plan without heat. */
+  withVideo?: boolean;
   testId: string;
 }) => {
   const ownRow = toolbarHasOwnRow({
@@ -112,6 +115,7 @@ export const HeatmapHeader = ({
         download: videoExport.downloadVideoResult,
         start: videoExport.exportFrames,
         enabled: timestamps.length >= 2,
+        hidden: !withVideo,
       }}
     />
   );
@@ -229,6 +233,7 @@ export const PlotDisplayControls = ({
   hasLines,
   hasNames,
   heatOptions,
+  exponentControl,
   normalizeForced,
   profile,
   onProfileChange,
@@ -242,6 +247,9 @@ export const PlotDisplayControls = ({
   hasNames: boolean;
   /** Staff outside field mode: the names, scale and profile are offered. */
   heatOptions: boolean;
+  /** Staff, with the heat (not in field mode): the plan's
+   * "Potenzierungsfaktor" and its change - null: not offered. */
+  exponentControl: { value: number; onChange: (value: number) => void } | null;
   normalizeForced: boolean;
   profile: HeatProfile;
   onProfileChange: ((profile: HeatProfile) => void) | undefined;
@@ -278,6 +286,7 @@ export const PlotDisplayControls = ({
         ? { value: profile, onChange: onProfileChange, loading: profileLoading }
         : null
     }
+    exponent={exponentControl}
     testId={testId}
   />
 );
@@ -332,10 +341,13 @@ const CursorReadout = ({
   heat,
   fieldScale,
   absoluteScale = null,
+  topRatio = 1,
   testId,
 }: {
   meters: [number, number] | null;
   heat: number | null;
+  /** The threshold's scale: its top as a multiple of the threshold. */
+  topRatio?: number;
   fieldScale: FieldScale | null;
   /** Staff's absolute scale: the reading (mV) of a heat of 1. */
   absoluteScale?: number | null;
@@ -348,7 +360,7 @@ const CursorReadout = ({
         meters ? formatMeters(meters) : null,
         heat == null
           ? null
-          : heatReadout(heat, { fieldScale, absoluteScale, t }),
+          : heatReadout(heat, { fieldScale, absoluteScale, topRatio, t }),
       ]
         .filter(Boolean)
         .join(' · ')}
@@ -402,9 +414,11 @@ export const PlotPointerOverlays = ({
       {underCursor && (
         <CursorReadout
           meters={underCursor.meters}
-          heat={underCursor.heat}
+          // Without the heat field there is no heat to read.
+          heat={scene.showHeat === false ? null : underCursor.heat}
           fieldScale={fieldScale}
           absoluteScale={absoluteScale}
+          topRatio={scene.heatTopRatio}
           testId={childTestId(testId, 'readout')}
         />
       )}

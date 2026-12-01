@@ -6,6 +6,7 @@ import { anlageStatusOf } from './locationStatusData';
 import type { LocationDetail } from './locationTypes';
 import { productStatusProfile } from './projectType';
 import { StatusKpiSection } from './StatusKpis';
+import { useStatusAccess } from './useStatusAccess';
 import TimeRangeSelect from './TimeRangeSelect';
 import { LATEST_RANGE, type StatusRange, type TimeRange } from './timeRanges';
 import type { useStatusHistory, useStatusRange } from './useStatusHistory';
@@ -27,12 +28,15 @@ import './LocationStatusView.css';
 const StatusSwitches = ({
   view,
   onViewChange,
+  withZeitreihe,
   range,
   rangeOptions,
   onRangeChange,
 }: {
   view: StatusViewMode;
   onViewChange: (view: StatusViewMode) => void;
+  /** module_status_timeseries_enabled - without it no view to switch to. */
+  withZeitreihe: boolean;
   range: StatusRange;
   rangeOptions: TimeRange[];
   onRangeChange: (range: StatusRange) => void;
@@ -40,15 +44,17 @@ const StatusSwitches = ({
   const { t } = useTranslation();
   return (
     <div className="status-switches" data-testid="status-switches">
-      <SegmentedControl
-        testId="status-view-switch"
-        options={[
-          { value: 'roof', label: t('status_view_roof') },
-          { value: 'zeitreihe', label: t('status_view_zeitreihe') },
-        ]}
-        value={view}
-        onChange={(value) => onViewChange(value as StatusViewMode)}
-      />
+      {withZeitreihe && (
+        <SegmentedControl
+          testId="status-view-switch"
+          options={[
+            { value: 'roof', label: t('status_view_roof') },
+            { value: 'zeitreihe', label: t('status_view_zeitreihe') },
+          ]}
+          value={view}
+          onChange={(value) => onViewChange(value as StatusViewMode)}
+        />
+      )}
       <TimeRangeSelect<StatusRange>
         testId="status-range"
         ranges={[LATEST_RANGE, ...rangeOptions]}
@@ -116,6 +122,10 @@ const LocationStatusBody = ({
   onZeitreiheShown: (ids: string[]) => void;
 }) => {
   const clusters = suspicions.alarmClusters;
+  const { canSeeTimeseries } = useStatusAccess(demo);
+  // Without the Zeitreihe tab (module_status_timeseries_enabled) the roof
+  // view, whatever the URL asks for.
+  const statusView = canSeeTimeseries ? settings.statusView : 'roof';
   const threshold = location?.alarm_threshold ?? null;
   const product = productStatusProfile(location?.project_type);
   const sensors = useSensorLabels(shown.history, product.visualization);
@@ -153,14 +163,15 @@ const LocationStatusBody = ({
       />
 
       <StatusSwitches
-        view={settings.statusView}
+        view={statusView}
         onViewChange={settings.setStatusView}
+        withZeitreihe={canSeeTimeseries}
         range={ranges.range}
         rangeOptions={ranges.rangeOptions}
         onRangeChange={settings.selectRange}
       />
 
-      {settings.statusView === 'zeitreihe' ? (
+      {statusView === 'zeitreihe' ? (
         <StatusZeitreihe
           loading={shown.loading}
           sensors={zeitreiheSensors}

@@ -581,6 +581,12 @@ class AlarmViewSet(ProgeoModalViewSet):
         else:
             current_state = "quittiert"
         since, resolved_at = cls._current_episode(alarms)
+        # The last time the sensor was seen over its threshold: its alarms'
+        # last check. max_values records only each check's peak sensor, so
+        # the history of every other sensor ends at the trigger time - and
+        # an alarm open for days looked as if it ended then.
+        seen = [alarm.still_active_at or alarm.triggered_at or alarm.last_fetched for alarm in alarms]
+        last_seen = max((moment for moment in seen if moment), default=None)
 
         devices = [devices_by_id[key] for key in sorted(devices_by_id)]
         device_labels = [device.display_name for device in devices]
@@ -605,6 +611,7 @@ class AlarmViewSet(ProgeoModalViewSet):
             "pulldown": devices[0].pull_resistance if devices else None,
             "since": since,
             "resolved_at": resolved_at,
+            "last_seen": last_seen,
             "ack_by": ack_by,
             "ack_at": ack_at,
             "pending_ack_alarm_ids": pending_ack_alarm_ids,

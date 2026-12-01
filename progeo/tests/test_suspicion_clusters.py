@@ -5,6 +5,7 @@ from datetime import timedelta
 
 import numpy as np
 import pytest
+from django.utils import timezone
 
 from progeo.helper import suspicion_clusters as sc
 from progeo.helper.weighted_heatmap import find_peaks
@@ -209,6 +210,30 @@ def test_api_points_carry_the_alarm_history_of_their_sensors(api_client, peel_wo
     assert [entry["sensor_id"] for entry in history] == [second, first]  # newest first
     assert len({entry["id"] for entry in history}) == len(history)
     assert all(entry["state"] == "neu" for entry in history)
+
+
+def test_api_an_open_alarm_is_seen_until_its_last_check(api_client, peel_world):
+    """Project 4161: a sensor of an alarm open for days that never was the
+    alarm's peak has no per-measurement history - its point ended at the
+    alarm's trigger time, so the plan hid it on every newer frame although
+    the alarm still runs. It is seen up to the alarm's last check."""
+    _account, location, device, member = peel_world
+    peak, other = _sensor_at(0.1, 0.1), _sensor_at(0.8, 0.8)
+    now = timezone.now()
+    f.make_alarm(
+        device, sensor_id=peak, value=400, triggered_ago=timedelta(days=3),
+        still_active_at=now - f.minutes(10),
+        sensor_max_values=[{"sensor_id": peak, "max_value": 400}, {"sensor_id": other, "max_value": 300}],
+        max_values=[{"ts": (now - f.minutes(10)).isoformat(), "value": 400, "sensor_id": peak}],
+    )
+    api_client.force_authenticate(user=member)
+
+    points = {tuple(point["sensor_ids"]): point for point in _computed(api_client, location, days=1)["points"]}
+
+    for point in points.values():
+        assert point["first_seen"].startswith((now - timedelta(days=3)).date().isoformat())
+        assert point["last_seen"] == (now - f.minutes(10)).isoformat()
+    assert set(points) == {(peak,), (other,)}
 
 
 def test_api_clusters_every_product(api_client):

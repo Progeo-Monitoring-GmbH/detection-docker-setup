@@ -8,6 +8,7 @@ import {
   formatReading,
   heatNormalization,
   colorBarOf,
+  poweredMark,
   heatReadout,
   readingColor,
   scaleTitle,
@@ -161,18 +162,33 @@ describe('scaleTitle', () => {
 });
 
 describe('colorBarOf', () => {
-  it('runs the threshold scale along its colours - 1x low, 2x, 5x and 10x above it, logarithmic', () => {
-    const bar = colorBarOf('ratio', null, null);
-    expect(bar.ticks.map((tick) => tick.label)).toEqual(['0x', '1x', '2x', '5x', '10x']);
-    const at = bar.ticks.map((tick) => tick.at);
-    expect(at[0]).toBe(0);
-    expect(at[1]).toBeCloseTo(0.2);
-    expect(at[4]).toBe(1);
-    // Logarithmic above the threshold: 2x to 5x gets more room than 1x to 2x would linearly.
-    expect(at[3] - at[2]).toBeGreaterThan(at[2] - at[1]);
-    // The bar shows the heat of its tick there (heat 1 = 10x).
-    expect(bar.heatAt(at[1])).toBeCloseTo(0.1);
-    expect(bar.heatAt(at[3])).toBeCloseTo(0.5);
+  it('ends the threshold scale at the real top - with the turns it reaches: 0.8x, 1x, 2x', () => {
+    // The period's highest reading: 2.5x the threshold.
+    const bar = colorBarOf('ratio', null, null, 1, 2.5);
+    expect(bar.ticks).toEqual([
+      { at: 0, label: '0x' },
+      { at: 0.8 / 2.5, label: '0.8x' },
+      { at: 1 / 2.5, label: '1x' },
+      { at: 2 / 2.5, label: '2x' },
+      { at: 1, label: '2.5x' },
+    ]);
+    // Linear: the bar shows the heat of its point.
+    expect(bar.heatAt(0.4)).toBe(0.4);
+  });
+
+  it('leaves out the ranges that do not occur - capped at 1x', () => {
+    // Up to 1.5x: no 2x, no violet.
+    expect(colorBarOf('ratio', null, null, 1, 1.5).ticks.map((tick) => tick.label)).toEqual(['0x', '0.8x', '1x', '1.5x']);
+    // Everything calm: the scale ends at the threshold.
+    expect(colorBarOf('ratio', null, null, 1, 1).ticks.map((tick) => tick.label)).toEqual(['0x', '0.8x', '1x']);
+    // A tick right below the top would overlap it: it goes.
+    expect(colorBarOf('ratio', null, null, 1, 2.06).ticks.map((tick) => tick.label)).toEqual(['0x', '0.8x', '1x', '2.1x']);
+  });
+
+  it('reads the threshold scale in mV on the absolute scale', () => {
+    // Top 500 mV = 2.5x a threshold of 200 mV.
+    const labels = colorBarOf('ratio', null, 500, 1, 2.5).ticks.map((tick) => tick.label);
+    expect(labels).toEqual(['0.0', '160', '200', '400', '500']);
   });
 
   it('labels the linear scales with readings, mV, or the share of the top', () => {
@@ -180,6 +196,42 @@ describe('colorBarOf', () => {
     expect(colorBarOf('linear', null, 300).ticks[5]).toEqual({ at: 1, label: '300' });
     expect(colorBarOf('linear', null, null).ticks[2].label).toBe('40 %');
     expect(colorBarOf('linear', null, null).heatAt(0.3)).toBe(0.3);
+  });
+
+  it('spaces its ticks evenly with a Potenzierungsfaktor - each the value there, as in the template', () => {
+    // The template: Potenz 6.6 up to 268.6 mV - a quarter of the bar is 81 % of the top.
+    const bar = colorBarOf('linear', null, 268.6, 6.6);
+    expect(bar.ticks.map((tick) => tick.at)).toEqual([0, 0.25, 0.5, 0.75, 1]);
+    expect(bar.heatAt(0.25)).toBeCloseTo(0.25 ** (1 / 6.6), 6);
+    expect(bar.heatAt(0.25) * 268.6).toBeCloseTo(217.7, 1);
+    expect(bar.heatAt(1)).toBe(1);
+    expect(bar.ticks[4].label).toBe(colorBarOf('linear', null, 268.6).ticks[5].label);
+  });
+
+  it('moves the threshold ticks to where the Potenzierungsfaktor puts their colours', () => {
+    const bar = colorBarOf('ratio', null, null, 2, 2.5);
+    // Bar position = (ratio / top) ^ exponent - 0.8x (0.10) would overlap 1x (0.16).
+    expect(bar.ticks.map((tick) => tick.label)).toEqual(['0x', '1x', '2x', '2.5x']);
+    expect(bar.ticks[1].at).toBeCloseTo((1 / 2.5) ** 2);
+    expect(bar.heatAt((1 / 2.5) ** 2)).toBeCloseTo(1 / 2.5);
+    // Crowded at the bottom with a large factor: the overlapping ticks go.
+    const steep = colorBarOf('ratio', null, null, 8, 2.5).ticks.map((tick) => tick.label);
+    expect(steep[steep.length - 1]).toBe('2.5x');
+    expect(steep).not.toContain('0.8x');
+  });
+
+  it('keeps the field scale and a factor of 1 as they were', () => {
+    expect(colorBarOf('field', HUMIDITY, null, 6.6).ticks).toEqual(colorBarOf('field', HUMIDITY, null).ticks);
+    expect(colorBarOf('field', HUMIDITY, null, 6.6).heatAt(0.3)).toBe(0.3);
+    expect(colorBarOf('linear', null, null, 1).ticks).toEqual(colorBarOf('linear', null, null).ticks);
+  });
+});
+
+describe('poweredMark', () => {
+  it('moves a mark to where the factor puts its colour', () => {
+    expect(poweredMark(0.5)).toBe(0.5);
+    expect(poweredMark(0.5, 2)).toBe(0.25);
+    expect(poweredMark(0, 6.6)).toBe(0);
   });
 });
 
@@ -191,9 +243,10 @@ describe('heatReadout', () => {
     expect(heatReadout(0.5, { fieldScale: null, absoluteScale: 300, t })).toBe(
       '<heatmap_heat> 150 <heatmap_scale_unit>',
     );
+    // Heat 1 is the real top - here 2.5x the threshold.
     expect(
-      heatReadout(0.137, { fieldScale: null, absoluteScale: null, t }),
-    ).toBe('1.37x <heatmap_ratio_readout>');
+      heatReadout(0.5, { fieldScale: null, absoluteScale: null, topRatio: 2.5, t }),
+    ).toBe('1.25x <heatmap_ratio_readout>');
   });
 });
 

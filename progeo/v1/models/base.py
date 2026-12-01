@@ -72,6 +72,9 @@ MODULE_PERMISSION_DEFINITIONS = (
     ("module_alarms_enabled", "Can access alarms module"),
     ("module_admin_thresholds", "Can fine-tune the alarm thresholds (fine_tune_thresholds)"),
     ("module_manusensor_enabled", "Can re-measure dm sensors on site (manuSensor app)"),
+    ("module_heatmap_advanced", "Can see the full heatmaps (heat, frames, peaks) - otherwise only the Verdachtsstellen"),
+    ("module_status_timeseries_enabled", "Can see the Zeitreihe tab of the status page"),
+    ("module_status_sus_leaks_enabled", "Can see the Verdachtsstellen panel of the status page"),
 )
 
 # Held for real - staff included (holds_permission): the buttons they unlock
@@ -102,6 +105,8 @@ DEFAULT_USER_PERMISSIONS = _select_permissions(
     "module_measurements_enabled",
     "module_notifications_enabled",
     "module_profile_mail_edit",
+    "module_status_timeseries_enabled",
+    "module_status_sus_leaks_enabled",
 )
 
 DEFAULT_STAFF_PERMISSIONS = _select_permissions(
@@ -125,6 +130,9 @@ DEFAULT_STAFF_PERMISSIONS = _select_permissions(
     "module_interface_smtp_edit",
     "module_interface_modbus_edit",
     "module_interface_sms_edit",
+    "module_heatmap_advanced",
+    "module_status_timeseries_enabled",
+    "module_status_sus_leaks_enabled",
 )
 
 MODULE_PERMISSION_CODES = tuple(code for code, _ in MODULE_PERMISSION_DEFINITIONS)

@@ -245,10 +245,17 @@ class ProgeoLageplan(ProgeoModel, auto_prefetch.Model):
     # this plan - set by staff on the heatmap; None: "Auto σ" (from the
     # sensor spacing, heatmapChart.ts computeAutoSigma).
     heat_sigma = models.FloatField(null=True, blank=True, help_text="Heatmap kernel width; empty: automatic")
+    # The heatmap's "Potenzierungsfaktor" for this plan - set by staff on the
+    # heatmap, applied to everyone's: the colours at heat^exponent, so only
+    # the peaks keep theirs. None: 1 (linear).
+    heat_exponent = models.FloatField(null=True, blank=True, help_text="Heatmap colour exponent; empty: 1 (linear)")
 
     # The range a stored σ may take (the frontend clamps to the same).
     HEAT_SIGMA_MIN = 0.005
     HEAT_SIGMA_MAX = 0.3
+    # The range of the exponent (frontend: HEAT_EXPONENT_MIN/MAX).
+    HEAT_EXPONENT_MIN = 1.0
+    HEAT_EXPONENT_MAX = 10.0
 
     # Metadata
     is_active = models.BooleanField(default=True, help_text="Whether this is the active/current lageplan")

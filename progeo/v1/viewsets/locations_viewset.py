@@ -2641,6 +2641,38 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         forget_location_answers()  # update() sends no post_save
         return RequestSuccess({"lageplan_id": lageplan.pk, "heat_sigma": sigma})
 
+    @action(detail=True, url_path="heat-exponent", methods=["POST"])
+    def heat_exponent(self, request, pk=None, *args, **kwargs):
+        """Staff: the heatmap's "Potenzierungsfaktor" of one of the
+        location's Lageplans - POST {lageplan_id, exponent}; `exponent` null
+        (or empty, or 1) means linear. Everyone's heatmap of that plan uses
+        it (only staff see its slider)."""
+        location, account, error = self._staff_location(request, pk)
+        if error:
+            return error
+        raw = request.data.get("exponent")
+        exponent = None
+        if raw not in (None, ""):
+            try:
+                exponent = float(raw)
+            except (TypeError, ValueError):
+                return RequestFailed({"reason": "exponent must be a number or null"})
+            if not ProgeoLageplan.HEAT_EXPONENT_MIN <= exponent <= ProgeoLageplan.HEAT_EXPONENT_MAX:
+                return RequestFailed({
+                    "reason": f"exponent must lie between {ProgeoLageplan.HEAT_EXPONENT_MIN:g} "
+                              f"and {ProgeoLageplan.HEAT_EXPONENT_MAX:g}"
+                })
+            exponent = round(exponent, 2)
+            if exponent == ProgeoLageplan.HEAT_EXPONENT_MIN:
+                exponent = None  # linear - the default
+        db_name = location_db(location, account)
+        lageplan, error = _target_lageplan(db_name, location, request.data.get("lageplan_id"))
+        if error:
+            return error
+        ProgeoLageplan.objects.using(db_name).filter(pk=lageplan.pk).update(heat_exponent=exponent)
+        forget_location_answers()  # update() sends no post_save
+        return RequestSuccess({"lageplan_id": lageplan.pk, "heat_exponent": exponent})
+
     @action(detail=True, url_path="heat-limitations/delete", methods=["POST"])
     def heat_limitations_delete(self, request, pk=None, *args, **kwargs):
         """Staff: delete a heat limitation - POST {lageplan_id, id}."""

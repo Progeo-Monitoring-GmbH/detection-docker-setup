@@ -175,7 +175,7 @@ class ProgeoLocationAdmin(MultiDBModelAdmin):
 
 class ProgeoLageplanAdmin(LocationColumnMixin, MultiDBModelAdmin):
     list_display = (
-        "id", "location_display", "name", "position", "is_active", "calibrated", "heat_areas", "heat_sigma",
+        "id", "location_display", "name", "position", "is_active", "calibrated", "heat_areas", "heat_sigma", "heat_exponent",
         "lageplan",
     )
     list_display_links = ("id", "name")

@@ -46,6 +46,8 @@ export type SensorHeatmapLageplanData = {
   heat_limitations?: HeatLimitation[] | null;
   /** The heatmap's kernel width (σ) for this plan; null: "Auto σ". */
   heat_sigma?: number | null;
+  /** The heatmap's "Potenzierungsfaktor" (staff, useHeatExponent) - null: 1. */
+  heat_exponent?: number | null;
   is_active?: boolean;
   location_id?: number;
   location_name?: string | null;

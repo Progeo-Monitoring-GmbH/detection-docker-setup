@@ -28,6 +28,8 @@ type HeatmapToolbarProps = {
     start: () => Promise<void>;
     /** Whether there are frames to export. */
     enabled: boolean;
+    /** No export at all (a plan without heat has no frames to show). */
+    hidden?: boolean;
   };
   /** data-testid of the toolbar; its controls are "<testId>-plan", "-auto-sigma", "-sigma", "-video-export", ... */
   testId?: string;
@@ -126,7 +128,7 @@ const HeatmapToolbar = ({
             />
           </div>
         )}
-        {video.exporting ? (
+        {video.hidden ? null : video.exporting ? (
           <>
             <Spinner size="sm" animation="border" />
             <span className="text-muted small" data-testid={childTestId(testId, 'video-stage')}>

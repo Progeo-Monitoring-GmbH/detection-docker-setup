@@ -160,6 +160,45 @@ describe('SensorHeatmap2D', () => {
     expect(onTimestampChange).toHaveBeenLastCalledWith(2);
   });
 
+  it("offers no Potenzierungsfaktor to non-staff - they get the plan's", () => {
+    render();
+    expect(byId('heatmap-display-controls-exponent')).toBeNull();
+  });
+
+  it('offers staff the Potenzierungsfaktor - it changes the colour scale', () => {
+    hooks.auth = { user: { is_staff: true } };
+    render();
+    const slider = byId('heatmap-display-controls-exponent') as HTMLInputElement;
+    expect(slider).not.toBeNull();
+    expect(slider.value).toBe('1');
+    expect(byId('heatmap-display-controls-exponent-value')?.textContent).toBe('Exponent 1.0');
+    act(() => {
+      // The native setter, so React sees the change (a controlled input).
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(slider, '6.6');
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(byId('heatmap-display-controls-exponent-value')?.textContent).toBe('Exponent 6.6');
+  });
+
+  it('shows only the plan, its sensors and the suspicion points without the heat', () => {
+    const onTimestampChange = vi.fn();
+    render({ heat: false, onTimestampChange });
+    expect(byId('sensor-heatmap-plot')).not.toBeNull();
+    // No frames to step through, no export, no heat options - the newest frame.
+    expect(byId('sensor-heatmap-frame-slider')).toBeNull();
+    expect(byId('sensor-heatmap-toolbar-video-export')).toBeNull();
+    expect(byId('heatmap-display-controls-exponent')).toBeNull();
+    expect(byId('heatmap-display-controls-dots')).not.toBeNull();
+    expect(onTimestampChange).toHaveBeenLastCalledWith(2);
+  });
+
+  it('reads no heat under the cursor without the heat', () => {
+    render({ heat: false });
+    const [x, y] = findSensor(1);
+    pointer(canvas(), 'pointermove', x + 40, y);
+    expect(byId('sensor-heatmap-readout')?.textContent ?? '').not.toMatch(/threshold/);
+  });
+
   it('starts at the frame holding focusTime', () => {
     const onTimestampChange = vi.fn();
     render({ onTimestampChange, focusTime: 1_700_000_600 * 1000 });

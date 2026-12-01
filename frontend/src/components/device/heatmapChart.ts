@@ -4,7 +4,6 @@
  * the initial view (the layout - the same for every frame), the heat field
  * of one frame, and what the cursor points at.
  */
-import { HEAT_RATIO_MAX } from '../../styles/chartTheme';
 import { alignmentBaseScale } from '../ui/ImageCanvasStage';
 import {
   containsPoint,
@@ -87,7 +86,7 @@ export type ChartLayout = {
   autoSigma: number;
   /** Border of the heat field around the sensors (normalized). */
   pad: number;
-  /** The border in grid cells - the empty field's blue fades out over it. */
+  /** The border in grid cells - the calm field's green fades out over it. */
   rimCells: number;
   xAxis: number[];
   yAxis: number[];
@@ -119,13 +118,6 @@ export type HoverTarget =
   | { kind: 'sensor'; index: number; screen: [number, number]; meters: [number, number] | null }
   | { kind: 'cursor'; meters: [number, number] | null; heat: number | null };
 
-/**
- * Multiplier applied to the location's alarm threshold to define the heat
- * value at which the field saturates (heat = 1) - the top of the colour
- * scale's logarithmic range above the threshold (chartTheme HEAT_RATIO_MAX),
- * so strong exceedances stay apart.
- */
-export const HEAT_FULL_MULTIPLIER = HEAT_RATIO_MAX;
 
 /**
  * Width of the heat field's border around the outermost sensors, in sigmas of
@@ -235,13 +227,12 @@ const positiveOr = (raw: unknown, fallback: number) => {
 export const locationThreshold = (location: SensorHeatmapLocation | null) =>
   positiveOr(location?.alarm_threshold, Number.NaN) || null;
 
-/** Heat normalization: the field saturates (heat = 1) only when sensor values
- * reach HEAT_FULL_MULTIPLIER times the location's alarm threshold. Without a
- * usable threshold the field falls back to relative scaling (null). */
-export const heatReference = (location: SensorHeatmapLocation | null) => {
-  const threshold = locationThreshold(location);
-  return threshold != null ? threshold * HEAT_FULL_MULTIPLIER : null;
-};
+/** The heat's full scale (heat = 1) on the threshold's scale: the period's
+ * highest reading, at least the threshold - gauged on the real readings, so
+ * the colours spread over what occurs (a top below the threshold would turn
+ * a calm plan red). Null without a usable threshold. */
+export const heatTop = (threshold: number | null, peak: number | null) =>
+  threshold != null ? Math.max(threshold, peak ?? 0) : null;
 
 /** A tick of the absolute heat scale (staff): a reading in mV, rounded to
  * what the colour bar has room for. */

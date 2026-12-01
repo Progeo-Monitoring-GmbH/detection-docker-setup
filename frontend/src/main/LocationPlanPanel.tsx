@@ -87,6 +87,10 @@ type LocationPlanPanelProps = {
   /** The time (ms) of the frame shown, whenever it changes (null: none) -
    * the page keeps it for an escalation (statusViewState.ts). */
   onFrameTimeChange?: (ms: number | null) => void;
+  /** module_heatmap_advanced: the heat and the frame slider. Without it the
+   * plan shows its sensors and every Verdachtsstelle on it - no heat, no
+   * frames (the newest one feeds the sensor table). */
+  advancedHeat?: boolean;
   /** data-testid of the panel (default "plan-panel"); its parts derive from it. */
   testId?: string;
 };
@@ -148,6 +152,7 @@ const LocationPlanPanel = ({
   highlightedSensor = null,
   suspicions,
   onFrameTimeChange,
+  advancedHeat = true,
   testId = 'plan-panel',
   preferredPlanId = null,
   focusPlanId = null,
@@ -216,17 +221,14 @@ const LocationPlanPanel = ({
     planViews.find((plan) => plan.id === selectedPlanId) ??
     planViews[0] ??
     null;
-  // The suspected leaks of the shown view - only on the frames they were
-  // detected in.
-  const shownSuspicions = useMemo(
-    () =>
-      suspicionsAtFrame(
-        suspicionsOnPlan(suspicions, shownPlan?.id ?? null),
-        heatmap?.timestamps,
-        frameIndex,
-      ),
-    [suspicions, shownPlan, heatmap, frameIndex],
-  );
+  // The suspected leaks of the shown view - with the frames only on those
+  // they were detected in; without them (no module_heatmap_advanced) all.
+  const shownSuspicions = useMemo(() => {
+    const onPlan = suspicionsOnPlan(suspicions, shownPlan?.id ?? null);
+    return advancedHeat
+      ? suspicionsAtFrame(onPlan, heatmap?.timestamps, frameIndex)
+      : onPlan;
+  }, [advancedHeat, suspicions, shownPlan, heatmap, frameIndex]);
   const sensorPoints = useMemo(() => heatmap?.sensor_points ?? [], [heatmap]);
   const viewPoints = useMemo(
     () => viewPointsOf(sensorPoints, planViews, shownPlan),
@@ -371,6 +373,7 @@ const LocationPlanPanel = ({
               highlightedPosition={highlightedSensor}
               onSensorClick={onSensorSelect}
               suspicions={shownSuspicions}
+              heat={advancedHeat}
             />
           </div>
           {sensorTable}
@@ -379,7 +382,7 @@ const LocationPlanPanel = ({
     }
     return (
       <>
-        {heatmap && frameTotal > 0 && frameIndex != null && (
+        {advancedHeat && heatmap && frameTotal > 0 && frameIndex != null && (
           <div
             className="px-2 py-2"
             data-testid={childTestId(testId, 'frame-slider')}

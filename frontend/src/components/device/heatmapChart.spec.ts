@@ -17,7 +17,7 @@ import {
   frameWeights,
   GLOW_RESOLUTION,
   GLOW_SIGMA,
-  heatReference,
+  heatTop,
   hoverTarget,
   isOverDrawn,
   locationThreshold,
@@ -59,12 +59,19 @@ const layoutOf = (
   }) as ChartLayout;
 
 describe('thresholds', () => {
-  it('only takes a positive alarm threshold, saturating at ten times it (the top of the logarithmic range)', () => {
+  it('only takes a positive alarm threshold', () => {
     expect(locationThreshold({ alarm_threshold: 200 })).toBe(200);
-    expect(heatReference({ alarm_threshold: 200 })).toBe(2000);
     expect(locationThreshold({ alarm_threshold: 0 })).toBeNull();
     expect(locationThreshold({ alarm_threshold: null })).toBeNull();
-    expect(heatReference(null)).toBeNull();
+  });
+
+  it('gauges the heat on the real readings - the highest one, at least the threshold', () => {
+    // Up to 2.6x the threshold: the scale ends there (no fixed 10x).
+    expect(heatTop(200, 520)).toBe(520);
+    // Everything calm: capped at 1x - the threshold stays red, nothing below turns red.
+    expect(heatTop(200, 90)).toBe(200);
+    expect(heatTop(200, null)).toBe(200);
+    expect(heatTop(null, 520)).toBeNull();
   });
 });
 

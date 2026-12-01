@@ -222,10 +222,13 @@ def _readings(cluster) -> int:
 
 
 def _times(cluster):
+    """(first, last) seen of a sensor: its history, the start of its episode
+    and its alarms' last check (last_seen - the history of a sensor that was
+    never an alarm's peak holds only the trigger time)."""
     stamps = [entry.get("triggered_at") for entry in cluster.get("alarms") or [] if entry.get("triggered_at")]
-    since = cluster.get("since")
-    if since:
-        stamps.append(_iso(since))
+    for key in ("since", "last_seen"):
+        if cluster.get(key):
+            stamps.append(_iso(cluster[key]))
     stamps = [_iso(stamp) for stamp in stamps]
     return (min(stamps), max(stamps)) if stamps else (None, None)
 

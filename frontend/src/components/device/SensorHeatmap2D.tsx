@@ -151,6 +151,12 @@ type SensorHeatmap2DProps = {
    * (SuspicionMarkers.tsx). */
   suspicions?: SuspicionPlanMarker[];
   /**
+   * The heat - its field, colour scale, frame slider and video export. False
+   * (no module_heatmap_advanced): the plan with its sensors and the
+   * suspicion points only, at the newest frame.
+   */
+  heat?: boolean;
+  /**
    * data-testid of the heatmap (its card); its parts are "<testId>-plot",
    * "-canvas", "-toolbar", "-frame-slider", "-zoom", ... With the default,
    * the area rectangle and the display controls keep their own ids
@@ -214,6 +220,7 @@ const SensorHeatmap2D = ({
   onPlanChange,
   busy = false,
   suspicions,
+  heat = true,
   testId = DEFAULT_HEATMAP_TEST_ID,
 }: SensorHeatmap2DProps) => {
   const { t } = useTranslation();
@@ -242,7 +249,7 @@ const SensorHeatmap2D = ({
     planId,
     onPlanChange,
   });
-  const { staff, sigma, sigmaControl } = useStaffHeatSettings({
+  const { staff, sigma, sigmaControl, exponent, exponentControl } = useStaffHeatSettings({
     activePlan,
     alignment,
   });
@@ -276,6 +283,8 @@ const SensorHeatmap2D = ({
     heatTitle,
     display,
     suspicions,
+    heat,
+    exponent,
   });
 
   // ---------------------------------------------------------------- viewport
@@ -362,14 +371,15 @@ const SensorHeatmap2D = ({
         toolbarStart={toolbarStart}
         planIndex={planIndex}
         onPlanChange={choosePlan}
-        sigma={heatSpread === 'glow' ? undefined : sigmaControl}
+        sigma={heatSpread === 'glow' || !heat ? undefined : sigmaControl}
         videoExport={videoExport}
         timestamps={timestamps}
         frameIndex={frameIndex}
         onFrameChange={setFrameIndex}
-        hideFrameSlider={hideFrameSlider}
+        hideFrameSlider={hideFrameSlider || !heat}
         alarms={alarms}
         frameToolbar={frameToolbar}
+        withVideo={heat}
         testId={testId}
       />
 
@@ -428,7 +438,9 @@ const SensorHeatmap2D = ({
               areaSelectable={Boolean(onAreaSelect)}
               hasLines={hasLines}
               hasNames={hasNames}
-              heatOptions={staff && !fieldMode}
+              heatOptions={heat && staff && !fieldMode}
+              // Staff only - everyone else's heatmap applies the plan's.
+              exponentControl={heat && !fieldMode ? (exponentControl ?? null) : null}
               normalizeForced={normalizeForced}
               profile={profile}
               onProfileChange={onProfileChange}

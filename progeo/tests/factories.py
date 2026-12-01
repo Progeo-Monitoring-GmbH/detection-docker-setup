@@ -130,7 +130,7 @@ def make_alarm(device, sensor_id=1, value=150, triggered_ago=None, normalized_ag
         sensor_id=sensor_id,
         threshold=threshold,
         max_value=value,
-        sensor_max_values=[{"sensor_id": sensor_id, "max_value": value}],
+        sensor_max_values=fields.pop("sensor_max_values", [{"sensor_id": sensor_id, "max_value": value}]),
         triggered_at=now - triggered_ago if triggered_ago is not None else None,
         normalized_at=now - normalized_ago if normalized_ago is not None else None,
         status=status,

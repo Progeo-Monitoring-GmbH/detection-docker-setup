@@ -409,7 +409,7 @@ def _evaluate_measurement(measurement, location, db: str, alarmed_devices=None,
     from progeo.v1.models import ProgeoAlarm
 
     threshold = location.alarm_threshold
-    # All sensors above the threshold (up to 10) — the alarm records every
+    # All sensors above the threshold - the alarm records every
     # over-threshold sensor as a (sensor_id, max_value) pair.
     if over_threshold is None:
         from progeo.helper.alarm_thresholds import (

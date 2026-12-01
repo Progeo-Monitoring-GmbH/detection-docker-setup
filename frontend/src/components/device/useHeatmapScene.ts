@@ -5,7 +5,7 @@ import {
   chartFrame,
   chartLayout,
   frameWeights,
-  heatReference,
+  heatTop,
   locationThreshold,
   plotSensors,
   seriesPeak,
@@ -15,6 +15,7 @@ import { heatFieldCanvas, type Scene } from './heatmapScene';
 import {
   fieldScaleOf,
   heatNormalization,
+  poweredMark,
   scaleTitle,
   sensorTexter,
   colorBarOf,
@@ -41,7 +42,7 @@ export type HeatmapDisplay = {
   /** Staff: every sensor labelled with its name ("15-2") instead of its number. */
   showNames: boolean;
   showLines: boolean;
-  /** Staff: the absolute scale (to the period's highest value). */
+  /** Staff: the absolute scale (its ticks in mV). */
   normalize: boolean;
 };
 
@@ -77,11 +78,13 @@ export const useHeatmapDisplay = (fieldMode: boolean) => {
 export type HeatmapDisplayState = ReturnType<typeof useHeatmapDisplay>;
 
 /**
- * The heat's scale: normalized (see heatNormalization) the period's highest
- * reading saturates the field (frames stay comparable); else a multiple of
- * the alarm threshold. Normalized is the absolute scale (`absoluteScale`):
- * its ticks are readings (mV), and the alarm threshold (|WP - EP| only) is
- * marked on it - values above it stay apart instead of all being full red.
+ * The heat's scale. With the alarm threshold (|WP - EP|) it is gauged on the
+ * real readings: heat 1 is the period's highest reading, at least the
+ * threshold (heatTop) - `topRatio` that top as a multiple of the threshold,
+ * the frames stay comparable; staff's absolute scale only reads it in mV.
+ * Without a threshold to scale against (WP, EP, WP + EP, a change -
+ * heatNormalization's `forced`): relative to the period's highest reading,
+ * in mV; without any: relative to each frame's. Field mode has its own.
  */
 const useHeatScale = ({
   sensors,
@@ -104,22 +107,24 @@ const useHeatScale = ({
     profile,
     forceNormalize,
   });
-  const heatScale = useMemo(
-    () => (normalized ? seriesPeak(sensors) : heatReference(location)),
-    [normalized, sensors, location],
-  );
-  const absoluteScale = normalized && heatScale != null ? heatScale : null;
+  const threshold = locationThreshold(location);
+  const peak = useMemo(() => seriesPeak(sensors), [sensors]);
+  const byThreshold = !fieldMode && !normalizeForced && threshold != null;
+  const heatScale = byThreshold ? heatTop(threshold, peak) : normalized ? peak : null;
+  const topRatio = byThreshold && heatScale != null ? heatScale / threshold : 1;
+  const absoluteScale = (byThreshold ? normalize : normalized) && heatScale != null ? heatScale : null;
+  const colorScale: HeatColorScale = fieldMode ? 'field' : byThreshold ? 'ratio' : 'linear';
   const scaleMarks = useMemo(
     () =>
       thresholdMarks({
         absoluteScale,
-        threshold: locationThreshold(location),
+        threshold,
         profile,
         forceNormalize,
       }),
-    [absoluteScale, forceNormalize, location, profile],
+    [absoluteScale, forceNormalize, threshold, profile],
   );
-  return { heatScale, absoluteScale, normalizeForced, scaleMarks };
+  return { heatScale, absoluteScale, normalizeForced, scaleMarks, topRatio, colorScale };
 };
 
 /**
@@ -145,6 +150,8 @@ export const useHeatmapScene = ({
   heatTitle,
   display,
   suspicions,
+  heat = true,
+  exponent: pickedExponent = 1,
 }: {
   response: SensorHeatmapResponse | null | undefined;
   location: SensorHeatmapLocation | null;
@@ -163,6 +170,12 @@ export const useHeatmapScene = ({
   heatTitle: string | undefined;
   display: HeatmapDisplay;
   suspicions: SuspicionPlanMarker[] | undefined;
+  /** The heat field and its colour scale - false: the plan with its sensors
+   * and the suspicion points only (no module_heatmap_advanced). */
+  heat?: boolean;
+  /** The "Potenzierungsfaktor" (1..HEAT_EXPONENT_MAX, the plan's): the
+   * colours at heat^exponent - the larger, the more only the peaks stand out. */
+  exponent?: number;
 }) => {
   const { t } = useTranslation();
   // Primitives, so a new `field` object per render doesn't recompute.
@@ -199,7 +212,7 @@ export const useHeatmapScene = ({
     [sensors, resolution, location, imageSize, fitPlan, fieldMode, spread],
   );
 
-  const { heatScale, absoluteScale, normalizeForced, scaleMarks } =
+  const { heatScale, absoluteScale, normalizeForced, scaleMarks, topRatio, colorScale } =
     useHeatScale({
       sensors,
       location,
@@ -272,17 +285,19 @@ export const useHeatmapScene = ({
     [suspicions, layout, location, imageSize, flipY],
   );
 
-  // A multiple of the alarm threshold: logarithmic above it; a normalized or
-  // relative heat linear; field mode its readings, without the empty blue.
-  const colorScale: HeatColorScale = fieldMode
-    ? 'field'
-    : absoluteScale == null && heatScale != null
-      ? 'ratio'
-      : 'linear';
-  const colorTable = useMemo(() => heatColorTable(colorScale), [colorScale]);
+  // The "Potenzierungsfaktor" - not for field mode's readings.
+  const exponent = fieldMode ? 1 : pickedExponent;
+  const colorTable = useMemo(
+    () => heatColorTable(colorScale, exponent, topRatio),
+    [colorScale, exponent, topRatio],
+  );
   const heatCanvas = useMemo(
-    () => (frame ? heatFieldCanvas(frame, colorTable, layout?.rimCells ?? 0) : null),
-    [frame, colorTable, layout],
+    () => (frame && heat ? heatFieldCanvas(frame, colorTable, layout?.rimCells ?? 0) : null),
+    [frame, heat, colorTable, layout],
+  );
+  const poweredMarks = useMemo(
+    () => scaleMarks.map((mark) => poweredMark(mark, exponent)),
+    [scaleMarks, exponent],
   );
   const { showDots, showLabels, showLines } = display;
   // The names are labels: shown on every sensor, whatever the labels toggle.
@@ -305,8 +320,10 @@ export const useHeatmapScene = ({
               absoluteScale,
               t,
             }),
-            colorBar: colorBarOf(colorScale, fieldScale, absoluteScale),
-            scaleMarks,
+            colorBar: colorBarOf(colorScale, fieldScale, absoluteScale, exponent, topRatio),
+            heatTopRatio: topRatio,
+            scaleMarks: poweredMarks,
+            showHeat: heat,
             limits,
             cutouts,
             showSensors: showDots,
@@ -329,7 +346,10 @@ export const useHeatmapScene = ({
       profile,
       heatTitle,
       absoluteScale,
-      scaleMarks,
+      exponent,
+      topRatio,
+      poweredMarks,
+      heat,
       showDots,
       showLabels,
       showNames,

@@ -27,3 +27,21 @@
   padding-block: 1px;
   border-radius: var(--progeo-radius-pill);
 }
+
+/* The "Potenzierungsfaktor": its value and a short slider. */
+.heatmap-display-exponent {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.heatmap-display-exponent .form-range {
+  width: 96px;
+}
+
+.heatmap-display-exponent-label {
+  min-width: 6.5em;
+}

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { planLocation } from './heatmapChart';
-import { useHeatSigma } from './useHeatSigma';
+import { useHeatExponent, useHeatSigma } from './useHeatSigma';
 import { useLageplanImageState } from './useLageplanImage';
 import { getBackendUrl } from '../../backendUrl';
 import { useAuth } from '../../../hooks/CoreAuthProvider';
@@ -90,10 +90,12 @@ export const useHeatmapPlan = ({
 };
 
 /**
- * Staff and superusers: the heat options (normalizing, the profile) and the
- * plan's kernel width σ (null: Auto σ), which they change and store - not in
- * the alignment wizard (`alignment`). `sigmaControl`: the σ controls' value
- * and change, undefined where σ isn't editable.
+ * The plan's fine-tunings - its kernel width σ (null: Auto σ) and its
+ * "Potenzierungsfaktor" - which staff and superusers change and store on
+ * the Lageplan (not in the alignment wizard, `alignment`); everyone else's
+ * heatmap applies them without the controls. Staff also get the heat
+ * options (normalizing, the profile). `sigmaControl` / `exponentControl`:
+ * the controls' value and change, undefined where they aren't offered.
  */
 export const useStaffHeatSettings = ({
   activePlan,
@@ -109,11 +111,19 @@ export const useStaffHeatSettings = ({
     plan: activePlan,
     editable: canEditSigma,
   });
+  const [exponent, setExponent] = useHeatExponent({
+    plan: activePlan,
+    editable: canEditSigma,
+  });
   return {
     staff,
     sigma,
     sigmaControl: canEditSigma
       ? { value: sigma, onChange: setSigma }
+      : undefined,
+    exponent,
+    exponentControl: canEditSigma
+      ? { value: exponent, onChange: setExponent }
       : undefined,
   };
 };

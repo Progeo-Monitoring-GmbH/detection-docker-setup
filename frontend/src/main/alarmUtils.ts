@@ -166,8 +166,8 @@ const toHex = (rgb: [number, number, number]): string =>
 
 /**
  * The colour of the peak value on the heatmap's scale (chartTheme
- * heatRatioRgb): by its ratio to the alarm threshold - light up to it, the
- * brand orange at it, logarithmically darker above it (2x, 4x, 10x).
+ * heatRatioRgb): by its ratio to the alarm threshold - green up to it,
+ * yellow at it, logarithmically redder above it (2x, 4x, 10x).
  */
 export const alarmHeatColor = (alarm: {
   threshold?: number | null;

@@ -56,6 +56,13 @@ export type Scene = {
   scaleMarks?: number[];
   /** smartex® dm: the sensors' band lines. */
   showLines: boolean;
+  /** The heat: its field, its colour scale and the red "over threshold"
+   * markers - false: the plan, its sensors and the suspicion points only
+   * (users without module_heatmap_advanced). Default: shown. */
+  showHeat?: boolean;
+  /** The top of the threshold's scale as a multiple of the threshold (heat
+   * 1 - the period's highest reading, at least 1x); the readout's ratio. */
+  heatTopRatio?: number;
 };
 
 export type SceneOverlay = {
@@ -74,7 +81,7 @@ export type SceneOverlay = {
 export type SceneSize = { width: number; height: number; dpr: number };
 
 /** The heat field as an image (one pixel per grid cell), smoothed when drawn;
- * the empty blue fades out over its outer `rimCells` (the layout's border). */
+ * the calm green fades out over its outer `rimCells` (the layout's border). */
 export const heatFieldCanvas = (frame: ChartFrame, colorTable: Uint8ClampedArray, rimCells = 0) => {
   if (typeof document === 'undefined') {
     return null;
@@ -88,7 +95,7 @@ export const heatFieldCanvas = (frame: ChartFrame, colorTable: Uint8ClampedArray
     return null;
   }
   const image = ctx.createImageData(size, size);
-  // The empty blue ends in a soft rim within the border, where the heat has
+  // The calm green ends in a soft rim within the border, where the heat has
   // faded anyway (field mode fades by its coverage).
   const edgeCells = frame.coverage ? 0 : rimCells;
   image.data.set(heatPixels(frame.grid, colorTable, frame.coverage ?? undefined, edgeCells));
@@ -185,6 +192,9 @@ const markerState = (scene: Scene, index: number): MarkerState => {
   const sensor = scene.layout.sensors[index];
   if (sensor.disabled) {
     return 'disabled';
+  }
+  if (scene.showHeat === false) {
+    return null;
   }
   return sensor.threshold != null && scene.frame.values[index] > sensor.threshold ? 'over' : null;
 };
@@ -498,5 +508,7 @@ export const drawScene = (
     drawLines(ctx, scene, view, overlay);
   }
   drawSensors(ctx, scene, view, size, overlay);
-  drawColorBar(ctx, scene, size);
+  if (scene.showHeat !== false) {
+    drawColorBar(ctx, scene, size);
+  }
 };

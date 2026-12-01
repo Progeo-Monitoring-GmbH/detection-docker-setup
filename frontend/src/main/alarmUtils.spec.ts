@@ -218,24 +218,24 @@ describe('alarmPeakValue', () => {
 });
 
 describe('alarmHeatColor', () => {
-  it('is the light end of the heat scale when there is no peak value', () => {
+  it('is the calm (green) end of the heat scale when there is no peak value', () => {
     expect(alarmHeatColor({})).toBe(LIGHT);
   });
 
-  it('is the light end at or below zero', () => {
+  it('is the calm end at or below zero', () => {
     expect(alarmHeatColor({ threshold: 100, max_value: 0 })).toBe(LIGHT);
     expect(alarmHeatColor({ threshold: 100, max_value: -50 })).toBe(LIGHT);
   });
 
-  it('is the brand orange at the threshold and darker step by step above it (2x, 4x, 10x)', () => {
-    expect(alarmHeatColor({ threshold: 100, max_value: 100 })).toBe('#eb633b');
-    expect(alarmHeatColor({ threshold: 100, max_value: 200 })).toBe('#d04f27');
-    expect(alarmHeatColor({ threshold: 100, max_value: 400 })).toBe('#b03d18');
+  it('is yellow from 0.8x, red at the threshold and violet from 2x', () => {
+    expect(alarmHeatColor({ threshold: 100, max_value: 80 })).toBe('#fbbc15');
+    expect(alarmHeatColor({ threshold: 100, max_value: 100 })).toBe('#d93025');
+    expect(alarmHeatColor({ threshold: 100, max_value: 200 })).toBe(DARK);
     expect(alarmHeatColor({ threshold: 100, max_value: 1000 })).toBe(DARK);
   });
 
-  it('keeps strong exceedances apart - saturating only at 10x', () => {
-    const colors = [150, 300, 600, 900].map((value) => alarmHeatColor({ threshold: 100, max_value: value }));
+  it('blends from red to violet between 1x and 2x - violet above', () => {
+    const colors = [110, 130, 160, 190].map((value) => alarmHeatColor({ threshold: 100, max_value: value }));
     expect(new Set(colors).size).toBe(4);
     expect(alarmHeatColor({ threshold: 100, max_value: 10_000 })).toBe(DARK);
   });

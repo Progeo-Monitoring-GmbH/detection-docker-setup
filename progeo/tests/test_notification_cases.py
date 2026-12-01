@@ -608,3 +608,16 @@ def test_offline_case_for_a_dead_rs485_sensor(site):
     case = _case(location)
     assert list(case.devices) == [str(sensor.pk)]
     assert case.events.get(kind="opened").text == "Offline: RS485 · 4711-01-RS1"
+
+
+def test_an_alarm_message_names_the_strongest_sensors_and_counts_the_rest():
+    """An alarm records every over-threshold sensor - a large device can have
+    dozens; the message names the ten strongest, each once."""
+    first = ProgeoAlarm(sensor_max_values=[{"sensor_id": n, "max_value": 100 + n} for n in range(1, 13)])
+    second = ProgeoAlarm(sensor_max_values=[{"sensor_id": 3, "max_value": 400}, {"sensor_id": 20, "max_value": 90}])
+
+    text = nc._sensor_summary([first, second])
+
+    assert text.startswith("S3 (400), S12 (112), S11 (111)")
+    assert text.endswith(" +3")
+    assert text.count("S3 ") == 1

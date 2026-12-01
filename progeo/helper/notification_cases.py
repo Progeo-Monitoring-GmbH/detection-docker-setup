@@ -329,14 +329,36 @@ def _offline_context(case, location):
     }
 
 
+# Sensors named in an alarm message - the strongest; the rest as "+n".
+MESSAGE_SENSORS = 10
+
+
+def _sensor_summary(alarms, limit=MESSAGE_SENSORS):
+    """ "S12 (310), S7 (240) +3" - the alarms' over-threshold sensors (each
+    once, its highest reading), strongest first. An alarm records every one
+    of them, a large device can have dozens: the message names `limit`."""
+    from progeo.helper.notifications import format_number
+
+    peaks = {}
+    for alarm in alarms:
+        for entry in alarm.sensor_max_values or []:
+            if not isinstance(entry, dict) or entry.get("sensor_id") is None:
+                continue
+            value = entry.get("max_value")
+            current = peaks.get(entry["sensor_id"])
+            if entry["sensor_id"] not in peaks or (value is not None and (current is None or value > current)):
+                peaks[entry["sensor_id"]] = value
+    ranked = sorted(peaks.items(), key=lambda item: -(item[1] or 0))
+    text = ", ".join(f"S{sensor} ({format_number(value)})" for sensor, value in ranked[:limit])
+    rest = len(ranked) - limit
+    return f"{text} +{rest}" if rest > 0 else text
+
+
 def _alarm_context(case, location, alarms):
     from progeo.helper.notifications import format_number
 
     newest = max(alarms, key=lambda alarm: alarm.triggered_at or case.opened_at) if alarms else None
-    sensors = ", ".join(
-        f"S{entry.get('sensor_id')} ({format_number(entry.get('max_value'))})"
-        for alarm in alarms for entry in (alarm.sensor_max_values or []) if isinstance(entry, dict)
-    )
+    sensors = _sensor_summary(alarms)
     return {
         **_base_context(case, location),
         "triggered_at": fmt(newest.triggered_at if newest else case.opened_at),

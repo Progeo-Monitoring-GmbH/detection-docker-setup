@@ -4,6 +4,7 @@ import { Spinner } from 'react-bootstrap';
 import { Magic } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
 import SensorHeatmap2D from '../components/device/SensorHeatmap2D.tsx';
+import usePermissions from '../../hooks/usePermissions';
 import {
   FullscreenButton,
   FullscreenFrame,
@@ -69,6 +70,10 @@ const AnalyseHeatmapCard = ({
   onPlanChange,
   heatSpread,
 }: AnalyseHeatmapCardProps) => {
+  // The heat only with module_heatmap_advanced (superusers pass) - without
+  // it the plan stays for picking sensors (click, area).
+  const { hasPermission } = usePermissions();
+  const heat = hasPermission('module_heatmap_advanced');
   const { t } = useTranslation();
 
   return (
@@ -152,6 +157,7 @@ const AnalyseHeatmapCard = ({
             onPlanChange={onPlanChange}
             busy={switchingPlan}
             toolbarStart={planSwitcher}
+            heat={heat}
           />
         )}
       </PanelCard>

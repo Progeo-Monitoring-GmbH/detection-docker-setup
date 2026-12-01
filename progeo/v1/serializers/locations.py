@@ -370,6 +370,7 @@ class ProgeoLageplanSerializer(ProgeoBaseSerializer):
             "meters_per_pixel",
             "heat_limitations",
             "heat_sigma",
+            "heat_exponent",
             "is_active",
             "last_fetched",
             "last_updated",

@@ -273,9 +273,13 @@ i18n
           heatmap_show_lines_hint: 'Show the sensor band lines',
           heatmap_normalize: 'Absolute scale',
           heatmap_normalize_hint:
-            'Scale the heat to the highest value of the loaded period, in mV, instead of the alarm threshold - values above the threshold stay distinguishable (dark mark on the scale: alarm threshold)',
+            'Show the scale in mV instead of multiples of the alarm threshold - it reaches up to the highest value of the loaded period (dark mark on the scale: alarm threshold)',
           heatmap_normalize_forced:
             'WP, EP and WP + EP have no alarm threshold - always scaled to the highest value of the period',
+          heatmap_exponent: 'Exponent',
+          heatmap_exponent_save_failed: 'The exponent could not be saved for the plan',
+          heatmap_exponent_hint:
+            'Raises the colour scale to this power - the larger it is, the more of the field stays green and only the peaks keep their colour (1: linear). Saved for the plan: every user sees it so',
           heatmap_profile: 'Profile',
           heatmap_profile_hint: 'Which value of a sensor the heat shows',
           heatmap_profile_diff: 'WP − EP',
@@ -4003,9 +4007,13 @@ i18n
           heatmap_show_lines_hint: 'Bandlinien der Sensoren anzeigen',
           heatmap_normalize: 'Absolutskala',
           heatmap_normalize_hint:
-            'Wärme auf den höchsten Wert des geladenen Zeitraums skalieren, in mV, statt auf den Alarmschwellwert - Werte über dem Schwellwert bleiben unterscheidbar (dunkle Marke auf der Skala: Alarmschwellwert)',
+            'Skala in mV statt als Vielfaches des Alarmschwellwerts zeigen - sie reicht bis zum höchsten Wert des geladenen Zeitraums (dunkle Marke auf der Skala: Alarmschwellwert)',
           heatmap_normalize_forced:
             'WP, EP und WP + EP haben keinen Alarmschwellwert - immer auf den höchsten Wert des Zeitraums skaliert',
+          heatmap_exponent: 'Potenzierung',
+          heatmap_exponent_save_failed: 'Der Potenzierungsfaktor konnte nicht am Lageplan gespeichert werden',
+          heatmap_exponent_hint:
+            'Potenzierungsfaktor der Farbskala - je größer, desto mehr bleibt grün und nur die Spitzen behalten ihre Farbe (1: linear). Wird am Lageplan gespeichert: alle Nutzer sehen ihn so',
           heatmap_profile: 'Profil',
           heatmap_profile_hint:
             'Welcher Wert eines Sensors als Wärme gezeigt wird',

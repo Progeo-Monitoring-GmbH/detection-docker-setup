@@ -10,12 +10,9 @@
  */
 
 import {
-  HEAT_EMPTY_COLOR,
-  HEAT_EMPTY_OPACITY,
   HEAT_MAX_OPACITY,
-  HEAT_RATIO_MAX,
+  heatExponentPosition,
   heatOpacity,
-  heatRatioOpacity,
   heatRatioRgb,
   heatRgb,
 } from '../../styles/chartTheme';
@@ -104,52 +101,49 @@ export const panBy = (view: View, dx: number, dy: number): View => ({
 
 /**
  * How a heat (0..1 of the scale's top) is coloured:
- * - ratio: the default scale, 1 = HEAT_RATIO_MAX x the alarm threshold -
- *   linear up to the threshold, logarithmic above it (heatRatioPosition).
- * - linear: a relative scale (normalized) along the stops.
- * Both lay the soft blue of the empty field (HEAT_EMPTY_COLOR) under the
- * heat. - field: readings on a min-max scale (field mode), linear, without
- * the blue - a low reading is not an empty field.
+ * - ratio: by its ratio to the alarm threshold - the top is `topRatio` x
+ *   the threshold, the period's highest reading (at least 1x): green, yellow
+ *   from 0.8x, red at 1x, violet from 2x (chartTheme heatRatioRgb).
+ * - linear: a relative scale (no threshold) - green to red at its top.
+ * Both cover the monitored area at one opacity - green where it is calm.
+ * - field: readings on a min-max scale (field mode), linear; low readings
+ *   fade out - a low reading is not a field.
  */
 export type HeatColorScale = 'ratio' | 'linear' | 'field';
 
-/** Entries of a heat colour table - fine enough for the logarithmic range
- * (about a hundred per multiple of the threshold). */
+/** Entries of a heat colour table - fine enough for the blends between
+ * the stops on a scale up to many times the threshold. */
 export const HEAT_TABLE_SIZE = 1024;
 
 const tableIndex = (heat: number) =>
   Math.round(Math.min(Math.max(Number.isFinite(heat) ? heat : 0, 0), 1) * (HEAT_TABLE_SIZE - 1)) * 4;
 
-const EMPTY_RGB: [number, number, number] = [
-  Number.parseInt(HEAT_EMPTY_COLOR.slice(1, 3), 16),
-  Number.parseInt(HEAT_EMPTY_COLOR.slice(3, 5), 16),
-  Number.parseInt(HEAT_EMPTY_COLOR.slice(5, 7), 16),
-];
-
-/** The heat (colour, opacity) over the empty field's blue - the blue fades
- * out as the heat fades in, so the strongest heat keeps its own colour. */
-const overEmpty = (rgb: [number, number, number], alpha: number): [number, number, number, number] => {
-  const blue = HEAT_EMPTY_OPACITY * (1 - Math.min(alpha / HEAT_MAX_OPACITY, 1));
-  const total = alpha + blue * (1 - alpha);
-  if (total <= 0) {
-    return [...rgb, 0];
+/** RGB of a heat (0..1 of the top) - raised to the "Potenzierungsfaktor"
+ * `exponent` first (heatExponentPosition; not in field mode): the larger
+ * it is, the more of the field stays green and only the peaks keep their
+ * yellow, red and violet. */
+export const heatColorRgb = (scale: HeatColorScale, heat: number, exponent = 1, topRatio = 1) => {
+  if (scale === 'field') {
+    return heatRgb(heat);
   }
-  const mix = (channel: number) => (rgb[channel] * alpha + EMPTY_RGB[channel] * blue * (1 - alpha)) / total;
-  return [mix(0), mix(1), mix(2), total];
+  const position = heatExponentPosition(heat, exponent);
+  return scale === 'ratio' ? heatRatioRgb(position * Math.max(topRatio, 1)) : heatRgb(position);
 };
 
 /** RGBA entries of the heat scale (index = heat * (HEAT_TABLE_SIZE - 1)) -
- * the chart theme's stops with its emphasis (styles/chartTheme.ts): low heat
- * fades into the empty field's blue, the strongest stays at HEAT_MAX_OPACITY. */
-export const heatColorTable = (scale: HeatColorScale = 'linear'): Uint8ClampedArray => {
+ * the chart theme's stops (styles/chartTheme.ts) at HEAT_MAX_OPACITY; field
+ * mode fades its low readings out. */
+export const heatColorTable = (
+  scale: HeatColorScale = 'linear',
+  exponent = 1,
+  topRatio = 1,
+): Uint8ClampedArray => {
   const table = new Uint8ClampedArray(HEAT_TABLE_SIZE * 4);
   for (let index = 0; index < HEAT_TABLE_SIZE; index += 1) {
     const heat = index / (HEAT_TABLE_SIZE - 1);
-    const ratio = heat * HEAT_RATIO_MAX;
-    const rgb = scale === 'ratio' ? heatRatioRgb(ratio) : heatRgb(heat);
-    const alpha = scale === 'ratio' ? heatRatioOpacity(ratio) : heatOpacity(heat);
-    const [r, g, b, a] = scale === 'field' ? [...rgb, alpha] : overEmpty(rgb, alpha);
-    table.set([Math.round(r), Math.round(g), Math.round(b), Math.round(a * 255)], index * 4);
+    const [r, g, b] = heatColorRgb(scale, heat, exponent, topRatio);
+    const alpha = scale === 'field' ? heatOpacity(heat) : HEAT_MAX_OPACITY;
+    table.set([r, g, b, Math.round(alpha * 255)], index * 4);
   }
   return table;
 };
@@ -164,7 +158,7 @@ export const heatColorAt = (table: Uint8ClampedArray, heat: number): string => {
 };
 
 /** Opacity (0..1) at `distance` cells from the grid's edge: a soft rim of
- * `edgeCells` - the empty field's blue ends without a hard rectangle. */
+ * `edgeCells` - the green of the calm field ends without a hard rectangle. */
 const edgeFade = (distance: number, edgeCells: number) => {
   if (edgeCells <= 0) {
     return 1;

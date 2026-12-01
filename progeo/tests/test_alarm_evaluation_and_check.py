@@ -98,16 +98,39 @@ def test_over_threshold_creates_one_alarm_with_every_sensor(window, site):
     assert alarm.max_values == [{"ts": measurement.last_fetched.isoformat(), "value": 180.0, "sensor_id": 2}]
 
 
-def test_only_the_first_ten_over_threshold_sensors_are_recorded(window, site):
+def test_every_over_threshold_sensor_is_recorded_and_the_peak_is_the_strongest(window, site):
+    """Project 4161: 25 sensors of one device over the threshold, the strongest
+    ones late in the pair order - capped at the first ten, they never became
+    a Verdachtsstelle and the alarm named a weaker sensor as its peak."""
     _location, device = site
-    f.make_measurement(device, pairs=[101 + i for i in range(12)], fetched_at=window[1](10))
+    pairs = [101 + i for i in range(25)]
+    f.make_measurement(device, pairs=pairs, fetched_at=window[1](10))
 
     _evaluate(window)
 
     [alarm] = _alarms(device)
-    assert [pair["sensor_id"] for pair in alarm.sensor_max_values] == list(range(1, 11))
-    # The peak is taken from the recorded sensors only.
-    assert (alarm.sensor_id, alarm.max_value) == (10, 110)
+    assert [pair["sensor_id"] for pair in alarm.sensor_max_values] == list(range(1, 26))
+    assert (alarm.sensor_id, alarm.max_value) == (25, 125)
+
+
+def test_the_recheck_records_every_over_threshold_sensor(window, site):
+    _location, device = site
+    f.make_measurement(device, pairs=[150], fetched_at=timezone.now() - datetime.timedelta(minutes=20))
+    alarm = f.make_alarm(device, sensor_id=1, value=150, triggered_ago=datetime.timedelta(minutes=20))
+    f.make_measurement(device, pairs=[150] + [101 + i for i in range(20)])
+
+    check_existing_alarms_db(f.DB)
+
+    alarm.refresh_from_db(using=f.DB)
+    assert sorted(pair["sensor_id"] for pair in alarm.sensor_max_values) == list(range(1, 22))
+    assert alarm.normalized_at is None
+
+
+def test_evaluate_all_keeps_the_strongest_when_limited():
+    measurement = f.make_measurement(f.make_device(f.make_location(f.make_account())), pairs=[120, 400, 101, 300, 99])
+
+    assert measurement.evaluate_all(100) == [(0, 120), (1, 400), (2, 101), (3, 300)]
+    assert measurement.evaluate_all(100, limit=2) == [(1, 400), (3, 300)]
 
 
 def test_consecutive_over_threshold_measurements_prolong_one_alarm(window, site):

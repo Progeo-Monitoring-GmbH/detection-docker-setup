@@ -67,11 +67,30 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
   {
     id: 'monitoring',
     labelKey: 'staff_permission_group_monitoring',
-    permissions: ['module_measurements_enabled', 'module_imei_enabled'],
+    permissions: [
+      'module_measurements_enabled',
+      'module_imei_enabled',
+      // The full heatmaps (heat, frame slider, peaks) - without it the plan
+      // shows only the Verdachtsstellen. Granted on purpose, in no preset.
+      'module_heatmap_advanced',
+      // The status page's Zeitreihe tab and Verdachtsstellen panel (new users
+      // get both).
+      'module_status_timeseries_enabled',
+      'module_status_sus_leaks_enabled',
+    ],
     presets: {
       none: [],
-      measurements: ['module_measurements_enabled'],
-      full: ['module_measurements_enabled', 'module_imei_enabled'],
+      measurements: [
+        'module_measurements_enabled',
+        'module_status_timeseries_enabled',
+        'module_status_sus_leaks_enabled',
+      ],
+      full: [
+        'module_measurements_enabled',
+        'module_imei_enabled',
+        'module_status_timeseries_enabled',
+        'module_status_sus_leaks_enabled',
+      ],
     },
   },
   {

@@ -154,12 +154,15 @@ class ProgeoMeasurement(ProgeoModel, auto_prefetch.Model):
                 _idx, _value = idx, value
         return _idx, _value
 
-    def evaluate_all(self, alarm_threshold, limit: int = 10, *, thresholds=None):
+    def evaluate_all(self, alarm_threshold, limit: int | None = None, *, thresholds=None):
         """Return (idx, value) for every sensor whose pair value exceeds the threshold.
 
         `idx` is the 0-based pair index; callers convert it to a sensor order.
-        `thresholds` optionally overrides the threshold by pair index. At most
-        `limit` over-threshold sensors are returned in pair order.
+        `thresholds` optionally overrides the threshold by pair index. With
+        `limit` only the strongest `limit` sensors are kept - the result stays
+        in pair order. Without it every one counts: the alarm records them
+        all (a Verdachtsstelle each) - capped at the first ten in pair order,
+        the strongest sensors of a large device were lost (project 4161).
         """
         pairs = self.get_pairs()
         result = []
@@ -168,8 +171,9 @@ class ProgeoMeasurement(ProgeoModel, auto_prefetch.Model):
             threshold = thresholds.get(idx, alarm_threshold) if thresholds else alarm_threshold
             if threshold is not None and value > threshold:
                 result.append((idx, value))
-                if len(result) >= limit:
-                    break
+        if limit is not None and len(result) > limit:
+            strongest = sorted(result, key=lambda pair: (-pair[1], pair[0]))[:limit]
+            result = sorted(strongest)
         return result
 
     def get_pairs(self, samples=None, raw=False):

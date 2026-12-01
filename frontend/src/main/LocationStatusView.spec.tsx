@@ -212,6 +212,8 @@ const render = async (
 const byTestId = (id: string) =>
   container.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 
+const STATUS_PERMS = ['module_status_timeseries_enabled', 'module_status_sus_leaks_enabled'];
+
 beforeEach(() => {
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -220,7 +222,9 @@ beforeEach(() => {
   api.post.mockClear();
   hooks.snackbar.enqueueSnackbar.mockClear();
   hooks.staff = false;
-  hooks.permissions = new Set();
+  // A regular user's status page: the Zeitreihe tab and the Verdachtsstellen
+  // panel (DEFAULT_USER_PERMISSIONS).
+  hooks.permissions = new Set(STATUS_PERMS);
   hooks.auth = { user: { is_demo: false } };
   live.revisions = { leak: 0, climate: 0 };
   live.kinds = [];
@@ -354,6 +358,7 @@ describe('LocationStatusView', () => {
   it('offers the measurement request with a device choice - the admin links are in the portal header', async () => {
     hooks.staff = true;
     hooks.permissions = new Set([
+      ...STATUS_PERMS,
       'module_locations_django_edit',
       'module_locations_django_delete',
     ]);
@@ -425,6 +430,17 @@ describe('LocationStatusView', () => {
     expect(byTestId('status-tabs-tab-climate')).toBeNull();
     expect(byTestId('stub-climate')).not.toBeNull();
     expect(live.kinds).toEqual([]);
+  });
+
+  it('shows neither the Zeitreihe nor the Verdachtsstellen without their permissions', async () => {
+    hooks.permissions = new Set();
+    await render('/location/4/status?view=zeitreihe');
+
+    // The URL's Zeitreihe falls back to the roof - there is no tab for it.
+    expect(byTestId('stub-zeitreihe')).toBeNull();
+    expect(byTestId('status-roof')).not.toBeNull();
+    expect(byTestId('status-view-switch')).toBeNull();
+    expect(container.querySelector('.status-column-side')).toBeNull();
   });
 
   it('switches to the Zeitreihe and the range keeps going with it', async () => {

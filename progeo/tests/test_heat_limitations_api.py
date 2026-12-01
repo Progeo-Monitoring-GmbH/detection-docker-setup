@@ -204,6 +204,54 @@ def test_sigma_is_staff_only_and_in_range(api_client, setup):
     assert lageplan.heat_sigma is None
 
 
+# -- the "Potenzierungsfaktor" (heat_exponent) -----------------------------------
+
+def _exponent(api_client, location, lageplan, exponent):
+    return api_client.post(
+        f"/v1/location/{location.id}/heat-exponent/", {"lageplan_id": lageplan.pk, "exponent": exponent},
+        format="json",
+    )
+
+
+def test_staff_store_the_exponent_of_a_plan_and_everyone_gets_it(api_client, setup):
+    location, lageplan = setup
+
+    response = _exponent(api_client, location, lageplan, 6.6)
+
+    assert response.status_code == 200, response.content
+    assert response.json()["heat_exponent"] == 6.6
+    lageplan.refresh_from_db(using=f.DB)
+    assert lageplan.heat_exponent == 6.6
+    # Applied to everyone's heatmap of the plan - it comes with the plan.
+    user = f.make_user(perms=("module_locations_enabled",), accounts=[location.account])
+    api_client.force_authenticate(user=user)
+    plan = api_client.get(f"/v1/location/{location.id}/").json()["lageplans"][0]
+    assert plan["heat_exponent"] == 6.6
+
+
+def test_an_exponent_of_one_or_none_is_stored_as_linear(api_client, setup):
+    location, lageplan = setup
+    _exponent(api_client, location, lageplan, 3)
+
+    assert _exponent(api_client, location, lageplan, 1).json()["heat_exponent"] is None
+    _exponent(api_client, location, lageplan, 3)
+    assert _exponent(api_client, location, lageplan, None).json()["heat_exponent"] is None
+    lageplan.refresh_from_db(using=f.DB)
+    assert lageplan.heat_exponent is None
+
+
+def test_the_exponent_is_staff_only_and_in_range(api_client, setup):
+    location, lageplan = setup
+    for bad in (0.5, 10.5, "x"):
+        assert _exponent(api_client, location, lageplan, bad).status_code == 400, bad
+
+    user = f.make_user(accounts=[location.account])
+    api_client.force_authenticate(user=user)
+    assert _exponent(api_client, location, lageplan, 4).status_code == 403
+    lageplan.refresh_from_db(using=f.DB)
+    assert lageplan.heat_exponent is None
+
+
 def test_cutouts_and_hard_borders_are_stored_with_their_kind(api_client, setup):
     location, lageplan = setup
     line = [[0.2, 0.1], [0.2, 0.9]]

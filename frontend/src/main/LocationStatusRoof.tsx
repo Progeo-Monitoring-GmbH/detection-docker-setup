@@ -10,6 +10,7 @@ import { planFromParams } from './planParam';
 import type { ProductStatusProfile } from './projectType';
 import type { useStatusHistory } from './useStatusHistory';
 import type { useSensorLabels } from './useStatusSensors';
+import { useStatusAccess } from './useStatusAccess';
 import type { useStatusSuspicions } from './useStatusSuspicions';
 import type { useStatusViewSettings } from './useStatusViewSettings';
 import VerdachtsstellenPanel from './VerdachtsstellenPanel';
@@ -130,53 +131,60 @@ const LocationStatusRoof = ({
   demo: boolean;
   onFrameTimeChange: (ms: number | null) => void;
   onShowMoment: (iso: string, plan?: number | null) => void;
-}) => (
-  <div className="status-columns" data-testid="status-roof">
-    <div className="status-column-plan">
-      <LocationPlanPanel
-        preferredPlanId={planFromParams(settings.searchParams)}
-        heatmap={shown.heatmap}
-        product={product}
-        threshold={threshold}
-        denied={shown.denied}
-        alarmSpans={alarmSpans}
-        profileHeatmap={shown.profileHeatmap}
-        profile={settings.heatProfile}
-        onProfileChange={settings.setHeatProfile}
-        profileLoading={shown.profileLoading}
-        focusTime={settings.jump?.at ?? settings.focusAt}
-        focusRevision={settings.jump?.revision ?? 0}
-        focusPlanId={settings.planJump.plan}
-        focusPlanRevision={settings.planJump.revision}
-        // The step only matters for the animation: beside its start.
-        frameToolbar={
-          !isLatest &&
-          shown.stepOptions.length > 1 && (
-            <StepSelect
-              options={shown.stepOptions}
-              value={shown.heatmapStep}
-              onChange={settings.setPickedStep}
-            />
-          )
-        }
-        selectedSensor={settings.selectedSensor}
-        onSensorSelect={settings.toggleSensor}
-        suspicions={suspicions.suspicionMarkers}
-        highlightedSensor={settings.hoveredSensor}
-        onFrameTimeChange={onFrameTimeChange}
-      />
+}) => {
+  const { canSeeHeatmaps, canSeeSuspicionPanel } = useStatusAccess(demo);
+  return (
+    <div className="status-columns" data-testid="status-roof">
+      <div className="status-column-plan">
+        <LocationPlanPanel
+          preferredPlanId={planFromParams(settings.searchParams)}
+          heatmap={shown.heatmap}
+          product={product}
+          threshold={threshold}
+          denied={shown.denied}
+          alarmSpans={alarmSpans}
+          profileHeatmap={shown.profileHeatmap}
+          profile={settings.heatProfile}
+          onProfileChange={settings.setHeatProfile}
+          profileLoading={shown.profileLoading}
+          focusTime={settings.jump?.at ?? settings.focusAt}
+          focusRevision={settings.jump?.revision ?? 0}
+          focusPlanId={settings.planJump.plan}
+          focusPlanRevision={settings.planJump.revision}
+          // The step only matters for the animation: beside its start.
+          frameToolbar={
+            !isLatest &&
+            shown.stepOptions.length > 1 && (
+              <StepSelect
+                options={shown.stepOptions}
+                value={shown.heatmapStep}
+                onChange={settings.setPickedStep}
+              />
+            )
+          }
+          selectedSensor={settings.selectedSensor}
+          onSensorSelect={settings.toggleSensor}
+          suspicions={suspicions.suspicionMarkers}
+          advancedHeat={canSeeHeatmaps}
+          highlightedSensor={settings.hoveredSensor}
+          onFrameTimeChange={onFrameTimeChange}
+        />
+      </div>
+      {/* module_status_sus_leaks_enabled - without it the plan takes the row. */}
+      {canSeeSuspicionPanel && (
+        <div className="status-column-side">
+          <SuspicionColumn
+            suspicions={suspicions}
+            sensors={sensors}
+            isStaff={isStaff}
+            demo={demo}
+            onSensorHover={settings.setHoveredSensor}
+            onShowMoment={onShowMoment}
+          />
+        </div>
+      )}
     </div>
-    <div className="status-column-side">
-      <SuspicionColumn
-        suspicions={suspicions}
-        sensors={sensors}
-        isStaff={isStaff}
-        demo={demo}
-        onSensorHover={settings.setHoveredSensor}
-        onShowMoment={onShowMoment}
-      />
-    </div>
-  </div>
-);
+  );
+};
 
 export default LocationStatusRoof;

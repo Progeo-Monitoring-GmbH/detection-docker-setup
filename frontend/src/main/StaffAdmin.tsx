@@ -181,6 +181,8 @@ const DEFAULT_NEW_USER_PERMISSIONS = [
   'module_measurements_enabled',
   'module_notifications_enabled',
   'module_profile_mail_edit',
+  'module_status_timeseries_enabled',
+  'module_status_sus_leaks_enabled',
 ];
 
 const UserFormModal = ({

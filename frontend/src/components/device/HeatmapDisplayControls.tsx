@@ -1,6 +1,8 @@
 import { Button, Form, Spinner } from 'react-bootstrap';
 import { useTranslation } from 'react-i18next';
 import { HEAT_PROFILES, type HeatProfile } from './sensorHeatmapTypes';
+import { HEAT_EXPONENT_MAX, HEAT_EXPONENT_MIN } from '../../styles/chartTheme';
+import { formatNumber } from '../../main/numberFormat';
 import { childTestId } from '../../testIds';
 import './HeatmapDisplayControls.css';
 
@@ -23,7 +25,10 @@ type HeatmapDisplayControlsProps = {
   normalize?: (Toggle & { forced: boolean }) | null;
   /** Staff: the value per sensor the heat shows - null: not offered. */
   profile?: { value: HeatProfile; onChange: (value: HeatProfile) => void; loading?: boolean } | null;
-  /** data-testid of the controls; the toggles are "<testId>-dots" / "-labels" / "-names" / "-lines" / "-area" / "-normalize", the select "-profile". */
+  /** The "Potenzierungsfaktor" (1 = linear): the larger, the more of the
+   * field stays green and only the peaks keep their colour - null: not offered. */
+  exponent?: { value: number; onChange: (value: number) => void } | null;
+  /** data-testid of the controls; the toggles are "<testId>-dots" / "-labels" / "-names" / "-lines" / "-area" / "-normalize", the select "-profile", the slider "-exponent". */
   testId?: string;
 };
 const ToggleButton = ({ label, title, toggle, disabled = false, testId }: {
@@ -61,6 +66,7 @@ const HeatmapDisplayControls = ({
   names = null,
   normalize = null,
   profile = null,
+  exponent = null,
   testId = 'heatmap-display-controls',
 }: HeatmapDisplayControlsProps) => {
   const { t } = useTranslation();
@@ -102,6 +108,22 @@ const HeatmapDisplayControls = ({
           </Form.Select>
           {profile.loading && <Spinner size="sm" animation="border" className="text-muted mx-1" data-testid={childTestId(testId, 'profile-loading')} />}
         </>
+      )}
+      {exponent && (
+        <label className="heatmap-display-exponent" title={t('heatmap_exponent_hint')}>
+          <span className="heatmap-display-exponent-label" data-testid={childTestId(testId, 'exponent-value')}>
+            {t('heatmap_exponent')} {formatNumber(exponent.value, 1)}
+          </span>
+          <Form.Range
+            min={HEAT_EXPONENT_MIN}
+            max={HEAT_EXPONENT_MAX}
+            step={0.1}
+            value={exponent.value}
+            onChange={(event) => exponent.onChange(Number(event.target.value))}
+            aria-label={t('heatmap_exponent')}
+            data-testid={childTestId(testId, 'exponent')}
+          />
+        </label>
       )}
     </div>
   );
