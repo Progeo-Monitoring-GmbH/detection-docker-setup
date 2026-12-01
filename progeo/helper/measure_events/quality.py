@@ -26,15 +26,19 @@ cell and sensor a flag of each kind (KINDS):
   project 5959), or ceiling_frac of the window's ceiling_percentile (99.9th) reading where that
   is higher - older smartboxes read up to about 2100 mV (project 5725); a single outlier does
   not move it.
-- range: EP or WP negative or above range_max_mv - physically impossible. 1000 mV is the top of
-  the M5's divider, but older smartboxes report up to about 2100 mV (project 5725): the limit is
-  the 12-bit ADC's full scale.
+- range: EP or WP below minus the sensor's noise floor or above range_max_mv - physically
+  impossible. A quiet sensor around 0 mV reads -1 now and then (ADC offset, project 6001): noise,
+  no fault. 1000 mV is the top of the M5's divider, but older smartboxes report up to about
+  2100 mV (project 5725): the limit is the 12-bit ADC's full scale.
 - identical: in one row at least identical_share of the device's pairs (and at least
   identical_min_sensors) show exactly the same EP/WP pair, all of them having jumped there (by
   at least identical_jump mV, |dEP| + |dWP| against the row before) from pairs that differed
   (in the row before, fewer than identical_share of them shared one) - a transmission error
   copying one value. Sensors sitting on the same idle value anyway, or toggling together
-  between two quantised idle states (project 4091), do not count.
+  between two quantised idle states (project 4091), do not count; nor does a sensor whose
+  readings stay inside its noise floor (EP and WP, before and after the jump, below it): quiet
+  sensors dropping together from a few mV to (0, 0) or (2, 2) (projects 4113, 5919) copied
+  no value worth the name.
 - length: a short stretch (at most length_max_hours, not at the window's edge) of rows with
   another number of pairs than expected - the device's declared one (sensor_count) where rows
   have it, else the window's most frequent one: the pairs missing in a short row, the surplus
@@ -229,8 +233,8 @@ def _glitches(values, top, params):
     return out
 
 
-def _identical(ep, wp, params):
-    """Row flags (N x S) of the identical pairs (module docstring)."""
+def _identical(ep, wp, floor, params):
+    """Row flags (N x S) of the identical pairs (module docstring); floor: per sensor (S,)."""
     rows, sensors = ep.shape
     out = np.zeros((rows, sensors), dtype=bool)
     if rows < 2 or sensors < int(params["identical_min_sensors"]):
@@ -248,7 +252,9 @@ def _identical(ep, wp, params):
         pe, pw = ep[first - 1:stop - 1], wp[first - 1:stop - 1]
         present = np.isfinite(e) & np.isfinite(w)
         with np.errstate(invalid="ignore"):
-            jumped = present & ((np.abs(e - pe) + np.abs(w - pw)) >= jump)
+            # only sensors leaving the noise band, before or after the jump (NaN: not loud)
+            loud = np.fmax(np.fmax(e, w), np.fmax(pe, pw)) >= floor[None, :]
+            jumped = present & loud & ((np.abs(e - pe) + np.abs(w - pw)) >= jump)
         if not (jumped.sum(axis=1) >= minimum).any():
             continue
         values = np.clip(np.nan_to_num(e), 0, top - 1).astype(np.int64) * top \
@@ -341,16 +347,17 @@ def raw_quality(ts, ep, wp, origin, n_cells, params, floor, pairs=None) -> Quali
              "stuck_ceiling": _stuck_ceiling(hours, ep, wp, cell, n_cells, top, params)}
     glitch = np.zeros((n_cells, sensors), dtype=bool)
     out_of_range = np.zeros((n_cells, sensors), dtype=bool)
-    low, high = 0.0, float(params["range_max_mv"])
+    high = float(params["range_max_mv"])
     for first in range(0, sensors, _SENSOR_CHUNK):
         part = slice(first, first + _SENSOR_CHUNK)
         e, w = ep[:, part], wp[:, part]
+        low = -floor[None, part]  # a few mV below 0 is the ADC's offset in the noise
         glitch[:, part] = _rows_to_cells(_glitches(e, top, params) | _glitches(w, top, params), starts, cells, n_cells)
         with np.errstate(invalid="ignore"):
             impossible = (e < low) | (e > high) | (w < low) | (w > high)
         out_of_range[:, part] = _rows_to_cells(impossible, starts, cells, n_cells)
     flags["glitch"], flags["range"] = glitch, out_of_range
-    flags["identical"] = _rows_to_cells(_identical(ep, wp, params), starts, cells, n_cells)
+    flags["identical"] = _rows_to_cells(_identical(ep, wp, floor, params), starts, cells, n_cells)
     flags["length"] = _length(hours, ep, wp, starts, cells, n_cells, pairs, params)
     return Quality(flags, valid)
 

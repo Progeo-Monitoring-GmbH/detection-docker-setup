@@ -114,11 +114,12 @@ DEFAULT_PARAMS = {
     "glitch_max_rows": 3,
     "glitch_min_level": 50.0,
     "glitch_back_frac": 0.5,
-    # range: EP or WP below 0 or above range_max_mv (the 12-bit ADC's full scale - older
+    # range: EP or WP below minus the noise floor or above range_max_mv (the 12-bit ADC's full scale - older
     # smartboxes report up to about 2100 mV, project 5725)
     "range_max_mv": 4095.0,
     # identical: >= identical_share of the row's pairs (and >= identical_min_sensors) jumped (by
-    # >= identical_jump mV, |dEP| + |dWP|) to exactly the same EP/WP pair
+    # >= identical_jump mV, |dEP| + |dWP|) to exactly the same EP/WP pair - sensors staying inside
+    # the noise floor (EP and WP, before and after) do not count
     "identical_share": 0.5,
     "identical_min_sensors": 4,
     "identical_jump": 10.0,

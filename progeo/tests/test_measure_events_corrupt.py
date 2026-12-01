@@ -219,7 +219,7 @@ def test_a_level_staying_at_zero_is_no_glitch():
     assert quality_of(ts, ep, wp).counts()["glitch"] == 0
 
 
-@pytest.mark.parametrize("value", [-7, 5000])
+@pytest.mark.parametrize("value", [-60, 5000])
 def test_physically_impossible_values_are_corrupt(value):
     ts, ep, wp = series()
     bad = rows_between(ts, 10, 2)
@@ -229,6 +229,17 @@ def test_physically_impossible_values_are_corrupt(value):
     assert quality.flags["range"][:, [0, 3, 7]].any(axis=0).all() and quality.flags["range"].sum() == 12
     event = only_corrupt(detect(ts, ep, wp), [0, 3, 7], 10, tolerance_h=1)
     assert event.features["corrupt_range"] > 0
+
+
+def test_slightly_negative_readings_in_the_noise_are_no_fault():
+    """A quiet sensor around 0 mV reads -1 now and then (project 6001): ADC offset, inside the
+    noise floor - not physically impossible."""
+    ts, ep, wp = series()
+    ep[:, :4], wp[:, :4] = 0, 1
+    wp[::7, :4] = -1
+    ep[::11, :4] = -7
+    assert quality_of(ts, ep, wp).counts()["range"] == 0
+    assert corrupt_events(detect(ts, ep, wp)) == []
 
 
 def test_short_rows_are_corrupt_for_their_missing_pairs():
@@ -277,6 +288,19 @@ def test_sensors_sharing_an_idle_value_anyway_are_not_identical():
     ts, ep, wp = series()
     ep[:, :6], wp[:, :6] = 1, 4  # idle, the same quantised value on most sensors all along
     assert quality_of(ts, ep, wp).counts()["identical"] == 0
+
+
+def test_quiet_sensors_dropping_together_inside_the_noise_are_not_identical():
+    """All sensors idle at a few mV, then together at (2, 2) or (0, 0) (projects 4113, 5919): the
+    device is quiet - no value outside the noise floor was copied."""
+    ts, ep, wp = series()
+    rng = np.random.default_rng(5)
+    ep[:] = rng.integers(3, 5, ep.shape)
+    wp[:] = rng.integers(7, 11, wp.shape)  # each sensor a little different: 3..4 / 7..10 mV
+    ep[::2], wp[::2] = 0, 0  # every other row all at (0, 0) - a jump of 10 mV and more
+    ep[1::6], wp[1::6] = 2, 2
+    assert quality_of(ts, ep, wp).counts()["identical"] == 0
+    assert corrupt_events(detect(ts, ep, wp)) == []
 
 
 # ---------------------------------------------------------------------------- leaks keep their class
