@@ -134,11 +134,13 @@ const LocationStatusBody = ({
     sensors,
     threshold,
   );
-  const alarmSpans = useAlarmSpans(
-    clusters.clusters,
-    clusters.loadedAt ?? settings.openedAt,
-    sensors.sensorLabel,
-  );
+  const alarmSpans = useAlarmSpans({
+    mode: suspicions.suspicionMode,
+    points: suspicions.computed.points,
+    clusters: clusters.clusters,
+    now: clusters.loadedAt ?? settings.openedAt,
+    sensorLabel: sensors.sensorLabel,
+  });
   const showMoment = useShowMoment(
     settings,
     ranges.range,

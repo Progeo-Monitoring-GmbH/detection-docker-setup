@@ -7,6 +7,7 @@
  * useComputedSuspicion, the list ComputedSuspicionPanel, the markers on the
  * plan components/device/SuspicionMarkers.
  */
+import type { AlarmSpan } from '../components/device/FrameSlider';
 import type { SuspicionPlanMarker } from '../components/device/SuspicionMarkers';
 import type { Severity } from '../components/ui/kit/SeverityBadge';
 import type { AlarmState } from '../components/ui/kit/StateBadge';
@@ -154,6 +155,38 @@ export const suspicionsAtFrame = (
     );
   });
 };
+
+/**
+ * The points' periods on the plan's frame slider - one lane each
+ * (FrameSlider): from their first to their last reading over the threshold,
+ * an active one up to `now`. Named by `title` with their letter (as in the
+ * list), `details` the tooltip's lines. Points without a first detection
+ * are left out.
+ */
+export const suspicionSpansOf = (
+  points: ComputedSuspicionPoint[],
+  now: number,
+  title: (letter: string) => string,
+  details: (point: ComputedSuspicionPoint) => AlarmSpan['details'],
+): AlarmSpan[] =>
+  points.flatMap((point, index) => {
+    const from = momentOf(point.first_seen);
+    if (from == null) {
+      return [];
+    }
+    const until = Math.max(momentOf(point.last_seen) ?? from, from);
+    return [
+      {
+        key: point.id,
+        from,
+        to: point.active ? Math.max(now, until) : until,
+        label: title(pointLetter(index)),
+        state: point.state,
+        active: point.active,
+        details: details(point),
+      },
+    ];
+  });
 
 /** The URL of the points for a location and range. */
 export const computedSuspicionUrl = (

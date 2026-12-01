@@ -513,6 +513,8 @@ export const alarmSpansOf = (
       from,
       to: resolved ? end : now,
       label: label(cluster, from, resolved ? end : null),
+      state: cluster.state,
+      active: !resolved,
     }];
   });
 

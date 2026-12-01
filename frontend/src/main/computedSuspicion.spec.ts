@@ -5,6 +5,7 @@ import {
   pointLetter,
   sensorList,
   suspicionMarkersOf,
+  suspicionSpansOf,
   suspicionsAtFrame,
   suspicionsOnPlan,
   type ComputedSuspicionPoint,
@@ -172,5 +173,45 @@ describe('suspicionsAtFrame', () => {
     expect(shownAt(null)).toHaveLength(4);
     expect(suspicionsAtFrame(markers, undefined, 2)).toBe(markers);
     expect(suspicionsAtFrame(undefined, timestamps, 2)).toBeUndefined();
+  });
+});
+
+describe('suspicionSpansOf', () => {
+  const NOW = Date.parse('2026-11-20T00:00:00Z');
+  const spans = (points: ComputedSuspicionPoint[]) =>
+    suspicionSpansOf(
+      points,
+      NOW,
+      (letter) => `Verdachtsstelle ${letter}`,
+      (point) => [{ label: 'Sensoren', value: point.sensor_ids.join(', ') }],
+    );
+
+  it('gives each point its period - named by its letter, as in the list', () => {
+    const [first, second] = spans([
+      point('a', { active: false, state: 'geloest', first_seen: '2026-11-01T12:00:00Z', last_seen: '2026-11-02T13:49:00Z' }),
+      point('b', { active: true, first_seen: '2026-11-10T15:36:00Z', last_seen: '2026-11-19T20:00:00Z' }),
+    ]);
+    expect(first).toMatchObject({
+      key: 'a',
+      label: 'Verdachtsstelle A',
+      state: 'geloest',
+      active: false,
+      from: Date.parse('2026-11-01T12:00:00Z'),
+      to: Date.parse('2026-11-02T13:49:00Z'),
+      details: [{ label: 'Sensoren', value: '1, 2' }],
+    });
+    // Still running: up to now.
+    expect(second).toMatchObject({ key: 'b', label: 'Verdachtsstelle B', active: true, to: NOW });
+  });
+
+  it('leaves out points never detected and keeps a single reading as a moment', () => {
+    const result = spans([
+      point('never'),
+      point('once', { active: false, first_seen: '2026-11-05T08:00:00Z', last_seen: null }),
+    ]);
+    expect(result.map((span) => span.key)).toEqual(['once']);
+    expect(result[0].to).toBe(result[0].from);
+    // The letter counts the list's position - B, the point never detected is A.
+    expect(result[0].label).toBe('Verdachtsstelle B');
   });
 });

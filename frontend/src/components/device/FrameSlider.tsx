@@ -12,8 +12,11 @@ import {
 import { Button } from 'react-bootstrap';
 import { PauseFill, PlayFill } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
+import { formatDuration } from '../../main/alarmUtils';
 import { formatDate } from '../../main/dateFormat';
+import { TooltipRow } from '../ui/CursorTooltip';
 import { announceKey } from '../ui/KeyHints';
+import StateBadge, { type AlarmState } from '../ui/kit/StateBadge';
 import { childTestId } from '../../testIds';
 import TimeAxis from './TimeAxis';
 import { frameTimeAt } from './timeTicks';
@@ -27,8 +30,13 @@ type FrameSliderProps = {
   index: number;
   onChange: (index: number) => void;
   disabled?: boolean;
-  /** Alarm periods, marked on the slider - a click on one jumps to its start. */
+  /** The Verdachtsstellen's periods - each a thin lane of its own below the
+   * track, coloured by its state; a click on one jumps to its start. */
   alarms?: AlarmSpan[];
+  /** The Verdachtsstelle pointed out elsewhere (its key) - its lane is
+   * highlighted; hovering a lane reports its key (null when left). */
+  highlightedAlarm?: string | null;
+  onAlarmHover?: (key: string | null) => void;
   /** Whether the space bar toggles the animation - off for a second slider on the page. */
   playKey?: boolean;
   /** The time span (ms) shown elsewhere, e.g. a chart's zoomed time axis - a band on the track. */
@@ -57,12 +65,57 @@ type FrameSliderProps = {
 type TimeSpan = { from: number; to: number };
 const NO_SPANS: readonly TimeSpan[] = [];
 
-/** An alarm's period (ms); `to` is now while it is still active. */
+/** A Verdachtsstelle's period (ms); `to` is now while it is still active. */
 export type AlarmSpan = {
   key: string;
   from: number;
   to: number;
+  /** Its name - the tooltip's title and the lane's accessible name. */
   label: string;
+  /** Its state - the lane's colour (default: neu). */
+  state?: AlarmState;
+  /** Still running: `to` is now. */
+  active?: boolean;
+  /** More lines of the tooltip, e.g. its sensors and peak. */
+  details?: Array<{ label: string; value: string }>;
+};
+
+/** The lanes' colours - those of the markers on the plan (SuspicionMarkers.css). */
+export const LANE_COLORS: Record<AlarmState, string> = {
+  neu: '#dc2626',
+  quittiert: '#eb633b',
+  geloest: '#8b8383',
+};
+
+/** Up to this many Verdachtsstellen each get a lane of their own; more
+ * share lanes - one that ended takes the next (staff's one per sensor). */
+export const MAX_OWN_LANES = 12;
+
+/**
+ * The lane (0 = top) of each span ({key, left, right}, 0..1 of the track):
+ * by their start, each its own while there are at most MAX_OWN_LANES, else
+ * packed - a span goes to the first lane free again before it starts.
+ * Returns the lanes by key and their count.
+ */
+export const alarmLanes = (
+  spans: Array<{ key: string; left: number; right: number }>,
+) => {
+  const sorted = [...spans].sort(
+    (a, b) => a.left - b.left || a.right - b.right,
+  );
+  const lanes = new Map<string, number>();
+  if (sorted.length <= MAX_OWN_LANES) {
+    sorted.forEach((span, index) => lanes.set(span.key, index));
+    return { lanes, count: sorted.length };
+  }
+  const ends: number[] = [];
+  sorted.forEach((span) => {
+    const free = ends.findIndex((end) => end < span.left);
+    const lane = free >= 0 ? free : ends.length;
+    ends[lane] = span.right;
+    lanes.set(span.key, lane);
+  });
+  return { lanes, count: ends.length };
 };
 
 /** Where an alarm sits on a slider over `timestamps` ({left, right}, 0..1),
@@ -124,8 +177,10 @@ export const focusFrameIndex = (
 
 /** Narrowest mark (px): an alarm within one frame stays visible. */
 const MIN_ALARM_WIDTH = 4;
+/** A lane's bar (px) - thinner with many lanes. */
+const laneHeight = (count: number) => (count > 8 ? 3 : 4);
 
-/** The alarm tooltip above its mark's centre (0..1 of the track) - kept inside the slider at the edges. */
+/** The lane's tooltip above its mark's centre (0..1 of the track) - kept inside the slider at the edges. */
 const tooltipPlace = (center: number): CSSProperties => ({
   left: `calc(0.5rem + (100% - 1rem) * ${center})`,
   transform:
@@ -337,6 +392,8 @@ const FrameSlider = ({
   onChange,
   disabled = false,
   alarms = [],
+  highlightedAlarm = null,
+  onAlarmHover,
   playKey = true,
   visibleRange = null,
   toolbar = null,
@@ -377,7 +434,11 @@ const FrameSlider = ({
         mark.at != null,
     );
   const offlineAt = offlineSpans.flatMap((span) => {
-    const at = alarmPosition(timestamps, { key: 'offline', label: '', ...span });
+    const at = alarmPosition(timestamps, {
+      key: 'offline',
+      label: '',
+      ...span,
+    });
     return at ? [{ key: `${span.from}-${span.to}`, at }] : [];
   });
   const visibleAt = visibleRange
@@ -397,26 +458,22 @@ const FrameSlider = ({
     (selection
       ? alarmPosition(timestamps, { key: 'selection', label: '', ...selection })
       : null);
-  // The alarm under the pointer (or the focused jump) - its tooltip.
-  const alarmLayerRef = useRef<HTMLDivElement | null>(null);
+  // The lane under the pointer (or focused) - its tooltip; it and the one
+  // pointed out elsewhere are highlighted.
   const [hoveredAlarm, setHoveredAlarm] = useState<string | null>(null);
+  const hoverAlarm = (key: string | null) => {
+    setHoveredAlarm(key);
+    onAlarmHover?.(key);
+  };
   const hoveredMark =
     marks.find(({ alarm }) => alarm.key === hoveredAlarm) ?? null;
-  const onBodyMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const layer = alarmLayerRef.current?.getBoundingClientRect();
-    if (!layer || layer.width <= 0) {
-      return;
-    }
-    const fraction = (event.clientX - layer.left) / layer.width;
-    // A narrow mark is drawn MIN_ALARM_WIDTH wide - it is hovered as wide.
-    const slack = MIN_ALARM_WIDTH / 2 / layer.width;
-    const hit = [...marks]
-      .reverse()
-      .find(
-        ({ at }) => fraction >= at.left - slack && fraction <= at.right + slack,
-      );
-    setHoveredAlarm(hit?.alarm.key ?? null);
-  };
+  const highlighted = hoveredAlarm ?? highlightedAlarm;
+  const { lanes, count: laneCount } = alarmLanes(
+    marks.map(({ alarm, at }) => ({ key: alarm.key, ...at })),
+  );
+  const states = (['neu', 'quittiert', 'geloest'] as const).filter((state) =>
+    marks.some(({ alarm }) => (alarm.state ?? 'neu') === state),
+  );
   const minSelection = count > 1 ? 1 / (count - 1) : 1;
   const spanOf = (at: { left: number; right: number }): TimeSpan => ({
     from: timeAt(at.left),
@@ -542,6 +599,24 @@ const FrameSlider = ({
             </span>
           </div>
         )}
+        {marks.length > 0 && (
+          // What the lanes are and what their colours mean.
+          <span
+            className="frame-slider__lane-legend small text-muted"
+            data-testid={childTestId(testId, 'lane-legend')}
+          >
+            {t('frame_slider_lanes_title')}
+            {states.map((state) => (
+              <span key={state} className="frame-slider__lane-legend-item">
+                <span
+                  className={`frame-slider__lane-swatch frame-slider__lane-swatch--${state}`}
+                  aria-hidden="true"
+                />
+                {t(`ui_${state}`)}
+              </span>
+            ))}
+          </span>
+        )}
         {offlineAt.length > 0 && offlineLabel && (
           <span
             className="frame-slider__offline-legend small text-muted"
@@ -553,14 +628,10 @@ const FrameSlider = ({
         )}
         {end}
       </div>
-      {/* The slider's body: the alarms as a transparent layer behind
-          everything (track, selection, time labels stay readable over them);
-          hovering one tells it, a click below the track jumps to its start. */}
-      <div
-        className="frame-slider__body"
-        onPointerMove={marks.length ? onBodyMove : undefined}
-        onPointerLeave={() => setHoveredAlarm(null)}
-      >
+      {/* The slider's body: the track, below it a thin lane per
+          Verdachtsstelle (hovering one tells it, a click jumps to its
+          start), the selection strip and the time labels. */}
+      <div className="frame-slider__body">
         {offlineAt.length > 0 && (
           <div className="frame-slider__offline-layer" aria-hidden="true">
             {offlineAt.map(({ key, at }) => (
@@ -569,23 +640,6 @@ const FrameSlider = ({
                 className="frame-slider__offline"
                 style={markStyle(at)}
                 data-testid={childTestId(testId, 'offline')}
-              />
-            ))}
-          </div>
-        )}
-        {marks.length > 0 && (
-          <div
-            ref={alarmLayerRef}
-            className="frame-slider__alarm-layer"
-            aria-hidden="true"
-          >
-            {marks.map(({ alarm, at }) => (
-              <span
-                key={alarm.key}
-                className={`frame-slider__alarm${alarm.key === hoveredAlarm ? ' frame-slider__alarm--hovered' : ''}`}
-                style={markStyle(at)}
-                data-testid={childTestId(testId, 'alarm')}
-                data-test-key={alarm.key}
               />
             ))}
           </div>
@@ -633,6 +687,43 @@ const FrameSlider = ({
             </div>
           )}
         </div>
+        {marks.length > 0 && (
+          <div
+            className="frame-slider__lanes"
+            // The lanes' count and bar: their height (FrameSlider.css).
+            style={
+              {
+                '--lane-count': laneCount,
+                '--lane-height': `${laneHeight(laneCount)}px`,
+              } as CSSProperties
+            }
+            data-testid={childTestId(testId, 'lanes')}
+          >
+            {marks.map(({ alarm, at }) => (
+              <button
+                key={alarm.key}
+                type="button"
+                className={`frame-slider__lane frame-slider__lane--${alarm.state ?? 'neu'}${
+                  alarm.key === highlighted ? ' is-highlighted' : ''
+                }${highlighted != null && alarm.key !== highlighted ? ' is-dimmed' : ''}`}
+                style={
+                  {
+                    ...markStyle(at),
+                    '--lane': lanes.get(alarm.key) ?? 0,
+                  } as CSSProperties
+                }
+                aria-label={alarm.label}
+                data-testid={childTestId(testId, 'alarm')}
+                data-test-key={alarm.key}
+                onClick={() => onChange(frameAt(timestamps, alarm.from))}
+                onPointerEnter={() => hoverAlarm(alarm.key)}
+                onPointerLeave={() => hoverAlarm(null)}
+                onFocus={() => hoverAlarm(alarm.key)}
+                onBlur={() => hoverAlarm(null)}
+              />
+            ))}
+          </div>
+        )}
         {onSelectionChange && count > 1 && (
           // The selection: a band to drag (move) with grips at its edges
           // (resize); on the empty strip a drag draws a new one.
@@ -689,47 +780,77 @@ const FrameSlider = ({
               timeAt={timeAt}
               testId={childTestId(testId, 'time-axis')}
             />
-            {marks.length > 0 && (
-              // Under the track the alarms are buttons: a click jumps to their
-              // start. Transparent - the time labels show through.
-              <div className="frame-slider__alarm-jumps">
-                {marks.map(({ alarm, at }) => (
-                  <button
-                    key={alarm.key}
-                    type="button"
-                    className="frame-slider__alarm-jump"
-                    style={markStyle(at)}
-                    aria-label={alarm.label}
-                    data-testid={childTestId(testId, 'alarm-jump')}
-                    data-test-key={alarm.key}
-                    onClick={() => onChange(frameAt(timestamps, alarm.from))}
-                    onFocus={() => setHoveredAlarm(alarm.key)}
-                    onBlur={() => setHoveredAlarm(null)}
-                  />
-                ))}
-              </div>
-            )}
           </div>
         )}
         {hoveredMark && (
-          <div
-            className="frame-slider__alarm-tooltip"
-            role="tooltip"
-            data-testid={childTestId(testId, 'alarm-tooltip')}
+          <AlarmLaneTooltip
+            alarm={hoveredMark.alarm}
             style={tooltipPlace(
               (hoveredMark.at.left + hoveredMark.at.right) / 2,
             )}
-          >
-            <div className="fw-semibold">{hoveredMark.alarm.label}</div>
-            <div className="frame-slider__alarm-tooltip-time">
-              {formatDate(hoveredMark.alarm.from, 'dateTime')} –{' '}
-              {formatDate(hoveredMark.alarm.to, 'dateTime')}
-            </div>
-            <div className="frame-slider__alarm-tooltip-hint">
-              {t('frame_slider_alarm_jump')}
-            </div>
-          </div>
+            testId={childTestId(testId, 'alarm-tooltip')}
+          />
         )}
+      </div>
+    </div>
+  );
+};
+
+/** A lane's tooltip - the app's alarm tooltip card (AlarmTooltip.css):
+ * the Verdachtsstelle, its state, its period and duration, its details. */
+const AlarmLaneTooltip = ({
+  alarm,
+  style,
+  testId,
+}: {
+  alarm: AlarmSpan;
+  style: CSSProperties;
+  testId?: string;
+}) => {
+  const { t } = useTranslation();
+  const state = alarm.state ?? 'neu';
+  const period = alarm.active
+    ? t('frame_slider_lane_since', {
+        from: formatDate(alarm.from, 'dayMonthTime'),
+      })
+    : `${formatDate(alarm.from, 'dayMonthTime')} – ${formatDate(alarm.to, 'dayMonthTime')}`;
+  // The state's colour - the only inline value.
+  const dot = {
+    background: LANE_COLORS[state],
+    borderColor: LANE_COLORS[state],
+  };
+  return (
+    <div
+      className="alarm-tooltip frame-slider__lane-tooltip"
+      role="tooltip"
+      style={style}
+      data-testid={testId}
+    >
+      <div className="alarm-tooltip-head">
+        <span className="alarm-tooltip-dot" style={dot} />
+        <span
+          className="alarm-tooltip-title"
+          data-testid={childTestId(testId, 'title')}
+        >
+          {alarm.label}
+        </span>
+        <StateBadge state={state} label={t(`ui_${state}`)} />
+      </div>
+      <div className="alarm-tooltip-body">
+        <TooltipRow label={t('frame_slider_lane_period')}>{period}</TooltipRow>
+        <TooltipRow label={t('frame_slider_lane_duration')}>
+          {formatDuration(
+            Math.max(0, Math.round((alarm.to - alarm.from) / 1000)),
+          )}
+        </TooltipRow>
+        {alarm.details?.map((detail) => (
+          <TooltipRow key={detail.label} label={detail.label}>
+            {detail.value}
+          </TooltipRow>
+        ))}
+      </div>
+      <div className="alarm-tooltip-actions frame-slider__lane-tooltip-hint">
+        {t('frame_slider_alarm_jump')}
       </div>
     </div>
   );

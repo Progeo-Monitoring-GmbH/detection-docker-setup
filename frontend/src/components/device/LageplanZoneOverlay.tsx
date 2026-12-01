@@ -101,6 +101,8 @@ type LageplanZoneOverlayProps = {
   /** The computed suspicion points - lettered rings, as on the heatmap
    * (SuspicionMarkers.tsx); their x/y are those of the sensors. */
   suspicions?: SuspicionPlanMarker[];
+  /** The suspicion point pointed out (its id) - a highlight border. */
+  highlightedSuspicion?: string | null;
   /**
    * data-testid of the overlay; its parts are "<testId>-plan", "-zoom",
    * "-tooltip", ... With the default the sensors keep their own ids
@@ -197,6 +199,7 @@ const LageplanZoneOverlay = ({
   highlightedPosition = null,
   selectedPosition = null,
   suspicions,
+  highlightedSuspicion = null,
   testId = DEFAULT_TEST_ID,
 }: LageplanZoneOverlayProps) => {
   const { t } = useTranslation();
@@ -762,6 +765,7 @@ const LageplanZoneOverlay = ({
             <ZoneSuspicion
               key={marker.id}
               marker={marker}
+              highlighted={marker.id === highlightedSuspicion}
               at={fractionToView(
                 alignedFraction([marker.x, marker.y], alignment, imageSize),
               )}
@@ -858,10 +862,13 @@ const GroupLabel = ({
  * size (like the markers and labels) stays the same on screen at any zoom. */
 const ZoneSuspicion = ({
   marker,
+  highlighted = false,
   at: [cx, cy],
   unit,
 }: {
   marker: SuspicionPlanMarker;
+  /** Pointed out (its lane or panel entry hovered): a highlight border. */
+  highlighted?: boolean;
   at: [number, number];
   unit: number;
 }) => {
@@ -873,6 +880,15 @@ const ZoneSuspicion = ({
       aria-hidden="true"
       {...repeatedTestId('suspicion-marker', marker.id)}
     >
+      {highlighted && (
+        <circle
+          className="lageplan-zone-suspicion-highlight"
+          cx={cx}
+          cy={cy}
+          r={radius + 0.009 * unit}
+          strokeWidth={0.006 * unit}
+        />
+      )}
       <circle cx={cx} cy={cy} r={radius} strokeWidth={0.006 * unit} />
       <text
         x={cx}

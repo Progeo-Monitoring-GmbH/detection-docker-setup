@@ -180,3 +180,9 @@
 .verdachtsstellen-jump:focus-visible {
   background: var(--progeo-surface);
 }
+
+/* Pointed out (its lane on the frame slider hovered): a highlight border. */
+.verdachtsstellen-row--highlighted {
+  box-shadow: inset 0 0 0 2px var(--progeo-blue);
+  border-radius: 8px;
+}

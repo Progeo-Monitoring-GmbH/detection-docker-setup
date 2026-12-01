@@ -101,3 +101,10 @@
   paint-order: stroke;
   stroke: var(--zone-suspicion-color);
 }
+
+/* A suspicion point pointed out (its lane on the slider or its panel entry
+   hovered): a dark ring around it. */
+.lageplan-zone-suspicion circle.lageplan-zone-suspicion-highlight {
+  fill: none;
+  stroke: var(--progeo-blue);
+}

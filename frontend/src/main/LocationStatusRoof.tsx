@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AlarmSpan } from '../components/device/FrameSlider';
 import type { HeatmapStep } from '../components/device/heatmapSteps';
@@ -61,6 +62,8 @@ const SuspicionColumn = ({
   demo,
   onSensorHover,
   onShowMoment,
+  highlightedId,
+  onHover,
 }: {
   suspicions: Suspicions;
   sensors: Sensors;
@@ -68,6 +71,9 @@ const SuspicionColumn = ({
   demo: boolean;
   onSensorHover: (sensorId: number | null) => void;
   onShowMoment: (iso: string, plan?: number | null) => void;
+  /** The Verdachtsstelle pointed out (lane / marker) - and its hover. */
+  highlightedId: string | null;
+  onHover: (id: string | null) => void;
 }) => {
   // In the panel's header - a row of its own pushed the panel below the plan's top.
   const suspicionSwitch = isStaff ? (
@@ -86,6 +92,8 @@ const SuspicionColumn = ({
       headerActions={suspicionSwitch}
       onSensorHover={onSensorHover}
       onShowMoment={onShowMoment}
+      highlightedId={highlightedId}
+      onPointHover={onHover}
     />
   ) : (
     <VerdachtsstellenPanel
@@ -99,6 +107,8 @@ const SuspicionColumn = ({
       readOnly={demo}
       headerActions={suspicionSwitch}
       onShowMoment={onShowMoment}
+      highlightedId={highlightedId}
+      onClusterHover={onHover}
     />
   );
 };
@@ -133,6 +143,9 @@ const LocationStatusRoof = ({
   onShowMoment: (iso: string, plan?: number | null) => void;
 }) => {
   const { canSeeHeatmaps, canSeeSuspicionPanel } = useStatusAccess(demo);
+  // The Verdachtsstelle hovered - its lane on the slider, its marker and its
+  // panel entry get a highlight border, wherever it is hovered.
+  const [hoveredSuspicion, setHoveredSuspicion] = useState<string | null>(null);
   return (
     <div className="status-columns" data-testid="status-roof">
       <div className="status-column-plan">
@@ -166,6 +179,8 @@ const LocationStatusRoof = ({
           onSensorSelect={settings.toggleSensor}
           suspicions={suspicions.suspicionMarkers}
           advancedHeat={canSeeHeatmaps}
+          highlightedSuspicion={hoveredSuspicion}
+          onSuspicionHover={setHoveredSuspicion}
           highlightedSensor={settings.hoveredSensor}
           onFrameTimeChange={onFrameTimeChange}
         />
@@ -180,6 +195,8 @@ const LocationStatusRoof = ({
             demo={demo}
             onSensorHover={settings.setHoveredSensor}
             onShowMoment={onShowMoment}
+            highlightedId={hoveredSuspicion}
+            onHover={setHoveredSuspicion}
           />
         </div>
       )}

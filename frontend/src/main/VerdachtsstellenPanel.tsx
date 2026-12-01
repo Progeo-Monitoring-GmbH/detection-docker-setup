@@ -39,6 +39,10 @@ type VerdachtsstellenPanelProps = {
   headerActions?: ReactNode;
   /** Sets the plan's time slider to a moment (ISO-8601) - the first detection. */
   onShowMoment?: (at: string) => void;
+  /** The Verdachtsstelle pointed out (its id - its lane on the frame slider
+   * hovered) - a highlight border; hovering a row reports its id. */
+  highlightedId?: string | null;
+  onClusterHover?: (id: string | null) => void;
 };
 
 /** The Verdachtsstellen (suspected leaks) of the location, each expandable
@@ -55,12 +59,16 @@ const VerdachtsstellenPanel = ({
   readOnly,
   headerActions,
   onShowMoment,
+  highlightedId = null,
+  onClusterHover,
 }: VerdachtsstellenPanelProps) => {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [showResolved, setShowResolved] = useState(false);
   // The cluster whose pending alarms wait for the confirmation to be acknowledged.
-  const [ackTarget, setAckTarget] = useState<VerdachtsstelleCluster | null>(null);
+  const [ackTarget, setAckTarget] = useState<VerdachtsstelleCluster | null>(
+    null,
+  );
   const { open, resolved } = splitResolved(clusters);
 
   const rows = (list: VerdachtsstelleCluster[]) =>
@@ -77,6 +85,8 @@ const VerdachtsstellenPanel = ({
         acknowledging={acknowledging.has(cluster.id)}
         readOnly={readOnly}
         onShowMoment={onShowMoment}
+        highlighted={cluster.id === highlightedId}
+        onHover={onClusterHover}
         t={t}
       />
     ));
@@ -88,22 +98,34 @@ const VerdachtsstellenPanel = ({
       actions={headerActions}
     >
       {denied ? (
-        <div className="verdachtsstellen-denied" data-testid="verdachtsstellen-denied">
+        <div
+          className="verdachtsstellen-denied"
+          data-testid="verdachtsstellen-denied"
+        >
           {t('status_no_measurement_access')}
         </div>
       ) : (
         <>
           {open.length === 0 ? (
-            <div className="verdachtsstellen-empty" data-testid="verdachtsstellen-empty">
+            <div
+              className="verdachtsstellen-empty"
+              data-testid="verdachtsstellen-empty"
+            >
               {t('status_verdachtsstellen_empty')}
             </div>
           ) : (
-            <div className="verdachtsstellen-list" data-testid="verdachtsstellen-list">
+            <div
+              className="verdachtsstellen-list"
+              data-testid="verdachtsstellen-list"
+            >
               {rows(open)}
             </div>
           )}
           {resolved.length > 0 && (
-            <div className="verdachtsstellen-resolved" data-testid="verdachtsstellen-resolved">
+            <div
+              className="verdachtsstellen-resolved"
+              data-testid="verdachtsstellen-resolved"
+            >
               <button
                 type="button"
                 onClick={() => setShowResolved((shown) => !shown)}
@@ -112,10 +134,15 @@ const VerdachtsstellenPanel = ({
                 data-testid="verdachtsstellen-resolved-toggle"
               >
                 {showResolved ? <ChevronDown /> : <ChevronRight />}
-                {t('status_verdachtsstellen_resolved', { count: resolved.length })}
+                {t('status_verdachtsstellen_resolved', {
+                  count: resolved.length,
+                })}
               </button>
               {showResolved && (
-                <div className="verdachtsstellen-list" data-testid="verdachtsstellen-resolved-list">
+                <div
+                  className="verdachtsstellen-list"
+                  data-testid="verdachtsstellen-resolved-list"
+                >
                   {rows(resolved)}
                 </div>
               )}
@@ -160,6 +187,9 @@ type VerdachtsstelleRowProps = {
   /** Demo view: no write actions. */
   readOnly?: boolean;
   onShowMoment?: (at: string) => void;
+  /** Pointed out (its lane hovered): a highlight border. */
+  highlighted?: boolean;
+  onHover?: (id: string | null) => void;
   t: TFunction;
 };
 
@@ -174,6 +204,8 @@ const VerdachtsstelleRow = ({
   acknowledging,
   readOnly = false,
   onShowMoment,
+  highlighted = false,
+  onHover,
   t,
 }: VerdachtsstelleRowProps) => {
   const { unit } = useReadingUnit();
@@ -182,7 +214,16 @@ const VerdachtsstelleRow = ({
 
   return (
     <div
-      className={disabled ? 'verdachtsstellen-row--disabled' : undefined}
+      className={
+        [
+          disabled && 'verdachtsstellen-row--disabled',
+          highlighted && 'verdachtsstellen-row--highlighted',
+        ]
+          .filter(Boolean)
+          .join(' ') || undefined
+      }
+      onMouseEnter={() => onHover?.(cluster.id)}
+      onMouseLeave={() => onHover?.(null)}
       {...repeatedTestId('verdachtsstelle', cluster.id)}
     >
       <button
@@ -225,7 +266,10 @@ const VerdachtsstelleRow = ({
             {disabled && ` · ${t('status_sensor_table_disabled_hint')}`}
           </span>
         </span>
-        <span className="verdachtsstellen-row-peak" {...repeatedTestId('verdachtsstelle-peak', cluster.id)}>
+        <span
+          className="verdachtsstellen-row-peak"
+          {...repeatedTestId('verdachtsstelle-peak', cluster.id)}
+        >
           {cluster.max_value != null
             ? t('status_peak_value', {
                 value: formatReading(cluster.max_value, {
@@ -239,7 +283,10 @@ const VerdachtsstelleRow = ({
       </button>
 
       {expanded && (
-        <div className="verdachtsstellen-details" {...repeatedTestId('verdachtsstelle-details', cluster.id)}>
+        <div
+          className="verdachtsstellen-details"
+          {...repeatedTestId('verdachtsstelle-details', cluster.id)}
+        >
           <div className="verdachtsstellen-details-title">
             {t('status_alarm_history')}
           </div>
@@ -274,7 +321,10 @@ const VerdachtsstelleRow = ({
               <span>{t('ui_quittieren')}</span>
             </button>
             {cluster.ack_by && (
-              <span className="verdachtsstellen-ack-by" {...repeatedTestId('verdachtsstelle-ack-by', cluster.id)}>
+              <span
+                className="verdachtsstellen-ack-by"
+                {...repeatedTestId('verdachtsstelle-ack-by', cluster.id)}
+              >
                 {t('status_acknowledged_by', {
                   name: cluster.ack_by,
                   time: formatDate(cluster.ack_at),

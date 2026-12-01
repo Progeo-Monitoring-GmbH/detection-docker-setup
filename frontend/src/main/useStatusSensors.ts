@@ -1,7 +1,14 @@
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { AlarmSpan } from '../components/device/FrameSlider';
+import { formatRatio } from '../components/device/readingUnit';
 import type { SensorHeatmapResponse } from '../components/device/sensorHeatmapTypes';
-import { formatDate } from './dateFormat';
+import {
+  sensorList,
+  suspicionSpansOf,
+  type ComputedSuspicionPoint,
+  type SuspicionMode,
+} from './computedSuspicion';
 import {
   alarmSpansOf,
   measurePointMeters,
@@ -10,8 +17,6 @@ import {
 } from './locationStatusData';
 import type { PlanVisualization } from './projectType';
 import { zeitreiheSensorsOf } from './zeitreiheSensors';
-
-const formatSpanTime = (ms: number) => formatDate(ms, 'dayMonthTime');
 
 /**
  * The sensors as the status page names them: the placed ProgeoMeasurePoint
@@ -58,7 +63,11 @@ export const useSensorLabels = (
  */
 export const useZeitreiheSensors = (
   zeitreihe: Parameters<typeof zeitreiheSensorsOf>[0],
-  { measurePointOf, sensorLabel, disabledOf }: ReturnType<typeof useSensorLabels>,
+  {
+    measurePointOf,
+    sensorLabel,
+    disabledOf,
+  }: ReturnType<typeof useSensorLabels>,
   threshold: number | null,
 ) =>
   useMemo(
@@ -72,27 +81,58 @@ export const useZeitreiheSensors = (
     [measurePointOf, sensorLabel, disabledOf, threshold, zeitreihe],
   );
 
-/** The Verdachtsstellen' alarm periods, marked on the plan's frame slider. */
-export const useAlarmSpans = (
-  clusters: VerdachtsstelleCluster[],
-  now: number,
-  sensorLabel: (sensorId: number) => string,
-) => {
+/**
+ * The Verdachtsstellen's periods on the plan's frame slider - one lane each,
+ * as the panel lists them: the computed points ("Verdachtsstelle A", with
+ * their sensors and peak), or - staff's per-sensor mode - one per sensor.
+ */
+export const useAlarmSpans = ({
+  mode,
+  points,
+  clusters,
+  now,
+  sensorLabel,
+}: {
+  mode: SuspicionMode;
+  points: ComputedSuspicionPoint[];
+  clusters: VerdachtsstelleCluster[];
+  now: number;
+  sensorLabel: (sensorId: number) => string;
+}) => {
   const { t } = useTranslation();
-  return useMemo(
-    () =>
-      alarmSpansOf(clusters, now, (cluster, from, to) =>
-        to == null
-          ? t('status_alarm_span_active', {
-              sensor: sensorLabel(cluster.sensor_id),
-              from: formatSpanTime(from),
-            })
-          : t('status_alarm_span', {
-              sensor: sensorLabel(cluster.sensor_id),
-              from: formatSpanTime(from),
-              to: formatSpanTime(to),
-            }),
-      ),
-    [clusters, now, sensorLabel, t],
-  );
+  return useMemo((): AlarmSpan[] => {
+    const peak = (ratio: number | null | undefined) =>
+      ratio != null
+        ? [
+            {
+              label: t('frame_slider_lane_peak'),
+              value: `${formatRatio(ratio)} ${t('heatmap_ratio_readout')}`,
+            },
+          ]
+        : [];
+    if (mode === 'computed') {
+      return suspicionSpansOf(
+        points,
+        now,
+        (letter) => t('status_suspicion_span', { letter }),
+        (point) => [
+          {
+            label: t('frame_slider_lane_sensors'),
+            value: sensorList(point.sensor_ids, sensorLabel),
+          },
+          ...peak(point.max_exceedance),
+        ],
+      );
+    }
+    return alarmSpansOf(clusters, now, (cluster) =>
+      sensorLabel(cluster.sensor_id),
+    ).map((span) => {
+      const cluster = clusters.find((item) => item.id === span.key);
+      const ratio =
+        cluster?.max_value != null && cluster.threshold
+          ? cluster.max_value / cluster.threshold
+          : null;
+      return { ...span, details: peak(ratio) };
+    });
+  }, [clusters, mode, now, points, sensorLabel, t]);
 };

@@ -124,91 +124,124 @@
   border-radius: 4px;
 }
 
-/* Alarm periods on the frame slider: a transparent red layer behind the
-   track, the selection and the time labels - they stay readable over it.
-   Inset by half a thumb (0.5 rem), where the thumb's centre travels. */
+/* The slider's body: the track, the Verdachtsstellen's lanes, the selection
+   strip and the time labels - the lane tooltip floats above it. */
 .frame-slider__body {
   position: relative;
 }
 
-.frame-slider__alarm-layer {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0.5rem;
-  right: 0.5rem;
-  z-index: 0;
-  pointer-events: none;
-}
-
-/* Everything else of the body lies over the alarms. */
 .frame-slider__layer {
   position: relative;
   z-index: 1;
 }
 
-.frame-slider__alarm {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  background: rgba(220, 38, 38, 0.07);
-  border-left: 1px solid rgba(220, 38, 38, 0.25);
-  border-right: 1px solid rgba(220, 38, 38, 0.25);
-  border-radius: 3px;
-  transition:
-    background 120ms,
-    border-color 120ms;
+/* The Verdachtsstellen: a thin lane each, right below the track - in the
+   thumb's travel (inset by half a thumb, 0.5 rem). Each mark is a button a
+   lane's pitch tall (easy to hover), its bar drawn by ::after. */
+.frame-slider__lanes {
+  --lane-gap: 3px;
+  --lane-pitch: calc(var(--lane-height, 4px) + var(--lane-gap));
+  position: relative;
+  z-index: 1;
+  height: calc(var(--lane-count, 1) * var(--lane-pitch));
+  margin: 2px 0.5rem 4px;
 }
 
-.frame-slider__alarm--hovered {
-  background: rgba(220, 38, 38, 0.15);
-  border-color: rgba(220, 38, 38, 0.55);
-}
-
-/* Under the track (over the time labels) the alarms are invisible buttons:
-   a click jumps to the alarm's start, the labels show through. */
-.frame-slider__alarm-jumps {
+.frame-slider__lane {
+  --lane-color: #dc2626;
   position: absolute;
-  inset: 0;
-}
-
-.frame-slider__alarm-jump {
-  position: absolute;
-  top: 0;
-  bottom: 0;
+  top: calc(var(--lane, 0) * var(--lane-pitch));
+  height: var(--lane-pitch);
   padding: 0;
   border: none;
   background: transparent;
   cursor: pointer;
 }
 
-.frame-slider__alarm-jump:focus-visible {
-  outline: 2px solid rgba(220, 38, 38, 0.55);
-  outline-offset: -2px;
-  border-radius: 3px;
-}
-
-.frame-slider__alarm-tooltip {
+.frame-slider__lane::after {
+  content: '';
   position: absolute;
-  bottom: calc(100% + 4px);
-  z-index: 5;
-  max-width: 320px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: #07223a;
-  color: #fff;
-  font-size: 11.5px;
-  line-height: 1.45;
+  inset: calc(var(--lane-gap) / 2) 0;
+  border-radius: 2px;
+  background: var(--lane-color);
+  transition:
+    opacity 120ms,
+    box-shadow 120ms;
+}
+
+.frame-slider__lane--quittiert {
+  --lane-color: #eb633b;
+}
+
+.frame-slider__lane--geloest {
+  --lane-color: #8b8383;
+}
+
+/* Hovered here, or its marker / panel entry: a dark border; the others step
+   back. */
+.frame-slider__lane.is-highlighted::after {
+  box-shadow:
+    0 0 0 1px #ffffff,
+    0 0 0 3px var(--progeo-blue, #094b81);
+}
+
+.frame-slider__lane.is-dimmed::after {
+  opacity: 0.35;
+}
+
+.frame-slider__lane:focus-visible {
+  outline: none;
+}
+
+.frame-slider__lane:focus-visible::after {
+  box-shadow:
+    0 0 0 1px #ffffff,
+    0 0 0 3px var(--progeo-blue, #094b81);
+}
+
+/* What the lanes mean, in the top row: "Verdachtsstellen ● neu ● gelöst". */
+.frame-slider__lane-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.frame-slider__lane-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.frame-slider__lane-swatch {
+  width: 14px;
+  height: 4px;
+  border-radius: 2px;
+  background: #dc2626;
+}
+
+.frame-slider__lane-swatch--quittiert {
+  background: #eb633b;
+}
+
+.frame-slider__lane-swatch--geloest {
+  background: #8b8383;
+}
+
+/* The lane's tooltip: the app's alarm tooltip card (AlarmTooltip.css),
+   above the slider's body; it takes no pointer input. */
+.alarm-tooltip.frame-slider__lane-tooltip {
+  bottom: calc(100% + 6px);
   pointer-events: none;
-  box-shadow: 0 6px 18px rgba(11, 54, 89, 0.3);
 }
 
-.frame-slider__alarm-tooltip-time {
-  font-variant-numeric: tabular-nums;
+.frame-slider__lane-tooltip .alarm-tooltip-title {
+  flex: 1 1 auto;
 }
 
-.frame-slider__alarm-tooltip-hint {
-  opacity: 0.7;
+.frame-slider__lane-tooltip-hint {
+  color: #6c757d;
+  font-size: 0.75rem;
 }
 
 /* A selected time span: shaded over the track (the slider stays usable

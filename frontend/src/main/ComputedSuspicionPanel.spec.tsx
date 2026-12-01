@@ -242,6 +242,23 @@ describe('ComputedSuspicionPanel', () => {
     ).not.toBeNull();
   });
 
+  it('reports a hovered point and highlights the one pointed out elsewhere', () => {
+    const onPointHover = vi.fn();
+    renderPanel({ onPointHover, highlightedId: 'computed-9' });
+
+    expect(byTestId('computed-suspicion-toggle', 'computed-9')!.className).toContain('is-highlighted');
+    expect(byTestId('computed-suspicion-toggle', 'computed-3')!.className).not.toContain('is-highlighted');
+    const row = byTestId('computed-suspicion-row', 'computed-3')!;
+    act(() => {
+      row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    expect(onPointHover).toHaveBeenLastCalledWith('computed-3');
+    act(() => {
+      row.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+    });
+    expect(onPointHover).toHaveBeenLastCalledWith(null);
+  });
+
   it('points a hovered member sensor out on the plan', () => {
     const onSensorHover = vi.fn();
     renderPanel({ onSensorHover });

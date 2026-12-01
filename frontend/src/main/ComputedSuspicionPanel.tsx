@@ -85,6 +85,10 @@ type ComputedSuspicionPanelProps = {
   /** Sets the plan's time slider to a moment (ISO-8601) - the detection
    * ("Jump to Event") - and the plan to the point's. */
   onShowMoment?: (at: string, plan?: number | null) => void;
+  /** The point pointed out (its id - its lane on the slider or its marker
+   * hovered) - a highlight border; hovering an entry reports its id. */
+  highlightedId?: string | null;
+  onPointHover?: (id: string | null) => void;
 };
 
 /** "Bereich um 3 Sensoren", or the sensor of a single-sensor point. */
@@ -131,6 +135,8 @@ const ComputedSuspicionPanel = ({
   headerActions,
   onSensorHover,
   onShowMoment,
+  highlightedId = null,
+  onPointHover,
 }: ComputedSuspicionPanelProps) => {
   const { t } = useTranslation();
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -242,6 +248,8 @@ const ComputedSuspicionPanel = ({
             letter={pointLetter(index)}
             tile={wide}
             selected={point.id === selectedId}
+            highlighted={point.id === highlightedId}
+            onHover={onPointHover}
             sensorLabel={sensorLabel}
             onSelect={() => select(point.id === selectedId ? null : point.id)}
           />
@@ -334,6 +342,9 @@ type ComputedSuspicionItemProps = {
   /** A tile (wide panel) instead of a list row. */
   tile: boolean;
   selected: boolean;
+  /** Pointed out (its lane or marker hovered): a highlight border. */
+  highlighted: boolean;
+  onHover?: (id: string | null) => void;
   sensorLabel: (sensorId: number) => string;
   onSelect: () => void;
 };
@@ -344,6 +355,8 @@ const ComputedSuspicionItem = ({
   letter,
   tile,
   selected,
+  highlighted,
+  onHover,
   sensorLabel,
   onSelect,
 }: ComputedSuspicionItemProps) => {
@@ -366,12 +379,18 @@ const ComputedSuspicionItem = ({
   );
 
   return (
-    <div {...repeatedTestId('computed-suspicion-row', point.id)}>
+    <div
+      {...repeatedTestId('computed-suspicion-row', point.id)}
+      onMouseEnter={() => onHover?.(point.id)}
+      onMouseLeave={() => onHover?.(null)}
+    >
       <button
         type="button"
         onClick={onSelect}
+        onFocus={() => onHover?.(point.id)}
+        onBlur={() => onHover?.(null)}
         aria-expanded={selected}
-        className={`${tile ? 'computed-suspicion-tile' : 'computed-suspicion-item'}${selected ? ' is-selected' : ''}`}
+        className={`${tile ? 'computed-suspicion-tile' : 'computed-suspicion-item'}${selected ? ' is-selected' : ''}${highlighted ? ' is-highlighted' : ''}`}
         {...repeatedTestId('computed-suspicion-toggle', point.id)}
       >
         {tile ? (

@@ -156,6 +156,10 @@ type SensorHeatmap2DProps = {
    * suspicion points only, at the newest frame.
    */
   heat?: boolean;
+  /** The Verdachtsstelle pointed out (its id) - its marker and its lane on
+   * the slider are highlighted; hovering a lane reports its id. */
+  highlightedSuspicion?: string | null;
+  onSuspicionHover?: (id: string | null) => void;
   /**
    * data-testid of the heatmap (its card); its parts are "<testId>-plot",
    * "-canvas", "-toolbar", "-frame-slider", "-zoom", ... With the default,
@@ -221,6 +225,8 @@ const SensorHeatmap2D = ({
   busy = false,
   suspicions,
   heat = true,
+  highlightedSuspicion = null,
+  onSuspicionHover,
   testId = DEFAULT_HEATMAP_TEST_ID,
 }: SensorHeatmap2DProps) => {
   const { t } = useTranslation();
@@ -378,6 +384,8 @@ const SensorHeatmap2D = ({
         onFrameChange={setFrameIndex}
         hideFrameSlider={hideFrameSlider || !heat}
         alarms={alarms}
+        highlightedAlarm={highlightedSuspicion}
+        onAlarmHover={onSuspicionHover}
         frameToolbar={frameToolbar}
         withVideo={heat}
         testId={testId}
@@ -428,6 +436,7 @@ const SensorHeatmap2D = ({
             <PlotMarks
               areaRect={areaRect}
               suspicions={placedSuspicions}
+              highlightedSuspicion={highlightedSuspicion}
               view={view}
               width={width}
               height={canvasHeight}

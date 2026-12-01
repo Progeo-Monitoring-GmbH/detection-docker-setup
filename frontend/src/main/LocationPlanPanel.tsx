@@ -91,6 +91,10 @@ type LocationPlanPanelProps = {
    * plan shows its sensors and every Verdachtsstelle on it - no heat, no
    * frames (the newest one feeds the sensor table). */
   advancedHeat?: boolean;
+  /** The Verdachtsstelle pointed out (its id) - its marker and its lane on
+   * the frame slider are highlighted; hovering a lane reports its id. */
+  highlightedSuspicion?: string | null;
+  onSuspicionHover?: (id: string | null) => void;
   /** data-testid of the panel (default "plan-panel"); its parts derive from it. */
   testId?: string;
 };
@@ -153,6 +157,8 @@ const LocationPlanPanel = ({
   suspicions,
   onFrameTimeChange,
   advancedHeat = true,
+  highlightedSuspicion = null,
+  onSuspicionHover,
   testId = 'plan-panel',
   preferredPlanId = null,
   focusPlanId = null,
@@ -374,6 +380,8 @@ const LocationPlanPanel = ({
               onSensorClick={onSensorSelect}
               suspicions={shownSuspicions}
               heat={advancedHeat}
+              highlightedSuspicion={highlightedSuspicion}
+              onSuspicionHover={onSuspicionHover}
             />
           </div>
           {sensorTable}
@@ -393,6 +401,8 @@ const LocationPlanPanel = ({
               index={Math.min(frameIndex, frameTotal - 1)}
               onChange={setFrameIndex}
               alarms={alarmSpans}
+              highlightedAlarm={highlightedSuspicion}
+              onAlarmHover={onSuspicionHover}
               toolbar={frameToolbar}
             />
           </div>
@@ -409,6 +419,7 @@ const LocationPlanPanel = ({
           selectedPosition={selectedSensor}
           onPointClick={onSensorSelect}
           suspicions={shownSuspicions}
+          highlightedSuspicion={highlightedSuspicion}
         />
         {sensorTable}
       </>

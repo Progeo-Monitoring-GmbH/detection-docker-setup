@@ -69,6 +69,8 @@ export const HeatmapHeader = ({
   onFrameChange,
   hideFrameSlider,
   alarms,
+  highlightedAlarm = null,
+  onAlarmHover,
   frameToolbar,
   withVideo = true,
   testId,
@@ -88,6 +90,9 @@ export const HeatmapHeader = ({
   onFrameChange: (index: number) => void;
   hideFrameSlider: boolean;
   alarms: AlarmSpan[] | undefined;
+  /** The Verdachtsstelle pointed out - its lane is highlighted. */
+  highlightedAlarm?: string | null;
+  onAlarmHover?: (key: string | null) => void;
   frameToolbar: ReactNode;
   /** The video export - not for a plan without heat. */
   withVideo?: boolean;
@@ -132,6 +137,8 @@ export const HeatmapHeader = ({
               onChange={onFrameChange}
               disabled={videoExport.videoExporting}
               alarms={alarms}
+              highlightedAlarm={highlightedAlarm}
+              onAlarmHover={onAlarmHover}
               toolbar={frameToolbar}
               end={ownRow ? null : toolbar}
               testId={childTestId(testId, 'frame-slider')}
@@ -190,6 +197,7 @@ const PlotBusyOverlay = ({ testId }: { testId: string | undefined }) => {
 export const PlotMarks = ({
   areaRect,
   suspicions,
+  highlightedSuspicion = null,
   view,
   width,
   height,
@@ -197,6 +205,8 @@ export const PlotMarks = ({
 }: {
   areaRect: AreaRect | null;
   suspicions: PlacedSuspicionMarker[];
+  /** The marker pointed out (its id) - a highlight border. */
+  highlightedSuspicion?: string | null;
   view: View | null;
   width: number;
   height: number;
@@ -213,6 +223,7 @@ export const PlotMarks = ({
     {view && suspicions.length > 0 && (
       <SuspicionMarkersOverlay
         markers={suspicions}
+        highlighted={highlightedSuspicion}
         view={view}
         width={width}
         height={height}

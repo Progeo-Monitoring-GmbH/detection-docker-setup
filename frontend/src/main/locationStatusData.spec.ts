@@ -370,9 +370,10 @@ describe('alarmSpansOf', () => {
       5_000_000_000_000,
       (entry, _from, to) => `${entry.id}:${to == null ? 'active' : 'resolved'}`,
     );
+    // With their state - the lane's colour - and whether still running.
     expect(spans).toEqual([
-      { key: 'a', from: Date.parse(since), to: 5_000_000_000_000, label: 'a:active' },
-      { key: 'b', from: Date.parse(since), to: Date.parse(resolved), label: 'b:resolved' },
+      { key: 'a', from: Date.parse(since), to: 5_000_000_000_000, label: 'a:active', state: 'neu', active: true },
+      { key: 'b', from: Date.parse(since), to: Date.parse(resolved), label: 'b:resolved', state: 'neu', active: false },
     ]);
   });
 });

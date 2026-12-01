@@ -71,6 +71,9 @@ export const markerSize = (strength: number) =>
 
 type SuspicionMarkersOverlayProps = {
   markers: PlacedSuspicionMarker[];
+  /** The marker pointed out (its id, e.g. its lane on the slider hovered) -
+   * a highlight border, on top of the others. */
+  highlighted?: string | null;
   view: View;
   width: number;
   height: number;
@@ -78,6 +81,7 @@ type SuspicionMarkersOverlayProps = {
 
 const SuspicionMarkersOverlay = ({
   markers,
+  highlighted = null,
   view,
   width,
   height,
@@ -92,7 +96,9 @@ const SuspicionMarkersOverlay = ({
       return (
         <div
           key={marker.id}
-          className={`suspicion-marker suspicion-marker--${marker.state}`}
+          className={`suspicion-marker suspicion-marker--${marker.state}${
+            marker.id === highlighted ? ' is-highlighted' : ''
+          }`}
           // Position and size follow the view - the only inline values.
           style={{ left: sx, top: sy, width: size, height: size }}
           {...repeatedTestId('suspicion-marker', marker.id)}

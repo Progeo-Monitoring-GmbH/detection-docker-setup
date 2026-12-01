@@ -41,3 +41,13 @@
   color: #ffffff;
   text-shadow: 0 0 3px rgba(9, 75, 129, 0.9);
 }
+
+/* Pointed out (its lane on the slider or its panel entry hovered): a dark
+   highlight border, above the others. */
+.suspicion-marker.is-highlighted {
+  z-index: 1;
+  box-shadow:
+    0 0 0 2px var(--suspicion-marker-color),
+    0 0 0 5px var(--progeo-blue),
+    0 1px 6px rgba(0, 0, 0, 0.4);
+}

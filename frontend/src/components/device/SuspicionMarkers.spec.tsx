@@ -135,6 +135,36 @@ describe('SuspicionMarkersOverlay', () => {
     expect(shown[0].style.top).toBe('25px');
     expect(shown[1].className).toContain('suspicion-marker--geloest');
     expect(shown[1].textContent).toBe('B');
+    expect(shown[0].className).not.toContain('is-highlighted');
+    act(() => root.unmount());
+  });
+
+  it('gives the marker pointed out a highlight border', () => {
+    const placed = placeSuspicionMarkers(
+      [marker('a', 0.1, 0.1), marker('b', 0.5, 0.5)],
+      null,
+      null,
+      false,
+      world,
+    );
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    act(() => {
+      root.render(
+        <SuspicionMarkersOverlay
+          markers={placed}
+          highlighted="b"
+          view={{ scale: 0.5, tx: 10, ty: 0 }}
+          width={600}
+          height={300}
+        />,
+      );
+    });
+    const [first, second] = container.querySelectorAll<HTMLElement>(
+      '[data-testid="suspicion-marker"]',
+    );
+    expect(second.className).toContain('is-highlighted');
+    expect(first.className).not.toContain('is-highlighted');
     act(() => root.unmount());
   });
 });

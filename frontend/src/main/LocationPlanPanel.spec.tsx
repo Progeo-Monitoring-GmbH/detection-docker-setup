@@ -221,6 +221,15 @@ describe('LocationPlanPanel - every plan view as the heatmap', () => {
     expect(byTestId('stub-overlay')).not.toBeNull();
   });
 
+  it('hands the Verdachtsstelle pointed out to the heatmap, the overlay and its frame slider', () => {
+    const onSuspicionHover = vi.fn();
+    render('heatmap', heatmapOf(true), false, { highlightedSuspicion: 's1', onSuspicionHover });
+    expect(views.heatmap).toMatchObject({ highlightedSuspicion: 's1', onSuspicionHover });
+
+    render('points', heatmapOf(true), false, { highlightedSuspicion: 's1', onSuspicionHover });
+    expect(views.overlay?.highlightedSuspicion).toBe('s1');
+  });
+
   it("hands the product's heat spread to the heatmap - the dm glow", () => {
     act(() => {
       root.render(

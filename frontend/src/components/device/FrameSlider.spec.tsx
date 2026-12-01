@@ -3,6 +3,7 @@ import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import FrameSlider, {
+  alarmLanes,
   alarmPosition,
   ANIMATION_FRAME_MS,
   type AlarmSpan,
@@ -136,54 +137,92 @@ describe('FrameSlider alarms', () => {
     expect(frameAt(gappy, at(2.5))).toBe(2);
   });
 
-  it('marks the alarms and jumps to one on click', () => {
-    render(0, [alarm(2, 3), alarm(10, 11)]);
-    expect(container.querySelectorAll('.frame-slider__alarm')).toHaveLength(1);
-    act(() => container.querySelector<HTMLButtonElement>('.frame-slider__alarm-jump')!.click());
+  it('gives each Verdachtsstelle a lane of its own and jumps to one on click', () => {
+    render(0, [alarm(2, 3), alarm(1, 4), alarm(10, 11)]);
+    const lanes = [...container.querySelectorAll<HTMLButtonElement>('.frame-slider__lane')];
+    // Outside of the frames: left out.
+    expect(lanes.map((lane) => lane.dataset.testKey)).toEqual(['a2', 'a1']);
+    // By their start: a1 on top, a2 below - overlapping, yet both visible.
+    expect(lanes.map((lane) => lane.style.getPropertyValue('--lane'))).toEqual(['1', '0']);
+    expect(container.querySelector<HTMLElement>('.frame-slider__lanes')!.style.getPropertyValue('--lane-count')).toBe('2');
+    act(() => lanes[0].click());
     expect(current()).toBe(2);
   });
 
-  it('draws the alarms behind the track and the time labels - no strip over them', () => {
+  it('lays the lanes below the track - nothing over it', () => {
     render(0, [alarm(2, 3)]);
-    const layer = container.querySelector('.frame-slider__alarm-layer')!;
+    const lanes = container.querySelector('.frame-slider__lanes')!;
     const input = container.querySelector('input[type="range"]')!;
-    const labels = container.querySelector('.time-axis')!;
-    // Earlier in the body: painted first, the other layers lie over it.
-    expect(layer.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(layer.compareDocumentPosition(labels) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(input.closest('.frame-slider__layer')).not.toBeNull();
-    expect(labels.closest('.frame-slider__layer')).not.toBeNull();
-    expect(container.querySelector('.frame-slider__alarm-strip')).toBeNull();
+    expect(input.compareDocumentPosition(lanes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(container.querySelector('.frame-slider__alarm-layer')).toBeNull();
   });
 
-  it('tells the hovered alarm in a tooltip', () => {
-    render(0, [alarm(2, 3)]);
-    const body = container.querySelector('.frame-slider__body')!;
-    const tooltip = () => container.querySelector('[data-testid="frame-slider-alarm-tooltip"]');
-    // jsdom has no layout: the alarm layer counts as 400 px from x 0 - the
-    // alarm covers 50 %..75 % (200..300 px).
-    const hover = (x: number) =>
-      act(() => {
-        vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 400 } as DOMRect);
-        body.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: x }));
-      });
-
-    hover(100);
-    expect(tooltip()).toBeNull();
-    hover(250);
-    expect(tooltip()!.textContent).toContain('Alarm');
-    expect(container.querySelector('.frame-slider__alarm--hovered')).not.toBeNull();
-    act(() => {
-      body.dispatchEvent(new MouseEvent('pointerout', { bubbles: true, relatedTarget: document.body }));
-    });
-    expect(tooltip()).toBeNull();
-    vi.restoreAllMocks();
+  it('colours a lane by its state and explains the colours in a legend', () => {
+    render(0, [alarm(1, 2), { ...alarm(2, 3), state: 'geloest' }]);
+    const lanes = [...container.querySelectorAll('.frame-slider__lane')];
+    expect(lanes[0].className).toContain('frame-slider__lane--neu');
+    expect(lanes[1].className).toContain('frame-slider__lane--geloest');
+    const legend = container.querySelector('[data-testid="frame-slider-lane-legend"]')!;
+    // Only the states that occur.
+    expect(legend.querySelectorAll('.frame-slider__lane-swatch')).toHaveLength(2);
+    expect(legend.querySelector('.frame-slider__lane-swatch--quittiert')).toBeNull();
   });
 
-  it('tells a focused alarm too (keyboard)', () => {
-    render(0, [alarm(2, 3)]);
-    act(() => container.querySelector<HTMLButtonElement>('.frame-slider__alarm-jump')!.focus());
-    expect(container.querySelector('[data-testid="frame-slider-alarm-tooltip"]')!.textContent).toContain('Alarm');
+  it('tells a hovered or focused lane in the app\'s tooltip card and reports it', () => {
+    const onAlarmHover = vi.fn();
+    act(() =>
+      root.render(
+        <FrameSlider
+          id="frames"
+          timestamps={TIMESTAMPS}
+          index={0}
+          onChange={() => {}}
+          alarms={[{ ...alarm(2, 3), label: 'Verdachtsstelle A', details: [{ label: 'Sensors', value: '12, 13' }] }]}
+          onAlarmHover={onAlarmHover}
+        />,
+      ),
+    );
+    const lane = container.querySelector<HTMLButtonElement>('.frame-slider__lane')!;
+    act(() => lane.focus());
+    const tooltip = container.querySelector('[data-testid="frame-slider-alarm-tooltip"]')!;
+    expect(tooltip.className).toContain('alarm-tooltip');
+    expect(tooltip.querySelector('.alarm-tooltip-title')!.textContent).toBe('Verdachtsstelle A');
+    expect(tooltip.textContent).toContain('12, 13');
+    expect(tooltip.textContent).toContain('1h');
+    expect(onAlarmHover).toHaveBeenLastCalledWith('a2');
+    expect(lane.className).toContain('is-highlighted');
+    act(() => lane.blur());
+    expect(container.querySelector('[data-testid="frame-slider-alarm-tooltip"]')).toBeNull();
+    expect(onAlarmHover).toHaveBeenLastCalledWith(null);
+  });
+
+  it('highlights the lane pointed out elsewhere and dims the others', () => {
+    act(() =>
+      root.render(
+        <FrameSlider
+          id="frames"
+          timestamps={TIMESTAMPS}
+          index={0}
+          onChange={() => {}}
+          alarms={[alarm(1, 2), alarm(2, 3)]}
+          highlightedAlarm="a2"
+        />,
+      ),
+    );
+    const [first, second] = container.querySelectorAll('.frame-slider__lane');
+    expect(second.className).toContain('is-highlighted');
+    expect(first.className).toContain('is-dimmed');
+    // No tooltip for a lane pointed out elsewhere - only for one hovered here.
+    expect(container.querySelector('[data-testid="frame-slider-alarm-tooltip"]')).toBeNull();
+  });
+
+  it('gives up to twelve their own lanes, packs more', () => {
+    const spans = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `k${i}`, left: i / 20, right: i / 20 + 0.01 }));
+    expect(alarmLanes(spans(12)).count).toBe(12);
+    // More: one that ended takes the next - these never overlap.
+    expect(alarmLanes(spans(13)).count).toBe(1);
+    const overlapping = Array.from({ length: 13 }, (_, i) => ({ key: `k${i}`, left: 0, right: 1 }));
+    expect(alarmLanes(overlapping).count).toBe(13);
   });
 });
 

@@ -663,10 +663,6 @@ i18n
           status_col_lvl: 'LVL',
           status_sensor_label: 'Sensor #{{sensor}}',
           status_line_label: 'Line {{line}}',
-          status_alarm_span:
-            'Alarm {{sensor}}: {{from}} – {{to}} (click: jump there)',
-          status_alarm_span_active:
-            'Alarm {{sensor}}: since {{from}}, active (click: jump there)',
           status_alarm_history: 'Alarm history',
           status_alarm_history_empty: 'No readings in the period.',
           status_col_sensor: 'Sensor',
@@ -1719,7 +1715,14 @@ i18n
           noise_badge_draft_hint:
             'The measurements preview the unsaved draft. Click: to the profile panel.',
           key_space: 'Space',
-          frame_slider_alarm_jump: 'Click below the track: to its start',
+          frame_slider_alarm_jump: 'Click: jump to its start',
+          frame_slider_lanes_title: 'Suspected leaks',
+          frame_slider_lane_period: 'Period',
+          frame_slider_lane_since: 'since {{from}} · still active',
+          frame_slider_lane_duration: 'Duration',
+          frame_slider_lane_sensors: 'Sensors',
+          frame_slider_lane_peak: 'Peak',
+          status_suspicion_span: 'Suspected leak {{letter}}',
           key_ctrl: 'Ctrl',
           key_wheel: 'mouse wheel',
           key_drag: 'drag',
@@ -4407,10 +4410,6 @@ i18n
           status_col_lvl: 'LVL',
           status_sensor_label: 'Sensor #{{sensor}}',
           status_line_label: 'Linie {{line}}',
-          status_alarm_span:
-            'Alarm {{sensor}}: {{from}} – {{to}} (Klick: dorthin springen)',
-          status_alarm_span_active:
-            'Alarm {{sensor}}: seit {{from}}, aktiv (Klick: dorthin springen)',
           status_alarm_history: 'Alarm-Verlauf',
           status_alarm_history_empty: 'Keine Messwerte im Zeitraum.',
           status_col_sensor: 'Sensor',
@@ -5498,7 +5497,14 @@ i18n
           noise_badge_draft_hint:
             'Die Messungen zeigen den ungespeicherten Entwurf. Klick: zum Profil-Bereich.',
           key_space: 'Leertaste',
-          frame_slider_alarm_jump: 'Klick unter der Leiste: zum Beginn',
+          frame_slider_alarm_jump: 'Klick: zum Beginn springen',
+          frame_slider_lanes_title: 'Verdachtsstellen',
+          frame_slider_lane_period: 'Zeitraum',
+          frame_slider_lane_since: 'seit {{from}} · noch aktiv',
+          frame_slider_lane_duration: 'Dauer',
+          frame_slider_lane_sensors: 'Sensoren',
+          frame_slider_lane_peak: 'Spitze',
+          status_suspicion_span: 'Verdachtsstelle {{letter}}',
           key_ctrl: 'Strg',
           key_wheel: 'Mausrad',
           key_drag: 'Ziehen',

@@ -384,3 +384,11 @@
 .computed-suspicion-sheet .computed-suspicion-sheet-body {
   padding: 0 20px calc(20px + env(safe-area-inset-bottom, 0px));
 }
+
+/* Pointed out (its lane on the frame slider or its marker hovered): a
+   highlight border - raised over the selection's. */
+.computed-suspicion-item.is-highlighted,
+.computed-suspicion-tile.is-highlighted {
+  box-shadow: inset 0 0 0 2px var(--progeo-blue);
+  border-radius: 10px;
+}
