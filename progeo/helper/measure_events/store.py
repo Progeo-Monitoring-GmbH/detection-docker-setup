@@ -12,10 +12,12 @@ from collections.abc import Iterable
 from datetime import datetime, timedelta
 
 import numpy as np
-from django.db import DEFAULT_DB_ALIAS, transaction
-from django.db.models import Exists, OuterRef, Q
+from django.contrib.auth.models import User
+from django.db import DEFAULT_DB_ALIAS, router, transaction
+from django.db.models import Exists, F, OuterRef, Q, Value
 from django.utils import timezone
 
+from progeo.helper import readiness_qa
 from progeo.helper.basics import wlog
 from progeo.helper.device_overview import device_model_of
 from progeo.helper.project_dbs import (
@@ -36,6 +38,7 @@ from progeo.v1.models import (
     ProgeoMeasureEventReview,
     ProgeoMeasurement,
     ProgeoOutdoorClimate,
+    ProgeoQA,
 )
 
 from . import clean_ratings
@@ -563,6 +566,8 @@ def create_manual_event(db: str, device, start: datetime, end: datetime, sensor_
         # Not left behind unindexed: a retry of the reviewer would duplicate it.
         ProgeoMeasureEvent.objects.using(db).filter(pk=event.pk).delete()
         raise
+    # The scoreboard's flat points for the region (recorded in "default", never raises).
+    readiness_qa.region_marked(user, project_id, event.pk, device.location_id)
     return event
 
 
@@ -570,9 +575,11 @@ def create_manual_event(db: str, device, start: datetime, end: datetime, sensor_
 
 def save_review(db: str, event, user, ratings: dict, comment: str = ""):
     """Save the rating of `user` for `event` (a second one replaces the
-    first), recount the event's reviews, then update its index row.
-    ValueError: invalid ratings or a comment over MAX_COMMENT characters;
-    ProgeoMeasureEvent.DoesNotExist: the event was deleted meanwhile."""
+    first), recount the event's reviews, then update its index row. The first
+    rating of the event by `user` gains the scoreboard's flat points
+    (readiness_qa.event_rated). ValueError: invalid ratings or a comment over
+    MAX_COMMENT characters; ProgeoMeasureEvent.DoesNotExist: the event was
+    deleted meanwhile."""
     from progeo.helper.project_db_signals import ensure_users_in
 
     cleaned = clean_ratings(ratings)
@@ -582,7 +589,7 @@ def save_review(db: str, event, user, ratings: dict, comment: str = ""):
     ensure_users_in(db, [user.pk])
     with transaction.atomic(using=db):
         locked = ProgeoMeasureEvent.objects.using(db).select_for_update().get(pk=event.pk)
-        review, _ = ProgeoMeasureEventReview.objects.using(db).update_or_create(
+        review, created = ProgeoMeasureEventReview.objects.using(db).update_or_create(
             event_id=locked.pk, user_id=user.id, defaults={"ratings": cleaned, "comment": comment or ""}
         )
         locked.review_count = ProgeoMeasureEventReview.objects.using(db).filter(event_id=locked.pk).count()
@@ -593,6 +600,8 @@ def save_review(db: str, event, user, ratings: dict, comment: str = ""):
         wlog(f"event {locked.pk}: no project id, not indexed", tag=TAG)
     else:
         sync_index(db, project_id, [locked])
+        if created:
+            readiness_qa.event_rated(user, project_id, locked.pk, locked.device.location_id)
     return review
 
 
@@ -828,3 +837,94 @@ def rebuild_index(project_ids: list[int] | None) -> dict:
             counts[project_id] = _reindex(DEFAULT_DB_ALIAS, project_id, events)
     ProgeoMeasureEventIndex.objects.using(DEFAULT_DB_ALIAS).exclude(project_id__in=list(counts)).delete()
     return counts
+
+
+# ---------------------------------------------------------------------------- scoreboard points
+
+def _qa_candidates(db, project_id=None, project_ids=None) -> list[tuple]:
+    """[(check_key, points, user id, project id, location id, at)] of the
+    scoreboard points the reviews and manual events in `db` are worth
+    (readiness_qa.event_rated / region_marked). `project_id`: the project of
+    `db`; None ("default"): the project of the device's location - only
+    `project_ids` (None: all)."""
+    reviews = ProgeoMeasureEventReview.objects.using(db).filter(user_id__isnull=False)
+    marked = ProgeoMeasureEvent.objects.using(db).filter(origin=EventOrigin.MANUAL, created_by_id__isnull=False)
+    if project_id is None:
+        reviews = reviews.filter(event__device__location__project_id__isnull=False) \
+            .annotate(project=F("event__device__location__project_id"))
+        marked = marked.filter(device__location__project_id__isnull=False) \
+            .annotate(project=F("device__location__project_id"))
+        if project_ids is not None:
+            reviews = reviews.filter(project__in=project_ids)
+            marked = marked.filter(project__in=project_ids)
+    else:
+        reviews = reviews.annotate(project=Value(project_id))
+        marked = marked.annotate(project=Value(project_id))
+    rows = [
+        (readiness_qa.event_rated_key(project, event_id, user_id), readiness_qa.EVENT_RATED_POINTS,
+         user_id, project, location_id, at)
+        for event_id, user_id, project, location_id, at in reviews.values_list(
+            "event_id", "user_id", "project", "event__device__location_id", "created_at")
+    ]
+    rows += [
+        (readiness_qa.region_marked_key(project, event_id), readiness_qa.REGION_MARKED_POINTS,
+         user_id, project, location_id, at)
+        for event_id, user_id, project, location_id, at in marked.values_list(
+            "pk", "created_by_id", "project", "device__location_id", "created")
+    ]
+    return rows
+
+
+def backfill_qa_points(project_ids: list[int] | None = None) -> dict:
+    """The scoreboard's points of the reviews and manual events saved before
+    they were recorded (or missed meanwhile) - command
+    backfill_measure_event_points. Reads the events like rebuild_index (the
+    project databases plus the events still in "default"; `project_ids`
+    None: all), writes the missing ProgeoQA rows in "default" at the time of
+    the review / region, already notified (no toasts for old work). Rows
+    there already are left as they are: running it again adds nothing.
+    Returns {"rated": new rows, "marked": new rows}."""
+    candidates = []
+    if project_ids is not None:
+        for project_id in project_ids:
+            db = events_db(project_id)
+            try:
+                if db == DEFAULT_DB_ALIAS:
+                    candidates += _qa_candidates(db, project_ids=[project_id])
+                else:
+                    candidates += _qa_candidates(db, project_id)
+            finally:
+                release_connection(db)
+    else:
+        aliases = []
+        if split_enabled():
+            aliases = [register_project_db(alias) for alias in existing_project_aliases(refresh=True)]
+        projects = {alias: project_key_from_alias(alias) for alias in aliases}
+        with_db = {project for project in projects.values() if isinstance(project, int)}
+        # The database of devices without project: nothing to credit (like rebuild_index).
+        for rows in map_databases(lambda alias: _qa_candidates(alias, projects[alias]),
+                                  [alias for alias in aliases if isinstance(projects[alias], int)]):
+            candidates += rows
+        # Leftovers in "default" of a project with its own database: its database's rows win.
+        candidates += [row for row in _qa_candidates(DEFAULT_DB_ALIAS) if row[3] not in with_db]
+
+    db = router.db_for_write(ProgeoQA)
+    existing = set(ProgeoQA.objects.using(db).filter(
+        Q(check_key__startswith=f"{readiness_qa.EVENT_RATED_KEY}:")
+        | Q(check_key__startswith=f"{readiness_qa.REGION_MARKED_KEY}:")
+    ).values_list("check_key", flat=True))
+    users = set(User.objects.using(db).filter(pk__in={row[2] for row in candidates}).values_list("pk", flat=True))
+    facts = readiness_qa.location_facts({row[4] for row in candidates})
+    now = timezone.now()
+    new, seen = [], set(existing)
+    for key, points, user_id, project_id, location_id, at in candidates:
+        if key in seen or user_id not in users:
+            continue
+        seen.add(key)
+        new.append(readiness_qa.measure_event_row(key, points, user_id, project_id, location_id, at or now,
+                                                  facts=facts.get(location_id), notified_at=now))
+    ProgeoQA.objects.using(db).bulk_create(new, batch_size=500, ignore_conflicts=True)
+    if new:
+        readiness_qa.broadcast_update([], "award", using=db)
+    rated = sum(1 for row in new if row.check_key.startswith(f"{readiness_qa.EVENT_RATED_KEY}:"))
+    return {"rated": rated, "marked": len(new) - rated}

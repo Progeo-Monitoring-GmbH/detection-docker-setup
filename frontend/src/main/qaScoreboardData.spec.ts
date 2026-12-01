@@ -4,8 +4,10 @@ import {
   OTHER_COLOR,
   SERIES_COLORS,
   awardToastText,
+  categoryCount,
   cumulativeLine,
   dailyGain,
+  fixCount,
   formatScore,
   meanRange,
   parseQaUpdate,
@@ -146,6 +148,29 @@ describe('awardToastText', () => {
     expect(text).toBe(
       `qa_toast_many ${JSON.stringify({ points: '4', count: 2 })}`,
     );
+  });
+});
+
+describe('measure event categories', () => {
+  const worker = user(3, [
+    award('2026-11-17T08:00:00Z', 3, 'product'),
+    award('2026-11-17T09:00:00Z', 1, 'event_rated'),
+    award('2026-11-17T10:00:00Z', 1, 'event_rated'),
+    award('2026-11-18T09:00:00Z', 1, 'region_marked'),
+  ]);
+
+  it('counts each category apart from the fixes', () => {
+    expect(categoryCount(worker, 'event_rated')).toBe(2);
+    expect(categoryCount(worker, 'region_marked')).toBe(1);
+    expect(fixCount(worker)).toBe(1);
+    expect(worker.total).toBe(6);
+  });
+
+  it('toasts a rating by its category', () => {
+    const text = awardToastText(t, [
+      { id: 9, ...award('2026-11-18T10:00:00Z', 1, 'event_rated') },
+    ]);
+    expect(text).toContain('readiness_check_event_rated · Halle 1 (#4700)');
   });
 });
 

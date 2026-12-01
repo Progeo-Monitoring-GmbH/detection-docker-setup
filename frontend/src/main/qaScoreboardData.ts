@@ -369,6 +369,27 @@ export const meanRange = (scores: number[]): [number, number] => {
   ];
 };
 
+/**
+ * Reviewing measure events (backend readiness_qa EVENT_RATED_KEY /
+ * REGION_MARKED_KEY): flat points beside the fixed checks - an award's
+ * check_key is one of these then.
+ */
+export const EVENT_RATED = 'event_rated';
+export const REGION_MARKED = 'region_marked';
+const MEASURE_EVENT_CATEGORIES: ReadonlySet<string> = new Set([
+  EVENT_RATED,
+  REGION_MARKED,
+]);
+
+/** How many of a staff member's awards are of this category (check_key). */
+export const categoryCount = (user: QaUser, category: string): number =>
+  user.awards.filter((award) => award.check_key === category).length;
+
+/** A staff member's fixes: the awards that are no measure event work. */
+export const fixCount = (user: QaUser): number =>
+  user.awards.filter((award) => !MEASURE_EVENT_CATEGORIES.has(award.check_key))
+    .length;
+
 /** "Lageplan aligned · Halle 1 (#4700)" - the check and its location. */
 export const awardLabel = (
   t: TFunction,

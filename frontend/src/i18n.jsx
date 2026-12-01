@@ -1320,7 +1320,7 @@ i18n
             'The general note "{{comment}}" is deleted and no longer part of the export. This cannot be undone.',
           qa_scoreboard_title: 'Scoreboard',
           qa_scoreboard_intro:
-            "Points for every check a staff member fixed: what the check is worth in a location's score - once per location and check.",
+            "Points for every check a staff member fixed: what the check is worth in a location's score - once per location and check. Plus 1 point for each measure event rated (once per event) and each region marked.",
           qa_scoreboard_load: 'Load scoreboard',
           qa_scoreboard_reload: 'Reload',
           qa_scoreboard_collapse: 'Minimize the scoreboard',
@@ -1419,6 +1419,8 @@ i18n
           readiness_check_lageplan_cropped: 'Lageplan cropped to the site',
           readiness_check_heat_limitation: 'Heat limitation drawn',
           readiness_check_purgeable: 'Marked for deletion',
+          readiness_check_event_rated: 'Events rated',
+          readiness_check_region_marked: 'Regions marked',
           readiness_check_lageplan_resolution: 'Lageplan resolution sufficient',
           readiness_detail_lageplan_resolution:
             'Resolution {{grade}} (score {{score}}, {{long_side}} px) - request a sharper plan and upload it with the wizard',
@@ -5058,7 +5060,7 @@ i18n
             'Die allgemeine Notiz „{{comment}}" wird gelöscht und ist nicht mehr Teil des Exports. Das kann nicht rückgängig gemacht werden.',
           qa_scoreboard_title: 'Scoreboard',
           qa_scoreboard_intro:
-            'Punkte für jede Prüfung, die jemand aus dem Team behoben hat: was die Prüfung im Wert des Objekts zählt - einmal je Objekt und Prüfung.',
+            'Punkte für jede Prüfung, die jemand aus dem Team behoben hat: was die Prüfung im Wert des Objekts zählt - einmal je Objekt und Prüfung. Dazu 1 Punkt für jedes bewertete Messereignis (einmal je Ereignis) und jeden markierten Bereich.',
           qa_scoreboard_load: 'Scoreboard laden',
           qa_scoreboard_reload: 'Neu laden',
           qa_scoreboard_collapse: 'Scoreboard minimieren',
@@ -5161,6 +5163,8 @@ i18n
             'Lageplan auf das Objekt zugeschnitten',
           readiness_check_heat_limitation: 'Heat-Begrenzung gezeichnet',
           readiness_check_purgeable: 'Zum Löschen markiert',
+          readiness_check_event_rated: 'Ereignisse bewertet',
+          readiness_check_region_marked: 'Bereiche markiert',
           readiness_check_lageplan_resolution: 'Lageplan-Auflösung ausreichend',
           readiness_detail_lageplan_resolution:
             'Auflösung {{grade}} (Score {{score}}, {{long_side}} px) - schärferen Plan anfordern und mit dem Wizard hochladen',

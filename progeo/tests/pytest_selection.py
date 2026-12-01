@@ -17,7 +17,7 @@ AREA_MODULES = {
         admin_overview_and_test_notification alarm_episodes alarm_evaluation_and_check alarm_thresholds_unit
         alarm_overview_api alarm_report_api alarm_severity_and_clusters escalations_api suspicion_clusters
         threshold_fine_tune cleanup_alarms_command measure_events_core measure_events_store measure_events_api measure_events_export
-        measure_events_scan measure_events_manual
+        measure_events_scan measure_events_manual measure_events_points
         outdoor_climate
     """,
     "backups": """

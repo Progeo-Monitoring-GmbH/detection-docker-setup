@@ -14,8 +14,12 @@ import SearchableDataTable, {
 } from '../components/ui/kit/SearchableDataTable';
 import { formatDate } from './dateFormat';
 import {
+  EVENT_RATED,
   QA_UPDATED_EVENT,
+  REGION_MARKED,
+  categoryCount,
   dailyGain,
+  fixCount,
   formatPoints,
   formatScore,
   scoreboardDays,
@@ -29,7 +33,14 @@ import './QaScoreboard.css';
 // Plotly only once the scoreboard is loaded - not with the checklist.
 const QaScoreboardChart = lazy(() => import('./QaScoreboardChart'));
 
-type RankedUser = QaUser & { rank: number; last: string | null; daily: number };
+type RankedUser = QaUser & {
+  rank: number;
+  last: string | null;
+  daily: number;
+  fixes: number;
+  rated: number;
+  marked: number;
+};
 
 /**
  * The readiness scoreboard (checklist overview): the mean score of all
@@ -113,6 +124,9 @@ const QaScoreboard = () => {
       ...user,
       rank: index + 1,
       daily: dailyGain(user, days),
+      fixes: fixCount(user),
+      rated: categoryCount(user, EVENT_RATED),
+      marked: categoryCount(user, REGION_MARKED),
       last: user.awards.length ? user.awards[user.awards.length - 1].at : null,
     }));
   }, [board]);
@@ -168,7 +182,22 @@ const QaScoreboard = () => {
         name: t('qa_column_fixes'),
         right: true,
         sortable: true,
-        selector: (row) => row.count,
+        selector: (row) => row.fixes,
+      },
+      {
+        // Measure events: 1 point each (backend readiness_qa).
+        id: 'rated',
+        name: t('readiness_check_event_rated'),
+        right: true,
+        sortable: true,
+        selector: (row) => row.rated,
+      },
+      {
+        id: 'marked',
+        name: t('readiness_check_region_marked'),
+        right: true,
+        sortable: true,
+        selector: (row) => row.marked,
       },
       {
         id: 'last',
@@ -188,7 +217,7 @@ const QaScoreboard = () => {
     const first = board.mean[0];
     const today = board.mean[board.mean.length - 1];
     const earned = board.users.reduce((sum, user) => sum + user.total, 0);
-    const fixes = board.users.reduce((sum, user) => sum + user.count, 0);
+    const fixes = board.users.reduce((sum, user) => sum + fixCount(user), 0);
     const change = first && today ? today.score - first.score : null;
     return [
       {

@@ -25,6 +25,8 @@ const api = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   awards: [] as unknown[],
+  // The board GET answers with - null: `board`.
+  board: null as unknown,
 }));
 const hooks = vi.hoisted(() => ({
   auth: { token: 'x', canViewAsUser: true, user: { user_id: 7 } } as Record<
@@ -82,7 +84,7 @@ vi.mock('../axiosConfig', () => ({
       ok: (response: unknown) => void,
     ) => {
       api.get(url);
-      ok({ data: board });
+      ok({ data: api.board ?? board });
       return Promise.resolve();
     },
     perform_post: (
@@ -146,6 +148,7 @@ beforeEach(() => {
   api.get.mockClear();
   api.post.mockClear();
   api.awards = [];
+  api.board = null;
   hooks.snackbar.enqueueSnackbar.mockClear();
   hooks.auth = { token: 'x', canViewAsUser: true, user: { user_id: 7 } };
   FakeSocket.instances = [];
@@ -180,6 +183,55 @@ describe('QaScoreboard', () => {
     expect(byTestId('qa-scoreboard-load')?.textContent).toContain(
       'qa_scoreboard_reload',
     );
+  });
+
+  it('counts rated events and marked regions beside the fixes, in the totals', async () => {
+    const award = (check_key: string, at: string, points = 1) => ({
+      at,
+      points,
+      check_key,
+      location_id: 2,
+      project_id: 4711,
+      location_name: 'Lager Nord',
+    });
+    api.board = {
+      ...board,
+      users: [
+        {
+          id: 5,
+          username: 'carla',
+          total: 6,
+          count: 4,
+          awards: [
+            award('product', '2026-11-17T08:00:00Z', 3),
+            award('event_rated', '2026-11-17T09:00:00Z'),
+            award('event_rated', '2026-11-17T10:00:00Z'),
+            award('region_marked', '2026-11-18T09:00:00Z'),
+          ],
+        },
+      ],
+    };
+    act(() => root.render(<QaScoreboard />));
+
+    await act(async () => {
+      (byTestId('qa-scoreboard-load') as HTMLButtonElement).click();
+    });
+
+    const header = byTestId('qa-scoreboard-table')?.textContent ?? '';
+    expect(header).toContain('readiness_check_event_rated');
+    expect(header).toContain('readiness_check_region_marked');
+    const cell = (column: string) =>
+      container.querySelector(
+        `[data-testid="qa-scoreboard-table"] [role="cell"][data-column-id="${column}"]`,
+      )?.textContent;
+    expect(cell('user')).toBe('carla');
+    expect(cell('points')).toBe('6');
+    expect(cell('fixes')).toBe('1');
+    expect(cell('rated')).toBe('2');
+    expect(cell('marked')).toBe('1');
+    // Points earned: all of them; the note counts the fixes only.
+    expect(byTestId('qa-kpi-earned-value')?.textContent).toMatch(/^6/);
+    expect(container.textContent).toContain('qa_kpi_fixes:{"count":1}');
   });
 });
 

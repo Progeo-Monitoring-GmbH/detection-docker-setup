@@ -15,7 +15,8 @@ class QAViewSet(viewsets.ViewSet):
     """The readiness scoreboard (helper/readiness_qa.py) - staff only, the
     only ones taking part:
 
-        GET  /v1/qa/scoreboard/       the daily mean score and every staff member's fixes
+        GET  /v1/qa/scoreboard/       the daily mean score and every staff member's fixes,
+                                      purgeable marks, rated measure events and marked regions
         POST /v1/qa/notifications/    the caller's fixes not shown yet - marked as shown (toasts)
     """
 

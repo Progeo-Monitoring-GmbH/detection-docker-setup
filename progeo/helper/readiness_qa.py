@@ -23,7 +23,9 @@ changed parts run (location_readiness.CHECK_NEEDS) - the others keep their
 stored result, their status unchanged.
 
 Marking a location for deletion (purgeable) gains PURGEABLE_POINTS flat,
-once per location; taking back one's own mark gives them back.
+once per location; taking back one's own mark gives them back. Rating a
+measure event (once per event and reviewer) and marking a region (a manual
+event) gain EVENT_RATED_POINTS / REGION_MARKED_POINTS flat.
 
 Every change of the points is told to the staff's open pages over the
 websocket /ws/qa/ (QaScoreboardConsumer, broadcast_update): the scoreboard
@@ -38,7 +40,7 @@ from datetime import UTC, datetime
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.cache import cache
-from django.db import IntegrityError, router, transaction
+from django.db import DEFAULT_DB_ALIAS, IntegrityError, router, transaction
 from django.db.models import Q
 from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
@@ -320,6 +322,96 @@ def purgeable_changed(location, user, purgeable, now=None):
     return {"revoked": PURGEABLE_POINTS}
 
 
+# Reviewing measure events (helper/measure_events/store.py) - QA work too: flat
+# points. Rating an event: once per event and reviewer (rating it again gains
+# nothing); marking a region (a manual event): once per event. The events live
+# in the project databases, so the row is written in "default" the moment it
+# happens (store.save_review, store.create_manual_event) - the scoreboard never
+# reads ~1000 databases; store.backfill_qa_points adds the ones from before.
+# The points stay when the event is deleted (no link to it).
+#
+# ProgeoQA's check_key carries the event: "<category>:<project>:<event>[:<user>]"
+# (once per key - an event id is only unique per project database); the
+# scoreboard and the toasts show the category only (qa_category).
+EVENT_RATED_KEY = "event_rated"
+EVENT_RATED_POINTS = 1.0
+REGION_MARKED_KEY = "region_marked"
+REGION_MARKED_POINTS = 1.0
+
+
+def qa_category(check_key: str) -> str:
+    """What a ProgeoQA row is for: the check's key, "purgeable", or a measure
+    event category (EVENT_RATED_KEY, REGION_MARKED_KEY) without the event."""
+    return (check_key or "").split(":", 1)[0]
+
+
+def event_rated_key(project_id, event_id, user_id) -> str:
+    return f"{EVENT_RATED_KEY}:{int(project_id)}:{int(event_id)}:{int(user_id)}"
+
+
+def region_marked_key(project_id, event_id) -> str:
+    return f"{REGION_MARKED_KEY}:{int(project_id)}:{int(event_id)}"
+
+
+def location_facts(location_ids) -> dict:
+    """{location id: (account id, project id, name)} - read in "default",
+    like the measure event index."""
+    return {
+        pk: (account_id, project_id, (name or "")[:255])
+        for pk, account_id, project_id, name in ProgeoLocation.objects.using(DEFAULT_DB_ALIAS)
+        .filter(pk__in=[pk for pk in location_ids if pk]).values_list("pk", "account_id", "project_id", "name")
+    }
+
+
+def measure_event_row(check_key, points, user_id, project_id, location_id, at, facts=None, notified_at=None):
+    """The unsaved ProgeoQA of a measure event point (`facts`: location_facts
+    of its location, read here when None). The location id 0: the device has
+    none (any more)."""
+    if facts is None:
+        facts = location_facts([location_id]).get(location_id)
+    account_id, _project, name = facts or (None, None, "")
+    return ProgeoQA(
+        location_id=location_id or 0, account_id=account_id, project_id=project_id, location_name=name,
+        check_key=check_key, user_id=user_id, points=points, score_before=None, score_after=None,
+        created=at, notified_at=notified_at,
+    )
+
+
+def _measure_event_award(check_key, points, user, project_id, location_id, now=None):
+    """The flat points of a staff member's work on a measure event - once per
+    `check_key`, whatever location the device has by then. Returns the award
+    (award_payload) or None (nothing new, no staff). Never raises: the review
+    or region stands (backfill_qa_points adds a point missed here)."""
+    if user is None or not is_staff_admin(user) or project_id is None:
+        return None
+    db = router.db_for_write(ProgeoQA)
+    try:
+        if ProgeoQA.objects.using(db).filter(check_key=check_key).exists():
+            return None
+        row = measure_event_row(check_key, points, user.pk, project_id, location_id, now or timezone.now())
+        with transaction.atomic(using=db):
+            row.save(using=db)
+    except IntegrityError:
+        return None  # a parallel request recorded it first
+    except Exception as exc:  # noqa: BLE001 - the review / region itself stands
+        elog(f"Could not record the points of {check_key}: {exc!r}", tag="[READINESS]")
+        return None
+    broadcast_update([user.pk], "award", using=db)
+    return award_payload(row)
+
+
+def event_rated(user, project_id, event_id, location_id, now=None):
+    """`user` rated the event for the first time: EVENT_RATED_POINTS."""
+    return _measure_event_award(event_rated_key(project_id, event_id, user.pk), EVENT_RATED_POINTS,
+                                user, project_id, location_id, now)
+
+
+def region_marked(user, project_id, event_id, location_id, now=None):
+    """`user` marked the region of a manual event: REGION_MARKED_POINTS."""
+    return _measure_event_award(region_marked_key(project_id, event_id), REGION_MARKED_POINTS,
+                                user, project_id, location_id, now)
+
+
 # The websocket group of the scoreboard (consumer.QaScoreboardConsumer).
 QA_GROUP = "qa-scoreboard"
 
@@ -347,7 +439,7 @@ def broadcast_update(user_ids, reason, using=None):
 def award_payload(qa) -> dict:
     return {
         "id": qa.pk, "location_id": qa.location_id, "project_id": qa.project_id,
-        "location_name": qa.location_name, "check_key": qa.check_key, "points": qa.points,
+        "location_name": qa.location_name, "check_key": qa_category(qa.check_key), "points": qa.points,
         "user_id": qa.user_id, "created": _iso(qa.created),
     }
 
@@ -412,7 +504,9 @@ def _iso(value: datetime) -> str:
 
 
 def scoreboard(now=None) -> dict:
-    """The scoreboard: the daily mean score and every staff member's awards.
+    """The scoreboard: the daily mean score and every staff member's awards
+    (check_key: qa_category - a readiness check, "purgeable", "event_rated",
+    "region_marked").
 
         {"mean": [{day, score, locations}],
          "users": [{id, username, total, count, awards: [{at, points, check_key, location_id,
@@ -434,7 +528,7 @@ def scoreboard(now=None) -> dict:
             unattributed["count"] += 1
             continue
         awards_by_user.setdefault(qa.user_id, []).append({
-            "at": _iso(qa.created), "points": qa.points, "check_key": qa.check_key,
+            "at": _iso(qa.created), "points": qa.points, "check_key": qa_category(qa.check_key),
             "location_id": qa.location_id, "project_id": qa.project_id, "location_name": qa.location_name,
         })
     # Every active staff member takes part - also those without points yet;
