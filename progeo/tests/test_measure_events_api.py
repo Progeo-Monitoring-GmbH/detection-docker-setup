@@ -193,6 +193,21 @@ def test_review_rejects_invalid_ratings(index, staff_a, ratings):
     assert ProgeoMeasureEvent.objects.get(pk=index.event_id).review_count == 0
 
 
+def test_review_takes_the_class_corrupt_data(index, staff_a, staff_b):
+    """rules-6: "Daten beschädigt" is a class like the others - rated, averaged, filtered."""
+    response = post(staff_a, f"{index.pk}/review/", {"sensor_orders": [3], "ratings": {"corrupt": 100, "leak": 0}})
+    assert response.status_code == 200
+    post(staff_b, f"{index.pk}/review/", {"sensor_orders": [3], "ratings": {"corrupt": 50}})
+    index.refresh_from_db()
+    assert index.mean_ratings == {"corrupt": 75.0, "leak": 0.0}
+    detail = get(staff_a, f"{index.pk}/").json()
+    assert {"corrupt": 100, "leak": 0} in [review["ratings"] for review in detail["my_reviews"]]
+    index.predicted = "corrupt"
+    index.save()
+    assert ids(get(staff_a, predicted="corrupt", mine="all")) == [index.pk]
+    assert ids(get(staff_a, predicted="leak", mine="all")) == []
+
+
 def test_review_is_staff_and_superuser_only(index):
     customer = make_user(accounts=[make_account()])
     assert post(customer, f"{index.pk}/review/", {"sensor_orders": [3], "ratings": {"leak": 50}}).status_code == 403
@@ -434,15 +449,16 @@ def test_invalid_seed_gives_400(db, staff_c, seed):
 
 
 def test_summary_counts_by_class_for_the_filters(db, staff_c):
-    rows = make_rows(5)
-    for row, predicted, reviews in zip(rows, ["leak", "box", "box", "none", "leak"], [0, 1, 0, 2, 0], strict=True):
+    rows = make_rows(6)
+    predictions = ["leak", "box", "box", "none", "leak", "corrupt"]
+    for row, predicted, reviews in zip(rows, predictions, [0, 1, 0, 2, 0, 0], strict=True):
         row.predicted, row.review_count = predicted, reviews
         row.save()
     rows[0].complete = True
     rows[0].save()
     body = get(staff_c, "summary/").json()
-    assert body["total"] == 5 and body["reviewed"] == 2
-    assert body["by_class"] == {"leak": 2, "step": 0, "box": 2, "spike": 0, "overlay": 0, "none": 1}
+    assert body["total"] == 6 and body["reviewed"] == 2
+    assert body["by_class"] == {"leak": 2, "step": 0, "box": 2, "spike": 0, "overlay": 0, "none": 1, "corrupt": 1}
     assert get(staff_c, "summary/", complete="1").json()["by_class"]["leak"] == 1
     assert get(staff_c, "summary/", project=1).json()["total"] == 0
     assert get(staff_c, "summary/", project="x").status_code == 400

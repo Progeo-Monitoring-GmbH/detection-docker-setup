@@ -5,7 +5,13 @@
  * (v1/viewsets/measure_events_viewset.py) and the pure helpers.
  */
 
-import { CATEGORICAL, INK, OTHER, SEMANTIC } from '../../styles/chartTheme';
+import {
+  CATEGORICAL,
+  DATA_FAULT,
+  INK,
+  OTHER,
+  SEMANTIC,
+} from '../../styles/chartTheme';
 import { median } from './chartTheme';
 
 export const MEASURE_EVENTS_URL = '/v1/measure-events/';
@@ -13,8 +19,15 @@ export const MEASURE_EVENTS_URL = '/v1/measure-events/';
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 
-/** The classes of a rating - in the order of the keys 1-6. */
-export type EventClass = 'leak' | 'step' | 'box' | 'spike' | 'overlay' | 'none';
+/** The classes of a rating - in the order of the keys 1-7 ("corrupt": Daten beschädigt). */
+export type EventClass =
+  | 'leak'
+  | 'step'
+  | 'box'
+  | 'spike'
+  | 'overlay'
+  | 'none'
+  | 'corrupt';
 export const EVENT_CLASSES: EventClass[] = [
   'leak',
   'step',
@@ -22,6 +35,7 @@ export const EVENT_CLASSES: EventClass[] = [
   'spike',
   'overlay',
   'none',
+  'corrupt',
 ];
 
 /** The levels of a rating (percent) - the keys 0-4. */
@@ -210,7 +224,10 @@ export const deleteMatchingUrl = (filters: MeasureEventFilters = {}) =>
 /** The answer of the deletes. */
 export type DeleteResult = { deleted: number; deleted_reviewed: number };
 
-/** The fixed colour of each class in the pie chart: the categorical palette in class order, "none" grey. */
+/**
+ * The fixed colour of each class in the pie chart: the categorical palette in
+ * class order, "none" grey, corrupt data its own (DATA_FAULT).
+ */
 export const CLASS_COLORS: Record<EventClass, string> = {
   leak: CATEGORICAL[0],
   step: CATEGORICAL[1],
@@ -218,7 +235,17 @@ export const CLASS_COLORS: Record<EventClass, string> = {
   spike: CATEGORICAL[3],
   overlay: CATEGORICAL[4],
   none: OTHER,
+  corrupt: DATA_FAULT,
 };
+
+/** The kinds of corrupt data the detector flags (features corrupt_<kind>, detector rules-6). */
+export const CORRUPT_KINDS = [
+  'frozen',
+  'glitch',
+  'range',
+  'identical',
+  'length',
+] as const;
 
 export const measureEventUrl = (id: number) => `${MEASURE_EVENTS_URL}${id}/`;
 

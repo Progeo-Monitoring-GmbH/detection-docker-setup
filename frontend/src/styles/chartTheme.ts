@@ -22,6 +22,15 @@ export const ACCENT = '#eb633b';
  */
 export const CATEGORICAL = [SERIES, ACCENT, '#1baf7a', '#eda100', '#e87ba4'] as const;
 export const OTHER = '#a8a7a1';
+/**
+ * Corrupt data (measure events, class "corrupt"): a violet, the slot after
+ * CATEGORICAL. Validated with the palette validator as CATEGORICAL + this one
+ * (light surface): lightness band, chroma, adjacent CVD (worst ΔE 8.5) and
+ * normal-vision checks pass; across all pairs it adds no pair worse than the
+ * five have among themselves (contrast below 3:1 like three of them - every
+ * slice carries its label).
+ */
+export const DATA_FAULT = '#8a5cc7';
 
 /** Text: titles and values (INK), ticks, axis titles and hints (MUTED). */
 export const INK = '#3f3f3c';

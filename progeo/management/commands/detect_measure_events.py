@@ -58,8 +58,8 @@ def pair_projects():
 class Command(BaseCommand):
     help = (
         "Search the measurement series (EP/WP without disturbance profile) of a project's devices for\n"
-        "measure events - leak, step, box, spike, overlay - and save them for the staff review\n"
-        "(helper/measure_events/scan.py). A re-run updates the events found before; reviewed events\n"
+        "measure events - leak, step, box, spike, overlay, corrupt data - and save them for the staff\n"
+        "review (helper/measure_events/scan.py). A re-run updates the events found before; reviewed events\n"
         "are never deleted or moved. smartex io and IMEI devices are skipped.\n"
         "Without --from a device is scanned from the end of its last successful scan on (minus the last\n"
         "days, judged again with the new data); --full scans the whole history - done automatically\n"

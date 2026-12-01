@@ -135,7 +135,9 @@ vi.mock('../../components/ui/kit/BoldTrans', () => ({
 }));
 
 const { default: MeasureEventsView } = await import('./MeasureEventsView');
-const { CATEGORICAL, OTHER } = await import('../../styles/chartTheme');
+const { CATEGORICAL, DATA_FAULT, OTHER } = await import(
+  '../../styles/chartTheme'
+);
 
 /** The user of the session: staff by default, superuser where a test says so. */
 const setUser = (user: Record<string, boolean>) => {
@@ -652,6 +654,20 @@ describe('MeasureEventsView', () => {
     expect(config.scrollZoom).toBe(false);
   });
 
+  it('pie: corrupt data has its own colour, after "none"', async () => {
+    api.get.mockImplementation((url: string) =>
+      isSummary(url)
+        ? { total: 4, reviewed: 0, by_class: { leak: 1, none: 1, corrupt: 2 } }
+        : { count: 0, pages: 1, elements: [] },
+    );
+    await render();
+    const { data } = api.plots['me-pie-plot'] as PlotProps;
+    expect(data[0].customdata).toEqual(['leak', 'none', 'corrupt']);
+    expect(data[0].marker.colors).toEqual([CATEGORICAL[0], OTHER, DATA_FAULT]);
+    expect(data[0].labels).toContain('me_class_corrupt');
+    expect(new Set([...CATEGORICAL, OTHER]).has(DATA_FAULT)).toBe(false);
+  });
+
   it('a click on a slice filters the list to its class, a second click clears it', async () => {
     await render();
     act(() =>
@@ -878,6 +894,41 @@ describe('MeasureEventDetail', () => {
     ).toBe('box');
   });
 
+  it('a 7th row "corrupt data": key 7 picks it, 4 rates it 100 %', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    const rows = document.body.querySelectorAll('.me-rating-row');
+    expect(rows).toHaveLength(7);
+    expect(rows[6].getAttribute('data-test-key')).toBe('corrupt');
+    expect(rows[6].classList.contains('me-class--corrupt')).toBe(true);
+    expect(rows[6].textContent).toContain('7');
+    expect(rows[6].textContent).toContain('me_class_corrupt');
+    expect(byTestId('measure-events-keys-hint')!.textContent).toContain('1–7');
+
+    await press('7');
+    expect(
+      document.body
+        .querySelector('.me-rating-row--active')!
+        .getAttribute('data-test-key'),
+    ).toBe('corrupt');
+    await press('4');
+    expect(
+      levelButton('corrupt', 100).classList.contains('me-level--set'),
+    ).toBe(true);
+    await press('Enter');
+    expect(api.post).toHaveBeenCalledWith(
+      expect.stringContaining('/7/review/'),
+      expect.objectContaining({ ratings: { corrupt: 100 } }),
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it('8 picks no row (there are seven classes)', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    await press('8');
+    expect(document.body.querySelector('.me-rating-row--active')).toBeNull();
+  });
+
   it('0 without a selected row does nothing', async () => {
     await renderWithRows([row({ id: 7 })], '?event=7');
     await press('0');
@@ -1098,7 +1149,7 @@ describe('MeasureEventDetail', () => {
 
     expect(
       document.body.querySelectorAll('[data-testid="measure-events-kpi"]'),
-    ).toHaveLength(9);
+    ).toHaveLength(10);
     expect(kpi('decay')).toContain('me_kpi_decay_even');
     expect(kpi('decay')).toContain('me_kpi_leak_typical');
     expect(kpi('edge')).toContain('me_kpi_edge_soft');
@@ -1106,6 +1157,8 @@ describe('MeasureEventDetail', () => {
     expect(kpi('retain')).toContain('11 %');
     expect(kpi('retain')).toContain('me_kpi_retain_fades');
     expect(kpi('context')).toContain('me_kpi_no_rain');
+    // No corrupt features (a detector before rules-6): not checked.
+    expect(kpi('quality')).toContain('me_kpi_quality_unknown');
     expect(byTestId('measure-events-features')).toBeNull();
     expect(byTestId('measure-events-mode')).toBeNull();
   });
@@ -1162,6 +1215,34 @@ describe('MeasureEventDetail', () => {
     expect(kpi('diurnal')).toContain('–');
     expect(kpi('diurnal')).not.toContain('me_kpi_diurnal_none');
     expect(kpi('diurnal')).not.toContain('me_kpi_no_climate');
+  });
+
+  it('the data quality card names the share and the kinds of corrupt data', async () => {
+    api.get.mockImplementation((url: string) => {
+      if (singleId(url)) {
+        const d = detail();
+        const features = {
+          ...d.event.features,
+          corrupt_share: 1,
+          corrupt_frozen: 1,
+          corrupt_glitch: 0,
+          corrupt_range: 0,
+          corrupt_identical: 0.5,
+          corrupt_length: 0,
+          gap_share: 0.1,
+        };
+        return { ...d, event: { ...d.event, features } };
+      }
+      return { elements: [row({ id: 7 })] };
+    });
+    await render('/staff/measure-events/?event=7');
+    const card = kpi('quality');
+    expect(card).toContain('me_kpi_quality_faulty {"share":"100 %"}');
+    expect(card).toContain('me_kpi_corrupt_frozen');
+    expect(card).toContain('me_kpi_corrupt_identical');
+    expect(card).not.toContain('me_kpi_corrupt_glitch');
+    expect(card).toContain('me_kpi_quality_gaps {"share":"10 %"}');
+    expect(card).toContain('me_kpi_corrupt_typical');
   });
 
   it('events of the first detector ask for a new scan', async () => {

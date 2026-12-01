@@ -53,7 +53,7 @@ type RatingGridProps = {
   onActiveClassChange: (cls: EventClass | null) => void;
 };
 
-/** The six classes with their five levels; a click sets a level, the same level again removes it. */
+/** The seven classes with their five levels; a click sets a level, the same level again removes it. */
 export const RatingGrid = ({
   value,
   onChange,
@@ -111,6 +111,9 @@ export const RatingGrid = ({
     </div>
   );
 };
+
+/** The keys picking a class row: 1 to the number of classes (1-7). */
+const CLASS_KEYS = new RegExp(`^[1-${EVENT_CLASSES.length}]$`);
 
 const KEY_LEVELS: Record<string, RatingLevel> = {
   '0': 0,
@@ -271,7 +274,7 @@ type Selection = { sensors: number[]; focus: number | null };
 
 /**
  * One event: head, feature cards, the combined chart, a mini chart per
- * sensor, scores and the rating form (keys 1-6, 0-4, Enter, Esc). The rating
+ * sensor, scores and the rating form (keys 1-7, 0-4, Enter, Esc). The rating
  * is per sensor: it goes to the selected ones - at first the strongest; a
  * click on a heat row or a mini selects that sensor, Ctrl/⌘ + click several,
  * [ ] or ← → step through the event's sensors. After a save the next sensor
@@ -609,11 +612,11 @@ const MeasureEventDetail = ({
           }
         }
       } else if (active && event.key in KEY_LEVELS) {
-        // 1-6 always pick a row, then 0-4 set a level in it and release the
+        // 1-7 always pick a row, then 0-4 set a level in it and release the
         // row: the next digit picks a row again (1 3 2 2 = leak 75, step 50).
         setRatings({ ...current, [active]: KEY_LEVELS[event.key] });
         setActiveClass(null);
-      } else if (/^[1-6]$/.test(event.key)) {
+      } else if (CLASS_KEYS.test(event.key)) {
         setActiveClass(EVENT_CLASSES[Number(event.key) - 1]);
       }
     };
@@ -859,8 +862,11 @@ const MeasureEventDetail = ({
             {t('me_next_event')}
           </Button>
         )}
-        <span className="me-keys-hint">
-          <KeyChip>Enter</KeyChip> {t('me_key_save')} <KeyChip>Esc</KeyChip>{' '}
+        <span className="me-keys-hint" data-testid="measure-events-keys-hint">
+          <KeyChip>1</KeyChip>–<KeyChip>{String(EVENT_CLASSES.length)}</KeyChip>{' '}
+          {t('me_key_class')} <KeyChip>0</KeyChip>–<KeyChip>4</KeyChip>{' '}
+          {t('me_key_level')} <KeyChip>Enter</KeyChip> {t('me_key_save')}{' '}
+          <KeyChip>Esc</KeyChip>{' '}
           {t('me_key_clear')} <KeyChip>[</KeyChip> <KeyChip>]</KeyChip>{' '}
           <KeyChip>←</KeyChip> <KeyChip>→</KeyChip> {t('me_key_sensor')}{' '}
           <KeyChip>N</KeyChip> {t('me_key_next')}

@@ -20,7 +20,10 @@ For the consumer:
   features (dew_point_mean, dew_point_range_24h, dew_corr from the outdoor
   dew point, device_dew_point_mean, device_dew_corr from the device's own;
   detector rules-3 on - rules-2 took the device's own one) are NaN/null where
-  that source has no data; diurnal_strength needs none.
+  that source has no data; diurnal_strength needs none. The corrupt features
+  (quality.QUALITY_KEYS: corrupt_share, corrupt_<kind>, gap_share; detector
+  rules-6 on) are NaN/null for events of an older detector; the class
+  "corrupt" (Daten beschädigt) is rated like the others.
 - origin: "detected" (a search run) or "manual" (a region a reviewer marked:
   onset/end as marked, the features of exactly that region); created_by: the
   username of the reviewer who marked it (empty for detected events,

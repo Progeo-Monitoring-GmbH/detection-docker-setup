@@ -448,6 +448,10 @@
   --me-class-color: var(--bs-secondary);
 }
 
+.me-page .me-class--corrupt {
+  --me-class-color: var(--bs-indigo, var(--bs-primary));
+}
+
 .me-page .me-comment {
   font-size: 13px;
   margin-bottom: 8px;

@@ -19,12 +19,14 @@ def _hours_since(ts, at):
 
 
 def flat(days, sensors, step_min=30, level=10, jitter=1, seed=0):
-    """Flat series: ep = 0 (+ jitter), wp = level (+ jitter). Returns (ts, ep, wp)."""
+    """Flat series: ep = jitter (+- jitter), wp = level + jitter (+- jitter) - |WP - EP| about
+    `level`, EP and WP never negative (rules-6: a negative reading is corrupt data). Returns
+    (ts, ep, wp)."""
     rng = np.random.default_rng(seed)
     n = int(days * 24 * 60 // step_min)
     ts = START + np.arange(n) * np.timedelta64(step_min, "m")
-    ep = rng.integers(-jitter, jitter + 1, size=(n, sensors)) if jitter else np.zeros((n, sensors), int)
-    wp = level + (rng.integers(-jitter, jitter + 1, size=(n, sensors)) if jitter else 0)
+    ep = jitter + rng.integers(-jitter, jitter + 1, size=(n, sensors)) if jitter else np.zeros((n, sensors), int)
+    wp = level + jitter + (rng.integers(-jitter, jitter + 1, size=(n, sensors)) if jitter else 0)
     return ts, ep.astype(int), np.asarray(wp, dtype=int)
 
 

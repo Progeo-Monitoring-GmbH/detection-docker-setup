@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { repeatedTestId } from '../../testIds';
 import {
   clamp01,
+  CORRUPT_KINDS,
   numberFeature,
   type MeasureEventFeatures,
 } from './measureEvents';
@@ -39,6 +40,8 @@ const RETAIN_DAYS = [1, 3, 5] as const;
 const BAR_HEIGHT = 26;
 /** From this share of explained variance the measurement "follows the daily cycle". */
 const DIURNAL_FOLLOWS = 0.4;
+/** From this share of faulty sensors the data quality card reads "corrupt data" (score 0.5). */
+const CORRUPT_TYPICAL = 0.5;
 
 type Props = {
   features: MeasureEventFeatures;
@@ -49,8 +52,10 @@ type Props = {
 };
 
 /**
- * The event's features as nine cards above the chart (the approved draft
- * plus the day/night cycle, neutral without reading aid): the reading aids
+ * The event's features as ten cards above the chart (the approved draft
+ * plus the day/night cycle, neutral without reading aid, and the data
+ * quality - detector rules-6 on: the share of the event's sensors with
+ * corrupt raw data and its kinds, the cells without data): the reading aids
  * are thresholds on the features only - the reviewer decides. Ratio
  * features are clamped to 0..1. The day/night card reads the outdoor dew
  * point (Open-Meteo, detector rules-3 on), else the device's own one, and
@@ -127,6 +132,12 @@ const MeasureEventKpis = ({
           ? t('me_kpi_jump_ep')
           : t('me_kpi_jump_both');
   const leakTypical: Hint = { tone: 'leak', text: t('me_kpi_leak_typical') };
+  // Data quality (rules-6): null before - not checked.
+  const corruptShare = f('corrupt_share');
+  const gapShare = f('gap_share');
+  const corruptKinds = CORRUPT_KINDS.filter(
+    (kind) => (f(`corrupt_${kind}`) ?? 0) > 0,
+  ).map((kind) => t(`me_kpi_corrupt_${kind}`));
 
   return (
     <div className="me-kpis" data-testid="measure-events-kpis">
@@ -252,6 +263,30 @@ const MeasureEventKpis = ({
             : t('me_kpi_context_sub')
         }
         hint={saturated ? { tone: 'dist', text: t('me_kpi_saturation') } : null}
+      />
+      <KpiCard
+        id="quality"
+        label={t('me_kpi_quality')}
+        value={
+          corruptShare == null
+            ? '–'
+            : corruptShare > 0
+              ? t('me_kpi_quality_faulty', { share: pct(corruptShare) })
+              : t('me_kpi_quality_clean')
+        }
+        sub={
+          corruptShare == null
+            ? t('me_kpi_quality_unknown')
+            : [
+                ...corruptKinds,
+                t('me_kpi_quality_gaps', { share: pct(gapShare) }),
+              ].join(' · ')
+        }
+        hint={
+          corruptShare != null && corruptShare >= CORRUPT_TYPICAL
+            ? { tone: 'dist', text: t('me_kpi_corrupt_typical') }
+            : null
+        }
       />
       <KpiCard
         id="diurnal"

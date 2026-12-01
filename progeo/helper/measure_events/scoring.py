@@ -1,6 +1,6 @@
 """Rule scores: one value 0..1 per class from the event features - the formulas of detector
 "rules-1", since rules-4 leak, step and overlay damped by daily_score (an event coming back
-every day is no leak)."""
+every day is no leak), since rules-6 the class "corrupt" (corrupt_score) damping all others."""
 
 import math
 
@@ -48,10 +48,31 @@ def daily_score(features: dict, params: dict | None = None) -> float:
     return _sig(3 * (recurrence - 1.5)) * _sig((max_h - return_h) / 3)
 
 
+def corrupt_score(features: dict, params: dict | None = None) -> float:
+    """0..1: how much the event is made of corrupt data (rules-6, quality.py) -
+
+        x = corrupt_share + 0.5 * max(0, gap_share - gap_tolerance)
+        corrupt = sig(10 * (x - 0.5)), exactly 0 for x <= 0
+
+    the share of the event's sensors with corrupt raw data (frozen, glitch, range, identical,
+    length) around its onset, plus half the share of cells without data beyond gap_tolerance.
+    Half the sensors flagged: 0.5, all: 0.99, none (and no gaps): 0 - a clean event keeps the
+    scores of rules-5. Missing (NaN: no quality known, an event of an older detector) counts as 0."""
+    tolerance = float(dict(DEFAULT_PARAMS, **(params or {}))["gap_tolerance"])
+    share = _num(features.get("corrupt_share"))
+    gaps = _num(features.get("gap_share"))
+    share = 0.0 if math.isnan(share) else share
+    gaps = 0.0 if math.isnan(gaps) else max(0.0, gaps - tolerance)
+    x = share + 0.5 * gaps
+    return 0.0 if x <= 0 else _sig(10 * (x - 0.5))
+
+
 def score(features: dict, kind: str, params: dict | None = None) -> dict[str, float]:
     """Scores per class. Leak, step and overlay are multiplied by 1 - daily_score, so a daily
     swing ends as "none" (none = 1 - the largest other score). Box and spike stay: a box
-    switched on at the same hour every day is still a box (a disturbance, no leak)."""
+    switched on at the same hour every day is still a box (a disturbance, no leak). rules-6:
+    all classes but none are multiplied by 1 - corrupt_score - an edge made of corrupt data
+    is none of them; corrupt itself takes part in none's max."""
     spike = 1.0 if kind == "spike" else _sig(4 * (2.5 - _num(features["duration_cells"])))
     r5 = _retain(features)
     fall_sharpness = _num(features.get("fall_sharpness"))
@@ -68,6 +89,10 @@ def score(features: dict, kind: str, params: dict | None = None) -> dict[str, fl
     if kind != "spike":
         keep = 1 - daily_score(features, params)
         leak, step, overlay = (v * keep for v in (leak, step, overlay))
-    none = 1 - max(leak, step, box, spike, overlay)
-    values = {"leak": leak, "step": step, "box": box, "spike": spike, "overlay": overlay, "none": none}
+    corrupt = corrupt_score(features, params)
+    if corrupt:
+        leak, step, box, spike, overlay = (v * (1 - corrupt) for v in (leak, step, box, spike, overlay))
+    none = 1 - max(leak, step, box, spike, overlay, corrupt)
+    values = {"leak": leak, "step": step, "box": box, "spike": spike, "overlay": overlay, "none": none,
+              "corrupt": corrupt}
     return {klass: float(values[klass]) for klass in CLASSES}

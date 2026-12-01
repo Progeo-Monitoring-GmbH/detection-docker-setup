@@ -1,6 +1,6 @@
 """Constants and default parameters of the measure_events detector."""
 
-CLASSES = ("leak", "step", "box", "spike", "overlay", "none")
+CLASSES = ("leak", "step", "box", "spike", "overlay", "none", "corrupt")
 # rules-2: + climate features (dew point, day/night cycle); the scores are those of rules-1.
 # rules-3: dew point outdoors (Open-Meteo) as main source, the device's as second one
 # (device_dew_*), the event's own cells left out of the day/night features.
@@ -11,7 +11,11 @@ CLASSES = ("leak", "step", "box", "spike", "overlay", "none")
 # calendar months (pipeline.scan_windows).
 # rules-5: |WP - EP| below the noise floor (25 at 100 kOhm) is background noise: such sensors
 # take part in disturbances only; spikes need 3 sensors at once (spike_min_sensors).
-DETECTOR_VERSION = "rules-5"
+# rules-6: class "corrupt" (Daten beschädigt): indicators of corrupt data from the raw rows
+# (quality.py - frozen values, jumps to 0 / to the top and back, impossible values, identical
+# pairs on many sensors, wrong row lengths, gaps), the corrupt features and score, and corrupt
+# events from runs of flagged cells that need no edge (quality.corrupt_groups).
+DETECTOR_VERSION = "rules-6"
 RATING_LEVELS = (0, 25, 50, 75, 100)
 
 # rules-5: the noise floor of a device follows its pulldown (ProgeoDevice.pull_resistance). The
@@ -93,4 +97,36 @@ DEFAULT_PARAMS = {
     # sensor's noise flipped between 1 and 1.48 from month to month and lost borderline events)
     "chunk_lead_days": 31,
     "chunk_post_days": 14,
+    # rules-6 - corrupt data (quality.py). The top of the measurement range (the ceiling): the M5's
+    # reference voltage (frontend readingUnit.ts UREF_MV), or ceiling_frac of the highest possible
+    # reading of the window where that is higher (older smartboxes: about 2100 mV)
+    "limit_mv": 1000.0,
+    "ceiling_frac": 0.98,
+    # frozen: the same raw EP/WP pair for frozen_hours (with rows) or longer while other sensors
+    # change in at least frozen_others_share of the run's rows - at EP/WP >= the ceiling, or at |WP - EP| >= the
+    # noise floor on a sensor changing in at least frozen_min_change_rate of its other rows
+    "frozen_hours": 24.0,
+    "frozen_others_share": 0.5,
+    "frozen_min_change_rate": 0.5,
+    # glitch: EP or WP exactly 0 (from / back to >= glitch_min_level mV) or >= the ceiling (from /
+    # back to <= glitch_back_frac of it) for at most glitch_max_rows rows
+    "glitch_max_rows": 3,
+    "glitch_min_level": 50.0,
+    "glitch_back_frac": 0.5,
+    # range: EP or WP below 0 or above range_max_mv (the 12-bit ADC's full scale - older
+    # smartboxes report up to about 2100 mV, project 5725)
+    "range_max_mv": 4095.0,
+    # identical: >= identical_share of the row's pairs (and >= identical_min_sensors) jumped (by
+    # >= identical_jump mV, |dEP| + |dWP|) to exactly the same EP/WP pair
+    "identical_share": 0.5,
+    "identical_min_sensors": 4,
+    "identical_jump": 10.0,
+    # corrupt events without an edge (quality.corrupt_groups): runs of flagged cells (gaps up to
+    # corrupt_merge_cells bridged) spanning corrupt_min_cells cells, or on corrupt_min_sensors
+    # sensors at once
+    "corrupt_merge_cells": 4,
+    "corrupt_min_cells": 12,
+    "corrupt_min_sensors": 3,
+    # cells without data count for the corrupt score above this share of the event's cells
+    "gap_tolerance": 0.2,
 }

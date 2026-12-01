@@ -7,6 +7,7 @@ import numpy as np
 from .candidates import Group
 from .climate import CLIMATE_KEYS, climate_features
 from .grid import Grid, rolling_baseline
+from .quality import QUALITY_KEYS, Quality, quality_features
 
 FEATURE_KEYS = (
     "n_sensors", "sensor_fraction", "onset_spread_h", "shape_corr",
@@ -15,6 +16,7 @@ FEATURE_KEYS = (
     "fall_sharpness", "returned", "duration_h", "duration_cells", "peak_cell", "end_cell",
     "ep_share", "rain_48h", "gap_before", "saturated", "spatial_spread",
     "post_days", "complete", "return_h", "daily_amplitude", "daily_recurrence", *CLIMATE_KEYS,
+    *QUALITY_KEYS,
 )
 
 DECAY_DAYS = 5  # fall/decay are evaluated up to end_cell or peak + 5 days
@@ -172,6 +174,7 @@ def event_features(
     dew: np.ndarray | None = None,
     device_dew: np.ndarray | None = None,
     raw: Grid | None = None,
+    quality: Quality | None = None,
 ) -> dict:
     """Features of one event. `grid` is D = |WP - EP| (rules-4: without the daily cycle,
     diurnal.deseasonalise - the shape features rise, retain, decay, fall describe the event,
@@ -189,6 +192,9 @@ def event_features(
     positions: x/y per sensor (all sensors of the device, NaN where unknown).
     dew: outdoor dew point per grid cell, device_dew: the device's own one (climate.CLIMATE_KEYS);
     None = no such climate data, those features NaN (diurnal_strength needs none).
+    quality: the corrupt-data flags of the device (quality.raw_quality, rules-6) - the corrupt
+    features (quality.QUALITY_KEYS) of the sensors from edge_cells before the onset to edge_cells
+    after the peak; None: NaN.
     Cells (`peak_cell`, `end_cell`, `duration_cells`) are ints; missing values are NaN.
     """
     nan = float("nan")
@@ -277,4 +283,8 @@ def event_features(
         )
         out["complete"] = bool(returned or post_days >= params["complete_days"])
     out.update(climate_features(raw.med, dew, onset, onset + int(duration_cells), params, device_dew))
+    edge = int(params["edge_cells"])
+    first = min(onsets) if onsets else onset
+    last = max(max(onsets) if onsets else onset, int(out["peak_cell"]) if peaks else onset)
+    out.update(quality_features(quality, sensors, first - edge, last + edge))
     return out
