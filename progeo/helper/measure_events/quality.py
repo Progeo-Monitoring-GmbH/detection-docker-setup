@@ -9,19 +9,20 @@ cell and sensor a flag of each kind (KINDS):
 - frozen: the sensor's raw EP/WP pair exactly the same in consecutive rows for frozen_hours
   (24 h) or longer - counting the time with rows, a gap is no freeze - while the device keeps
   sending changing readings of other sensors (rows with another sensor changing: at least
-  frozen_others_share of the run's rows) - stuck at the top of the range (EP or WP >= the
-  ceiling, below), or at |WP - EP| >= the noise floor on a sensor that moves
-  otherwise: outside its long runs its reading changes in at least frozen_min_change_rate
-  (half) of the rows. A dry sensor below the floor sits on the same quantised value for weeks,
-  and a wet one at a 1 kOhm pulldown for days, flickering by one mV now and then (projects
-  5838, 4091): no fault. (`saturation`, 250, is no limit there: such wet sensors read 200-300 mV.)
+  frozen_others_share of the run's rows), on a sensor that moves otherwise (outside its long
+  runs its reading changes in at least frozen_min_change_rate - half - of the rows; fewer than
+  _MIN_OUTSIDE such rows: unknown, not flagged) - stuck at the top of the range (EP or WP >= the
+  ceiling, below) or at |WP - EP| >= the noise floor. A dry sensor below the floor sits on the
+  same quantised value for weeks, and a wet one at a 1 kOhm pulldown for days, flickering by one
+  mV now and then (projects 5838, 4091): no fault. (`saturation`, 250, is no limit there: such
+  wet sensors read 200-300 mV.)
 - glitch: EP or WP jumps to exactly 0 - from at least glitch_min_level and back to it - or to
   the ceiling and above - from at most glitch_back_frac of it and back - for at most
   glitch_max_rows rows: contact / ADC faults. The ceiling, the top of the device's range:
   limit_mv (the M5's 1000 mV reference, readingUnit.ts UREF_MV; its stuck readings show 1048,
-  project 5959), or ceiling_frac of the highest possible reading of the window where that is
-  higher - older smartboxes read up to about 2100 mV (project 5725), a single 1483 among 250s
-  there is a spike, not the ceiling.
+  project 5959), or ceiling_frac of the window's ceiling_percentile (99.9th) reading where that
+  is higher - older smartboxes read up to about 2100 mV (project 5725); a single outlier does
+  not move it.
 - range: EP or WP negative or above range_max_mv - physically impossible. 1000 mV is the top of
   the M5's divider, but older smartboxes report up to about 2100 mV (project 5725): the limit is
   the 12-bit ADC's full scale.
@@ -31,13 +32,17 @@ cell and sensor a flag of each kind (KINDS):
   (in the row before, fewer than identical_share of them shared one) - a transmission error
   copying one value. Sensors sitting on the same idle value anyway, or toggling together
   between two quantised idle states (project 4091), do not count.
-- length: a row with another number of pairs than the window's usual one (its mode): the pairs
-  missing in a short row, the surplus ones of a long row - also the sudden change of the
-  number of pairs.
+- length: a short stretch (at most length_max_hours, not at the window's edge) of rows with
+  another number of pairs than expected - the device's declared one (sensor_count) where rows
+  have it, else the window's most frequent one: the pairs missing in a short row, the surplus
+  ones of a long row. A lasting change is a re-provisioning, no fault.
 
 Gaps (cells without any row) are no fault of a sensor: gap_share (quality_features) is a feature
-and adds to the corrupt score only above gap_tolerance.
+and adds to the corrupt score only above gap_tolerance (scoring.corrupt_score).
 
+quality_features(): the corrupt features of an event - per sensor the share of its cells
+flagged (weighted, not "any flag"), over the event's span and over its rise (onset .. peak);
+rise_cover() per sensor, for splitting the corrupt sensors off an event (pipeline.detect).
 corrupt_groups(): runs of flagged cells, per sensor, grouped like the edges - the candidates of
 "corrupt" events that need no edge at all (a sensor stuck for days)."""
 
@@ -48,7 +53,7 @@ import numpy as np
 from .candidates import Edge, Group, group_edges
 
 KINDS = ("frozen", "glitch", "range", "identical", "length")
-QUALITY_KEYS = ("corrupt_share", *(f"corrupt_{kind}" for kind in KINDS), "gap_share")
+QUALITY_KEYS = ("corrupt_share", "corrupt_rise", *(f"corrupt_{kind}" for kind in KINDS), "gap_share")
 
 _SENSOR_CHUNK = 64
 _ROW_CHUNK = 4096
@@ -110,17 +115,23 @@ def _changed_rows(ep, wp):
 
 
 def _ceiling(ep, wp, params):
-    """The top of the device's range (module docstring): limit_mv, or ceiling_frac of the highest
-    possible reading (<= range_max_mv) of the rows if that is higher."""
-    highest = 0.0
-    with np.errstate(invalid="ignore"):
-        for values in (ep, wp):
-            for first in range(0, values.shape[1], _SENSOR_CHUNK):
-                part = values[:, first:first + _SENSOR_CHUNK]
-                possible = part[part <= float(params["range_max_mv"])]
-                if possible.size:
-                    highest = max(highest, float(possible.max()))
-    return max(float(params["limit_mv"]), float(params["ceiling_frac"]) * highest)
+    """The top of the device's range (module docstring): limit_mv, or ceiling_frac of the
+    ceiling_percentile reading (of the possible ones, 0 .. range_max_mv) if that is higher. The
+    readings are integers: counted per mV, chunk by chunk (no sorted copy of the rows)."""
+    top = int(params["range_max_mv"])
+    counts = np.zeros(top + 1, dtype=np.int64)
+    for values in (ep, wp):
+        for first in range(0, values.shape[1], _SENSOR_CHUNK):
+            part = values[:, first:first + _SENSOR_CHUNK]
+            with np.errstate(invalid="ignore"):
+                possible = part[(part >= 0) & (part <= top)]
+            counts += np.bincount(possible.astype(np.int64), minlength=top + 1)[:top + 1]
+    total = int(counts.sum())
+    if not total:
+        return float(params["limit_mv"])
+    rank = float(params["ceiling_percentile"]) / 100 * total
+    reading = int(np.searchsorted(np.cumsum(counts), rank, side="left"))
+    return max(float(params["limit_mv"]), float(params["ceiling_frac"]) * reading)
 
 
 def _frozen(hours, ep, wp, cell, n_cells, floor, top, params):
@@ -143,7 +154,6 @@ def _frozen(hours, ep, wp, cell, n_cells, floor, top, params):
         starts, ends = _runs(same)  # run of same flags j..k-1: rows idx[j] .. idx[k]
         if not len(starts):
             continue
-        first, last = idx[starts], idx[ends]
         # the run's time with data: a gap in the rows (longer than 3 usual intervals) does not count
         dt = np.diff(hours[idx])
         cap = max(3 * float(np.median(dt)), params["step_min"] / 60)
@@ -151,11 +161,13 @@ def _frozen(hours, ep, wp, cell, n_cells, floor, top, params):
         long = (covered[ends] - covered[starts]) >= min_hours
         if not long.any():
             continue
-        # how often the sensor's reading changes outside its long runs (too few rows: unknown, still)
+        # how often the sensor's reading changes outside its long runs (too few rows: unknown)
         outside = len(same) - int((ends - starts)[long].sum())
-        moving = outside >= _MIN_OUTSIDE and int((~same).sum()) >= min_rate * outside
+        if outside < _MIN_OUTSIDE or int((~same).sum()) < min_rate * outside:
+            continue  # a still sensor (or one never seen moving): no stuck one
         at_limit = np.maximum(ev[starts], wv[starts]) >= top
-        notable = at_limit | ((np.abs(wv[starts] - ev[starts]) >= floor[s]) & moving)
+        notable = at_limit | (np.abs(wv[starts] - ev[starts]) >= floor[s])
+        first, last = idx[starts], idx[ends]
         span = np.maximum(last - first, 1)
         varying = (others[last] - others[first]) >= share * span
         for a, b in zip(first[long & notable & varying], last[long & notable & varying], strict=True):
@@ -197,7 +209,10 @@ def _identical(ep, wp, params):
         return out
     jump, share = float(params["identical_jump"]), float(params["identical_share"])
     minimum = int(params["identical_min_sensors"])
-    unique = -(np.arange(sensors, dtype=np.int64) + 1)
+    top = int(params["range_max_mv"]) + 1
+    # one code per pair that jumped (0 .. top**2 - 1, impossible readings clipped into it); every
+    # other sensor its own sentinel far below any code - never equal to a code or to another one
+    unique = np.iinfo(np.int64).min + np.arange(sensors, dtype=np.int64)
     positions = np.arange(sensors)
     for first in range(1, rows, _ROW_CHUNK):
         stop = min(first + _ROW_CHUNK, rows)
@@ -208,8 +223,9 @@ def _identical(ep, wp, params):
             jumped = present & ((np.abs(e - pe) + np.abs(w - pw)) >= jump)
         if not (jumped.sum(axis=1) >= minimum).any():
             continue
-        code = np.where(jumped, np.nan_to_num(e).astype(np.int64) * (1 << 24) + np.nan_to_num(w).astype(np.int64),
-                        unique[None, :])
+        values = np.clip(np.nan_to_num(e), 0, top - 1).astype(np.int64) * top \
+            + np.clip(np.nan_to_num(w), 0, top - 1).astype(np.int64)
+        code = np.where(jumped, values, unique[None, :])
         ordered = np.sort(code, axis=1)
         new_run = np.ones(ordered.shape, dtype=bool)
         new_run[:, 1:] = ordered[:, 1:] != ordered[:, :-1]
@@ -223,7 +239,7 @@ def _identical(ep, wp, params):
             sharing = np.flatnonzero(code[r] == mode[r])
             # "normally they differ": in the row before, those sensors did not share one pair
             # already (idle sensors toggling between two quantised states together, 4091)
-            before = pe[r, sharing].astype(np.float64) * (1 << 24) + pw[r, sharing]
+            before = pe[r, sharing].astype(np.float64) * top + pw[r, sharing]
             before = before[np.isfinite(before)]
             _, counts = np.unique(before, return_counts=True)
             if not len(counts) or counts.max() < share * len(sharing):
@@ -231,10 +247,43 @@ def _identical(ep, wp, params):
     return out
 
 
-def raw_quality(ts, ep, wp, origin, n_cells, params, floor) -> Quality:
+def _length(hours, ep, wp, starts, cells, n_cells, pairs, params):
+    """length flags (n_cells x S): short stretches of rows with another number of pairs
+    (module docstring). pairs: the declared number (None: unknown)."""
+    rows, sensors = ep.shape
+    lengths = np.zeros(rows, dtype=np.int64)
+    for first in range(0, sensors, _SENSOR_CHUNK):
+        part = slice(first, first + _SENSOR_CHUNK)
+        lengths += (np.isfinite(ep[:, part]) & np.isfinite(wp[:, part])).sum(axis=1)
+    if pairs and (lengths == int(pairs)).any():
+        usual = int(pairs)
+    else:
+        values, counts = np.unique(lengths, return_counts=True)
+        usual = int(values[np.argmax(counts)])  # the most frequent number of pairs (ties: the smaller)
+    # rows deviating from it: a short stretch only (a lasting change is a re-provisioning), and not
+    # one touching the window's edge (it may go on beyond)
+    deviating = np.zeros(rows, dtype=bool)
+    run_starts, run_ends = _runs(lengths != usual)
+    longest = float(params["length_max_hours"])
+    for a, b in zip(run_starts, run_ends, strict=True):
+        if a > 0 and b < rows and hours[b] - hours[a - 1] <= longest:
+            deviating[a:b] = True
+    out = np.zeros((n_cells, sensors), dtype=bool)
+    if not deviating.any():
+        return out
+    for first in range(0, sensors, _SENSOR_CHUNK):
+        part = slice(first, first + _SENSOR_CHUNK)
+        present = np.isfinite(ep[:, part]) & np.isfinite(wp[:, part])
+        expected = (np.arange(first, first + present.shape[1]) < usual)[None, :]
+        out[:, part] = _rows_to_cells((present != expected) & deviating[:, None], starts, cells, n_cells)
+    return out
+
+
+def raw_quality(ts, ep, wp, origin, n_cells, params, floor, pairs=None) -> Quality:
     """The flags of the rows ts/ep/wp (N, N x S; sorted by time) on the grid of `n_cells` cells of
     params["step_min"] from `origin` (the grid's first cell, grid.resample). floor: the noise
-    floor per sensor (S,)."""
+    floor per sensor (S,); pairs: the device's declared number of pairs (sensor_count; None:
+    unknown)."""
     ts = np.asarray(ts).astype("datetime64[m]")
     ep, wp = np.asarray(ep), np.asarray(wp)
     if ep.ndim == 1:
@@ -273,45 +322,55 @@ def raw_quality(ts, ep, wp, origin, n_cells, params, floor) -> Quality:
         out_of_range[:, part] = _rows_to_cells(impossible, starts, cells, n_cells)
     flags["glitch"], flags["range"] = glitch, out_of_range
     flags["identical"] = _rows_to_cells(_identical(ep, wp, params), starts, cells, n_cells)
-
-    present = np.isfinite(ep) & np.isfinite(wp)
-    lengths = present.sum(axis=1)
-    values, counts = np.unique(lengths, return_counts=True)
-    usual = int(values[np.argmax(counts)])  # the most frequent number of pairs (ties: the smaller)
-    wrong = present != (np.arange(sensors) < usual)[None, :]
-    flags["length"] = _rows_to_cells(wrong, starts, cells, n_cells)
+    flags["length"] = _length(hours, ep, wp, starts, cells, n_cells, pairs, params)
     return Quality(flags, valid)
 
 
-def _shares(quality, sensors, start, stop):
-    """Per kind the share of `sensors` flagged in the cells [start, stop]."""
-    piece = slice(max(int(start), 0), max(int(stop), int(start), 0) + 1)
-    out = {}
-    for kind in KINDS:
-        flagged = quality.flags[kind][piece][:, sensors]
-        out[kind] = float(flagged.any(axis=0).mean()) if flagged.size else 0.0
-    bad = quality.bad[piece][:, sensors]
-    out["any"] = float(bad.any(axis=0).mean()) if bad.size else 0.0
+def _cell_range(start, stop):
+    start = max(int(start), 0)
+    return start, max(int(stop), start)
+
+
+def _fractions(flags, valid, sensors, cells, stop):
+    """Per sensor the share of its cells with data in [own cell, stop] that are flagged."""
+    out = np.zeros(len(sensors))
+    for i, (s, cell) in enumerate(zip(sensors, cells, strict=True)):
+        first, last = _cell_range(cell, stop)
+        held = valid[first:last + 1]
+        if held.any():
+            out[i] = float(flags[first:last + 1, s][held].mean())
     return out
 
 
-def quality_features(quality: Quality | None, sensors, start, stop) -> dict:
-    """The corrupt features (QUALITY_KEYS) of `sensors` in the cells [start, stop]: corrupt_share
-    the share of the sensors flagged in them by any kind, corrupt_<kind> by that kind, gap_share
-    the share of those cells without any row (within the device's data, the first to the last
-    cell with one). All NaN without quality (scoring.score: no evidence)."""
+def rise_cover(quality: Quality, sensors, cells, peak) -> np.ndarray:
+    """Per sensor the share of its rise - its own onset cell to the cell before the peak `peak`
+    (at least the onset cell) - flagged by any kind. The peak itself is left out: a leak reaching
+    the ceiling stays there exactly (frozen) from its peak on - its rise is clean."""
+    return _fractions(quality.bad, quality.valid, [int(s) for s in sensors], [int(c) for c in cells], int(peak) - 1)
+
+
+def quality_features(quality: Quality | None, sensors, cells, peak, stop) -> dict:
+    """The corrupt features (QUALITY_KEYS) of `sensors` (own onset `cells`), weighted per sensor:
+    corrupt_share the mean over the sensors of the share of their cells (with data) flagged by
+    any kind from the onset to `stop` (the event's span), corrupt_<kind> by that kind,
+    corrupt_rise the same over the rise (onset .. `peak`) - scoring.corrupt_score takes this one:
+    a flag counts only where it covers the rise; gap_share the share of the span's cells without
+    any row (within the device's data). All NaN without quality (old events: no evidence)."""
     if quality is None or not len(sensors):
         return dict.fromkeys(QUALITY_KEYS, float("nan"))
-    sensors = [int(s) for s in sensors]
-    shares = _shares(quality, sensors, start, stop)
+    sensors, cells = [int(s) for s in sensors], [int(c) for c in cells]
+    out = {"corrupt_share": float(_fractions(quality.bad, quality.valid, sensors, cells, stop).mean()),
+           "corrupt_rise": float(rise_cover(quality, sensors, cells, peak).mean())}
+    for kind in KINDS:
+        out[f"corrupt_{kind}"] = float(_fractions(quality.flags[kind], quality.valid, sensors, cells, stop).mean())
     held = np.flatnonzero(quality.valid)
     gap = float("nan")
     if len(held):
-        first, last = max(int(start), int(held[0])), min(int(stop), int(held[-1]))
+        first, last = _cell_range(min(cells), stop)
+        first, last = max(first, int(held[0])), min(last, int(held[-1]))
         if last >= first:
             gap = float(1 - quality.valid[first:last + 1].mean())
-    out = {"corrupt_share": shares["any"], "gap_share": gap}
-    out.update({f"corrupt_{kind}": shares[kind] for kind in KINDS})
+    out["gap_share"] = gap
     return out
 
 
@@ -321,13 +380,15 @@ class CorruptRun:
     end: int  # last flagged cell of the group's runs
 
 
-def corrupt_groups(quality: Quality, params: dict) -> list[CorruptRun]:
+def corrupt_groups(quality: Quality, params: dict, clip: int = 0) -> list[CorruptRun]:
     """Candidates of corrupt events from the flags alone: per sensor the runs of flagged cells
     (gaps of up to corrupt_merge_cells cells bridged), grouped like edges (their first cells
     within group_cells of the group's onset - candidates.group_edges). A group is kept if one of
     its runs spans corrupt_min_cells cells or more (a sensor stuck for hours), or if it holds
     corrupt_min_sensors sensors (a fault on many at once) - a single short glitch on one sensor
-    founds no event."""
+    founds no event. clip: runs going on at this cell start there (the scan window's core: a
+    long fault is reported by every window it reaches into, the parts joined afterwards -
+    pipeline.join_corrupt, store.save_events)."""
     bad = quality.bad
     merge = int(params["corrupt_merge_cells"])
     starts_of, ends_of = [], {}
@@ -337,6 +398,8 @@ def corrupt_groups(quality: Quality, params: dict) -> list[CorruptRun]:
         firsts = cells[np.concatenate(([0], breaks + 1))]
         lasts = cells[np.concatenate((breaks, [len(cells) - 1]))]
         for first, last in zip(firsts, lasts, strict=True):
+            if first < clip <= last:
+                first = clip
             starts_of.append(Edge(int(s), int(first), 1, float(last - first + 1)))
             ends_of[(int(s), int(first))] = int(last)
     out = []
@@ -346,4 +409,3 @@ def corrupt_groups(quality: Quality, params: dict) -> list[CorruptRun]:
             end = max(ends_of[(s, c)] for s, c in zip(group.sensors, group.cells, strict=True))
             out.append(CorruptRun(group, end))
     return out
-

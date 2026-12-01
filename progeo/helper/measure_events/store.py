@@ -322,6 +322,32 @@ def _in_period(at, start, end):
     return (start is None or at >= start) and (end is None or at <= end)
 
 
+CORRUPT = "corrupt"
+
+
+def _corrupt_reach(params) -> timedelta:
+    """How far after a corrupt event's end its continuation may start (rules-6): group_cells."""
+    return timedelta(minutes=params["group_cells"] * params["step_min"])
+
+
+def _extend(event, found, pairs, orders, params) -> bool:
+    """rules-6: a stored corrupt event that `found` (corrupt, starting later - the part of the
+    same fault in the next window or scan, pipeline.join_corrupt) continues: it keeps its onset
+    and peak, takes the later end and the sensors of both. False (nothing changed) otherwise."""
+    if found.predicted != CORRUPT or not found.onset_at > event.onset_at:
+        return False
+    end = max(event.end_at or event.peak_at, found.end_at or found.peak_at)
+    mapping = dict(zip(event.pair_indices, event.sensor_orders, strict=False))
+    mapping.update(zip(pairs, orders, strict=True))
+    event.end_at = end
+    event.pair_indices = sorted(mapping)
+    event.sensor_orders = [mapping[pair] for pair in event.pair_indices]
+    hours = (end - event.onset_at).total_seconds() / 3600
+    event.features = {**event.features, "duration_h": hours,
+                      "duration_cells": round(hours * 60 / params["step_min"])}
+    return True
+
+
 def _project_id_of(db, device):
     """Project id of the index rows: from the project database's alias, else
     (rows in "default") the one of the device's location - as rebuild_index
@@ -345,7 +371,9 @@ def save_events(db: str, scan, device, detected: list[DetectedEvent], start: dat
     matching too (a re-detection of them just inside the period is no new
     event), but they are only ever updated like frozen ones, never moved or
     deleted. Pair indices without sensor (sensor_order_of: None) are left
-    out. Manual events (marked by a reviewer, create_manual_event) take part
+    out. rules-6: a corrupt detection continuing a stored corrupt event (its
+    sensors, starting at most group_cells after that one's end, however long
+    before `start` it began) extends it (_extend) - unless reviewed. Manual events (marked by a reviewer, create_manual_event) take part
     in the matching too - every one overlapping the period, however long
     before `start` it begins (a region spans up to 14 days) - after the
     detected ones (_matches), but are never changed or deleted: a detection
@@ -371,7 +399,10 @@ def save_events(db: str, scan, device, detected: list[DetectedEvent], start: dat
             founders = set(getattr(event, "founder_pairs", None) or ())
             if founders:  # unknown (none given): no key, rather than every sensor a recruit
                 event.features = {**event.features, FOUNDERS_KEY: [pair for pair in pairs if pair in founders]}
-            new.append((pairs, _period(event.onset_at, event.end_at), (event, orders)))
+            onset_at = event.onset_at
+            if event.predicted == CORRUPT:  # may continue a corrupt event ending just before
+                onset_at -= _corrupt_reach(params)
+            new.append((pairs, _period(onset_at, event.end_at), (event, orders)))
 
     with transaction.atomic(using=db):
         # A detected event shortly before the period may be re-detected inside it;
@@ -379,7 +410,9 @@ def save_events(db: str, scan, device, detected: list[DetectedEvent], start: dat
         old = ProgeoMeasureEvent.objects.using(db).filter(device_id=device.pk)
         if start is not None:
             # (An empty Q() would swallow the other side of the "|" - so only with a start.)
-            old = old.filter(Q(onset_at__gte=start - OPEN_END) | Q(origin=EventOrigin.MANUAL, end_at__gte=start))
+            old = old.filter(Q(onset_at__gte=start - OPEN_END) | Q(origin=EventOrigin.MANUAL, end_at__gte=start)
+                             | Q(origin=EventOrigin.DETECTED, predicted=CORRUPT,
+                                 end_at__gte=start - _corrupt_reach(params)))
         if end is not None:
             old = old.filter(onset_at__lte=end)
         # Locked: a review arriving meanwhile (save_review locks the event too)
@@ -402,8 +435,12 @@ def save_events(db: str, scan, device, detected: list[DetectedEvent], start: dat
             if _is_manual(event):
                 manual.append(event)  # the reviewer's region, features and scores stay
                 continue
+            was_corrupt = event.predicted == CORRUPT
             _fill(event, found, scan, version, now)
-            if event.review_count > 0 or event.has_review or not _in_period(event.onset_at, start, end):
+            reviewed = event.review_count > 0 or event.has_review
+            if not reviewed and was_corrupt and _extend(event, found, pairs, orders, params):
+                unfrozen.append(event)
+            elif reviewed or not _in_period(event.onset_at, start, end):
                 frozen.append(event)
             else:
                 event.onset_at, event.peak_at, event.end_at = found.onset_at, found.peak_at, found.end_at

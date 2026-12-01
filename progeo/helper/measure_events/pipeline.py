@@ -23,7 +23,7 @@ from .diurnal import deseasonalise
 from .features import event_features
 from .grid import floor_to_step, noise_scale, resample
 from .params import DEFAULT_PARAMS
-from .quality import Quality, corrupt_groups, quality_features, raw_quality
+from .quality import Quality, corrupt_groups, quality_features, raw_quality, rise_cover
 from .scoring import score
 
 
@@ -82,33 +82,54 @@ def _no_event_class(scores):
     return out
 
 
-def _quality_of(ts, ep, wp, raw, params, floor):
+def _quality_of(ts, ep, wp, raw, params, floor, pairs=None):
     """The corrupt-data flags (quality.raw_quality) of the rows on the cells of `raw`."""
     if not len(raw.times):
         return None
-    return raw_quality(ts, ep, wp, raw.times[0], len(raw.times), params, floor)
+    return raw_quality(ts, ep, wp, raw.times[0], len(raw.times), params, floor, pairs)
 
 
 def _covered(events, sensors, start, end, step):
-    """Whether a corrupt event of `events` already holds one of `sensors` within [start, end]."""
+    """Whether `events` already account for flags of `sensors` from `start` to `end`: a corrupt
+    event holding one of them and overlapping, or another event founded by one of them (not a
+    recruit - a wide disturbance must not swallow a fault) whose rise (onset to peak +
+    edge_cells) the flags start in - a leak pinned at the ceiling after its rise is that leak,
+    not a second, corrupt event."""
     for event in events:
-        if event.predicted != "corrupt" or not set(event.pair_indices) & set(sensors):
-            continue
-        last = event.end_at or event.peak_at
-        if event.onset_at <= end and last + step >= start:
+        if event.predicted == "corrupt":
+            last = event.end_at or event.peak_at
+            if set(event.pair_indices) & set(sensors) and event.onset_at <= end and last + step >= start:
+                return True
+        elif (set(event.founder_pairs or event.pair_indices) & set(sensors)
+              and event.onset_at <= start <= event.peak_at + step):
             return True
     return False
 
 
-def _corrupt_events(grid, ep_grid, wp_grid, raw, quality, noise, params, rain_cells, positions, found):
-    """rules-6: the corrupt events that need no edge - runs of flagged cells (quality.corrupt_groups)
-    not already part of a corrupt event of `found`. Onset: the first flagged cell, end: the last
-    one; the features as an edge group with its onset there, the corrupt ones over the whole run;
-    kept only if they score corrupt highest. Whole groups: no noise floor, no recruits."""
-    step = timedelta(minutes=int(params["step_min"]))
+def _split_corrupt(group, features, quality, params):
+    """The founders of `group` whose rise (own onset .. the peak) is flagged for at least
+    corrupt_sensor_share of its cells - they are split off the event (their flags make corrupt
+    events of their own, _corrupt_events). [] when none or all of them are."""
+    peak = features.get("peak_cell")
+    if quality is None or len(group.sensors) < 2 or not isinstance(peak, (int, np.integer)):
+        return []
+    cover = rise_cover(quality, group.sensors, group.cells, peak)
+    bad = cover >= float(params["corrupt_sensor_share"])
+    if not bad.any() or bad.all():
+        return []
+    return [int(s) for s, flagged in zip(group.sensors, bad, strict=True) if flagged]
+
+
+def _corrupt_events(grid, ep_grid, wp_grid, raw, quality, noise, params, rain_cells, positions, found, clip=0):
+    """rules-6: the corrupt events that need no edge - runs of flagged cells (quality.corrupt_groups,
+    runs going on at cell `clip` starting there) not already accounted for by `found` (_covered).
+    Onset: the first flagged cell, end: the last one; the features as an edge group with its
+    onset there, the corrupt ones over the whole run; kept only if they score corrupt highest.
+    Whole groups: no noise floor, no recruits."""
+    step = timedelta(minutes=int(params["step_min"]) * int(params["edge_cells"]))
     events = []
     last_cell = len(grid.times) - 1
-    for run in corrupt_groups(quality, params):
+    for run in corrupt_groups(quality, params, clip):
         group = run.group
         start, end = _cell_time(grid.times, group.onset), _cell_time(grid.times, run.end)
         if _covered(found, group.sensors, start, end, step):
@@ -124,7 +145,7 @@ def _corrupt_events(grid, ep_grid, wp_grid, raw, quality, noise, params, rain_ce
             end_cell=int(run.end), peak_cell=int(peak), duration_cells=int(duration),
             duration_h=duration * params["step_min"] / 60, returned=bool(complete), complete=bool(complete),
         )
-        features.update(quality_features(quality, group.sensors, group.onset, run.end))
+        features.update(quality_features(quality, group.sensors, group.cells, run.end, run.end))
         scores = score(features, group.kind, params)
         if max(scores, key=scores.get) != "corrupt":
             continue
@@ -235,6 +256,8 @@ def detect(
     device_climate: tuple[np.ndarray, np.ndarray] | None = None,
     noise_floor: float | np.ndarray | None = None,
     quality: Quality | None = None,
+    pairs: int | None = None,
+    clip_from: datetime | None = None,
 ) -> list[DetectedEvent]:
     """Events of one device. ts: N timestamps, ep/wp: N x S raw values (without disturbance profile).
 
@@ -274,10 +297,15 @@ def detect(
     rules-6: corrupt data (quality.py) - the raw rows are checked for frozen values, jumps to 0
     or to the top and back, impossible values, identical pairs on many sensors and wrong row
     lengths (quality.raw_quality; `quality`: those flags computed already, on the cells of this
-    grid). Every event gets the corrupt features around its onset and the corrupt score
-    (scoring.corrupt_score); a corrupt event counts as a disturbance for the noise floor (kept
-    whole). Runs of flagged cells that no edge found become corrupt events of their own
-    (quality.corrupt_groups, _corrupt_events).
+    grid; pairs: the device's declared number of pairs, sensor_count). Every event gets the
+    corrupt features (weighted per sensor, quality.quality_features) and the corrupt score from
+    the flags covering its rise (scoring.corrupt_score). Founders whose own rise is mostly
+    flagged (corrupt_sensor_share) are split off and the rest scored anew - like the noise-floor
+    trim, a leak keeps its class without them; the rest too low: dropped. An event all of whose
+    founders are flagged scores corrupt and counts as a disturbance for the noise floor (kept
+    whole). Runs of flagged cells that no event accounts for become corrupt events of their own
+    (quality.corrupt_groups, _corrupt_events); clip_from: such runs going on at that time start
+    there (the scan window's core, scan_windows - join_corrupt joins the parts).
     """
     params = dict(DEFAULT_PARAMS, **(params or {}))
     if noise_floor is not None:
@@ -288,7 +316,7 @@ def detect(
     floor = np.broadcast_to(np.asarray(params["noise_floor"], dtype=np.float64), (raw.med.shape[1],))
     ep_grid, wp_grid = resample(ts, ep, step, gap), resample(ts, wp, step, gap)
     if quality is None:
-        quality = _quality_of(ts, ep, wp, raw, params, floor)
+        quality = _quality_of(ts, ep, wp, raw, params, floor, pairs)
     grid = deseasonalise(raw, noise_scale(raw.med), params)
     noise = noise_scale(grid.med)
     steps = edge_steps(grid, params)
@@ -306,6 +334,18 @@ def detect(
         if not _high_enough(features, params, group.kind):
             continue  # tiny against the baseline (or the daily swing): ratio features would be meaningless
         recurring = spikes if group.kind == "spike" else edges
+        corrupt = _split_corrupt(group, features, quality, params)
+        if corrupt:
+            # rules-6: founders made of corrupt data leave the event, the rest is scored anew
+            cells = dict(zip(group.sensors, group.cells, strict=True))
+            rest = [s for s in group.sensors if s not in corrupt]
+            group = Group(min(cells[s] for s in rest), rest, group.kind, [cells[s] for s in rest])
+            if group.kind == "spike" and len(rest) < params["spike_min_sensors"]:
+                continue
+            features = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions,
+                                      raw=raw, quality=quality)
+            if not _high_enough(features, params, group.kind):
+                continue  # the corrupt sensors carried it
         features["daily_recurrence"] = daily_recurrence(group, recurring, params)
         # rules-5: the class is decided on ALL founders first, the noise floor only then.
         scores = score(features, group.kind, params)
@@ -338,13 +378,15 @@ def detect(
         # (and so the scores) stay those of the founding sensors - low-SNR members would blur them.
         founders = list(group.sensors)
         if group.kind == "edge" and len(recruit_members(grid, noise, [group], params, steps)[0].sensors) > len(founders):
+            cells = dict(zip(group.sensors, group.cells, strict=True))
+            # the sensors split off as corrupt never come back as recruits
+            kept = {s for s in group.sensors if s not in corrupt}
             if not disturbance:  # a recruit joins a leak, step or overlay only above the floor too
-                cells = dict(zip(group.sensors, group.cells, strict=True))
                 joined = [s for s in group.sensors if s not in founders]
-                kept = set(founders) | set(_reaching(raw, group, joined, [cells[s] for s in joined], features,
-                                                     floor, params))
-                group.sensors = [s for s in group.sensors if s in kept]
-                group.cells = [cells[s] for s in group.sensors]
+                kept &= set(founders) | set(_reaching(raw, group, joined, [cells[s] for s in joined], features,
+                                                      floor, params))
+            group.sensors = [s for s in group.sensors if s in kept]
+            group.cells = [cells[s] for s in group.sensors]
             if len(group.sensors) > len(founders):
                 widened = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions, raw=raw,
                                          quality=quality)
@@ -365,7 +407,12 @@ def detect(
             founder_pairs=[int(s) for s in founders],
         ))
     if quality is not None:
-        events += _corrupt_events(grid, ep_grid, wp_grid, raw, quality, noise, params, rain_cells, positions, events)
+        clip = 0
+        if clip_from is not None and len(grid.times):
+            clip = max(int((floor_to_step(np.datetime64(clip_from, "m"), step) - grid.times[0])
+                           // np.timedelta64(int(step), "m")), 0)
+        events += _corrupt_events(grid, ep_grid, wp_grid, raw, quality, noise, params, rain_cells, positions,
+                                  events, clip)
     events.sort(key=lambda event: (event.onset_at, event.pair_indices))
     if temp is not None or dew is not None or device_climate is not None:
         _climate_into(events, raw, params, *_climate_on_grid(raw, ts, params, temp, rh, climate_ts, dew, device_climate))
@@ -462,7 +509,8 @@ def region_event(
     features = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions, raw=raw,
                               quality=quality)
     # rules-6: the corrupt features of the whole region the reviewer marked
-    features.update(quality_features(quality, sensors, onset, len(grid.times) - 1))
+    last = len(grid.times) - 1
+    features.update(quality_features(quality, sensors, [onset] * len(sensors), last, last))
     scores = score(features, group.kind, params)
     peak_at = _cell_time(grid.times, features["peak_cell"])
     event = DetectedEvent(
@@ -549,6 +597,39 @@ def dedupe(kept: list[DetectedEvent], found: list[DetectedEvent], params: dict |
     return out
 
 
+def join_corrupt(kept: list[DetectedEvent], found: list[DetectedEvent], params: dict | None = None) -> list[DetectedEvent]:
+    """`found` without its corrupt events that continue one of `kept` (the previous window's):
+    sharing at least match_overlap of the sensors (of the smaller event) and starting no later
+    than group_cells after its end - that kept event takes them in (end, sensors, duration).
+    A long fault is reported by every window it reaches into (detect clip_from), joined here."""
+    params = dict(DEFAULT_PARAMS, **(params or {}))
+    reach = timedelta(minutes=params["group_cells"] * params["step_min"])
+    out = []
+    for event in found:
+        twin = None
+        if event.predicted == "corrupt":
+            sensors = set(event.pair_indices)
+            for other in kept:
+                end = other.end_at or other.peak_at
+                if other.predicted == "corrupt" and other.onset_at <= event.onset_at <= end + reach \
+                        and len(sensors & set(other.pair_indices)) >= params["match_overlap"] * min(
+                            len(sensors), len(other.pair_indices)):
+                    twin = other
+                    break
+        if twin is None:
+            out.append(event)
+            continue
+        twin.end_at = max(twin.end_at or twin.peak_at, event.end_at or event.peak_at)
+        twin.pair_indices = sorted(set(twin.pair_indices) | set(event.pair_indices))
+        twin.founder_pairs = sorted(set(twin.founder_pairs) | set(event.founder_pairs))
+        twin.complete = bool(event.complete)
+        hours = (twin.end_at - twin.onset_at).total_seconds() / 3600
+        twin.features.update(duration_h=hours, duration_cells=round(hours * 60 / params["step_min"]),
+                             complete=twin.complete, returned=twin.complete,
+                             n_sensors=float(len(twin.pair_indices)))
+    return out
+
+
 def detect_windowed(ts: np.ndarray, ep: np.ndarray, wp: np.ndarray, params: dict | None = None,
                     start: datetime | None = None, end: datetime | None = None, **kwargs) -> list[DetectedEvent]:
     """detect() month by month (scan_windows) - what the scan does reading each window from the
@@ -567,9 +648,11 @@ def detect_windowed(ts: np.ndarray, ep: np.ndarray, wp: np.ndarray, params: dict
     events = []
     for window in scan_windows(period[0].item(), period[-1].item(), params):
         rows = (ts >= np.datetime64(window.load_from, "us")) & (ts <= np.datetime64(window.load_to, "us"))
-        found = [event for event in detect(ts[rows], np.asarray(ep)[rows], np.asarray(wp)[rows], params, **kwargs)
+        clip = window.core_from if start is None else max(window.core_from, start)
+        found = [event for event in detect(ts[rows], np.asarray(ep)[rows], np.asarray(wp)[rows], params,
+                                           clip_from=clip, **kwargs)
                  if window.holds(event.onset_at, params)
                  and (start is None or event.onset_at >= start) and (end is None or event.onset_at <= end)]
-        events += dedupe(events, found, params)
+        events += dedupe(events, join_corrupt(events, found, params), params)
     events.sort(key=lambda event: (event.onset_at, event.pair_indices))
     return events

@@ -1224,6 +1224,7 @@ describe('MeasureEventDetail', () => {
         const features = {
           ...d.event.features,
           corrupt_share: 1,
+          corrupt_rise: 1,
           corrupt_frozen: 1,
           corrupt_glitch: 0,
           corrupt_range: 0,

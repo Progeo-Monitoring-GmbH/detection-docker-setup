@@ -13,6 +13,7 @@ from django.test import override_settings
 
 from progeo.helper.measure_events import DETECTOR_VERSION, detect, scan, store
 from progeo.helper.measure_events.climate import dew_point
+from progeo.helper.measure_events.pipeline import DetectedEvent
 from progeo.helper.measure_events.store import (
     drop_index,
     events_db,
@@ -247,6 +248,50 @@ def test_save_events_stores_the_detected_event(leak_device):
     assert event.complete and event.detector_version == DETECTOR_VERSION and event.review_count == 0
     assert event.features["rain_48h"] is None  # NaN is stored as null
     assert set(event.scores) >= {"leak", "none"} and event.magnitude > 0
+
+
+def corrupt_part(onset, end, pairs=(6,)):
+    """A corrupt detection (rules-6) of `pairs` from `onset` to `end` - a part of one fault."""
+    return DetectedEvent(onset_at=onset, peak_at=onset, end_at=end, pair_indices=list(pairs),
+                         features={"corrupt_share": 1.0}, scores={"corrupt": 0.99, "none": 0.01},
+                         predicted="corrupt", magnitude=0.0, complete=False, founder_pairs=list(pairs))
+
+
+def save_parts(device, parts, start):
+    scan = ProgeoMeasureEventScan.objects.using(DB).create(
+        project_id=PROJECT, device=device, detector_version=DETECTOR_VERSION, params={}
+    )
+    return save_events(DB, scan, device, parts, start, None)
+
+
+def test_a_corrupt_event_going_on_is_extended_by_the_next_scan(leak_device):
+    """An incremental scan starting inside a fault reports it from its start on: that part
+    extends the stored event (its onset kept, the later end, the sensors of both)."""
+    save_parts(leak_device, [corrupt_part(datetime(2026, 1, 5), datetime(2026, 1, 20))], None)
+    stats = save_parts(leak_device, [corrupt_part(datetime(2026, 1, 18), datetime(2026, 1, 28), (6, 7))],
+                       datetime(2026, 1, 18))
+    assert stats["created"] == 0 and stats["updated"] == 1 and stats["deleted"] == 0
+    [event] = events_of(leak_device)
+    assert (event.onset_at, event.end_at) == (datetime(2026, 1, 5), datetime(2026, 1, 28))
+    assert event.pair_indices == [6, 7] and event.sensor_orders == [7, 8]
+    assert event.features["duration_h"] == 23 * 24
+
+
+def test_a_corrupt_event_reviewed_is_not_extended(leak_device, staff_a):
+    save_parts(leak_device, [corrupt_part(datetime(2026, 1, 5), datetime(2026, 1, 20))], None)
+    [event] = events_of(leak_device)
+    save_review(DB, event, staff_a, {"corrupt": 100}, sensor_orders=[7])
+    save_parts(leak_device, [corrupt_part(datetime(2026, 1, 18), datetime(2026, 1, 28))], datetime(2026, 1, 18))
+    [event] = events_of(leak_device)
+    assert event.end_at == datetime(2026, 1, 20)
+
+
+def test_a_later_separate_fault_is_a_new_corrupt_event(leak_device):
+    save_parts(leak_device, [corrupt_part(datetime(2026, 1, 5), datetime(2026, 1, 10))], None)
+    save_parts(leak_device, [corrupt_part(datetime(2026, 1, 18), datetime(2026, 1, 28))], datetime(2026, 1, 18))
+    assert [(event.onset_at, event.end_at) for event in events_of(leak_device)
+            if event.predicted == "corrupt"] == [(datetime(2026, 1, 5), datetime(2026, 1, 10)),
+                                                 (datetime(2026, 1, 18), datetime(2026, 1, 28))]
 
 
 def test_rerun_updates_instead_of_duplicating(leak_device):

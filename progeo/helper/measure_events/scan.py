@@ -46,7 +46,7 @@ from progeo.helper.project_dbs import release_connection
 from progeo.v1.models import ProgeoDevice, ProgeoLocation, ProgeoMeasureEventScan, ProgeoMeasurePoint, ProgeoRainEvent
 
 from .params import CLASSES, DEFAULT_PARAMS, DETECTOR_VERSION, floor_for_pulldown
-from .pipeline import add_climate, dedupe, detect, scan_windows
+from .pipeline import add_climate, dedupe, detect, join_corrupt, scan_windows
 from .store import (
     TAG,
     data_span,
@@ -233,12 +233,15 @@ def scan_device(db: str, device, start: datetime | None, end: datetime | None, p
             continue
         if positions is None or len(positions) < ep.shape[1]:
             positions = positions_of(db, device, max(ep.shape[1], int(device.sensor_count or 0)))
+        # rules-6: a corrupt stretch going on at the core's start (or the period's) starts there -
+        # each window reports its part, join_corrupt joins them
+        clip = window.core_from if start is None else max(window.core_from, start)
         found = detect(ts, ep, wp, params=params, rain_starts=rain, positions=positions[:ep.shape[1]],
-                       noise_floor=noise_floor_of(device, params))
+                       noise_floor=noise_floor_of(device, params), pairs=device.sensor_count, clip_from=clip)
         # Events just across the core's edges too: dedupe keeps one of those seen by both windows.
-        found = dedupe(events, [event for event in found
-                                if window.holds(event.onset_at, params) and _in_period(event.onset_at, start, end)],
-                       params)
+        found = [event for event in found
+                 if window.holds(event.onset_at, params) and _in_period(event.onset_at, start, end)]
+        found = dedupe(events, join_corrupt(events, found, params), params)
         if found:
             # The climate only now, only around the events: Open-Meteo is asked for those days.
             outdoor.prepare(device, event_days(found, params))

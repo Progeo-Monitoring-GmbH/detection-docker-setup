@@ -193,8 +193,8 @@ def event_features(
     dew: outdoor dew point per grid cell, device_dew: the device's own one (climate.CLIMATE_KEYS);
     None = no such climate data, those features NaN (diurnal_strength needs none).
     quality: the corrupt-data flags of the device (quality.raw_quality, rules-6) - the corrupt
-    features (quality.QUALITY_KEYS) of the sensors from edge_cells before the onset to edge_cells
-    after the peak; None: NaN.
+    features (quality.QUALITY_KEYS) of the sensors, weighted per sensor over the event's span
+    (its own onset to the return, else the horizon) and its rise (to the peak); None: NaN.
     Cells (`peak_cell`, `end_cell`, `duration_cells`) are ints; missing values are NaN.
     """
     nan = float("nan")
@@ -283,8 +283,7 @@ def event_features(
         )
         out["complete"] = bool(returned or post_days >= params["complete_days"])
     out.update(climate_features(raw.med, dew, onset, onset + int(duration_cells), params, device_dew))
-    edge = int(params["edge_cells"])
-    first = min(onsets) if onsets else onset
-    last = max(max(onsets) if onsets else onset, int(out["peak_cell"]) if peaks else onset)
-    out.update(quality_features(quality, sensors, first - edge, last + edge))
+    peak = int(out["peak_cell"]) if peaks else onset
+    span_end = int(end_cell) if returned else horizon - 1
+    out.update(quality_features(quality, sensors, onsets, peak, span_end))
     return out

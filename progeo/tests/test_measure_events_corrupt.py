@@ -9,7 +9,14 @@ import pytest
 from progeo.helper.measure_events import DEFAULT_PARAMS, detect
 from progeo.helper.measure_events.features import FEATURE_KEYS
 from progeo.helper.measure_events.grid import resample
-from progeo.helper.measure_events.quality import QUALITY_KEYS, corrupt_groups, quality_features, raw_quality
+from progeo.helper.measure_events.pipeline import detect_windowed
+from progeo.helper.measure_events.quality import (
+    QUALITY_KEYS,
+    _ceiling,
+    corrupt_groups,
+    quality_features,
+    raw_quality,
+)
 from progeo.helper.measure_events.scoring import corrupt_score, score
 from progeo.tests import measure_events_synth as synth
 
@@ -32,10 +39,10 @@ def rows_between(ts, start_day, hours):
     return (elapsed >= 0) & (elapsed < hours)
 
 
-def quality_of(ts, ep, wp, params=DEFAULT_PARAMS):
+def quality_of(ts, ep, wp, params=DEFAULT_PARAMS, pairs=None):
     grid = resample(ts, np.abs(wp.astype(float) - ep.astype(float)), params["step_min"], params["gap_hours"])
     return raw_quality(ts, ep.astype(np.float32), wp.astype(np.float32), grid.times[0], len(grid.times), params,
-                       params["noise_floor"])
+                       params["noise_floor"], pairs)
 
 
 def corrupt_events(events):
@@ -121,11 +128,20 @@ def test_a_gap_in_the_rows_is_no_freeze():
     assert quality_of(ts, ep, wp).counts()["frozen"] == 0
 
 
-def test_a_sensor_stuck_at_the_upper_limit_all_along_is_corrupt():
+def test_a_sensor_stuck_at_the_ceiling_after_moving_is_corrupt():
+    ts, ep, wp = series()
+    stuck = rows_between(ts, 8, 48)
+    ep[stuck, 5] = wp[stuck, 5] = 1048
+    event = only_corrupt(detect(ts, ep, wp), [5], 8, tolerance_h=1)
+    assert event.features["corrupt_frozen"] == 1
+
+
+def test_a_sensor_never_seen_moving_is_not_frozen():
+    """Constant all along the window (even at the ceiling): unknown whether it moves - no flag
+    (the moving check applies to the ceiling too)."""
     ts, ep, wp = series()
     ep[:, 5] = wp[:, 5] = 1048
-    event = only_corrupt(detect(ts, ep, wp), [5], 0)
-    assert event.features["corrupt_frozen"] == 1
+    assert quality_of(ts, ep, wp).counts()["frozen"] == 0
 
 
 def test_a_whole_device_repeating_its_values_is_no_frozen_sensor():
@@ -145,7 +161,25 @@ def test_jumps_to_zero_or_the_maximum_and_back_are_corrupt(value):
     quality = quality_of(ts, ep, wp)
     assert quality.flags["glitch"][:, [1, 4, 6]].sum() == 3 and quality.flags["glitch"].sum() == 3
     event = only_corrupt(detect(ts, ep, wp), [1, 4, 6], 9, tolerance_h=1)
-    assert event.features["corrupt_glitch"] == 1
+    assert event.features["corrupt_glitch"] > 0
+
+
+def test_one_outlier_does_not_move_the_ceiling():
+    """The ceiling is a high percentile, not the maximum: one plausible 1900 mV reading leaves it at
+    the M5's 1000 mV, and a jump to 1048 and back is still a glitch."""
+    ts, ep, wp = series()
+    wp[100, 0] = 1900
+    assert _ceiling(ep.astype(np.float32), wp.astype(np.float32), DEFAULT_PARAMS) == 1000
+    row = int(np.flatnonzero(rows_between(ts, 9, 1))[0])
+    wp[row, [1, 4, 6]] = 1048
+    assert quality_of(ts, ep, wp).flags["glitch"][:, [1, 4, 6]].sum() == 3
+
+
+def test_the_ceiling_follows_a_device_reading_higher_than_the_m5():
+    ts, ep, wp = series()
+    wp[:, :4] += 2000  # an older smartbox: half its sensors near 2100 mV
+    assert _ceiling(ep.astype(np.float32), wp.astype(np.float32), DEFAULT_PARAMS) > 2000
+    assert quality_of(ts, ep, wp).counts()["glitch"] == 0
 
 
 def test_a_single_glitch_on_one_sensor_founds_no_event():
@@ -171,27 +205,39 @@ def test_physically_impossible_values_are_corrupt(value):
     quality = quality_of(ts, ep, wp)
     assert quality.flags["range"][:, [0, 3, 7]].any(axis=0).all() and quality.flags["range"].sum() == 12
     event = only_corrupt(detect(ts, ep, wp), [0, 3, 7], 10, tolerance_h=1)
-    assert event.features["corrupt_range"] == 1
+    assert event.features["corrupt_range"] > 0
 
 
 def test_short_rows_are_corrupt_for_their_missing_pairs():
     ts, ep, wp = series()
-    short = rows_between(ts, 11, 12)
+    short = rows_between(ts, 11, 4)
     ep, wp = ep.astype(float), wp.astype(float)
-    ep[short, 6:] = wp[short, 6:] = np.nan
-    quality = quality_of(ts, ep, wp)
-    assert quality.flags["length"][:, 6:].sum() == 2 * 24 and quality.flags["length"][:, :6].sum() == 0
-    event = only_corrupt(detect(ts, ep, wp), [6, 7], 11, tolerance_h=1)
-    assert event.features["corrupt_length"] == 1
+    ep[short, 5:] = wp[short, 5:] = np.nan
+    quality = quality_of(ts, ep, wp, pairs=SENSORS)
+    assert quality.flags["length"][:, 5:].sum() == 3 * 8 and quality.flags["length"][:, :5].sum() == 0
+    event = only_corrupt(detect(ts, ep, wp, pairs=SENSORS), [5, 6, 7], 11, tolerance_h=1)
+    assert event.features["corrupt_length"] > 0
 
 
-def test_a_sudden_change_of_the_number_of_pairs_is_corrupt():
-    """The device sends two more pairs for the last two days: the surplus pairs are flagged."""
+def test_a_lasting_change_of_the_number_of_pairs_is_a_reprovisioning():
+    """The device sends two more pairs for its last five days: no short deviation, no fault -
+    neither against the most frequent count nor against the declared one."""
     ts, ep, wp = series(sensors=SENSORS + 2)
     ep, wp = ep.astype(float), wp.astype(float)
-    ep[ts < day(DAYS - 2), SENSORS:] = wp[ts < day(DAYS - 2), SENSORS:] = np.nan
-    quality = quality_of(ts, ep, wp)
-    assert quality.flags["length"][:, SENSORS:].sum() == 2 * 96 and quality.flags["length"][:, :SENSORS].sum() == 0
+    ep[ts < day(DAYS - 5), SENSORS:] = wp[ts < day(DAYS - 5), SENSORS:] = np.nan
+    for pairs in (None, SENSORS, SENSORS + 2):
+        assert quality_of(ts, ep, wp, pairs=pairs).counts()["length"] == 0
+    assert corrupt_events(detect(ts, ep, wp, pairs=SENSORS + 2)) == []
+
+
+def test_rows_short_against_the_declared_count_are_flagged_even_where_frequent():
+    """Truncated rows in short bursts, 40 % of all rows: the declared count names the missing pairs."""
+    ts, ep, wp = series()
+    ep, wp = ep.astype(float), wp.astype(float)
+    short = (np.arange(len(ts)) % 5) < 2
+    ep[short, 6:] = wp[short, 6:] = np.nan
+    flagged = quality_of(ts, ep, wp, pairs=SENSORS).flags["length"]
+    assert flagged[:, 6:].any() and not flagged[:, :6].any()
 
 
 def test_identical_values_on_many_sensors_at_once_are_corrupt():
@@ -201,7 +247,7 @@ def test_identical_values_on_many_sensors_at_once_are_corrupt():
     quality = quality_of(ts, ep, wp)
     assert quality.flags["identical"][:, :5].sum() == 5 and quality.flags["identical"][:, 5:].sum() == 0
     event = only_corrupt(detect(ts, ep, wp), [0, 1, 2, 3, 4], 12, tolerance_h=1)
-    assert event.features["corrupt_identical"] == 1
+    assert event.features["corrupt_identical"] > 0
 
 
 def test_sensors_sharing_an_idle_value_anyway_are_not_identical():
@@ -210,29 +256,113 @@ def test_sensors_sharing_an_idle_value_anyway_are_not_identical():
     assert quality_of(ts, ep, wp).counts()["identical"] == 0
 
 
+# ---------------------------------------------------------------------------- leaks keep their class
+
+
+def two_sensor_leak():
+    ts, ep, wp = series()
+    synth.add_leak(wp, ts, [0, 1], day(8), height=120)
+    return ts, ep, wp
+
+
+def test_a_two_sensor_leak_with_one_glitch_stays_a_leak():
+    ts, ep, wp = two_sensor_leak()
+    wp[int(np.flatnonzero(rows_between(ts, 8, 3))[2]), 1] = 0  # one reading of 0 during the rise
+    assert quality_of(ts, ep, wp).counts()["glitch"] == 1
+    events = detect(ts, ep, wp)
+    assert [(event.predicted, event.pair_indices) for event in events] == [("leak", [0, 1])]
+    assert events[0].scores["corrupt"] < 0.1
+
+
+def test_a_two_sensor_leak_with_one_short_row_stays_a_leak():
+    ts, ep, wp = two_sensor_leak()
+    ep, wp = ep.astype(float), wp.astype(float)
+    row = int(np.flatnonzero(rows_between(ts, 8, 3))[2])
+    ep[row, 1:] = wp[row, 1:] = np.nan  # a truncated row: all pairs from the second on missing
+    assert quality_of(ts, ep, wp, pairs=SENSORS).counts()["length"] > 0
+    events = detect(ts, ep, wp, pairs=SENSORS)
+    assert [(event.predicted, event.pair_indices) for event in events] == [("leak", [0, 1])]
+
+
+def test_a_leak_saturating_at_the_ceiling_stays_a_leak():
+    """The leak drives WP to the ADC's ceiling, pinned there for over a day, then decays: the
+    frozen stretch after the rise is the leak's own, no corrupt event."""
+    ts, ep, wp = series()
+    synth.add_leak(wp, ts, [0, 1], day(8), height=3000, decay_h=40)
+    wp[:, :2] = np.minimum(wp[:, :2], 1048)
+    ep[:, :2] = np.where(wp[:, :2] == 1048, 2, ep[:, :2])  # the pinned pair: exactly the same readings
+    quality = quality_of(ts, ep, wp)
+    assert quality.flags["frozen"][:, :2].any()
+    events = detect(ts, ep, wp)
+    assert [event.predicted for event in events] == ["leak"]
+    assert events[0].scores["corrupt"] < 0.1
+
+
+def test_a_corrupt_founder_is_split_off_and_the_rest_stays_a_leak():
+    """Sensor 2 jumps with the leak but its readings are impossible (5000 mV) for 6 h: it leaves
+    the leak as a corrupt event of its own, the leak keeps sensors 0 and 1."""
+    ts, ep, wp = two_sensor_leak()
+    wp[rows_between(ts, 8, 6), 2] = 5000
+    events = detect(ts, ep, wp)
+    leak = [event for event in events if event.predicted == "leak"]
+    assert len(leak) == 1 and leak[0].pair_indices == [0, 1]
+    corrupt = corrupt_events(events)
+    assert len(corrupt) == 1 and corrupt[0].pair_indices == [2]
+
+
+# ---------------------------------------------------------------------------- windows
+
+
+def frozen_across_january():
+    ts, ep, wp = synth.flat(70, SENSORS, level=LEVEL, jitter=2, seed=5)  # 2026-01-01 .. 03-11
+    frozen = (ts >= np.datetime64("2026-01-25")) & (ts < np.datetime64("2026-02-10"))
+    ep[frozen, 3], wp[frozen, 3] = 3, 85
+    return ts, ep, wp
+
+
+def test_a_freeze_across_a_month_boundary_is_one_event():
+    """Detected month by month (as the scan does): each window reports its part from its core
+    start on, the parts are joined - one event from the freeze's start to its end."""
+    events = corrupt_events(detect_windowed(*frozen_across_january()))
+    assert len(events) == 1 and events[0].pair_indices == [3]
+    assert events[0].onset_at.date().isoformat() == "2026-01-25"
+    assert events[0].end_at.date().isoformat() == "2026-02-09"
+
+
+def test_a_scan_starting_inside_a_fault_reports_it_from_its_start():
+    start = np.datetime64("2026-02-03T00:00").item()
+    events = corrupt_events(detect_windowed(*frozen_across_january(), start=start))
+    assert len(events) == 1 and events[0].onset_at == start and events[0].pair_indices == [3]
+
+
 # ---------------------------------------------------------------------------- features and score
 
 
-def test_quality_features_shares_and_gaps():
+def test_quality_features_are_weighted_per_sensor():
     ts, ep, wp = series()
     frozen = rows_between(ts, 8, 48)
     ep[frozen, 2], wp[frozen, 2] = 3, 85
     keep = ~rows_between(ts, 9, 12)  # 12 h without any row inside the frozen stretch
     quality = quality_of(ts[keep], ep[keep], wp[keep])
-    cells = (day(8) - synth.START) // np.timedelta64(30, "m")
-    feats = quality_features(quality, [1, 2], cells, cells + 95)
+    cell = int((day(8) - synth.START) // np.timedelta64(30, "m"))
+    # sensors 1 (clean) and 2 (frozen for 2 of the 4 days, the rise all frozen)
+    feats = quality_features(quality, [1, 2], [cell, cell], cell + 7, cell + 191)
     assert set(feats) == set(QUALITY_KEYS)
-    assert feats["corrupt_share"] == 0.5 and feats["corrupt_frozen"] == 0.5 and feats["corrupt_identical"] == 0
-    assert feats["gap_share"] == pytest.approx(24 / 96)
-    assert all(math.isnan(value) for value in quality_features(None, [1], 0, 10).values())
+    assert feats["corrupt_share"] == pytest.approx(72 / 168 / 2)
+    assert feats["corrupt_frozen"] == feats["corrupt_share"] and feats["corrupt_identical"] == 0
+    assert feats["corrupt_rise"] == pytest.approx(0.5)
+    assert feats["gap_share"] == pytest.approx(24 / 192)
+    assert all(math.isnan(value) for value in quality_features(None, [1], [0], 5, 10).values())
 
 
 def test_corrupt_score_formula():
-    assert corrupt_score({}) == 0 and corrupt_score({"corrupt_share": float("nan")}) == 0
-    assert corrupt_score({"corrupt_share": 0.0, "gap_share": 0.2}) == 0  # gaps up to the tolerance: nothing
-    assert corrupt_score({"corrupt_share": 0.5}) == pytest.approx(0.5)
-    assert corrupt_score({"corrupt_share": 1.0}) > 0.99
-    assert corrupt_score({"corrupt_share": 0.0, "gap_share": 1.0}) == pytest.approx(1 / (1 + math.exp(1)))
+    assert corrupt_score({}) == 0 and corrupt_score({"corrupt_rise": float("nan")}) == 0
+    assert corrupt_score({"corrupt_rise": 0.0, "gap_share": 0.2}) == 0  # gaps up to the tolerance: nothing
+    assert corrupt_score({"corrupt_rise": 0.5}) == pytest.approx(0.5)
+    assert corrupt_score({"corrupt_rise": 1.0}) > 0.99
+    # flags elsewhere in the event (not on the rise) do not count
+    assert corrupt_score({"corrupt_share": 1.0, "corrupt_rise": 0.0}) == 0
+    assert corrupt_score({"corrupt_rise": 0.0, "gap_share": 1.0}) == pytest.approx(1 / (1 + math.exp(1)))
 
 
 def test_corrupt_score_damps_the_other_classes():
@@ -240,7 +370,7 @@ def test_corrupt_score_damps_the_other_classes():
                 "roughness": 0.0, "returned": False, "complete": True}
     clean = score(features, "edge")
     assert clean["corrupt"] == 0 and max(clean, key=clean.get) == "step"
-    corrupt = score({**features, "corrupt_share": 1.0}, "edge")
+    corrupt = score({**features, "corrupt_rise": 1.0}, "edge")
     assert max(corrupt, key=corrupt.get) == "corrupt"
     assert corrupt["step"] == pytest.approx(clean["step"] * (1 - corrupt["corrupt"]))
     assert corrupt["none"] == pytest.approx(1 - corrupt["corrupt"])

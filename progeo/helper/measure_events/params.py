@@ -98,13 +98,14 @@ DEFAULT_PARAMS = {
     "chunk_lead_days": 31,
     "chunk_post_days": 14,
     # rules-6 - corrupt data (quality.py). The top of the measurement range (the ceiling): the M5's
-    # reference voltage (frontend readingUnit.ts UREF_MV), or ceiling_frac of the highest possible
-    # reading of the window where that is higher (older smartboxes: about 2100 mV)
+    # reference voltage (frontend readingUnit.ts UREF_MV), or ceiling_frac of the window's
+    # ceiling_percentile reading where that is higher (older smartboxes: about 2100 mV)
     "limit_mv": 1000.0,
     "ceiling_frac": 0.98,
+    "ceiling_percentile": 99.9,
     # frozen: the same raw EP/WP pair for frozen_hours (with rows) or longer while other sensors
-    # change in at least frozen_others_share of the run's rows - at EP/WP >= the ceiling, or at |WP - EP| >= the
-    # noise floor on a sensor changing in at least frozen_min_change_rate of its other rows
+    # change in at least frozen_others_share of the run's rows, on a sensor changing in at least
+    # frozen_min_change_rate of its other rows - at EP/WP >= the ceiling or |WP - EP| >= the floor
     "frozen_hours": 24.0,
     "frozen_others_share": 0.5,
     "frozen_min_change_rate": 0.5,
@@ -121,6 +122,12 @@ DEFAULT_PARAMS = {
     "identical_share": 0.5,
     "identical_min_sensors": 4,
     "identical_jump": 10.0,
+    # length: rows with another number of pairs than declared (sensor_count) for at most
+    # length_max_hours - longer is a re-provisioning
+    "length_max_hours": 6.0,
+    # a sensor whose rise (onset .. peak) is flagged for at least this share is split off an
+    # event as corrupt (pipeline.detect); the rest is scored anew
+    "corrupt_sensor_share": 0.5,
     # corrupt events without an edge (quality.corrupt_groups): runs of flagged cells (gaps up to
     # corrupt_merge_cells bridged) spanning corrupt_min_cells cells, or on corrupt_min_sensors
     # sensors at once

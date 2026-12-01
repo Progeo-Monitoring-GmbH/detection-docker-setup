@@ -40,7 +40,7 @@ const RETAIN_DAYS = [1, 3, 5] as const;
 const BAR_HEIGHT = 26;
 /** From this share of explained variance the measurement "follows the daily cycle". */
 const DIURNAL_FOLLOWS = 0.4;
-/** From this share of faulty sensors the data quality card reads "corrupt data" (score 0.5). */
+/** From this share of the rise flagged (corrupt_rise, score 0.5) the data quality card reads "corrupt data". */
 const CORRUPT_TYPICAL = 0.5;
 
 type Props = {
@@ -54,7 +54,7 @@ type Props = {
 /**
  * The event's features as ten cards above the chart (the approved draft
  * plus the day/night cycle, neutral without reading aid, and the data
- * quality - detector rules-6 on: the share of the event's sensors with
+ * quality - detector rules-6 on: the share of the event's readings that are
  * corrupt raw data and its kinds, the cells without data): the reading aids
  * are thresholds on the features only - the reviewer decides. Ratio
  * features are clamped to 0..1. The day/night card reads the outdoor dew
@@ -134,6 +134,7 @@ const MeasureEventKpis = ({
   const leakTypical: Hint = { tone: 'leak', text: t('me_kpi_leak_typical') };
   // Data quality (rules-6): null before - not checked.
   const corruptShare = f('corrupt_share');
+  const corruptRise = f('corrupt_rise');
   const gapShare = f('gap_share');
   const corruptKinds = CORRUPT_KINDS.filter(
     (kind) => (f(`corrupt_${kind}`) ?? 0) > 0,
@@ -283,7 +284,7 @@ const MeasureEventKpis = ({
               ].join(' · ')
         }
         hint={
-          corruptShare != null && corruptShare >= CORRUPT_TYPICAL
+          corruptRise != null && corruptRise >= CORRUPT_TYPICAL
             ? { tone: 'dist', text: t('me_kpi_corrupt_typical') }
             : null
         }

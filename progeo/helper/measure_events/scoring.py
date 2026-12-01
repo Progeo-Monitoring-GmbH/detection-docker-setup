@@ -51,15 +51,18 @@ def daily_score(features: dict, params: dict | None = None) -> float:
 def corrupt_score(features: dict, params: dict | None = None) -> float:
     """0..1: how much the event is made of corrupt data (rules-6, quality.py) -
 
-        x = corrupt_share + 0.5 * max(0, gap_share - gap_tolerance)
+        x = corrupt_rise + 0.5 * max(0, gap_share - gap_tolerance)
         corrupt = sig(10 * (x - 0.5)), exactly 0 for x <= 0
 
-    the share of the event's sensors with corrupt raw data (frozen, glitch, range, identical,
-    length) around its onset, plus half the share of cells without data beyond gap_tolerance.
-    Half the sensors flagged: 0.5, all: 0.99, none (and no gaps): 0 - a clean event keeps the
-    scores of rules-5. Missing (NaN: no quality known, an event of an older detector) counts as 0."""
+    corrupt_rise: the mean over the event's sensors of the share of their rise (onset .. peak)
+    flagged as corrupt raw data (frozen, glitch, range, identical, length - quality.py) - a flag
+    elsewhere in the event, or one cell of a long rise, hardly counts; gap_share: the share of the
+    event's cells without data. Every rise flagged: 0.99, half of it: 0.5, none (and no gaps): 0 -
+    a clean event keeps the scores of rules-5. Gaps alone (no flag) can damp the other classes
+    (gap_share 1: corrupt 0.27, the others times 0.73) but never make an event corrupt.
+    Missing (NaN: no quality known, an event of an older detector) counts as 0."""
     tolerance = float(dict(DEFAULT_PARAMS, **(params or {}))["gap_tolerance"])
-    share = _num(features.get("corrupt_share"))
+    share = _num(features.get("corrupt_rise"))
     gaps = _num(features.get("gap_share"))
     share = 0.0 if math.isnan(share) else share
     gaps = 0.0 if math.isnan(gaps) else max(0.0, gaps - tolerance)
