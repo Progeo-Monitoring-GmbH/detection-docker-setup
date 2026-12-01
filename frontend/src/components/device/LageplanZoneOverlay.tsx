@@ -11,6 +11,7 @@ import axiosConfig from '../../axiosConfig';
 import { getBackendUrl } from '../../backendUrl';
 import { alarmHeatColor } from '../../main/alarmUtils';
 import CursorTooltip, { TooltipRow } from '../ui/CursorTooltip';
+import HeatmapDisplayControls from './HeatmapDisplayControls';
 import { alignmentBaseScale } from '../ui/ImageCanvasStage';
 import {
   isZoomWheel,
@@ -222,6 +223,10 @@ const LageplanZoneOverlay = ({
   // Natural size of the plan image - the overlay's coordinate system.
   const [imageSize, setImageSize] = useState<[number, number] | null>(null);
   const [hover, setHover] = useState<Hover | null>(null);
+  // What the plan shows (HeatmapDisplayControls, as on the heatmap): the
+  // sensor dots and the labels (zone / line names, the points view's names).
+  const [showDots, setShowDots] = useState(true);
+  const [showLabels, setShowLabels] = useState(true);
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   // The shown part of the plan; null: all of it.
@@ -719,15 +724,18 @@ const LageplanZoneOverlay = ({
                 const fill = asLine ? group.color : pointColor(point);
                 return (
                   <g key={point.pos}>
-                    <circle
-                      cx={cx}
-                      cy={cy}
-                      r={markerRadius}
-                      fill={fill}
-                      stroke={over ? OVER_THRESHOLD_COLOR : '#ffffff'}
-                      strokeWidth={(over ? 0.005 : 0.003) * unit}
-                    />
-                    {mode === 'points' && point.name && (
+                    {showDots && (
+                      <circle
+                        cx={cx}
+                        cy={cy}
+                        r={markerRadius}
+                        fill={fill}
+                        stroke={over ? OVER_THRESHOLD_COLOR : '#ffffff'}
+                        strokeWidth={(over ? 0.005 : 0.003) * unit}
+                        className="lageplan-zone-dot"
+                      />
+                    )}
+                    {showLabels && mode === 'points' && point.name && (
                       <text
                         x={cx + markerRadius * 1.6}
                         y={cy + 0.008 * unit}
@@ -739,6 +747,7 @@ const LageplanZoneOverlay = ({
                         {point.name}
                       </text>
                     )}
+                    {/* The hit area stays with the dots hidden: hover and click still work. */}
                     <circle
                       data-testid={zoneId('point')}
                       data-test-key={point.pos}
@@ -756,7 +765,7 @@ const LageplanZoneOverlay = ({
                   </g>
                 );
               })}
-              {mode !== 'points' && group.label && (
+              {showLabels && mode !== 'points' && group.label && (
                 <GroupLabel
                   group={group}
                   mode={mode}
@@ -807,6 +816,16 @@ const LageplanZoneOverlay = ({
         visible={wheelHint}
         radius={14}
         testId={childTestId(testId, 'wheel-hint')}
+      />
+      <HeatmapDisplayControls
+        dots={{ value: showDots, onChange: setShowDots }}
+        labels={{
+          value: showLabels,
+          onChange: setShowLabels,
+          // Here the labels are the names of the fields, zones and lines.
+          hint: 'heatmap_show_zone_labels_hint',
+        }}
+        testId={childTestId(testId, 'display')}
       />
       <ZoomControls
         onZoomIn={() => zoomBy(ZOOM_STEP)}

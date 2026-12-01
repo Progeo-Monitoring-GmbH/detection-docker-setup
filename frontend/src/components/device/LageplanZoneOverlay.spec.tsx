@@ -188,6 +188,28 @@ describe('LageplanZoneOverlay segments', () => {
     expect(container.textContent).toContain('mx 01, mx 02');
   });
 
+  it('hides the dots and the labels with the display controls - the sensors stay hoverable', () => {
+    render(null, 'segments');
+    const toggle = (part: string) =>
+      act(() => (container.querySelector(`[data-testid="lageplan-zone-display-${part}"]`) as HTMLElement).click());
+    expect(container.querySelectorAll('.lageplan-zone-dot')).toHaveLength(3);
+    expect(container.querySelector('text')?.textContent).toBe('Hauptdach');
+    // Its own tooltip: here the labels are the zones' names, not sensor numbers.
+    expect(
+      container.querySelector('[data-testid="lageplan-zone-display-labels"]')!.getAttribute('title'),
+    ).toBe('Show the names of the fields, zones and lines');
+
+    toggle('dots');
+    toggle('labels');
+    expect(container.querySelectorAll('.lageplan-zone-dot')).toHaveLength(0);
+    expect(container.querySelector('text')).toBeNull();
+    expect(container.querySelectorAll('[data-testid="zone-point"]')).toHaveLength(3);
+    expect(container.querySelectorAll('[data-testid="zone-segment"]')).toHaveLength(2);
+
+    toggle('dots');
+    expect(container.querySelectorAll('.lageplan-zone-dot')).toHaveLength(3);
+  });
+
   it('shows the zone tooltip when hovering a segment', () => {
     render(null, 'segments');
     hover(container.querySelectorAll('[data-testid="zone-segment"]')[1].querySelector('path')!);

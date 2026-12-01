@@ -5,7 +5,6 @@ short hole in the series does not hide an edge; gaps longer than `gap_hours`
 are marked in `grid.gap_before` and block edges around them.
 """
 
-import math
 import warnings
 from dataclasses import dataclass, field
 
@@ -89,6 +88,14 @@ class Steps:
     before: np.ndarray  # median(med[c - e:c]) per centre row
     diff: np.ndarray  # median(med[c:c + e]) - before
     blocked: np.ndarray  # a long gap lies within [c - e, c + e]
+    _rising: np.ndarray | None = field(default=None, repr=False)
+
+    @property
+    def rising(self) -> np.ndarray:
+        """diff, -inf where blocked or unknown - what recruit_members compares (once, not per group)."""
+        if self._rising is None:
+            self._rising = np.where(self.blocked[:, None] | np.isnan(self.diff), -np.inf, self.diff)
+        return self._rising
 
 
 def edge_steps(grid: Grid, params: dict) -> Steps | None:
@@ -150,7 +157,7 @@ def recruit_members(grid: Grid, noise: np.ndarray, groups: list[Group], params: 
     if steps is None:
         return groups
     threshold = np.maximum(params["k_member"] * np.asarray(noise, dtype=np.float64), params["min_height"])
-    rising = np.where(steps.blocked[:, None] | np.isnan(steps.diff), -np.inf, steps.diff)
+    rising = steps.rising
     for group in groups:
         if group.kind != "edge":
             continue
@@ -254,7 +261,24 @@ def group_edges(edges: list[Edge], params: dict, kind: str = "edge") -> list[Gro
     return groups
 
 
-def daily_recurrence(group: Group, edges: list[Edge], params: dict) -> float:
+@dataclass
+class EdgeTable:
+    """Edges as arrays - daily_recurrence compares every edge with a group: built once per list
+    (detect), not walked in Python per group (an event-rich window: thousands of edges and
+    groups)."""
+
+    sensor: np.ndarray
+    cell: np.ndarray
+    height: np.ndarray
+
+    @classmethod
+    def of(cls, edges: list[Edge]) -> "EdgeTable":
+        return cls(np.array([edge.sensor for edge in edges], dtype=np.int64),
+                   np.array([edge.cell for edge in edges], dtype=np.int64),
+                   np.array([edge.height for edge in edges], dtype=np.float64))
+
+
+def daily_recurrence(group: Group, edges: list[Edge], params: dict, table: EdgeTable | None = None) -> float:
     """How many more of the days k = -before .. -1, 1 .. after (the event window:
     window_before_cells / window_after_cells in whole days) show a similar onset at the same time
     of day - onset + k * 24 h +- recurrence_tol_h - than at the opposite time of day (onset +
@@ -262,27 +286,31 @@ def daily_recurrence(group: Group, edges: list[Edge], params: dict) -> float:
     from) on one of the group's sensors whose height lies within a factor recurrence_ratio of
     that sensor's height in the group. The control cancels a sensor that is merely busy (several
     disturbances a day at any time); a disturbance coming back every day at its hour (the
-    day/night cycle the profile did not take out) counts high, a leak 0. Never below 0."""
+    day/night cycle the profile did not take out) counts high, a leak 0. Never below 0.
+    table: EdgeTable.of(edges), if the caller has it."""
     step = params["step_min"]
     cells_per_day = round(24 * 60 / step)
     tolerance = round(params["recurrence_tol_h"] * 60 / step)
     ratio = float(params["recurrence_ratio"])
     before = int(params["window_before_cells"]) // cells_per_day
     after = int(params["window_after_cells"]) // cells_per_day
-    own = {}  # sensor -> its height in the group
-    for edge in edges:
-        if edge.sensor in group.sensors and group.cells[group.sensors.index(edge.sensor)] == edge.cell:
-            own[edge.sensor] = max(own.get(edge.sensor, 0.0), edge.height)
-    daily, control = set(), set()
-    for edge in edges:
-        height = own.get(edge.sensor)
-        if not height or not height / ratio <= edge.height <= height * ratio:
-            continue
-        offset = edge.cell - group.onset
-        k = round(offset / cells_per_day)
-        if k and -before <= k <= after and abs(offset - k * cells_per_day) <= tolerance:
-            daily.add(k)
-        m = math.floor(offset / cells_per_day)  # half a day after day m
-        if -before <= m < after and abs(offset - (m + 0.5) * cells_per_day) <= tolerance:
-            control.add(m)
-    return float(max(len(daily) - len(control), 0))
+    table = EdgeTable.of(edges) if table is None else table
+    if not len(table.sensor):
+        return 0.0
+    # each sensor's own onset cell in the group (-1: not in it; a sensor twice: its first one)
+    own_cell = np.full(int(table.sensor.max()) + 1, -1, dtype=np.int64)
+    for sensor, cell in reversed(list(zip(group.sensors, group.cells, strict=True))):
+        if 0 <= sensor < len(own_cell):
+            own_cell[sensor] = cell
+    # its height in the group: the highest of its edges at that cell (0: none - not compared)
+    mine = own_cell[table.sensor] == table.cell
+    own = np.zeros(len(own_cell))
+    np.fmax.at(own, table.sensor[mine], table.height[mine])
+    height = own[table.sensor]
+    similar = (height != 0) & (height / ratio <= table.height) & (table.height <= height * ratio)
+    offset = table.cell[similar] - int(group.onset)
+    k = np.round(offset / cells_per_day).astype(np.int64)  # round half to even, as round()
+    daily = k[(k != 0) & (-before <= k) & (k <= after) & (np.abs(offset - k * cells_per_day) <= tolerance)]
+    m = np.floor(offset / cells_per_day).astype(np.int64)  # half a day after day m
+    control = m[(-before <= m) & (m < after) & (np.abs(offset - (m + 0.5) * cells_per_day) <= tolerance)]
+    return float(max(len(np.unique(daily)) - len(np.unique(control)), 0))

@@ -11,7 +11,7 @@ import warnings
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
-from .grid import anchored_medians
+from .grid import anchored_medians, column_nanmedian
 
 # Magnus formula over water (Sonntag 1990): valid about -45 .. 60 °C.
 MAGNUS_A = 17.62
@@ -95,7 +95,7 @@ def detrend(values, cells_per_day: int) -> np.ndarray:
     windows = sliding_window_view(padded, 2 * half + 1)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN windows
-        trend = np.nanmedian(windows, axis=1)
+        trend = column_nanmedian(windows.T)
     trend[(~np.isnan(windows)).sum(axis=1) < max(cells_per_day // 4, 1)] = np.nan
     return values - trend
 
@@ -166,7 +166,20 @@ def _dew_features(dew, swing_d, onset, span_end, lo, hi, ctx_lo, ctx_hi, cells_p
     return mean, spread, _corr(swing_d, swing_dew, cells_per_day)
 
 
-def climate_features(d_med, dew, onset: int, span_end: int, params: dict, device_dew=None) -> dict:
+def device_mean(d_med) -> np.ndarray:
+    """Per cell the mean of D over the device's sensors (NaN skipped; NaN without any) - what
+    climate_features takes around an event, for all cells at once: a caller with many events
+    on the same grid passes it (cell_mean) instead of averaging 600 sensors per event."""
+    d_med = np.asarray(d_med)
+    if not (d_med.ndim == 2 and d_med.shape[1]):
+        return np.full(len(d_med), np.nan)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # cells without any sensor
+        return np.nanmean(d_med.astype(np.float64), axis=1)
+
+
+def climate_features(d_med, dew, onset: int, span_end: int, params: dict, device_dew=None,
+                     cell_mean: np.ndarray | None = None) -> dict:
     """Climate features of the event starting in cell `onset` and lasting to
     cell `span_end` (inclusive). d_med: N x S grid of D = |WP - EP| (all
     sensors of the device); dew: N outdoor dew points on the same grid (the
@@ -197,12 +210,10 @@ def climate_features(d_med, dew, onset: int, span_end: int, params: dict, device
         return out
     # Half a day around the window, so the rolling median at its edges sees a full day.
     ctx_lo, ctx_hi = max(lo - half, 0), min(hi + half, n)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)  # cells without any sensor
-        if d_med.ndim == 2 and d_med.shape[1]:
-            mean_d = np.nanmean(d_med[ctx_lo:ctx_hi].astype(np.float64), axis=1)
-        else:
-            mean_d = np.full(ctx_hi - ctx_lo, np.nan)
+    if cell_mean is not None:  # device_mean(d_med), row by row the same numbers
+        mean_d = cell_mean[ctx_lo:ctx_hi]
+    else:
+        mean_d = device_mean(d_med[ctx_lo:ctx_hi])
     mean_d = _masked_event(mean_d, ctx_lo, onset, span_end, cells_per_day)
     swing_d = detrend(mean_d, cells_per_day)[lo - ctx_lo:hi - ctx_lo]
     out["diurnal_strength"] = _diurnal_share(swing_d, step_h, cells_per_day)

@@ -79,6 +79,7 @@ class Quality:
     flags: dict
     valid: np.ndarray
     _any: np.ndarray | None = field(default=None, repr=False)
+    _cumulated: dict = field(default_factory=dict, repr=False)
 
     @property
     def bad(self) -> np.ndarray:
@@ -87,6 +88,30 @@ class Quality:
             stack = list(self.flags.values())
             self._any = np.logical_or.reduce(stack) if stack else np.zeros((len(self.valid), 0), bool)
         return self._any
+
+    def fractions(self, kind: str, sensors, cells, stop) -> np.ndarray:
+        """Per sensor the share of its cells with data in [own cell, stop] flagged by `kind`
+        ("bad": any kind) - from the flags cumulated over the cells (once per kind), so an
+        event costs a difference per sensor, not a slice and a mean: the same numbers (whole
+        counts divided as bool.mean() divides them)."""
+        if kind not in self._cumulated:
+            flags = self.bad if kind == "bad" else self.flags[kind]
+            if "valid" not in self._cumulated:
+                self._cumulated["valid"] = np.concatenate(([0], np.cumsum(self.valid, dtype=np.int64)))
+            counted = flags & self.valid[:, None]
+            self._cumulated[kind] = np.concatenate((np.zeros((1, flags.shape[1]), np.int32),
+                                                    np.cumsum(counted, axis=0, dtype=np.int32)))
+        held, flagged = self._cumulated["valid"], self._cumulated[kind]
+        n = len(self.valid)
+        sensors = np.asarray(sensors, dtype=np.int64)
+        first = np.maximum(np.asarray(cells, dtype=np.int64), 0)
+        last = np.maximum(int(stop), first)  # _cell_range
+        a, b = np.minimum(first, n), np.minimum(last + 1, n)  # the slice [first:last + 1]
+        count = held[b] - held[a]
+        out = np.zeros(len(sensors))
+        some = count > 0
+        out[some] = (flagged[b[some], sensors[some]] - flagged[a[some], sensors[some]]) / count[some]
+        return out
 
     def counts(self) -> dict:
         """Flagged (cell, sensor) pairs per kind - for diagnostics."""
@@ -433,22 +458,11 @@ def _cell_range(start, stop):
     return start, max(int(stop), start)
 
 
-def _fractions(flags, valid, sensors, cells, stop):
-    """Per sensor the share of its cells with data in [own cell, stop] that are flagged."""
-    out = np.zeros(len(sensors))
-    for i, (s, cell) in enumerate(zip(sensors, cells, strict=True)):
-        first, last = _cell_range(cell, stop)
-        held = valid[first:last + 1]
-        if held.any():
-            out[i] = float(flags[first:last + 1, s][held].mean())
-    return out
-
-
 def rise_cover(quality: Quality, sensors, cells, peak) -> np.ndarray:
     """Per sensor the share of its rise - its own onset cell to the cell before the peak `peak`
     (at least the onset cell) - flagged by any kind. The peak itself is left out: a leak reaching
     the ceiling stays there exactly (frozen) from its peak on - its rise is clean."""
-    return _fractions(quality.bad, quality.valid, [int(s) for s in sensors], [int(c) for c in cells], int(peak) - 1)
+    return quality.fractions("bad", [int(s) for s in sensors], [int(c) for c in cells], int(peak) - 1)
 
 
 def quality_features(quality: Quality | None, sensors, cells, peak, stop) -> dict:
@@ -461,10 +475,10 @@ def quality_features(quality: Quality | None, sensors, cells, peak, stop) -> dic
     if quality is None or not len(sensors):
         return dict.fromkeys(QUALITY_KEYS, float("nan"))
     sensors, cells = [int(s) for s in sensors], [int(c) for c in cells]
-    out = {"corrupt_share": float(_fractions(quality.bad, quality.valid, sensors, cells, stop).mean()),
+    out = {"corrupt_share": float(quality.fractions("bad", sensors, cells, stop).mean()),
            "corrupt_rise": float(rise_cover(quality, sensors, cells, peak).mean())}
     for kind in KINDS:
-        out[f"corrupt_{kind}"] = float(_fractions(quality.flags[kind], quality.valid, sensors, cells, stop).mean())
+        out[f"corrupt_{kind}"] = float(quality.fractions(kind, sensors, cells, stop).mean())
     held = np.flatnonzero(quality.valid)
     gap = float("nan")
     if len(held):

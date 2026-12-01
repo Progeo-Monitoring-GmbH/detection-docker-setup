@@ -26,6 +26,7 @@ A device's sensors only (the positions the scan reads per device): a funnel at i
 in part. NaN without positions, without a rise at the centre or with too few placed sensors.
 """
 
+import functools
 import math
 
 import numpy as np
@@ -74,6 +75,16 @@ def _rank_corr(a, b):
 def _spacing(xy):
     if len(xy) < 2:
         return float("nan")
+    xy = np.ascontiguousarray(xy, dtype=np.float64)
+    return _spacing_of(xy.tobytes(), len(xy))
+
+
+@functools.lru_cache(maxsize=16)
+def _spacing_of(raw: bytes, count: int) -> float:
+    """The median nearest-neighbour distance of `count` points (x/y float64 as bytes) - cached:
+    a device's sensors stay where they are, but every event asked anew (591 sensors: 350,000
+    distances, about 7 ms an event)."""
+    xy = np.frombuffer(raw, dtype=np.float64).reshape(count, 2)
     deltas = xy[:, None, :] - xy[None, :, :]
     distances = np.hypot(deltas[..., 0], deltas[..., 1])
     np.fill_diagonal(distances, np.inf)

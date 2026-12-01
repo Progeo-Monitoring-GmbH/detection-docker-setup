@@ -265,6 +265,7 @@ i18n
           heatmap_show_dots_hint: 'Show the sensor dots',
           heatmap_show_labels: 'Labels',
           heatmap_show_labels_hint: 'Show the sensor numbers next to the dots',
+          heatmap_show_zone_labels_hint: 'Show the names of the fields, zones and lines',
           heatmap_show_names: 'Names',
           heatmap_show_names_hint:
             'Show the sensor names (e.g. 15-2) instead of their numbers',
@@ -4010,6 +4011,7 @@ i18n
           heatmap_show_dots_hint: 'Sensorpunkte anzeigen',
           heatmap_show_labels: 'Beschriftung',
           heatmap_show_labels_hint: 'Sensornummern neben den Punkten anzeigen',
+          heatmap_show_zone_labels_hint: 'Namen der Felder, Zonen und Linien anzeigen',
           heatmap_show_names: 'Namen',
           heatmap_show_names_hint:
             'Sensornamen (z. B. 15-2) statt der Nummern anzeigen',

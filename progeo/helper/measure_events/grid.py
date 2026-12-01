@@ -297,8 +297,26 @@ def noise_scale(med):
     return np.maximum(scale, out)
 
 
+def column_nanmedian(values: np.ndarray) -> np.ndarray:
+    """np.nanmedian(values, axis=0) of a 2-D float array - the same numbers ((low + high) / 2 in
+    its dtype, NaN for a column without value), from one sort: for fewer than 600 rows numpy
+    takes a masked-array path costing milliseconds per call, called per event (baseline,
+    funnel, climate) that was a fifth of an event-rich scan."""
+    values = np.asarray(values)
+    rows = len(values)
+    if values.ndim != 2 or not rows or not np.issubdtype(values.dtype, np.floating):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            return np.nanmedian(values, axis=0)
+    ordered = np.sort(values, axis=0)  # NaN sorts last
+    count = rows - np.isnan(values).sum(axis=0)
+    low = np.maximum((count - 1) // 2, 0)[None]
+    high = np.minimum(count // 2, rows - 1)[None]
+    middle = (np.take_along_axis(ordered, low, 0)[0] + np.take_along_axis(ordered, high, 0)[0]) / 2
+    middle[count == 0] = np.nan
+    return middle
+
+
 def rolling_baseline(med, idx, cells):
     window = np.asarray(med[max(idx - cells, 0):idx])  # sliced first: a LazyGrid computes those cells only
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
-        return np.nanmedian(window, axis=0)
+    return column_nanmedian(window)

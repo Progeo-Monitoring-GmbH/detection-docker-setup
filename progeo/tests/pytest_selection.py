@@ -18,7 +18,7 @@ AREA_MODULES = {
         alarm_overview_api alarm_report_api alarm_severity_and_clusters escalations_api suspicion_clusters
         threshold_fine_tune cleanup_alarms_command measure_events_core measure_events_store measure_events_api measure_events_export
         measure_events_scan measure_events_manual measure_events_points measure_events_corrupt measure_events_funnel
-        measure_events_link
+        measure_events_link measure_events_fastpaths
         outdoor_climate
     """,
     "backups": """
@@ -49,7 +49,7 @@ AREA_MODULES = {
         location_timeline_and_measurepoints measurepoints_api plan_detect plan_detect_api dm_transfer plan_meters plan_ocr
         location_language_abroad location_readiness plan_cables auto_repair readiness_qa screen_review screen_review_elements
         screen_review_fetch rain_events status_api location_status_live auto_heat_limits plan_resolution objekt_tab
-        verwaltung_overview_perf project_portal device_kinds device_inputs
+        verwaltung_overview_perf project_portal device_kinds device_inputs mx_va_plan
     """,
     "measurements": """
         archived_measurements catch_up_legacy_files climate_heatmap evaluate_measurement heatmap_video

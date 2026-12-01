@@ -12,8 +12,8 @@ Load (rules-4):
   calendar months whatever the scan's start: a month gives the same events
   in an incremental scan as in a full one.
 - Speed: the windows go through a pipeline (_pipelined) - one thread reads
-  the rows, one prepares them (the D grid and the corrupt-data flags,
-  pipeline.prepare), this one detects; so a scan uses up to three threads
+  the rows (and grids them, pipeline.d_grid), one prepares them (the
+  corrupt-data flags, pipeline.prepare), this one detects; so a scan uses up to three threads
   (about two cores' worth: the database waits and numpy releases the GIL).
 - Incremental: without a start a device is scanned from the end of the last
   successful scan that covered it (stats "device_to"), minus chunk_post_days
@@ -55,7 +55,7 @@ from progeo.helper.project_dbs import release_connection
 from progeo.v1.models import ProgeoDevice, ProgeoLocation, ProgeoMeasureEventScan, ProgeoMeasurePoint, ProgeoRainEvent
 
 from .params import CLASSES, DEFAULT_PARAMS, DETECTOR_VERSION, floor_for_pulldown
-from .pipeline import add_climate, dedupe, detect, join_corrupt, prepare, scan_windows
+from .pipeline import add_climate, d_grid, dedupe, detect, join_corrupt, prepare, scan_windows
 from .store import (
     TAG,
     SeriesWindows,
@@ -410,12 +410,17 @@ def scan_device(db: str, device, start: datetime | None, end: datetime | None, p
     events = []
     series = SeriesWindows(db, device, include_archived)  # the windows overlap: each row read once
 
+    # the stages about equally long: the grid with the reading, the corrupt-data flags apart
     def read(window):
-        return WindowInput(*series.load(window.load_from, window.load_to))
+        rows = WindowInput(*series.load(window.load_from, window.load_to))
+        if len(rows.ts):
+            rows.grid = d_grid(rows.ts, rows.ep, rows.wp, params)
+        return rows
 
     def prepared(rows):
         if len(rows.ts):
-            rows.grid, rows.quality = prepare(rows.ts, rows.ep, rows.wp, params, floor, device.sensor_count)
+            rows.grid, rows.quality = prepare(rows.ts, rows.ep, rows.wp, params, floor, device.sensor_count,
+                                              grid=rows.grid)
         return rows
 
     for window, rows in _pipelined(db, scan_windows(first, last, params), (read, prepared)):

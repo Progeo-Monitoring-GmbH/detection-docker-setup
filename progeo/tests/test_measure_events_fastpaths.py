@@ -4,6 +4,7 @@ grids, the pre-checks of the corrupt-data flags, the binary COPY reading the win
 scan, and the pipeline the scan runs its windows through."""
 
 import itertools
+import math
 import threading
 import warnings
 from datetime import datetime, timedelta
@@ -13,8 +14,9 @@ import pytest
 from numpy.lib.stride_tricks import sliding_window_view
 
 from progeo.helper.measure_events import quality, scan, store
-from progeo.helper.measure_events.candidates import window_nanmedian
-from progeo.helper.measure_events.grid import NETWORK_MAX, LazyGrid, _network, resample
+from progeo.helper.measure_events.candidates import Edge, EdgeTable, Group, daily_recurrence, window_nanmedian
+from progeo.helper.measure_events.features import _median, event_features
+from progeo.helper.measure_events.grid import NETWORK_MAX, LazyGrid, _network, column_nanmedian, resample
 from progeo.helper.measure_events.params import DEFAULT_PARAMS
 from progeo.helper.measure_events.pipeline import scan_windows
 from progeo.tests.factories import make_account, make_device, make_location
@@ -251,3 +253,104 @@ def test_pipelined_passes_a_stage_error_on(monkeypatch):
         for _window, value in scan._pipelined("db", range(5), (read, lambda value: value)):
             out.append(value)
     assert out == [0, 1] and len(connections.closed) == 2
+
+
+# ---------------------------------------------------------------------------- the event loop
+
+@pytest.mark.parametrize("rows", [1, 2, 7, 144, 700])  # numpy's masked path below 600 rows, per column above
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_column_nanmedian_is_numpys_nanmedian(rows, dtype):
+    values = noisy(rows, 9, dtype, seed=rows, nan_share=0.3)
+    values[:, 4] = np.nan  # a column without any value
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        expected = np.nanmedian(values, axis=0)
+    got = column_nanmedian(values)
+    assert got.dtype == expected.dtype and np.array_equal(got, expected, equal_nan=True)
+
+
+def test_median_is_numpys_median():
+    rng = np.random.default_rng(11)
+    for size in range(1, 40):
+        values = rng.normal(0, 1e3, size)
+        assert _median(values) == float(np.median(values))
+
+
+def reference_fractions(flags, valid, sensors, cells, stop):
+    """quality._fractions before it was cumulated: a slice and a mean per sensor."""
+    out = np.zeros(len(sensors))
+    for i, (s, cell) in enumerate(zip(sensors, cells, strict=True)):
+        first = max(int(cell), 0)
+        last = max(int(stop), first)
+        held = valid[first:last + 1]
+        if held.any():
+            out[i] = float(flags[first:last + 1, s][held].mean())
+    return out
+
+
+def test_quality_fractions_are_the_slice_means():
+    rng = np.random.default_rng(12)
+    flags = {kind: rng.random((300, 8)) < 0.2 for kind in quality.KINDS}
+    valid = rng.random(300) < 0.8
+    q = quality.Quality(flags, valid)
+    for sensors, cells, stop in (([0, 3, 7], [5, 40, 299], 120), ([1, 2], [-3, 310], 400), ([4], [250], 10)):
+        for kind in (*quality.KINDS, "bad"):
+            want = reference_fractions(q.bad if kind == "bad" else flags[kind], valid, sensors, cells, stop)
+            assert np.array_equal(q.fractions(kind, sensors, cells, stop), want)
+
+
+def reference_recurrence(group, edges, params):
+    """candidates.daily_recurrence before it took an EdgeTable: a Python walk over the edges."""
+    cells_per_day = round(24 * 60 / params["step_min"])
+    tolerance = round(params["recurrence_tol_h"] * 60 / params["step_min"])
+    ratio = float(params["recurrence_ratio"])
+    before = int(params["window_before_cells"]) // cells_per_day
+    after = int(params["window_after_cells"]) // cells_per_day
+    own = {}
+    for edge in edges:
+        if edge.sensor in group.sensors and group.cells[group.sensors.index(edge.sensor)] == edge.cell:
+            own[edge.sensor] = max(own.get(edge.sensor, 0.0), edge.height)
+    daily, control = set(), set()
+    for edge in edges:
+        height = own.get(edge.sensor)
+        if not height or not height / ratio <= edge.height <= height * ratio:
+            continue
+        offset = edge.cell - group.onset
+        k = round(offset / cells_per_day)
+        if k and -before <= k <= after and abs(offset - k * cells_per_day) <= tolerance:
+            daily.add(k)
+        m = math.floor(offset / cells_per_day)
+        if -before <= m < after and abs(offset - (m + 0.5) * cells_per_day) <= tolerance:
+            control.add(m)
+    return float(max(len(daily) - len(control), 0))
+
+
+def test_daily_recurrence_is_the_walk_over_the_edges():
+    rng = np.random.default_rng(13)
+    edges = [Edge(int(s), int(c), 1, float(h)) for s, c, h in zip(
+        rng.integers(0, 12, 3000), rng.integers(0, 4000, 3000), rng.uniform(3, 60, 3000), strict=True)]
+    edges += [Edge(2, 1000 + 48 * k, 1, 20.0) for k in range(-3, 8)]  # recurring every day at its hour
+    table = EdgeTable.of(edges)
+    groups = [Group(1000, [2, 5], "edge", [1000, 1003])]
+    groups += [Group(int(c), sorted(rng.choice(12, 4, replace=False).tolist()), "edge", [int(c)] * 4)
+               for c in rng.integers(0, 4000, 60)]
+    results = [daily_recurrence(group, edges, DEFAULT_PARAMS, table) for group in groups]
+    assert results == [reference_recurrence(group, edges, DEFAULT_PARAMS) for group in groups]
+    assert results[0] >= 2 and daily_recurrence(groups[0], [], DEFAULT_PARAMS) == 0.0
+
+
+def test_event_features_with_a_memo_are_those_without():
+    ts, ep, wp = (np.asarray(a) for a in stuck_series())
+    d = np.abs(wp - ep)
+    raw = resample(ts, d, 30, 24)
+    ep_grid, wp_grid = resample(ts, ep, 30, 24), resample(ts, wp, 30, 24)
+    noise = np.ones(6)
+    memo = {}
+    groups = [Group(100, [0, 1, 2], "edge", [100, 101, 100]), Group(100, [0, 1, 2, 3, 4], "edge", [100, 101, 100, 102, 103]),
+              Group(150, [1, 5], "spike", [150, 152]), Group(150, [5], "spike", [152])]
+    for group in groups:
+        plain = event_features(raw, ep_grid, wp_grid, group, noise, DEFAULT_PARAMS, raw=raw)
+        remembered = event_features(raw, ep_grid, wp_grid, group, noise, DEFAULT_PARAMS, raw=raw, memo=memo)
+        assert plain.keys() == remembered.keys()
+        assert all(plain[k] == remembered[k] or (plain[k] != plain[k] and remembered[k] != remembered[k])
+                   for k in plain)

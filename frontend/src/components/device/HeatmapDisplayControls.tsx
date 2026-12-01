@@ -11,8 +11,10 @@ type Toggle = { value: boolean; onChange: (value: boolean) => void };
 type HeatmapDisplayControlsProps = {
   /** The sensor markers (dots). */
   dots: Toggle;
-  /** The sensors' labels (numbers) - null: not offered. */
-  labels?: Toggle | null;
+  /** The sensors' labels (numbers) - null: not offered. `hint`: the
+   * tooltip's i18n key where the labels are something else (the zone
+   * overlay's field, zone and line names). */
+  labels?: (Toggle & { hint?: string }) | null;
   /** The area selection mode (drag selects sensors) - null: not offered. */
   area?: Toggle | null;
   /** smartex® dm: the band lines - null without lines. */
@@ -76,7 +78,7 @@ const HeatmapDisplayControls = ({
       className="heatmap-display-controls d-flex flex-wrap align-items-center gap-1"
     >
       <ToggleButton label={t('heatmap_show_dots')} title={t('heatmap_show_dots_hint')} toggle={dots} testId={childTestId(testId, 'dots')} />
-      {labels && <ToggleButton label={t('heatmap_show_labels')} title={t('heatmap_show_labels_hint')} toggle={labels} testId={childTestId(testId, 'labels')} />}
+      {labels && <ToggleButton label={t('heatmap_show_labels')} title={t(labels.hint ?? 'heatmap_show_labels_hint')} toggle={labels} testId={childTestId(testId, 'labels')} />}
       {names && <ToggleButton label={t('heatmap_show_names')} title={t('heatmap_show_names_hint')} toggle={names} testId={childTestId(testId, 'names')} />}
       {lines && <ToggleButton label={t('heatmap_show_lines')} title={t('heatmap_show_lines_hint')} toggle={lines} testId={childTestId(testId, 'lines')} />}
       {area && <ToggleButton label={t('heatmap_area_select')} title={t('heatmap_area_select_hint')} toggle={area} testId={childTestId(testId, 'area')} />}

@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 import numpy as np
 
 from .candidates import (
+    EdgeTable,
     Group,
     daily_recurrence,
     edge_steps,
@@ -198,14 +199,15 @@ def d_grid(ts, ep, wp, params: dict | None = None):
 
 
 def prepare(ts, ep, wp, params: dict | None = None, noise_floor: float | np.ndarray | None = None,
-            pairs: int | None = None) -> tuple:
-    """(grid, quality) of the rows as detect() computes them with these arguments - d_grid and
-    the corrupt-data flags (quality.raw_quality), about half of detect()'s time. A caller may
-    compute them ahead (the scan: in the thread reading the next window) and pass both."""
+            pairs: int | None = None, grid=None) -> tuple:
+    """(grid, quality) of the rows as detect() computes them with these arguments - d_grid (the
+    one given, if any) and the corrupt-data flags (quality.raw_quality), about half of
+    detect()'s time. A caller may compute them ahead (the scan: in the threads reading and
+    preparing the next windows) and pass both."""
     params = dict(DEFAULT_PARAMS, **(params or {}))
     if noise_floor is not None:
         params["noise_floor"] = noise_floor
-    grid = d_grid(ts, ep, wp, params)
+    grid = d_grid(ts, ep, wp, params) if grid is None else grid
     floor = np.broadcast_to(np.asarray(params["noise_floor"], dtype=np.float64), (grid.med.shape[1],))
     return grid, _quality_of(ts, _as_values(ep), _as_values(wp), grid, params, floor, pairs)
 
@@ -362,14 +364,17 @@ def detect(
     rain_cells = None if rain_starts is None else _rain_cells(grid.times, rain_starts, step)
 
     events = []
+    memo = {}  # what consecutive calls of the same onset share (features.event_features)
+    tables = {"edge": EdgeTable.of(edges), "spike": EdgeTable.of(spikes)}  # daily_recurrence's
     for group in groups:
         if group.kind == "spike" and len(group.sensors) < params["spike_min_sensors"]:
             continue  # a spike on one or two sensors only: not kept (rules-5)
         features = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions, raw=raw,
-                                  quality=quality)
+                                  quality=quality, memo=memo)
         if not _high_enough(features, params, group.kind):
             continue  # tiny against the baseline (or the daily swing): ratio features would be meaningless
         recurring = spikes if group.kind == "spike" else edges
+        recurring_table = tables[group.kind]
         corrupt = _split_corrupt(group, features, quality, params)
         if corrupt:
             # rules-6: founders made of corrupt data leave the event, the rest is scored anew
@@ -379,10 +384,10 @@ def detect(
             if group.kind == "spike" and len(rest) < params["spike_min_sensors"]:
                 continue
             features = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions,
-                                      raw=raw, quality=quality)
+                                      raw=raw, quality=quality, memo=memo)
             if not _high_enough(features, params, group.kind):
                 continue  # the corrupt sensors carried it
-        features["daily_recurrence"] = daily_recurrence(group, recurring, params)
+        features["daily_recurrence"] = daily_recurrence(group, recurring, params, recurring_table)
         # rules-5: the class is decided on ALL founders first, the noise floor only then.
         scores = score(features, group.kind, params)
         above = _reaching(raw, group, group.sensors, group.cells, features, floor, params)
@@ -396,10 +401,10 @@ def detect(
             cells = dict(zip(group.sensors, group.cells, strict=True))
             trimmed = Group(min(cells[s] for s in above), above, group.kind, [cells[s] for s in above])
             trimmed_features = event_features(grid, ep_grid, wp_grid, trimmed, noise, params, rain_cells,
-                                              positions, raw=raw, quality=quality)
+                                              positions, raw=raw, quality=quality, memo=memo)
             trimmed_scores = None
             if _high_enough(trimmed_features, params, trimmed.kind):
-                trimmed_features["daily_recurrence"] = daily_recurrence(trimmed, recurring, params)
+                trimmed_features["daily_recurrence"] = daily_recurrence(trimmed, recurring, params, recurring_table)
                 trimmed_scores = score(trimmed_features, trimmed.kind, params)
             if trimmed_scores is not None and max(trimmed_scores, key=trimmed_scores.get) in EVENT_CLASSES:
                 group, features, scores = trimmed, trimmed_features, trimmed_scores
@@ -428,7 +433,7 @@ def detect(
             group.cells = [cells[s] for s in group.sensors]
             if len(group.sensors) > len(founders):
                 widened = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions, raw=raw,
-                                         quality=quality)
+                                         quality=quality, memo=memo)
                 features.update({key: widened[key] for key in SCOPE_KEYS})
         if max(scores, key=scores.get) == "spike" and len(founders) < params["spike_min_sensors"]:
             continue  # recruits do not count: a spike needs that many founders

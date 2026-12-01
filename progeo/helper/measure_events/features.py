@@ -1,13 +1,14 @@
 """Features of one event (group of sensors), computed per sensor and summarised by the median."""
 
+import math
 import warnings
 
 import numpy as np
 
 from .candidates import Group
-from .climate import CLIMATE_KEYS, climate_features
+from .climate import CLIMATE_KEYS, climate_features, device_mean
 from .funnel import FUNNEL_KEYS, funnel_features
-from .grid import Grid, rolling_baseline
+from .grid import Grid, column_nanmedian, rolling_baseline
 from .quality import QUALITY_KEYS, Quality, quality_features
 
 FEATURE_KEYS = (
@@ -32,10 +33,26 @@ _MEDIAN_KEYS = (
 )
 
 
+def _median(values) -> float:
+    """np.median of a 1-D float64 array (not empty, without NaN) - the same number, (low + high)
+    / 2 of the sorted values, without np.median's overhead (tens of microseconds; called for
+    every sensor of every event)."""
+    ordered = np.sort(values)
+    n = len(ordered)
+    return float((ordered[(n - 1) // 2] + ordered[n // 2]) / 2)
+
+
 def _nanmedian(values):
     values = np.asarray(values, dtype=np.float64)
     values = values[~np.isnan(values)]
-    return float(np.median(values)) if len(values) else float("nan")
+    return _median(values) if len(values) else float("nan")
+
+
+def _finite(value) -> float:
+    """float(np.nan_to_num(value)) - a finite number as it is, without numpy's tens of
+    microseconds a call (per sensor and event); NaN and infinities as numpy maps them."""
+    number = float(value)
+    return number if math.isfinite(number) else float(np.nan_to_num(value))
 
 
 def _first(mask):
@@ -71,7 +88,7 @@ def _decay(rel, peak, stop, height, step_h):
     r2 = 1 - ((y - intercept - slope * t) ** 2).sum() / total if total > 0 else nan
     tau = -1 / slope if slope < 0 else nan
     residuals = values[ok] - np.exp(intercept + slope * t)
-    roughness = 1.4826 * np.median(np.abs(residuals - np.median(residuals))) / height
+    roughness = 1.4826 * _median(np.abs(residuals - _median(residuals))) / height
     return float(r2), float(tau), float(roughness)
 
 
@@ -178,6 +195,7 @@ def event_features(
     device_dew: np.ndarray | None = None,
     raw: Grid | None = None,
     quality: Quality | None = None,
+    memo: dict | None = None,
 ) -> dict:
     """Features of one event. `grid` is D = |WP - EP| (rules-4: without the daily cycle,
     diurnal.deseasonalise - the shape features rise, retain, decay, fall describe the event,
@@ -199,6 +217,13 @@ def event_features(
     features (quality.QUALITY_KEYS) of the sensors, weighted per sensor over the event's span
     (its own onset to the return, else the horizon) and its rise (to the peak); None: NaN.
     Cells (`peak_cell`, `end_cell`, `duration_cells`) are ints; missing values are NaN.
+
+    memo: a dict shared by calls on the same grids (detect: all of them), keeping what depends
+    on the onset and the sensor only (the baselines, each sensor's features, the climate
+    features) - for the onset of the last call, cleared at another one. Consecutive calls
+    share the onset often (a group trimmed, widened by its recruits, split by place): an
+    event-rich window computed 40 % of the sensors' features twice. The same numbers. None:
+    nothing kept.
     """
     nan = float("nan")
     n_cells, n_all = grid.med.shape
@@ -214,36 +239,53 @@ def event_features(
     peak_cells = int(params["spike_max_cells"]) - 1 if spike else int(params["peak_days"] * cells_per_day)
     horizon = min(onset + int(params["window_after_cells"]), n_cells)
     raw = grid if raw is None else raw
+    memo = {} if memo is None else memo
+    if memo.get("onset") != onset:
+        window = memo.get("window", {})  # what holds for every onset (the same grids)
+        memo.clear()
+        memo.update(onset=onset, window=window)
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
-        base = rolling_baseline(grid.med, onset, baseline_cells)
-        ep_base = rolling_baseline(ep.med, onset, baseline_cells)
-        wp_base = rolling_baseline(wp.med, onset, baseline_cells)
+        if ("base", onset) not in memo:
+            memo["base", onset] = tuple(rolling_baseline(values.med, onset, baseline_cells) for values in (grid, ep, wp))
+        base, ep_base, wp_base = memo["base", onset]
+
+        def one_sensor(s, start):
+            """(rel around the onset, features, the value as measured at the peak, EP and WP change
+            at the peak) of sensor s - the last three None without a peak."""
+            if spike:
+                column, sign = _spike_column(grid, s, start, base[s])
+            else:
+                column, sign = grid.med[:, s].astype(np.float64), 1
+            rel = sign * (column - base[s])
+            feats = _sensor_features(rel, start, peak_cells, cells_per_day, step_h, float(noise[s]), params,
+                                     horizon)
+            shape = rel[max(onset - params["edge_cells"], 0):min(onset + DECAY_DAYS * cells_per_day, n_cells)]
+            peak = feats["peak"]
+            if peak is None:
+                return shape, feats, None, None, None
+            # the value as measured at the peak (with the daily swing), for the saturation
+            value = _spike_column(raw, s, start, base[s])[0][peak] if spike else float(raw.med[peak, s])
+            return (shape, feats, value, _finite(_level_change(ep, s, peak, ep_base[s], spike)),
+                    _finite(_level_change(wp, s, peak, wp_base[s], spike)))
 
         per_sensor, rel_columns = [], []
         ep_change = wp_change = 0.0
         peak_values = []
         for s, own_onset in zip(sensors, onsets, strict=True):
-            if spike:
-                # spikes of one group may sit up to group_cells apart: use the sensor's own spike cell
-                start = int(own_onset)
-                column, sign = _spike_column(grid, s, start, base[s])
-            else:
-                start = onset
-                column, sign = grid.med[:, s].astype(np.float64), 1
-            rel = sign * (column - base[s])
-            rel_columns.append(rel[max(onset - params["edge_cells"], 0):min(onset + DECAY_DAYS * cells_per_day, n_cells)])
-            feats = _sensor_features(rel, start, peak_cells, cells_per_day, step_h, float(noise[s]), params,
-                                     horizon)
+            # spikes of one group may sit up to group_cells apart: use the sensor's own spike cell
+            start = int(own_onset) if spike else onset
+            key = ("sensor", onset, s, start, spike)
+            if key not in memo:
+                memo[key] = one_sensor(s, start)
+            shape, feats, value, ep_delta, wp_delta = memo[key]
+            rel_columns.append(shape)
             per_sensor.append(feats)
             if feats["peak"] is not None:
-                peak = feats["peak"]
-                # the value as measured at the peak (with the daily swing), for the saturation
-                peak_values.append(_spike_column(raw, s, start, base[s])[0][peak] if spike
-                                   else float(raw.med[peak, s]))
-                ep_change += float(np.nan_to_num(_level_change(ep, s, peak, ep_base[s], spike)))
-                wp_change += float(np.nan_to_num(_level_change(wp, s, peak, wp_base[s], spike)))
+                peak_values.append(value)
+                ep_change += ep_delta
+                wp_change += wp_delta
 
         out = {key: _nanmedian([f[key] for f in per_sensor]) for key in _MEDIAN_KEYS}
         returned_sensors = [f for f in per_sensor if f["end"] is not None]
@@ -285,7 +327,13 @@ def event_features(
             daily_recurrence=nan,
         )
         out["complete"] = bool(returned or post_days >= params["complete_days"])
-    out.update(climate_features(raw.med, dew, onset, onset + int(duration_cells), params, device_dew))
+    climate_key = ("climate", onset, int(duration_cells), id(dew), id(device_dew))
+    if climate_key not in memo:
+        if "cell_mean" not in memo["window"]:
+            memo["window"]["cell_mean"] = device_mean(raw.med)
+        memo[climate_key] = climate_features(raw.med, dew, onset, onset + int(duration_cells), params, device_dew,
+                                             cell_mean=memo["window"]["cell_mean"])
+    out.update(memo[climate_key])
     peak = int(out["peak_cell"]) if peaks else onset
     span_end = int(end_cell) if returned else horizon - 1
     out.update(quality_features(quality, sensors, onsets, peak, span_end))
@@ -294,7 +342,7 @@ def event_features(
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         around = grid.med[max(peak - 1, 0):min(peak + 2, n_cells)]
-        delta = (np.nanmedian(around, axis=0) - base) if len(around) else np.full(n_all, np.nan)
+        delta = (column_nanmedian(around) - base) if len(around) else np.full(n_all, np.nan)
     out.update(funnel_features(delta, positions, sensors))
     out["lines_n"] = nan  # the lines are known to detect only (link.py)
     return out
