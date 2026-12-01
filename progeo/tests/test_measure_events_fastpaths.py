@@ -13,8 +13,16 @@ import numpy as np
 import pytest
 from numpy.lib.stride_tricks import sliding_window_view
 
+from progeo.helper.measure_events import features as features_module
 from progeo.helper.measure_events import quality, scan, store
-from progeo.helper.measure_events.candidates import Edge, EdgeTable, Group, daily_recurrence, window_nanmedian
+from progeo.helper.measure_events.candidates import (
+    Edge,
+    EdgeTable,
+    Group,
+    _refine_onsets,
+    daily_recurrence,
+    window_nanmedian,
+)
 from progeo.helper.measure_events.features import _median, event_features
 from progeo.helper.measure_events.grid import NETWORK_MAX, LazyGrid, _network, column_nanmedian, resample
 from progeo.helper.measure_events.params import DEFAULT_PARAMS
@@ -354,3 +362,141 @@ def test_event_features_with_a_memo_are_those_without():
         assert plain.keys() == remembered.keys()
         assert all(plain[k] == remembered[k] or (plain[k] != plain[k] and remembered[k] != remembered[k])
                    for k in plain)
+
+
+# ---------------------------------------------------------------------------- features of many sensors at once
+# The per-sensor features as they were computed one sensor at a time - the reference of _sensors_features.
+
+def _ref_first(mask):
+    hits = np.flatnonzero(mask)
+    return int(hits[0]) if len(hits) else None
+
+
+def _ref_first_return(after, level):
+    valid = np.flatnonzero(~np.isnan(after))
+    below = after[valid] < level
+    j = _ref_first(below[:-1] & below[1:])
+    return None if j is None else int(valid[j])
+
+
+def _ref_sensor_features(rel, onset, peak_cells, cells_per_day, step_h, noise, params, horizon=None):
+    nan = float("nan")
+    n = len(rel)
+    out = dict.fromkeys(features_module._MEDIAN_KEYS, nan)
+    out.update(peak=None, end=None, height=nan)
+    window = rel[onset:min(onset + peak_cells, n - 1) + 1]
+    if not len(window) or np.isnan(window).all():
+        return out
+    peak = onset + int(np.nanargmax(window))
+    height = float(rel[peak])
+    out["peak"] = peak
+    if not height > 0:
+        return out
+    out.update(height=height, rise_height=height, rise_snr=height / noise)
+    rise = rel[onset:peak + 1]
+    t10, t90 = _ref_first(rise >= 0.1 * height), _ref_first(rise >= 0.9 * height)
+    if t10 is not None and t90 is not None:
+        out["rise_time_h"] = (t90 - t10) * step_h
+    steps = np.diff(rel[max(onset - 1, 0):peak + 1])
+    if len(steps) and not np.isnan(steps).all():
+        out["max_step_frac"] = float(np.nanmax(steps)) / height
+    half = round(features_module.RETAIN_HALF_WINDOW_MIN / (step_h * 60))
+    for days in features_module.RETAIN_DAYS:
+        center = peak + days * cells_per_day
+        if center < n:
+            out[f"retain_{days}d"] = features_module._nanmedian(rel[max(center - half, 0):center + half + 1]) / height
+    j = _ref_first_return(rel[peak + 1:horizon], params["return_frac"] * height)
+    if j is not None:
+        out["end"] = peak + 1 + j
+    half = _ref_first(rel[onset:peak + 1] >= 0.5 * height)
+    if half is not None:
+        back = _ref_first_return(rel[onset + half + 1:horizon], params["return_frac"] * height)
+        if back is not None:
+            out["return_h"] = (half + 1 + back) * step_h
+    stop = out["end"] if out["end"] is not None else min(peak + features_module.DECAY_DAYS * cells_per_day, n - 1)
+    drops = -np.diff(rel[peak:stop + 1])
+    if len(drops) and not np.isnan(drops).all():
+        out["fall_sharpness"] = float(np.nanmax(drops)) / height
+    out["decay_r2"], out["decay_tau_h"], out["roughness"] = features_module._decay(
+        rel[peak + 1:stop + 1], np.arange(peak + 1, stop + 1), height, step_h)
+    return out
+
+
+def _same(a, b):
+    return a == b or (isinstance(a, float) and isinstance(b, float) and math.isnan(a) and math.isnan(b))
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_sensors_features_are_the_features_sensor_by_sensor(seed):
+    """Leaks, steps and noise of many heights, gaps, sensors without values, flat and falling
+    ones, spikes with their own start cells, the series' end within reach."""
+    rng = np.random.default_rng(seed)
+    n, k, cells_per_day, step_h = 900, 40, 48, 0.5
+    t = np.arange(n)[:, None]
+    onset = 200 + seed * 3
+    rise = rng.integers(0, 6, k)
+    height = rng.uniform(-5, 60, k)
+    decay = rng.uniform(5, 200, k)
+    rel = np.where(t < onset + rise, 0.0, height * np.exp(-np.maximum(t - onset - rise, 0) / decay))
+    rel = rel + rng.normal(0, rng.uniform(0.1, 3, k), (n, k))
+    rel[rng.random((n, k)) < 0.05] = np.nan
+    rel[:, 3] = np.nan  # no value at all
+    rel[onset:onset + 100, 4] = np.nan  # nothing in the peak window
+    rel[:, 5] = 0.0  # flat: a peak without height
+    rel[:, 6] = -np.abs(rel[:, 6])  # falling only
+    starts = np.full(k, onset)
+    starts[7:12] = onset + rng.integers(0, 4, 5)  # spikes: their own cells
+    noise = rng.uniform(0.5, 3, k)
+    for peak_cells, horizon in ((96, min(onset + 336, n)), (1, min(onset + 336, n)), (96, n)):
+        lo = onset - 6
+        hi = n if seed % 2 else min(n, max(int(starts.max()) + peak_cells + 5 * cells_per_day + 7, horizon))
+        got = features_module._sensors_features(rel[lo:hi], lo, n, starts, peak_cells, cells_per_day, step_h,
+                                                 noise, DEFAULT_PARAMS, horizon)
+        for c in range(k):
+            want = _ref_sensor_features(rel[:, c], int(starts[c]), peak_cells, cells_per_day, step_h,
+                                        float(noise[c]), DEFAULT_PARAMS, horizon)
+            assert got[c].keys() == want.keys()
+            assert all(_same(got[c][key], want[key]) for key in want), (c, peak_cells, [
+                (key, got[c][key], want[key]) for key in want if not _same(got[c][key], want[key])])
+
+
+def _ref_refine_onset(column, k, before, height, direction, noise, e):
+    lo, hi = max(k - e, 0), min(k + e, len(column))
+    moved = direction * (column[lo:hi] - before)
+    crossed = np.flatnonzero(moved > 0.5 * height)
+    if len(crossed) == 0:
+        return k
+    j = lo + int(crossed[0])
+    floor = max(2 * noise, 0.1 * height)
+    while j - 1 >= lo and direction * (column[j - 1] - before) > floor:
+        j -= 1
+    return j
+
+
+def test_refined_onsets_are_those_step_by_step():
+    rng = np.random.default_rng(14)
+    med = np.cumsum(rng.normal(0, 2, (400, 30)), axis=0).astype(np.float32)
+    med[rng.random(med.shape) < 0.05] = np.nan
+    e, count = 6, 3000
+    ks = rng.integers(0, 400, count)
+    sensors = rng.integers(0, 30, count)
+    befores = med[np.clip(ks - e, 0, 399), sensors] + rng.normal(0, 1, count).astype(np.float32)
+    heights = np.abs(rng.normal(8, 6, count)).astype(np.float32)
+    directions = rng.choice([-1, 1], count)
+    noise = rng.uniform(0.2, 4, 30)
+    # as find_edges calls it: float32 heights
+    lowest, tenth = 2 * noise[sensors], 0.1 * heights
+    got = _refine_onsets(med, ks, sensors, befores, directions, (0.5 * heights).astype(np.float64),
+                         np.where(tenth > lowest, tenth, lowest), e)
+    want = [_ref_refine_onset(med[:, s], int(k), b, h, int(d), noise[s], e)
+            for k, s, b, h, d in zip(ks, sensors, befores, heights, directions, strict=True)]
+    assert got.tolist() == want
+    # as recruit_members calls it: Python-float heights, rising
+    floats = heights.astype(np.float64)
+    lowest, tenth = 2 * noise[sensors], 0.1 * floats
+    got = _refine_onsets(med, ks, sensors, befores, np.ones(count, dtype=np.int64),
+                         (0.5 * floats).astype(np.float32).astype(np.float64),
+                         np.where(tenth > lowest, tenth.astype(np.float32).astype(np.float64), lowest), e)
+    want = [_ref_refine_onset(med[:, s], int(k), b, float(h), 1, noise[s], e)
+            for k, s, b, h in zip(ks, sensors, befores, floats, strict=True)]
+    assert got.tolist() == want

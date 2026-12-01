@@ -190,6 +190,54 @@ describe('LocationAnalyseTab', () => {
     expect(props.compare).toBeUndefined();
   });
 
+  it('shows staff the measure events of the period on the slider - nobody else', async () => {
+    const idle = () =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    render();
+    await idle();
+    expect(urls().some((url) => url.includes('/measure-events/'))).toBe(false);
+    expect(props.frames.events).toBeNull();
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    user.auth = { user: { is_staff: true } };
+    const base = perform.get.getMockImplementation()!;
+    perform.get.mockImplementation(
+      (auth: unknown, url: string, done: (response: unknown) => void) => {
+        if (url.includes('/measure-events/timeline/')) {
+          done({
+            data: {
+              project_id: 7001,
+              truncated: false,
+              events: [
+                {
+                  id: 41, event_id: 7, device_id: 3,
+                  onset_at: '1970-01-01T00:00:00', peak_at: '1970-01-01T00:01:00', end_at: null,
+                  complete: true, predicted: 'box', predicted_score: 0.5, sensor_orders: [2],
+                  origin: 'detected', review_count: 0,
+                },
+              ],
+            },
+          });
+          return Promise.resolve();
+        }
+        return base(auth, url, done);
+      },
+    );
+    render();
+    // Deferred: the heatmap and the measurements first, the events once the browser is idle.
+    expect(urls().some((url) => url.includes('/measure-events/'))).toBe(false);
+    expect(urls().some((url) => url.includes('/heatmap/'))).toBe(true);
+    await idle();
+    const timeline = urls().find((url) => url.includes('/measure-events/timeline/'))!;
+    expect(new URLSearchParams(timeline.split('?')[1]).get('location')).toBe('5');
+    const events = props.frames.events as { spans: { key: string; href: string }[] };
+    expect(events.spans.map((span) => span.key)).toEqual(['event-7']);
+    expect(events.spans[0].href).toBe('/staff/measure-events/?event=41&project=7001');
+  });
+
   it('lets the heat of a smartex® dm object only glow along its bands - a field for the others', () => {
     render();
     expect(props.heatmap.heatSpread).toBe('glow');

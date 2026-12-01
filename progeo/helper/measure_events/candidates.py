@@ -79,6 +79,28 @@ def _refine_onset(column, k, before, height, direction, noise, e):
     return j
 
 
+def _refine_onsets(med, ks, sensors, befores, directions, half, floor, e):
+    """_refine_onset of many steps at once - the same cells. ks, sensors, befores (float32),
+    directions (+-1): per step; half / floor: its thresholds as _refine_onset compares them
+    (float64 holding the value it compares - a float32 one or a float64 one)."""
+    rows = len(med)
+    if not len(ks):
+        return np.zeros(0, dtype=np.int64)
+    positions = np.arange(2 * e)
+    cells = ks[:, None] - e + positions  # k - e .. k + e - 1
+    inside = (cells >= 0) & (cells < rows)
+    values = med[np.clip(cells, 0, rows - 1), sensors[:, None]]
+    moved = (directions.astype(values.dtype)[:, None] * (values - befores[:, None])).astype(np.float64)
+    with np.errstate(invalid="ignore"):
+        crossed = inside & (moved > half[:, None])
+        above = inside & (moved > floor[:, None])
+    first = np.argmax(crossed, axis=1)  # the first crossing of half the height
+    # back over the cells before it that clearly moved already: after the last one that did not
+    stopped = ~above & (positions < first[:, None])
+    last_stop = np.where(stopped.any(axis=1), 2 * e - 1 - np.argmax(stopped[:, ::-1], axis=1), -1)
+    return np.where(crossed.any(axis=1), ks - e + last_stop + 1, ks)
+
+
 @dataclass
 class Steps:
     """Window-median steps on the valid cells: row r <-> centre row c = r + e."""
@@ -137,13 +159,20 @@ def find_edges(grid: Grid, noise: np.ndarray, params: dict, steps: Steps | None 
     windows = sliding_window_view(padded, 2 * e + 1, axis=0)
     keep = (score > 0) & (score > windows[..., :e].max(axis=-1)) & (score >= windows[..., e + 1:].max(axis=-1))
 
-    edges = []
-    for r, s in zip(*np.nonzero(keep), strict=True):
-        k = int(r) + e
-        direction = 1 if diff[r, s] > 0 else -1
-        onset = _refine_onset(med[:, s], k, before[r, s], score[r, s], direction, noise[s], e)
-        edges.append(Edge(int(s), int(idx[onset]), direction, float(score[r, s])))
-    return edges
+    rows, sensors = np.nonzero(keep)
+    heights = score[rows, sensors]
+    directions = np.where(diff[rows, sensors] > 0, 1, -1)
+    noise = np.asarray(noise)
+    if noise.dtype != np.float64:  # the thresholds below follow float64 noise (noise_scale's)
+        onsets = [_refine_onset(med[:, s], int(r) + e, before[r, s], score[r, s], int(d), noise[s], e)
+                  for r, s, d in zip(rows, sensors, directions, strict=True)]
+    else:
+        # _refine_onset's thresholds: 0.5 * height (float32), max(2 * noise, 0.1 * height)
+        lowest, tenth = 2 * noise[sensors], 0.1 * heights
+        onsets = _refine_onsets(med, rows + e, sensors, before[rows, sensors], directions,
+                                (0.5 * heights).astype(np.float64), np.where(tenth > lowest, tenth, lowest), e)
+    return [Edge(int(s), int(idx[onset]), int(d), float(h))
+            for s, onset, d, h in zip(sensors, onsets, directions, heights, strict=True)]
 
 
 def recruit_members(grid: Grid, noise: np.ndarray, groups: list[Group], params: dict,
@@ -168,14 +197,29 @@ def recruit_members(grid: Grid, noise: np.ndarray, groups: list[Group], params: 
             continue
         window = rising[first:last]
         best = window.argmax(axis=0)
-        for s in np.flatnonzero(window[best, np.arange(window.shape[1])] > threshold):
-            if int(s) in group.sensors:
-                continue
-            r = first + int(best[s])
-            onset = _refine_onset(steps.med[:, s], r + e, steps.before[r, s], float(steps.diff[r, s]), 1,
-                                  noise[s], e)
-            group.sensors.append(int(s))
-            group.cells.append(int(steps.idx[onset]))
+        members = set(group.sensors)
+        new = np.array([s for s in np.flatnonzero(window[best, np.arange(window.shape[1])] > threshold)
+                        if int(s) not in members], dtype=np.int64)
+        if not len(new):
+            pass
+        elif np.asarray(noise).dtype != np.float64:  # the thresholds below follow float64 noise
+            for s in new:
+                r = first + int(best[s])
+                onset = _refine_onset(steps.med[:, s], r + e, steps.before[r, s], float(steps.diff[r, s]), 1,
+                                      noise[s], e)
+                group.sensors.append(int(s))
+                group.cells.append(int(steps.idx[onset]))
+        else:
+            r = first + best[new]
+            height = steps.diff[r, new].astype(np.float64)  # a Python float in _refine_onset
+            # its thresholds: 0.5 * height and 0.1 * height compared with float32 values (in float32),
+            # 2 * noise (float64) where that is the larger
+            lowest, tenth = 2 * np.asarray(noise)[new], 0.1 * height
+            onsets = _refine_onsets(steps.med, r + e, new, steps.before[r, new], np.ones(len(new), dtype=np.int64),
+                                    (0.5 * height).astype(np.float32).astype(np.float64),
+                                    np.where(tenth > lowest, tenth.astype(np.float32).astype(np.float64), lowest), e)
+            group.sensors.extend(int(s) for s in new)
+            group.cells.extend(int(steps.idx[onset]) for onset in onsets)
         pairs = sorted(zip(group.sensors, group.cells, strict=True))
         group.sensors = [s for s, _ in pairs]
         group.cells = [c for _, c in pairs]

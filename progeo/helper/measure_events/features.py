@@ -1,6 +1,6 @@
-"""Features of one event (group of sensors), computed per sensor and summarised by the median."""
+"""Features of one event (group of sensors), computed per sensor - all sensors of an event at once
+(_sensors_features) - and summarised by the median."""
 
-import math
 import warnings
 
 import numpy as np
@@ -48,31 +48,10 @@ def _nanmedian(values):
     return _median(values) if len(values) else float("nan")
 
 
-def _finite(value) -> float:
-    """float(np.nan_to_num(value)) - a finite number as it is, without numpy's tens of
-    microseconds a call (per sensor and event); NaN and infinities as numpy maps them."""
-    number = float(value)
-    return number if math.isfinite(number) else float(np.nan_to_num(value))
-
-
-def _first(mask):
-    hits = np.flatnonzero(mask)
-    return int(hits[0]) if len(hits) else None
-
-
-def _first_return(after, level):
-    """Index in `after` of the first (valid) cell from which two valid cells are below `level`; None: none."""
-    valid = np.flatnonzero(~np.isnan(after))
-    below = after[valid] < level
-    j = _first(below[:-1] & below[1:])
-    return None if j is None else int(valid[j])
-
-
-def _decay(rel, peak, stop, height, step_h):
-    """Exponential fit log(rel) ~ t on the positive cells after the peak -> (r2, tau_h, roughness)."""
+def _decay(values, cells, height, step_h):
+    """Exponential fit log(rel) ~ t on the positive cells after the peak -> (r2, tau_h, roughness).
+    values: rel on `cells` (the cells after the peak up to the stop)."""
     nan = float("nan")
-    cells = np.arange(peak + 1, stop + 1)
-    values = rel[peak + 1:stop + 1]
     ok = values > 0
     if ok.sum() < 3:
         return nan, nan, nan
@@ -92,73 +71,112 @@ def _decay(rel, peak, stop, height, step_h):
     return float(r2), float(tau), float(roughness)
 
 
-def _sensor_features(rel, onset, peak_cells, cells_per_day, step_h, noise, params, horizon=None):
-    """Features of one sensor; `rel` is the signed deviation from the baseline (event goes up).
+def _first_rows(mask):
+    """Per column the first row where `mask` holds, -1 where it never does."""
+    return np.where(mask.any(axis=0), np.argmax(mask, axis=0), -1)
 
-    The peak is searched in [onset, onset + peak_cells], the return up to cell `horizon`
-    (exclusive; None: the end of the series).
-    """
-    nan = float("nan")
-    n = len(rel)
-    out = dict.fromkeys(_MEDIAN_KEYS, nan)
-    out.update(peak=None, end=None, height=nan)
-    window = rel[onset:min(onset + peak_cells, n - 1) + 1]
-    if not len(window) or np.isnan(window).all():
-        return out
-    peak = onset + int(np.nanargmax(window))
-    height = float(rel[peak])
-    out["peak"] = peak
-    if not height > 0:
-        return out
-    out.update(height=height, rise_height=height, rise_snr=height / noise)
 
-    rise = rel[onset:peak + 1]
-    t10, t90 = _first(rise >= 0.1 * height), _first(rise >= 0.9 * height)
-    if t10 is not None and t90 is not None:
-        out["rise_time_h"] = (t90 - t10) * step_h
-    steps = np.diff(rel[max(onset - 1, 0):peak + 1])
-    if len(steps) and not np.isnan(steps).all():
-        out["max_step_frac"] = float(np.nanmax(steps)) / height
+def _column_max(values, mask):
+    """Per column np.nanmax of values[mask] - NaN where none (all NaN, or nothing)."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        return np.fmax.reduce(np.where(mask, values, np.nan), axis=0)
 
-    half = round(RETAIN_HALF_WINDOW_MIN / (step_h * 60))
-    for days in RETAIN_DAYS:
-        center = peak + days * cells_per_day
-        if center < n:
-            out[f"retain_{days}d"] = _nanmedian(rel[max(center - half, 0):center + half + 1]) / height
 
-    # return: first cell after the peak from which two (valid) cells are below the return level
-    j = _first_return(rel[peak + 1:horizon], params["return_frac"] * height)
-    if j is not None:
-        out["end"] = peak + 1 + j
-    # return_h: from the onset to the first return after the first cell half way up - unlike
-    # end (from the peak) it does not move when a later, higher rise within peak_days is the peak
-    half = _first(rel[onset:peak + 1] >= 0.5 * height)
-    if half is not None:
-        back = _first_return(rel[onset + half + 1:horizon], params["return_frac"] * height)
-        if back is not None:
-            out["return_h"] = (half + 1 + back) * step_h
-    stop = out["end"] if out["end"] is not None else min(peak + DECAY_DAYS * cells_per_day, n - 1)
+def _sensors_features(rel, lo, n, starts, peak_cells, cells_per_day, step_h, noise, params, horizon):
+    """The features of k sensors at once. rel: the signed deviation from the baseline (an event
+    goes up) on the cells lo .. lo + len(rel) - 1 of a series of n cells, x k sensors;
+    starts: each sensor's first cell (the onset, a spike's own cell); noise: per sensor.
+    Per sensor (a column), all of them in a few array operations instead of a few dozen small
+    ones each (an event-rich window: 50,000 sensors' features, half its time):
 
-    drops = -np.diff(rel[peak:stop + 1])
-    if len(drops) and not np.isnan(drops).all():
-        out["fall_sharpness"] = float(np.nanmax(drops)) / height
-    out["decay_r2"], out["decay_tau_h"], out["roughness"] = _decay(rel, peak, stop, height, step_h)
+    - peak: the highest value in [start, start + peak_cells] (the first of equal ones; none: all
+      NaN); height its value - without a positive height only the peak is known;
+    - rise_time_h: from the first cell at 10 % of the height to the first at 90 % (start .. peak);
+    - max_step_frac: the largest step from cell to cell from the cell before the start up to the
+      peak, over the height;
+    - retain_<d>d: the median within +-RETAIN_HALF_WINDOW_MIN of the peak + d days, over the height;
+    - end: the first valid cell after the peak (before `horizon`) that, with the next valid cell,
+      lies below return_frac of the height; return_h: the same searched from the cell after the
+      first one half way up, counted from the start;
+    - fall_sharpness: the largest fall from cell to cell from the peak to the end (none: to peak +
+      DECAY_DAYS), over the height; decay_r2 / decay_tau_h / roughness: the exponential fit (_decay)
+      over the same cells.
+
+    Returns per sensor a dict: peak/end (None: none), height and the _MEDIAN_KEYS (NaN: unknown)."""
+    rows, k = rel.shape
+    cells = lo + np.arange(rows)[:, None]
+    starts = np.asarray(starts, dtype=np.int64)
+    noise = np.asarray(noise, dtype=np.float64)
+    columns = np.arange(k)
+    valid = ~np.isnan(rel)
+
+    # the peak
+    window = (cells >= starts) & (cells <= np.minimum(starts + peak_cells, n - 1))
+    has_peak = (window & valid).any(axis=0)
+    peak_row = np.argmax(np.where(window & valid, rel, -np.inf), axis=0)
+    height = rel[peak_row, columns]
+    peak = lo + peak_row
+    good = has_peak & (height > 0)
+    height_good = np.where(good, height, np.nan)
+
+    with np.errstate(invalid="ignore", divide="ignore"):
+        rise = (cells >= starts) & (cells <= peak)
+        t10 = _first_rows(rise & (rel >= 0.1 * height_good))
+        t90 = _first_rows(rise & (rel >= 0.9 * height_good))
+        rise_time = np.where((t10 >= 0) & (t90 >= 0), (t90 - t10) * step_h, np.nan)
+
+        step_from = np.maximum(starts - 1, 0)
+        moved = rel[1:] - rel[:-1]  # row r: cell lo + r + 1 minus the cell before
+        max_step = _column_max(moved, (cells[1:] - 1 >= step_from) & (cells[1:] <= peak)) / height_good
+
+        half = round(RETAIN_HALF_WINDOW_MIN / (step_h * 60))
+        retain = {}
+        for days in RETAIN_DAYS:
+            center = peak + days * cells_per_day
+            around = center[None, :] + np.arange(-half, half + 1)[:, None]
+            inside = (around >= 0) & (around < n)
+            values = rel[np.clip(around - lo, 0, rows - 1), columns]
+            median = column_nanmedian(np.where(inside, values, np.nan))
+            retain[days] = np.where(center < n, median / height_good, np.nan)
+
+        # the returns: a valid cell below the level whose next valid cell (before the horizon) is too
+        level = params["return_frac"] * height_good
+        counted = valid & (cells < horizon)
+        below = counted & (rel < level)
+        position = np.where(counted, np.arange(rows)[:, None], rows)
+        following = np.minimum.accumulate(position[::-1], axis=0)[::-1]  # the row itself or a later one
+        following = np.concatenate((following[1:], np.full((1, k), rows)))  # strictly later
+        back = below & (following < rows) & below[np.minimum(following, rows - 1), columns]
+        end_row = _first_rows(back & (cells >= peak + 1))
+        halfway = _first_rows(rise & (rel >= 0.5 * height_good))
+        return_row = _first_rows(back & (cells >= lo + halfway + 1) & (halfway >= 0))
+        return_h = np.where(return_row >= 0, (lo + return_row - starts) * step_h, np.nan)
+
+        end = np.where(end_row >= 0, lo + end_row, -1)
+        stop = np.where(end >= 0, end, np.minimum(peak + DECAY_DAYS * cells_per_day, n - 1))
+        fall = -moved
+        fall_sharpness = _column_max(fall, (cells[1:] > peak) & (cells[1:] <= stop)) / height_good
+
+    out = []
+    for c in range(k):
+        feats = dict.fromkeys(_MEDIAN_KEYS, float("nan"))
+        feats.update(peak=None, end=None, height=float("nan"))
+        if has_peak[c]:
+            feats["peak"] = int(peak[c])
+        if good[c]:
+            h = float(height[c])
+            first, last = int(peak[c]) + 1, int(stop[c])
+            feats.update(
+                height=h, rise_height=h, rise_snr=h / float(noise[c]), rise_time_h=float(rise_time[c]),
+                max_step_frac=float(max_step[c]), return_h=float(return_h[c]), fall_sharpness=float(fall_sharpness[c]),
+                end=int(end[c]) if end[c] >= 0 else None,
+                **{f"retain_{days}d": float(retain[days][c]) for days in RETAIN_DAYS},
+            )
+            feats["decay_r2"], feats["decay_tau_h"], feats["roughness"] = _decay(
+                rel[first - lo:last + 1 - lo, c], np.arange(first, last + 1), h, step_h)
+        out.append(feats)
     return out
-
-
-def _spike_column(grid, s, cell, base):
-    """For spikes the cell's min/max carries the event (minute data): put the extreme into the column."""
-    column = grid.med[:, s].astype(np.float64)
-    high, low = grid.hi[cell, s], grid.lo[cell, s]
-    extreme = high if abs(high - base) >= abs(low - base) else low
-    column[cell] = extreme
-    return column, (1 if extreme >= base else -1)
-
-
-def _level_change(grid, s, cell, base, spike):
-    if spike:
-        return max(abs(grid.hi[cell, s] - base), abs(grid.lo[cell, s] - base))
-    return abs(grid.med[cell, s] - base)
 
 
 def _mean_distance(points):
@@ -248,38 +266,89 @@ def event_features(
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         if ("base", onset) not in memo:
-            memo["base", onset] = tuple(rolling_baseline(values.med, onset, baseline_cells) for values in (grid, ep, wp))
-        base, ep_base, wp_base = memo["base", onset]
+            memo["base", onset] = rolling_baseline(grid.med, onset, baseline_cells)
+        base = memo["base", onset]
 
-        def one_sensor(s, start):
-            """(rel around the onset, features, the value as measured at the peak, EP and WP change
-            at the peak) of sensor s - the last three None without a peak."""
+        def side_base(values_grid, name, who):
+            """The EP or WP baseline at the onset of the sensors `who` - computed for those only
+            (the median is per sensor) and kept for the onset."""
+            key = ("side", name, onset)
+            if key not in memo:
+                memo[key] = (np.full(n_all, np.nan, dtype=np.float32), np.zeros(n_all, dtype=bool))
+            known, done = memo[key]
+            missing = np.unique(who[~done[who]])
+            if len(missing):
+                window = np.asarray(values_grid.med[max(onset - baseline_cells, 0):onset, missing])
+                known[missing] = column_nanmedian(window)
+                done[missing] = True
+            return known[who]
+
+        def compute(todo):
+            """The memo entries (rel around the onset, features, the value as measured at the
+            peak, EP and WP change at the peak - the last three None without a peak) of the
+            (sensor, start) pairs `todo`, all of them at once (_sensors_features)."""
+            ids = np.array([sensor for sensor, _ in todo], dtype=np.int64)
+            starts = np.array([start for _, start in todo], dtype=np.int64)
+            columns = np.arange(len(ids))
+            half = round(RETAIN_HALF_WINDOW_MIN / step_min)
+            # the cells the features look at: the step before the start (and the shape before the
+            # onset) to the retain window of the latest possible peak, the return horizon
+            lo = max(min(onset - int(params["edge_cells"]), int(starts.min()) - 1), 0)
+            hi = min(n_cells, max(int(starts.max()) + peak_cells + DECAY_DAYS * cells_per_day + half + 1, horizon,
+                                  onset + DECAY_DAYS * cells_per_day))
+            column = grid.med[lo:hi, ids].astype(np.float64)
+            sign = np.ones(len(ids), dtype=np.int64)
             if spike:
-                column, sign = _spike_column(grid, s, start, base[s])
-            else:
-                column, sign = grid.med[:, s].astype(np.float64), 1
-            rel = sign * (column - base[s])
-            feats = _sensor_features(rel, start, peak_cells, cells_per_day, step_h, float(noise[s]), params,
-                                     horizon)
-            shape = rel[max(onset - params["edge_cells"], 0):min(onset + DECAY_DAYS * cells_per_day, n_cells)]
-            peak = feats["peak"]
-            if peak is None:
-                return shape, feats, None, None, None
-            # the value as measured at the peak (with the daily swing), for the saturation
-            value = _spike_column(raw, s, start, base[s])[0][peak] if spike else float(raw.med[peak, s])
-            return (shape, feats, value, _finite(_level_change(ep, s, peak, ep_base[s], spike)),
-                    _finite(_level_change(wp, s, peak, wp_base[s], spike)))
+                # spikes: the cell's min/max carries the event (minute data) - the extreme into the column
+                high, low = grid.hi[starts, ids], grid.lo[starts, ids]
+                extreme = np.where(np.abs(high - base[ids]) >= np.abs(low - base[ids]), high, low)
+                column[starts - lo, columns] = extreme
+                sign = np.where(extreme >= base[ids], 1, -1)
+            rel = sign * (column - base[ids])
+            feats = _sensors_features(rel, lo, n_cells, starts, peak_cells, cells_per_day, step_h, noise[ids], params,
+                                      horizon)
+            shapes = rel[max(onset - params["edge_cells"], 0) - lo:min(onset + DECAY_DAYS * cells_per_day, n_cells) - lo]
+
+            peaked = np.array([f["peak"] is not None for f in feats], dtype=bool)
+            values, ep_deltas, wp_deltas = {}, {}, {}
+            if peaked.any():
+                at, who = np.array([f["peak"] for f in feats if f["peak"] is not None]), ids[peaked]
+                # the value as measured at the peak (with the daily swing), for the saturation
+                measured = raw.med[at, who].astype(np.float64)
+                if spike:
+                    at_start = at == starts[peaked]
+                    high, low = raw.hi[at, who], raw.lo[at, who]
+                    pick = np.abs(high - base[who]) >= np.abs(low - base[who])
+                    measured = np.where(at_start, np.where(pick, high, low).astype(np.float64), measured)
+                changes = []
+                for values_grid, baseline in ((ep, side_base(ep, "ep", who)), (wp, side_base(wp, "wp", who))):
+                    if spike:
+                        up = np.abs(values_grid.hi[at, who] - baseline)
+                        down = np.abs(values_grid.lo[at, who] - baseline)
+                        change = np.where(down > up, down, up)  # max(up, down) as Python takes it
+                    else:
+                        change = np.abs(values_grid.med[at, who] - baseline)
+                    changes.append(np.nan_to_num(change).tolist())  # _finite, element by element
+                for number, column_index in enumerate(np.flatnonzero(peaked)):
+                    values[column_index] = measured[number]
+                    ep_deltas[column_index], wp_deltas[column_index] = changes[0][number], changes[1][number]
+            return [(shapes[:, c].copy(), feats[c], values.get(c), ep_deltas.get(c), wp_deltas.get(c))
+                    for c in range(len(ids))]
+
+        pairs = []
+        for s, own_onset in zip(sensors, onsets, strict=True):
+            # spikes of one group may sit up to group_cells apart: use the sensor's own spike cell
+            pairs.append((s, int(own_onset) if spike else onset))
+        todo = list(dict.fromkeys(pair for pair in pairs if ("sensor", onset, *pair, spike) not in memo))
+        if todo:
+            for pair, entry in zip(todo, compute(todo), strict=True):
+                memo["sensor", onset, *pair, spike] = entry
 
         per_sensor, rel_columns = [], []
         ep_change = wp_change = 0.0
         peak_values = []
-        for s, own_onset in zip(sensors, onsets, strict=True):
-            # spikes of one group may sit up to group_cells apart: use the sensor's own spike cell
-            start = int(own_onset) if spike else onset
-            key = ("sensor", onset, s, start, spike)
-            if key not in memo:
-                memo[key] = one_sensor(s, start)
-            shape, feats, value, ep_delta, wp_delta = memo[key]
+        for pair in pairs:
+            shape, feats, value, ep_delta, wp_delta = memo["sensor", onset, *pair, spike]
             rel_columns.append(shape)
             per_sensor.append(feats)
             if feats["peak"] is not None:

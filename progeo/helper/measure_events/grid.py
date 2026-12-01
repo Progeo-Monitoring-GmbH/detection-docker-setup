@@ -207,6 +207,9 @@ class _LazyCells:
         elif isinstance(rows, (int, np.integer)) and -n <= rows < n:
             first = int(rows) % n
             stop = first + 1
+        elif (isinstance(rows, np.ndarray) and rows.dtype.kind in "iu" and rows.size
+              and rows.min() >= 0 and rows.max() < n):  # cells gathered (the peaks of an event)
+            first, stop = int(rows.min()), int(rows.max()) + 1
         else:
             first, stop = 0, n
         return self._grid.computed(first, stop, self._name)[key]

@@ -37,6 +37,10 @@ type FrameSliderProps = {
    * highlighted; hovering a lane reports its key (null when left). */
   highlightedAlarm?: string | null;
   onAlarmHover?: (key: string | null) => void;
+  /** Staff: the measure events found - a group of lanes of their own below
+   * the Verdachtsstellen, coloured by their class; a click jumps to the
+   * start, Ctrl/⌘ + click opens the event (`href`, a new tab). */
+  events?: EventLanes | null;
   /** Whether the space bar toggles the animation - off for a second slider on the page. */
   playKey?: boolean;
   /** The time span (ms) shown elsewhere, e.g. a chart's zoomed time axis - a band on the track. */
@@ -78,6 +82,29 @@ export type AlarmSpan = {
   active?: boolean;
   /** More lines of the tooltip, e.g. its sensors and peak. */
   details?: Array<{ label: string; value: string }>;
+};
+
+/** A measure event's period (ms). */
+export type EventSpan = {
+  key: string;
+  from: number;
+  to: number;
+  /** Its name - the tooltip's title and the lane's accessible name. */
+  label: string;
+  /** Its class (a key of `EventLanes.kinds`) - the lane's colour. */
+  kind: string;
+  /** More lines of the tooltip, e.g. its device, sensors and score. */
+  details?: Array<{ label: string; value: string }>;
+  /** Where Ctrl/⌘ + click opens it - null: not openable. */
+  href?: string | null;
+};
+
+/** The measure events' lanes: their legend's title, their classes (in the
+ * legend's order, each with its colour) and the events. */
+export type EventLanes = {
+  title: string;
+  kinds: Array<{ key: string; label: string; color: string }>;
+  spans: EventSpan[];
 };
 
 /** The lanes' colours - those of the markers on the plan (SuspicionMarkers.css). */
@@ -394,6 +421,7 @@ const FrameSlider = ({
   alarms = [],
   highlightedAlarm = null,
   onAlarmHover,
+  events = null,
   playKey = true,
   visibleRange = null,
   toolbar = null,
@@ -433,6 +461,27 @@ const FrameSlider = ({
       ): mark is { alarm: AlarmSpan; at: { left: number; right: number } } =>
         mark.at != null,
     );
+  const eventMarks = (events?.spans ?? [])
+    .map((event) => ({ event, at: alarmPosition(timestamps, event) }))
+    .filter(
+      (
+        mark,
+      ): mark is { event: EventSpan; at: { left: number; right: number } } =>
+        mark.at != null,
+    );
+  const eventColors = new Map(
+    (events?.kinds ?? []).map((kind) => [kind.key, kind.color]),
+  );
+  const eventKinds = (events?.kinds ?? []).filter((kind) =>
+    eventMarks.some(({ event }) => event.kind === kind.key),
+  );
+  const { lanes: eventLanes, count: eventLaneCount } = alarmLanes(
+    eventMarks.map(({ event, at }) => ({ key: event.key, ...at })),
+  );
+  // The event lane under the pointer (or focused) - its tooltip.
+  const [hoveredEvent, setHoveredEvent] = useState<string | null>(null);
+  const hoveredEventMark =
+    eventMarks.find(({ event }) => event.key === hoveredEvent) ?? null;
   const offlineAt = offlineSpans.flatMap((span) => {
     const at = alarmPosition(timestamps, {
       key: 'offline',
@@ -617,6 +666,26 @@ const FrameSlider = ({
             ))}
           </span>
         )}
+        {eventKinds.length > 0 && (
+          // The events' classes and their colours.
+          <span
+            className="frame-slider__lane-legend small text-muted"
+            data-testid={childTestId(testId, 'event-legend')}
+          >
+            {events?.title}
+            {eventKinds.map((kind) => (
+              <span key={kind.key} className="frame-slider__lane-legend-item">
+                <span
+                  className="frame-slider__lane-swatch"
+                  // The class's colour - the only inline value.
+                  style={{ background: kind.color }}
+                  aria-hidden="true"
+                />
+                {kind.label}
+              </span>
+            ))}
+          </span>
+        )}
         {offlineAt.length > 0 && offlineLabel && (
           <span
             className="frame-slider__offline-legend small text-muted"
@@ -724,6 +793,49 @@ const FrameSlider = ({
             ))}
           </div>
         )}
+        {eventMarks.length > 0 && (
+          <div
+            className="frame-slider__lanes"
+            style={
+              {
+                '--lane-count': eventLaneCount,
+                '--lane-height': `${laneHeight(eventLaneCount)}px`,
+              } as CSSProperties
+            }
+            data-testid={childTestId(testId, 'events')}
+          >
+            {eventMarks.map(({ event, at }) => (
+              <button
+                key={event.key}
+                type="button"
+                className={`frame-slider__lane${
+                  event.key === hoveredEvent ? ' is-highlighted' : ''
+                }`}
+                style={
+                  {
+                    ...markStyle(at),
+                    '--lane': eventLanes.get(event.key) ?? 0,
+                    '--lane-color': eventColors.get(event.kind),
+                  } as CSSProperties
+                }
+                aria-label={event.label}
+                data-testid={childTestId(testId, 'event')}
+                data-test-key={event.key}
+                onClick={(click) => {
+                  if ((click.ctrlKey || click.metaKey) && event.href) {
+                    window.open(event.href, '_blank', 'noopener');
+                    return;
+                  }
+                  onChange(frameAt(timestamps, event.from));
+                }}
+                onPointerEnter={() => setHoveredEvent(event.key)}
+                onPointerLeave={() => setHoveredEvent(null)}
+                onFocus={() => setHoveredEvent(event.key)}
+                onBlur={() => setHoveredEvent(null)}
+              />
+            ))}
+          </div>
+        )}
         {onSelectionChange && count > 1 && (
           // The selection: a band to drag (move) with grips at its edges
           // (resize); on the empty strip a drag draws a new one.
@@ -791,34 +903,65 @@ const FrameSlider = ({
             testId={childTestId(testId, 'alarm-tooltip')}
           />
         )}
+        {hoveredEventMark && (
+          <LaneTooltip
+            title={hoveredEventMark.event.label}
+            color={
+              eventColors.get(hoveredEventMark.event.kind) ??
+              LANE_COLORS.geloest
+            }
+            from={hoveredEventMark.event.from}
+            to={hoveredEventMark.event.to}
+            details={hoveredEventMark.event.details}
+            hint={t(
+              hoveredEventMark.event.href
+                ? 'frame_slider_event_hint'
+                : 'frame_slider_alarm_jump',
+            )}
+            style={tooltipPlace(
+              (hoveredEventMark.at.left + hoveredEventMark.at.right) / 2,
+            )}
+            testId={childTestId(testId, 'event-tooltip')}
+          />
+        )}
       </div>
     </div>
   );
 };
 
-/** A lane's tooltip - the app's alarm tooltip card (AlarmTooltip.css):
- * the Verdachtsstelle, its state, its period and duration, its details. */
-const AlarmLaneTooltip = ({
-  alarm,
+/** A lane's tooltip - the app's alarm tooltip card (AlarmTooltip.css): its
+ * name, `badge` (e.g. a state), its period and duration, its details and
+ * `hint` (what a click does). */
+const LaneTooltip = ({
+  title,
+  color,
+  badge = null,
+  from,
+  to,
+  active = false,
+  details,
+  hint,
   style,
   testId,
 }: {
-  alarm: AlarmSpan;
+  title: string;
+  color: string;
+  badge?: ReactNode;
+  from: number;
+  to: number;
+  /** Still running: "since <from>". */
+  active?: boolean;
+  details?: Array<{ label: string; value: string }>;
+  hint: string;
   style: CSSProperties;
   testId?: string;
 }) => {
   const { t } = useTranslation();
-  const state = alarm.state ?? 'neu';
-  const period = alarm.active
-    ? t('frame_slider_lane_since', {
-        from: formatDate(alarm.from, 'dayMonthTime'),
-      })
-    : `${formatDate(alarm.from, 'dayMonthTime')} – ${formatDate(alarm.to, 'dayMonthTime')}`;
-  // The state's colour - the only inline value.
-  const dot = {
-    background: LANE_COLORS[state],
-    borderColor: LANE_COLORS[state],
-  };
+  const period = active
+    ? t('frame_slider_lane_since', { from: formatDate(from, 'dayMonthTime') })
+    : `${formatDate(from, 'dayMonthTime')} – ${formatDate(to, 'dayMonthTime')}`;
+  // The lane's colour - the only inline value.
+  const dot = { background: color, borderColor: color };
   return (
     <div
       className="alarm-tooltip frame-slider__lane-tooltip"
@@ -832,27 +975,53 @@ const AlarmLaneTooltip = ({
           className="alarm-tooltip-title"
           data-testid={childTestId(testId, 'title')}
         >
-          {alarm.label}
+          {title}
         </span>
-        <StateBadge state={state} label={t(`ui_${state}`)} />
+        {badge}
       </div>
       <div className="alarm-tooltip-body">
         <TooltipRow label={t('frame_slider_lane_period')}>{period}</TooltipRow>
         <TooltipRow label={t('frame_slider_lane_duration')}>
-          {formatDuration(
-            Math.max(0, Math.round((alarm.to - alarm.from) / 1000)),
-          )}
+          {formatDuration(Math.max(0, Math.round((to - from) / 1000)))}
         </TooltipRow>
-        {alarm.details?.map((detail) => (
+        {details?.map((detail) => (
           <TooltipRow key={detail.label} label={detail.label}>
             {detail.value}
           </TooltipRow>
         ))}
       </div>
       <div className="alarm-tooltip-actions frame-slider__lane-tooltip-hint">
-        {t('frame_slider_alarm_jump')}
+        {hint}
       </div>
     </div>
+  );
+};
+
+/** A Verdachtsstelle's lane tooltip: coloured and badged by its state. */
+const AlarmLaneTooltip = ({
+  alarm,
+  style,
+  testId,
+}: {
+  alarm: AlarmSpan;
+  style: CSSProperties;
+  testId?: string;
+}) => {
+  const { t } = useTranslation();
+  const state = alarm.state ?? 'neu';
+  return (
+    <LaneTooltip
+      title={alarm.label}
+      color={LANE_COLORS[state]}
+      badge={<StateBadge state={state} label={t(`ui_${state}`)} />}
+      from={alarm.from}
+      to={alarm.to}
+      active={alarm.active}
+      details={alarm.details}
+      hint={t('frame_slider_alarm_jump')}
+      style={style}
+      testId={testId}
+    />
   );
 };
 

@@ -7,6 +7,7 @@ import FrameSlider, {
   alarmPosition,
   ANIMATION_FRAME_MS,
   type AlarmSpan,
+  type EventSpan,
   draggedSelection,
   focusFrameIndex,
   frameAt,
@@ -390,5 +391,80 @@ describe('FrameSlider offline spans', () => {
   it('shows no legend without a span on the slider', () => {
     act(() => root.render(<FrameSlider id="frames" timestamps={TIMESTAMPS} index={0} onChange={() => {}} offlineLabel="x" />));
     expect(container.querySelector('[data-testid="frame-slider-offline-legend"]')).toBeNull();
+  });
+});
+
+describe('FrameSlider measure events', () => {
+  const KINDS = [
+    { key: 'leak', label: 'Leak', color: 'rgb(1, 2, 3)' },
+    { key: 'box', label: 'Box', color: 'rgb(4, 5, 6)' },
+    { key: 'spike', label: 'Spike', color: 'rgb(7, 8, 9)' },
+  ];
+  const event = (from: number, to: number, kind = 'leak', href: string | null = '/staff/x'): EventSpan => ({
+    key: `e${from}`,
+    from: at(from),
+    to: at(to),
+    label: `Event ${from}`,
+    kind,
+    href,
+    details: [{ label: 'Sensors', value: '3, 4' }],
+  });
+  const renderEvents = (spans: EventSpan[], onChange: (index: number) => void = () => {}) =>
+    act(() =>
+      root.render(
+        <FrameSlider
+          id="frames"
+          timestamps={TIMESTAMPS}
+          index={0}
+          onChange={onChange}
+          alarms={[alarm(1, 2)]}
+          events={{ title: 'Measure events', kinds: KINDS, spans }}
+        />,
+      ),
+    );
+  const eventLanes = () => [...container.querySelectorAll<HTMLButtonElement>('[data-testid="frame-slider-event"]')];
+
+  it('gives the events lanes of their own below the Verdachtsstellen, coloured by class', () => {
+    renderEvents([event(2, 3), event(1, 4, 'box'), event(10, 11)]);
+    const group = container.querySelector('[data-testid="frame-slider-events"]')!;
+    const alarms = container.querySelector('[data-testid="frame-slider-lanes"]')!;
+    expect(alarms.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Outside of the frames: left out.
+    expect(eventLanes().map((lane) => lane.dataset.testKey)).toEqual(['e2', 'e1']);
+    expect(eventLanes().map((lane) => lane.style.getPropertyValue('--lane-color'))).toEqual(['rgb(1, 2, 3)', 'rgb(4, 5, 6)']);
+    // The legend: only the classes that occur, in the kinds' order.
+    const legend = container.querySelector('[data-testid="frame-slider-event-legend"]')!;
+    expect(legend.textContent).toBe('Measure eventsLeakBox');
+  });
+
+  it('jumps to an event on click, opens it on Ctrl/⌘ + click', () => {
+    const onChange = vi.fn();
+    const open = vi.fn();
+    vi.stubGlobal('open', open);
+    renderEvents([event(2, 3)], onChange);
+    act(() => eventLanes()[0].click());
+    expect(onChange).toHaveBeenLastCalledWith(2);
+    act(() => {
+      eventLanes()[0].dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+    });
+    expect(open).toHaveBeenCalledWith('/staff/x', '_blank', 'noopener');
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells a hovered event in the tooltip card', () => {
+    renderEvents([event(2, 3, 'leak', null)]);
+    act(() => eventLanes()[0].focus());
+    const tooltip = container.querySelector('[data-testid="frame-slider-event-tooltip"]')!;
+    expect(tooltip.querySelector('.alarm-tooltip-title')!.textContent).toBe('Event 2');
+    expect(tooltip.textContent).toContain('3, 4');
+    expect(tooltip.textContent).toContain('1h');
+    act(() => eventLanes()[0].blur());
+    expect(container.querySelector('[data-testid="frame-slider-event-tooltip"]')).toBeNull();
+  });
+
+  it('has no event lanes or legend without events', () => {
+    renderEvents([]);
+    expect(container.querySelector('[data-testid="frame-slider-events"]')).toBeNull();
+    expect(container.querySelector('[data-testid="frame-slider-event-legend"]')).toBeNull();
   });
 });

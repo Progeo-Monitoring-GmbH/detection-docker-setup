@@ -2,7 +2,9 @@ import { type ReactNode } from 'react';
 import { Button, Spinner } from 'react-bootstrap';
 import { XLg } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
-import FrameSlider from '../components/device/FrameSlider';
+import FrameSlider, {
+  type EventLanes,
+} from '../components/device/FrameSlider';
 import type { KeyHint } from '../components/ui/KeyHints';
 import UsageHelp from '../components/ui/UsageHelp';
 import PillSelect from '../components/ui/kit/PillSelect';
@@ -35,6 +37,8 @@ type AnalyseFrameControlProps = {
   frameSeconds: number[];
   frameIndex: number;
   onTimeChange: (time: number | null) => void;
+  /** Staff: the measure events found in the period - lanes on the slider. */
+  events?: EventLanes | null;
   chartZoom: { from: number; to: number } | null;
   /** Spans a device sent nothing for over 24 h - gray on the slider. */
   offlineSpans?: { from: number; to: number }[];
@@ -63,6 +67,7 @@ const AnalyseFrameControl = ({
   frameSeconds,
   frameIndex,
   onTimeChange,
+  events = null,
   chartZoom,
   offlineSpans,
   selection,
@@ -171,6 +176,7 @@ const AnalyseFrameControl = ({
           timestamps={frameSeconds}
           index={frameIndex}
           onChange={(index) => onTimeChange(frameSeconds[index] * 1000)}
+          events={events}
           visibleRange={isSmartexIo ? null : chartZoom}
           toolbar={rangeToolbar}
           selection={selection}

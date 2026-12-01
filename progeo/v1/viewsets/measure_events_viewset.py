@@ -34,6 +34,7 @@ from progeo.tasks import run_measure_event_scan
 from progeo.v1.models import (
     EventOrigin,
     ProgeoDevice,
+    ProgeoLocation,
     ProgeoMeasureEvent,
     ProgeoMeasureEventIndex,
     ProgeoMeasureEventReview,
@@ -50,6 +51,9 @@ MAX_BULK_DELETE = 1000
 MAX_DELETE_MATCHING = 5000
 # ?seed= of the random order: a non-negative integer of at most this many digits.
 MAX_SEED_DIGITS = 18
+# GET timeline/: the longest period and the most events of one answer.
+MAX_TIMELINE_SPAN = timedelta(days=400)
+MAX_TIMELINE_EVENTS = 500
 
 
 class MeasureEventPagination(StandardResultsSetPagination):
@@ -245,6 +249,12 @@ def _number(value):
     return round(float(value), 3) if value is not None and np.isfinite(value) else None
 
 
+def _score(event):
+    """The score of the event's predicted class (0..1), None without a number."""
+    value = (event.scores or {}).get(event.predicted)
+    return _number(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
 def _listed(array):
     return [None if np.isnan(v) else round(float(v), 3) for v in array]
 
@@ -358,6 +368,8 @@ class MeasureEventViewSet(viewsets.ViewSet):
         GET  /v1/measure-events/                     list from the index, paginated (?page, ?page_size
                                                      up to 200, ?ordering or the random order of ?seed)
         GET  /v1/measure-events/summary/             {"total", "reviewed", "by_class"} for the same filters
+        GET  /v1/measure-events/timeline/            ?location, ?from, ?to: the location's events in the
+                                                     period (the Analyse page's frame slider)
         GET  /v1/measure-events/<index_id>/          event, own reviews (one per sensor), series (the
                                                      others' reviews only of the sensors I rated)
         POST /v1/measure-events/<index_id>/review/   {"ratings": {class: 0|25|50|75|100}, "comment", "sensor_orders":
@@ -429,6 +441,60 @@ class MeasureEventViewSet(viewsets.ViewSet):
             total += group["events"]
             reviewed += group["reviewed"]
         return RequestSuccess({"total": total, "reviewed": reviewed, "by_class": by_class})
+
+    @action(detail=False, methods=["GET"], url_path="timeline")
+    def timeline(self, request, *args, **kwargs):
+        """The events of a location's devices in a period (the Analyse page's
+        frame slider): ?location, ?from, ?to (naive ISO). An event counts
+        when it overlaps the period - its end, without one its peak, at or
+        after "from". At most MAX_TIMELINE_EVENTS by onset, "truncated" when
+        there were more."""
+        if denied := _require_reviewer(request):
+            return denied
+        params = request.query_params
+        raw = params.get("location") or ""
+        if not (raw.isascii() and raw.isdigit() and len(raw) <= 10 and 0 < int(raw) <= MAX_INT):
+            return RequestFailed({"reason": "location: positive integer expected"})
+        try:
+            start = _naive_datetime(params.get("from"), "from")
+            end = _naive_datetime(params.get("to"), "to")
+        except ValueError as exc:
+            return RequestFailed({"reason": str(exc)})
+        if end <= start or end - start > MAX_TIMELINE_SPAN:
+            return RequestFailed({"reason": f"to must lie after from, at most {MAX_TIMELINE_SPAN.days} days"})
+        project_id = ProgeoLocation.objects.filter(pk=int(raw)).values_list("project_id", flat=True).first()
+        if project_id is None:
+            return RequestFailed({"reason": "No such location"}, status=404)
+        events = list(
+            ProgeoMeasureEvent.objects.using(events_db(project_id))
+            .filter(device__location_id=int(raw), onset_at__lte=end)
+            .filter(Q(end_at__gte=start) | Q(end_at__isnull=True, peak_at__gte=start) | Q(onset_at__gte=start))
+            .order_by("onset_at", "pk")[:MAX_TIMELINE_EVENTS + 1]
+        )
+        truncated = len(events) > MAX_TIMELINE_EVENTS
+        events = events[:MAX_TIMELINE_EVENTS]
+        # The index id opens the event on the staff page (none: not indexed yet).
+        index_ids = dict(ProgeoMeasureEventIndex.objects.filter(
+            project_id=project_id, event_id__in=[event.pk for event in events]
+        ).values_list("event_id", "pk"))
+        return RequestSuccess({
+            "project_id": project_id,
+            "truncated": truncated,
+            "events": [{
+                "id": index_ids.get(event.pk),
+                "event_id": event.pk,
+                "device_id": event.device_id,
+                "onset_at": _iso(event.onset_at),
+                "peak_at": _iso(event.peak_at),
+                "end_at": _iso(event.end_at),
+                "complete": event.complete,
+                "predicted": event.predicted,
+                "predicted_score": _score(event),
+                "sensor_orders": event.sensor_orders,
+                "origin": event.origin,
+                "review_count": event.review_count,
+            } for event in events],
+        })
 
     def destroy(self, request, index_id=None, *args, **kwargs):
         """Superuser: delete the event (with its reviews) and its index row."""

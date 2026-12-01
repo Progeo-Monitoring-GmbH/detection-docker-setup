@@ -749,3 +749,43 @@ def test_odd_data_leaves_the_sensor_evidence_empty_not_a_500(index, staff_a):
     assert response.status_code == 200
     sensors = response.json()["series"]["sensors"]
     assert {(s["rise"], s["noise"]) for s in sensors} == {(None, None)} and len(sensors) == 3
+
+
+# ---------------------------------------------------------------------------- timeline (frame slider)
+
+def test_timeline_lists_the_events_of_the_location_overlapping_the_period(location, staff_a):
+    device = store_tests.make_device(location, hardware="smartex mx")
+    other_location = store_tests.make_location(make_account(), project_id=PROJECT + 1)
+    other_device = store_tests.make_device(other_location, hardware="smartex mx")
+    # Onset 00:00, peak 02:00 - inside by its peak; the second starts after the period.
+    inside = store_tests.plain_event(device, PROJECT, predicted="box", hour=0)
+    store_tests.plain_event(device, PROJECT, hour=30)
+    store_tests.plain_event(other_device, PROJECT + 1, hour=1)
+
+    response = get(staff_a, "timeline/", location=location.pk, **{"from": "2026-01-08T01:00:00",
+                                                                     "to": "2026-01-08T12:00:00"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["project_id"] == PROJECT and body["truncated"] is False
+    [event] = body["events"]
+    assert event["event_id"] == inside.pk and event["id"] == store_tests.index_of(PROJECT, inside).pk
+    assert event["device_id"] == device.pk and event["predicted"] == "box"
+    assert event["onset_at"].startswith("2026-01-08T00:00") and event["end_at"] is None
+    assert event["sensor_orders"] == [3] and event["origin"] == "detected"
+
+
+def test_timeline_is_staff_only_and_checks_its_query(location, staff_a):
+    period = {"from": "2026-01-08T00:00:00", "to": "2026-01-09T00:00:00"}
+    assert get(make_user(accounts=[make_account()]), "timeline/", location=location.pk, **period).status_code == 403
+    assert get(None, "timeline/", location=location.pk, **period).status_code == 401
+    assert get(staff_a, "timeline/", location=999999, **period).status_code == 404
+    for query in (
+        {**period},
+        {"location": "x1", **period},
+        {"location": "9" * 40, **period},
+        {"location": location.pk, "from": "2026-01-08"[:7], "to": period["to"]},
+        {"location": location.pk, "from": period["to"], "to": period["from"]},
+        {"location": location.pk, "from": "2024-01-01T00:00:00", "to": period["to"]},
+        {"location": location.pk, "from": "2026-01-08T00:00:00+01:00", "to": period["to"]},
+    ):
+        assert get(staff_a, "timeline/", **query).status_code == 400, query

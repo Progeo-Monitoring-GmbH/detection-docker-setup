@@ -16,6 +16,7 @@ import type { DeviceKind, LocationDetail } from './locationTypes';
 import { TIME_RANGE_DAYS, type TimeRange } from './timeRanges';
 import useAnalyseArchive from './useAnalyseArchive';
 import useAnalyseCompare from './useAnalyseCompare';
+import useAnalyseEventLanes from './useAnalyseEventLanes';
 import useAnalyseExports from './useAnalyseExports';
 import useAnalyseFrames from './useAnalyseFrames';
 import useAnalyseHotkeys from './useAnalyseHotkeys';
@@ -167,6 +168,15 @@ const AnalysePanel = ({
 
   const frames = useAnalyseFrames({ isSmartexIo, heatmap, measurements });
   const { frameTime, setFrameTime, frameSeconds } = frames;
+  // Staff: the measure events found in the period - lanes on the slider,
+  // loaded after the heatmap and the measurements (they come first).
+  const eventLanes = useAnalyseEventLanes({
+    enabled: isStaff && !isSmartexIo,
+    ready: !heatmapLoad.heatmapLoading && !loads.measurementsLoading,
+    locationId,
+    frameSeconds,
+    devices,
+  });
 
   const comparison = useAnalyseCompare({
     ...loadOptions,
@@ -332,6 +342,7 @@ const AnalysePanel = ({
         frameSeconds={frameSeconds}
         frameIndex={frames.frameIndex}
         onTimeChange={setFrameTime}
+        events={eventLanes}
         chartZoom={chartZoom}
         selection={offerNoiseProfiles ? profileRange : null}
         onSelectionChange={offerNoiseProfiles ? setProfileRange : undefined}
