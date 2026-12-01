@@ -226,7 +226,7 @@
   }
 }
 
-/* Combined chart: title and tools (further sensors, fullscreen) above it. */
+/* Combined chart: title and tools (view, mark a region, fullscreen) above it. */
 .me-page .me-chart {
   margin: 8px 0;
 }

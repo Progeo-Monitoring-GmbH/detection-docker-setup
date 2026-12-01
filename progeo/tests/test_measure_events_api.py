@@ -466,7 +466,7 @@ def two_projects(location, staff_a):
     reviewed = store_tests.plain_event(device, PROJECT, hour=0)
     plain = store_tests.plain_event(device, PROJECT, predicted="box", hour=1)
     other = store_tests.plain_event(other_device, PROJECT + 1, hour=2)
-    store_tests.save_review("default", reviewed, staff_a, {"leak": 100})
+    store_tests.save_review("default", reviewed, staff_a, {"leak": 100}, sensor_orders=reviewed.sensor_orders)
     return [store_tests.index_of(project, event)
             for project, event in ((PROJECT, reviewed), (PROJECT, plain), (PROJECT + 1, other))]
 
@@ -600,10 +600,13 @@ def test_review_of_several_sensors_is_a_row_each_and_one_reviewer(index, staff_a
 
     detail = get(staff_b, f"{index.pk}/").json()
     assert [(r["sensor_order"], r["ratings"]) for r in detail["my_reviews"]] == [(4, {"leak": 50})]
-    # The others' reviews with their sensor - the newest reviewer first.
-    assert [(r["user"], r["sensor_order"]) for r in detail["reviews"]] == [
-        (staff_b.username, 4), (staff_a.username, 3), (staff_a.username, 5),
-    ]
+    # a rated 3 and 5 only - nothing b may see yet.
+    assert [(r["user"], r["sensor_order"]) for r in detail["reviews"]] == [(staff_b.username, 4)]
+    response = rate(staff_b, index, [5])
+    # The others' reviews of my sensors, with their sensor - the newest reviewer first.
+    expected = [(staff_b.username, 4), (staff_b.username, 5), (staff_a.username, 5)]
+    assert [(r["user"], r["sensor_order"]) for r in response.json()["reviews"]] == expected
+    assert [(r["user"], r["sensor_order"]) for r in get(staff_b, f"{index.pk}/").json()["reviews"]] == expected
 
 
 def test_the_others_stay_hidden_until_any_own_sensor_is_rated(index, staff_a, staff_b):
@@ -612,7 +615,13 @@ def test_the_others_stay_hidden_until_any_own_sensor_is_rated(index, staff_a, st
     assert hidden["reviews"] == [] and hidden["my_reviews"] == [] and hidden["index"]["mean_ratings"] == {}
     rate(staff_b, index, [5])
     shown = get(staff_b, f"{index.pk}/").json()
-    assert len(shown["reviews"]) == 3 and shown["index"]["mean_ratings"] == {"leak": 50.0}
+    # Only my own sensor 5: a's ratings of 3 and 4 stay hidden; the list's mean is the event's.
+    assert [(r["user"], r["sensor_order"]) for r in shown["reviews"]] == [(staff_b.username, 5)]
+    assert shown["index"]["mean_ratings"] == {"leak": 50.0}
+    rate(staff_b, index, [3])
+    shown = get(staff_b, f"{index.pk}/").json()
+    assert sorted((r["user"], r["sensor_order"]) for r in shown["reviews"]) == sorted(
+        [(staff_b.username, 5), (staff_b.username, 3), (staff_a.username, 3)])
     # Rated by me (one sensor is enough): out of "not rated by me".
     assert index.pk not in ids(get(staff_b))
 
@@ -635,8 +644,9 @@ def test_detail_says_why_each_sensor_is_in_the_event(index, staff_a):
     from progeo.helper.measure_events.params import DEFAULT_PARAMS as P
 
     event = ProgeoMeasureEvent.objects.get(pk=index.event_id)
-    assert event.features["founder_sensors"] == [3, 4, 5]  # the scan stored them: all three rise strongly
-    event.features = {**event.features, "founder_sensors": [3, 4]}
+    # The scan stored them by pair (all three rise strongly) - pairs never move, sensor numbers may.
+    assert event.features["founder_pairs"] == event.pair_indices and event.sensor_orders == [3, 4, 5]
+    event.features = {**event.features, "founder_pairs": event.pair_indices[:2]}
     event.save()
     sensors = get(staff_a, f"{index.pk}/").json()["series"]["sensors"]
     assert [(s["sensor_order"], s["role"]) for s in sensors] == [(3, "founder"), (4, "founder"), (5, "recruit")]
@@ -650,8 +660,47 @@ def test_detail_says_why_each_sensor_is_in_the_event(index, staff_a):
 
 def test_detail_role_is_unknown_for_older_events(index, staff_a):
     event = ProgeoMeasureEvent.objects.get(pk=index.event_id)
-    event.features = {key: value for key, value in event.features.items() if key != "founder_sensors"}
+    event.features = {key: value for key, value in event.features.items() if key != "founder_pairs"}
     event.save()
     sensors = get(staff_a, f"{index.pk}/").json()["series"]["sensors"]
     assert {s["role"] for s in sensors} == {None} and {s["threshold"] for s in sensors} == {None}
     assert all(s["rise"] is not None for s in sensors)
+
+
+def test_a_whole_event_review_from_before_sees_every_sensor_and_is_seen(index, staff_a, staff_b):
+    from progeo.helper.measure_events.store import events_db, sync_index
+    from progeo.v1.models import ProgeoMeasureEventReview
+
+    rate(staff_a, index, [4])
+    db = events_db(PROJECT)
+    event = ProgeoMeasureEvent.objects.using(db).get(pk=index.event_id)
+    ProgeoMeasureEventReview.objects.using(db).create(event=event, user=staff_b, ratings={"box": 75})
+    sync_index(db, PROJECT, [event])
+    # b rated the whole event: every sensor counts as rated - a's sensor 4 shows.
+    assert {(r["user"], r["sensor_order"]) for r in get(staff_b, f"{index.pk}/").json()["reviews"]} == {
+        (staff_b.username, None), (staff_a.username, 4)}
+    # a sees b's whole-event review (it covers a's sensor too).
+    assert {(r["user"], r["sensor_order"]) for r in get(staff_a, f"{index.pk}/").json()["reviews"]} == {
+        (staff_b.username, None), (staff_a.username, 4)}
+
+
+def test_roles_follow_the_pairs_when_the_sensor_numbers_move(index, staff_a, leak_device):
+    """A merge moves the sensor numbers (shift_event_sensors), never the pairs: the roles stay."""
+    from progeo.helper.measure_events.store import events_db, shift_event_sensors
+
+    db = events_db(PROJECT)
+    event = ProgeoMeasureEvent.objects.using(db).get(pk=index.event_id)
+    event.features = {**event.features, "founder_pairs": event.pair_indices[:1]}
+    event.save(using=db)
+    shift_event_sensors(db, leak_device.pk, 10)
+    sensors = get(staff_a, f"{index.pk}/").json()["series"]["sensors"]
+    assert [(s["sensor_order"], s["role"]) for s in sensors] == [(13, "founder"), (14, "recruit"), (15, "recruit")]
+
+
+def test_odd_data_leaves_the_sensor_evidence_empty_not_a_500(index, staff_a):
+    with mock.patch("progeo.v1.viewsets.measure_events_viewset.sensor_evidence",
+                    side_effect=ValueError("all-NaN slice")):
+        response = get(staff_a, f"{index.pk}/")
+    assert response.status_code == 200
+    sensors = response.json()["series"]["sensors"]
+    assert {(s["rise"], s["noise"]) for s in sensors} == {(None, None)} and len(sensors) == 3

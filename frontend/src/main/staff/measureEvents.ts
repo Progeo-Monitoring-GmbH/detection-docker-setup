@@ -637,10 +637,17 @@ export const nextUnrated = (
   return null;
 };
 
-/** A Ctrl/⌘-click: the sensor added to or taken from the selection - the last one stays. */
-export const toggleSensor = (selection: number[], order: number) =>
-  selection.includes(order)
-    ? selection.length > 1
+/**
+ * A Ctrl/⌘-click: the sensor added to or taken from the selection - the last
+ * one stays, and none is added beyond MAX_REVIEW_SENSORS (the server's limit).
+ */
+export const toggleSensor = (selection: number[], order: number) => {
+  if (selection.includes(order)) {
+    return selection.length > 1
       ? selection.filter((selected) => selected !== order)
-      : selection
+      : selection;
+  }
+  return selection.length >= MAX_REVIEW_SENSORS
+    ? selection
     : [...selection, order];
+};

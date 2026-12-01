@@ -1510,6 +1510,10 @@ describe('MeasureEventDetail', () => {
     expect(paneSensor()).toContain('"order":1');
     await press('ArrowRight');
     expect(rateTarget()).toContain('"sensors":"2"');
+    // Sensor 2 has no rating of mine: the form is empty again, not sensor 1's.
+    expect(levelButton('box', 25).classList.contains('me-level--set')).toBe(false);
+    expect((byTestId('measure-events-comment') as HTMLTextAreaElement).value).toBe('');
+    expect(saveButton().disabled).toBe(true);
     await press('ArrowLeft');
     expect(rateTarget()).toContain('"sensors":"1"');
     // [ with AltGr (Ctrl + Alt on Windows) - a German keyboard; Ctrl alone is no step.
@@ -1527,6 +1531,53 @@ describe('MeasureEventDetail', () => {
     expect(rateTarget()).toContain('"sensors":"2"');
     expect(text()).toContain('me_key_sensor');
     expect(text()).toContain('me_key_next');
+  });
+
+  it('a key some widget took already (defaultPrevented) is left alone', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    await act(() => {
+      const taken = new KeyboardEvent('keydown', { key: '1', bubbles: true, cancelable: true });
+      taken.preventDefault();
+      document.body.dispatchEvent(taken);
+    });
+    expect(document.body.querySelector('.me-rating-row--active')).toBeNull();
+    await press('1');
+    expect(document.body.querySelector('.me-rating-row--active')).not.toBeNull();
+  });
+
+  it('Ctrl+click adds at most 50 sensors to one rating, then says so', async () => {
+    const { toggleSensor, MAX_REVIEW_SENSORS } = await import('./measureEvents');
+    const full = Array.from({ length: MAX_REVIEW_SENSORS }, (_, i) => i + 1);
+    expect(toggleSensor(full, 99)).toBe(full);
+    expect(toggleSensor(full, 3)).not.toContain(3);
+    expect(toggleSensor([7], 7)).toEqual([7]);
+
+    api.get.mockImplementation((url: string) => {
+      if (!singleId(url)) {
+        return { elements: [row({ id: 7 })] };
+      }
+      const d = detail();
+      const sensors = Array.from({ length: 52 }, (_, i) => sensorSeries(i + 1));
+      return {
+        ...d,
+        event: { ...d.event, sensor_orders: sensors.map((x) => x.sensor_order) },
+        series: { ...d.series, sensors },
+      };
+    });
+    await render('/staff/measure-events/?event=7');
+    await act(async () => byTestId('measure-events-sensors-more')!.click());
+    for (let row = 0; row < 52; row += 1) {
+      act(() =>
+        chart().onClick!({
+          points: [{ curveNumber: 1, pointNumber: [row, 10] }],
+          event: { ctrlKey: true },
+        }),
+      );
+    }
+    expect(rateTarget()).toContain(`"count":${MAX_REVIEW_SENSORS}`);
+    expect(byTestId('measure-events-rate-max')!.textContent).toContain(
+      `"max":${MAX_REVIEW_SENSORS}`,
+    );
   });
 
   it('N or "next event" goes on without a rating; the skipped event stays in the list', async () => {
@@ -1665,7 +1716,7 @@ describe('MeasureEventsView: why a sensor is in the event, the cap', () => {
     );
   });
 
-  it('stepping onto a hidden sensor shows all rows', async () => {
+  it('stepping onto a hidden sensor shows all rows; fewer rows again select the first one shown', async () => {
     await render('/staff/measure-events/?event=7');
     expect(rateTarget()).toContain('"sensors":"29"');
     // [ from the first row wraps to the last one: sensor 1, hidden.
@@ -1673,6 +1724,37 @@ describe('MeasureEventsView: why a sensor is in the event, the cap', () => {
     expect(rateTarget()).toContain('"sensors":"1"');
     expect(heat().y).toHaveLength(30);
     expect(paneSensor()).toContain('"order":1');
+    expect(byTestId('measure-events-sensors-more')!.textContent).toContain(
+      'me_sensors_less',
+    );
+
+    await act(async () => byTestId('measure-events-sensors-more')!.click());
+    expect(heat().y).toHaveLength(25);
+    // Sensor 1 is hidden now: the first row shown takes its place.
+    expect(rateTarget()).toContain('"sensors":"29"');
+    expect(paneSensor()).toContain('"order":29');
+  });
+
+  it('a strongest sensor beyond the cap opens with all rows, and they can be folded', async () => {
+    api.get.mockImplementation((url: string) => {
+      if (!singleId(url)) {
+        return { elements: [row({ id: 7 })] };
+      }
+      const d = thirty();
+      // Sensor 1 (the recruit rising least) has the widest swing.
+      const sensors = d.series.sensors.map((x) =>
+        x.sensor_order === 1
+          ? { ...x, d: TIMES.map((_, cell) => 1 + (cell >= 150 ? 40 : 0)) }
+          : x,
+      );
+      return { ...d, series: { ...d.series, sensors } };
+    });
+    await render('/staff/measure-events/?event=7');
+    expect(rateTarget()).toContain('"sensors":"1"');
+    expect(heat().y).toHaveLength(30);
+    await act(async () => byTestId('measure-events-sensors-more')!.click());
+    expect(heat().y).toHaveLength(25);
+    expect(rateTarget()).toContain('"sensors":"29"');
   });
 });
 
@@ -2220,6 +2302,15 @@ describe('MeasureEventsView: marking, review fixes', () => {
     expect(api.post).toHaveBeenCalledTimes(1);
     expect(api.post.mock.calls[0][0]).toBe('/v1/measure-events/manual/');
     expect(locationParams().get('event')).toBe('31');
+  });
+
+  it('N does not leave the event while the mark panel is open', async () => {
+    await renderWithRows([row({ id: 7 }), row({ id: 8 })], '?event=7');
+    await click('measure-events-mark');
+    select('2026-11-20 06:00:00', '2026-11-20 10:00:00');
+    await press('n');
+    expect(locationParams().get('event')).toBe('7');
+    expect(byTestId('measure-events-mark-panel')).not.toBeNull();
   });
 
   it('Enter does nothing while the region cannot be created', async () => {

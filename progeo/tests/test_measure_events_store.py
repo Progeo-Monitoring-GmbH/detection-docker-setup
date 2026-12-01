@@ -268,7 +268,7 @@ def test_unreviewed_event_takes_all_new_values_on_rerun(leak_device):
 
 def test_reviewed_event_is_frozen_on_rerun(leak_device, staff_a):
     event = saved_event(leak_device)
-    save_review(DB, event, staff_a, {"leak": 75})
+    save_review(DB, event, staff_a, {"leak": 75}, sensor_orders=event.sensor_orders)
     write_series(leak_device, *series(sensors=[3, 4, 5], shift_hours=3))
     second_scan_stats = run_save(leak_device)
     assert second_scan_stats["updated"] == 1 and second_scan_stats["created"] == 0
@@ -281,7 +281,7 @@ def test_reviewed_event_is_frozen_on_rerun(leak_device, staff_a):
 
 def test_reviewed_event_survives_when_no_longer_detected(leak_device, staff_a):
     event = saved_event(leak_device)
-    save_review(DB, event, staff_a, {"box": 100})
+    save_review(DB, event, staff_a, {"box": 100}, sensor_orders=event.sensor_orders)
     write_series(leak_device, *series(sensors=None))
     stats = run_save(leak_device)
     assert stats["kept_reviewed"] == 1 and stats["deleted"] == 0
@@ -321,7 +321,7 @@ def test_reviewed_event_just_before_the_period_is_not_detected_twice(leak_device
     later, inside the period: it matches the reviewed one (frozen update), no
     near-duplicate."""
     event = saved_event(leak_device)
-    save_review(DB, event, staff_a, {"leak": 100})
+    save_review(DB, event, staff_a, {"leak": 100}, sensor_orders=event.sensor_orders)
     write_series(leak_device, *series(sensors=[2, 3, 4], shift_hours=3))
     stats = run_save(leak_device, start=event.onset_at + timedelta(hours=1))
     assert stats == {"created": 0, "updated": 1, "deleted": 0, "kept_reviewed": 0, "matched_manual": 0}
@@ -449,8 +449,8 @@ def test_sync_and_drop_index(leak_device):
 def test_delete_events_deletes_reviewed_ones_too_with_reviews_and_index_rows(location, staff_a, staff_b):
     device = make_device(location, type=ProgeoDevice.DeviceType.NODE, hardware="smartex mx")
     reviewed, plain, kept = (plain_event(device, PROJECT, hour=hour) for hour in (0, 1, 2))
-    save_review(DB, reviewed, staff_a, {"leak": 75})
-    save_review(DB, reviewed, staff_b, {"box": 25})
+    save_review(DB, reviewed, staff_a, {"leak": 75}, sensor_orders=reviewed.sensor_orders)
+    save_review(DB, reviewed, staff_b, {"box": 25}, sensor_orders=reviewed.sensor_orders)
     scan_row = ProgeoMeasureEventScan.objects.using(DB).create(
         project_id=PROJECT, device=device, detector_version=DETECTOR_VERSION, params={}
     )
@@ -529,9 +529,13 @@ def test_a_rating_of_several_sensors_saves_a_row_per_sensor(leak_device, staff_a
     assert row.mean_ratings == {"leak": 50.0, "box": 25.0}
 
 
-def test_without_sensors_a_rating_takes_all_the_event_sensors(leak_device, staff_a):
+def test_a_rating_names_its_sensors(leak_device, staff_a):
     event = saved_event(leak_device)
-    saved = save_review(DB, event, staff_a, {"leak": 50})
+    with pytest.raises(TypeError):
+        save_review(DB, event, staff_a, {"leak": 50})  # no default: the caller says which sensors
+    with pytest.raises(ValueError, match="sensor_orders"):
+        save_review(DB, event, staff_a, {"leak": 50}, sensor_orders=None)
+    saved = save_review(DB, event, staff_a, {"leak": 50}, sensor_orders=event.sensor_orders)
     assert [review.sensor_order for review in saved] == [3, 4, 5]
 
 
@@ -567,14 +571,14 @@ def test_whole_event_reviews_from_before_stay_and_count(leak_device, staff_a, st
 def test_save_review_rejects_invalid_ratings(leak_device, staff_a, bad):
     event = saved_event(leak_device)
     with pytest.raises(ValueError):
-        save_review(DB, event, staff_a, bad)
+        save_review(DB, event, staff_a, bad, sensor_orders=event.sensor_orders)
     assert not ProgeoMeasureEventReview.objects.using(DB).exists()
 
 
 def test_reviewed_event_is_indexed_even_after_index_loss(leak_device, staff_a):
     event = saved_event(leak_device)
     ProgeoMeasureEventIndex.objects.using(DB).all().delete()
-    save_review(DB, event, staff_a, {"step": 25})
+    save_review(DB, event, staff_a, {"step": 25}, sensor_orders=event.sensor_orders)
     assert ProgeoMeasureEventIndex.objects.using(DB).get().mean_ratings == {"step": 25.0}
 
 
@@ -599,7 +603,8 @@ def test_save_review_and_scan_mirror_the_user_into_the_events_database_first(lea
          ProgeoMeasureEventScan.objects.using(DB).count())))
     scan.run_scan(PROJECT, user=staff_a)
     assert calls == [(DB, [staff_a.pk], 0, 0)]  # before the scan row
-    save_review(DB, ProgeoMeasureEvent.objects.using(DB).get(), staff_a, {"leak": 50})
+    event = ProgeoMeasureEvent.objects.using(DB).get()
+    save_review(DB, event, staff_a, {"leak": 50}, sensor_orders=event.sensor_orders)
     assert calls[1] == (DB, [staff_a.pk], 0, 1)  # before the review row
     scan.run_scan(PROJECT, dry_run=True, user=staff_a)
     assert len(calls) == 2  # a dry run writes nothing

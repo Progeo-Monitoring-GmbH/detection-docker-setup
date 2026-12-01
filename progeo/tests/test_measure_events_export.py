@@ -46,7 +46,7 @@ def labels(path):
 
 def test_export_only_reviewed_by_default(tmp_path, open_event, anna):
     assert export_dataset([PROJECT], tmp_path / "none") == {"events": 0, "windows": 0}
-    save_review(DB, open_event, anna, {"leak": 100})
+    save_review(DB, open_event, anna, {"leak": 100}, sensor_orders=open_event.sensor_orders)
     stats = export_dataset([PROJECT], tmp_path)
     assert stats["events"] == 1 and stats["windows"] == len(open_event.pair_indices)
     data = np.load(tmp_path / "windows.npz")
@@ -84,7 +84,7 @@ def test_export_keeps_disagreeing_reviewers(tmp_path, open_event, anna, ben):
 
 
 def test_window_matches_event_window_of_the_series(tmp_path, open_event, anna, leak_device):
-    save_review(DB, open_event, anna, {"leak": 100})
+    save_review(DB, open_event, anna, {"leak": 100}, sensor_orders=open_event.sensor_orders)
     export_dataset([PROJECT], tmp_path)
     ts, ep, wp = load_device_series(DB, leak_device, None, None)
     x, mask, mean = event_window(ts, ep, wp, open_event.onset_at, open_event.pair_indices)
@@ -94,7 +94,7 @@ def test_window_matches_event_window_of_the_series(tmp_path, open_event, anna, l
 
 
 def test_refuses_to_overwrite_without_force(tmp_path, open_event, anna):
-    save_review(DB, open_event, anna, {"leak": 100})
+    save_review(DB, open_event, anna, {"leak": 100}, sensor_orders=open_event.sensor_orders)
     export_dataset([PROJECT], tmp_path)
     with pytest.raises(FileExistsError):
         export_dataset([PROJECT], tmp_path)
@@ -102,7 +102,7 @@ def test_refuses_to_overwrite_without_force(tmp_path, open_event, anna):
 
 
 def test_command_writes_files_and_refuses_overwrite(tmp_path, open_event, anna):
-    save_review(DB, open_event, anna, {"leak": 100})
+    save_review(DB, open_event, anna, {"leak": 100}, sensor_orders=open_event.sensor_orders)
     out = tmp_path / "sub" / "dir"
     call_command("export_measure_events", "--project", str(PROJECT), "--out", str(out))
     assert (out / "windows.npz").exists() and (out / "labels.csv").exists()
@@ -112,7 +112,7 @@ def test_command_writes_files_and_refuses_overwrite(tmp_path, open_event, anna):
 
 
 def test_project_named_twice_is_exported_once(tmp_path, open_event, anna):
-    save_review(DB, open_event, anna, {"leak": 100})
+    save_review(DB, open_event, anna, {"leak": 100}, sensor_orders=open_event.sensor_orders)
     stats = export_dataset([PROJECT, PROJECT], tmp_path)
     assert stats == {"events": 1, "windows": len(open_event.pair_indices)}
     assert [row["event_id"] for row in labels(tmp_path)] == [str(open_event.pk)]
@@ -131,7 +131,7 @@ def test_climate_channels_of_the_event(tmp_path, open_event, anna, leak_device, 
                              humidity=85.0, dew_point=float(value) - 2.5)
         for hour, value in zip(hourly, outdoor_temp, strict=True)
     ])
-    save_review(DB, open_event, anna, {"leak": 100})
+    save_review(DB, open_event, anna, {"leak": 100}, sensor_orders=open_event.sensor_orders)
     export_dataset([PROJECT], tmp_path)
     climate = np.load(tmp_path / "windows.npz")["climate"]
     assert climate.shape == (1, 4, 480) and CLIMATE_CHANNELS == (

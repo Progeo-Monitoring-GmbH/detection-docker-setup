@@ -212,6 +212,33 @@ def _count(value):
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
 
+# Odd data the numpy helpers may stumble over (store.REGION_ERRORS).
+EVIDENCE_ERRORS = (ValueError, IndexError, ZeroDivisionError, FloatingPointError, np.linalg.LinAlgError)
+
+
+def _evidence(ts, ep, wp, event):
+    """pipeline.sensor_evidence of the event's pairs - all None where odd data
+    breaks it: the detail shows the event anyway (no 500)."""
+    try:
+        with np.errstate(all="ignore"):
+            return sensor_evidence(ts, ep, wp, event.onset_at, event.pair_indices)
+    except EVIDENCE_ERRORS:
+        return [dict.fromkeys(("rise", "noise", "founder_threshold", "recruit_threshold"))
+                for _ in event.pair_indices]
+
+
+def _visible_reviews(reviews, user_id):
+    """The reviews `user_id` may see: their own, and the others' only of the
+    sensors they rated themselves (so they do not sway a rating to come) - a
+    whole-event review of theirs (sensor NULL) counts for every sensor;
+    another's whole-event review once they rated any sensor."""
+    mine = {review.sensor_order for review in reviews if review.user_id == user_id}
+    if not mine:
+        return []
+    return [review for review in reviews if review.user_id == user_id or None in mine
+            or review.sensor_order is None or review.sensor_order in mine]
+
+
 def _number(value):
     """A finite number rounded like the series, else None."""
     return round(float(value), 3) if value is not None and np.isfinite(value) else None
@@ -265,12 +292,13 @@ def _series(db, event):
     empty = np.full(cells, np.nan)
     # Why each sensor is in the event: founder (its own edge or spike) or recruit (rising with it,
     # store.FOUNDERS_KEY - None where not known), its rise, noise and the threshold of its role.
+    # By pair: the pairs never move, the sensor numbers may (a merge).
     founders = (event.features or {}).get(FOUNDERS_KEY)
-    evidence = sensor_evidence(ts, ep, wp, event.onset_at, event.pair_indices)
+    evidence = _evidence(ts, ep, wp, event)
     sensors = []
     for order, pair, why in zip(event.sensor_orders, event.pair_indices, evidence, strict=False):
         known = pair < d_grid.shape[1]
-        role = None if not isinstance(founders, list) else "founder" if order in founders else "recruit"
+        role = None if not isinstance(founders, list) else "founder" if pair in founders else "recruit"
         threshold = {"founder": why["founder_threshold"], "recruit": why["recruit_threshold"]}.get(role)
         sensors.append({
             "sensor_order": order,
@@ -301,7 +329,7 @@ class MeasureEventViewSet(viewsets.ViewSet):
                                                      up to 200, ?ordering or the random order of ?seed)
         GET  /v1/measure-events/summary/             {"total", "reviewed", "by_class"} for the same filters
         GET  /v1/measure-events/<index_id>/          event, own reviews (one per sensor), series (the
-                                                     others' reviews after an own one)
+                                                     others' reviews only of the sensors I rated)
         POST /v1/measure-events/<index_id>/review/   {"ratings": {class: 0|25|50|75|100}, "comment", "sensor_orders":
                                                      [1-50 of the event's sensors]} - one review per sensor,
                                                      the same rating; a sensor rated again is replaced
@@ -459,8 +487,8 @@ class MeasureEventViewSet(viewsets.ViewSet):
             },
             # The own ratings, one per sensor (sensor_order null: a whole-event review from before).
             "my_reviews": [_review_row(review) for review in mine],
-            # The others' ratings only after the own one (any sensor), so they do not sway it.
-            "reviews": [_review_row(review) for review in reviews] if mine else [],
+            # The others' ratings only of the sensors rated by me, so they do not sway a rating.
+            "reviews": [_review_row(review) for review in _visible_reviews(reviews, request.user.id)],
             "series": series,
         })
 
@@ -501,7 +529,7 @@ class MeasureEventViewSet(viewsets.ViewSet):
         reviews = _reviews_of(db, event.pk)
         return RequestSuccess({
             **_index_row(index, request.user),
-            "reviews": [_review_row(review) for review in reviews],
+            "reviews": [_review_row(review) for review in _visible_reviews(reviews, request.user.id)],
             "my_reviews": [_review_row(review) for review in reviews if review.user_id == request.user.id],
         })
 

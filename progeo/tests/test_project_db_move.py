@@ -250,7 +250,8 @@ def test_move_carries_events_and_reviews_with_shift(project_dbs):
     _measurement(UNKNOWN, device, _at(2))
     scan = ProgeoMeasureEventScan.objects.using(UNKNOWN).create(project_id=PROJECT, device_id=device.pk,
                                                                 detector_version="test-1")
-    event = _event(UNKNOWN, device, scan=scan)
+    # Founded by pair 2 (sensor 3): the roles are kept by pair - pairs never move.
+    event = _event(UNKNOWN, device, scan=scan, features={"founder_pairs": [2]})
     # Both sensors rated (a row each), indexed as the location's project.
     save_review(UNKNOWN, event, reviewer, {"leak": 75}, comment="tropft", sensor_orders=[3, 4])
     # A review of the whole event from before the rating per sensor: its sensor stays NULL.
@@ -264,6 +265,7 @@ def test_move_carries_events_and_reviews_with_shift(project_dbs):
 
     moved_event = ProgeoMeasureEvent.objects.using(TARGET).get(device_id=summary["device"])
     assert moved_event.sensor_orders == [13, 14] and moved_event.reviews.count() == 3
+    assert moved_event.features["founder_pairs"] == [2] and moved_event.pair_indices == [2, 3]
     # Two reviewers (not three rows).
     assert (moved_event.pair_indices, moved_event.review_count, moved_event.onset_at) == ([2, 3], 2, onset_at)
     reviews = sorted(moved_event.reviews.values_list("sensor_order", "user_id", "ratings", "comment"),
@@ -318,14 +320,14 @@ def test_a_review_saved_in_the_source_during_the_move_takes_another_pass(project
     device = ProgeoDevice.objects.using(UNKNOWN).create(pk=_free_pk(), raw_hash=f.unique("dev"),
                                                         location_id=location.pk)
     event = _event(UNKNOWN, device)
-    save_review(UNKNOWN, event, reviewer, {"leak": 25})
+    save_review(UNKNOWN, event, reviewer, {"leak": 25}, sensor_orders=event.sensor_orders)
     delete_source, calls = project_db_move._delete_source, []
 
     def rated_meanwhile(source, device_pk, handled, event_state=None):
         # Between staging and deleting: a re-rating and a new review land in the source.
         if not calls:
-            save_review(UNKNOWN, event, reviewer, {"leak": 100}, comment="doch dicht")
-            save_review(UNKNOWN, event, second, {"step": 50})
+            save_review(UNKNOWN, event, reviewer, {"leak": 100}, comment="doch dicht", sensor_orders=event.sensor_orders)
+            save_review(UNKNOWN, event, second, {"step": 50}, sensor_orders=event.sensor_orders)
         calls.append(event_state)
         return delete_source(source, device_pk, handled, event_state)
 

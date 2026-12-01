@@ -63,9 +63,9 @@ def board_of(user):
 
 
 def test_rating_an_event_gains_one_point_once_per_reviewer(event, location, staff_a, staff_b):
-    save_review(DB, event, staff_a, {"leak": 75})
-    save_review(DB, event, staff_a, {"leak": 100}, "changed my mind")  # rated again: nothing extra
-    save_review(DB, event, staff_b, {"leak": 50})
+    save_review(DB, event, staff_a, {"leak": 75}, sensor_orders=event.sensor_orders)
+    save_review(DB, event, staff_a, {"leak": 100}, "changed my mind", sensor_orders=event.sensor_orders)  # rated again: nothing extra
+    save_review(DB, event, staff_b, {"leak": 50}, sensor_orders=event.sensor_orders)
 
     rated = rows(qa.EVENT_RATED_KEY)
     assert [(row.user_id, row.points) for row in rated] == [(staff_a.pk, 1.0), (staff_b.pk, 1.0)]
@@ -93,7 +93,7 @@ def test_only_staff_gain_points(event):
 
 
 def test_the_points_stay_when_the_event_is_deleted(event, staff_a):
-    save_review(DB, event, staff_a, {"leak": 75})
+    save_review(DB, event, staff_a, {"leak": 75}, sensor_orders=event.sensor_orders)
     delete_events(ProgeoMeasureEventIndex.objects.filter(project_id=PROJECT))
     assert not ProgeoMeasureEventReview.objects.using(DB).exists()
     assert [row.user_id for row in rows(qa.EVENT_RATED_KEY)] == [staff_a.pk]
@@ -104,7 +104,7 @@ def test_backfill_adds_the_points_of_earlier_work_once(leak_device, device, staf
     marked = manual_tests.mark(leak_device, staff_a)
     plain = store_tests.plain_event(device, PROJECT, hour=5)
     for user in (staff_a, staff_b):
-        save_review(DB, plain, user, {"leak": 50})
+        save_review(DB, plain, user, {"leak": 50}, sensor_orders=plain.sensor_orders)
     save_review(DB, marked, staff_b, {"leak": 75}, sensor_orders=marked.sensor_orders[:1])
     expected = sorted(ProgeoQA.objects.values_list("check_key", "user_id", "points"))
     ProgeoQA.objects.all().delete()  # saved before the points were recorded
@@ -126,7 +126,7 @@ def test_backfill_adds_the_points_of_earlier_work_once(leak_device, device, staf
 
 
 def test_backfill_for_one_project_leaves_the_others(event, staff_a):
-    save_review(DB, event, staff_a, {"leak": 50})
+    save_review(DB, event, staff_a, {"leak": 50}, sensor_orders=event.sensor_orders)
     ProgeoQA.objects.all().delete()
     assert backfill_qa_points([PROJECT + 1]) == {"rated": 0, "marked": 0}
     assert backfill_qa_points([PROJECT]) == {"rated": 1, "marked": 0}
@@ -149,7 +149,7 @@ def test_every_staff_member_sees_the_categories_with_names(leak_device, staff_a,
 
 
 def test_the_rating_comes_as_the_usual_toast(event, staff_a):
-    save_review(DB, event, staff_a, {"leak": 75})
+    save_review(DB, event, staff_a, {"leak": 75}, sensor_orders=event.sensor_orders)
     client = APIClient()
     client.force_authenticate(user=staff_a)
     awards = client.post("/v1/qa/notifications/").json()["awards"]
@@ -172,17 +172,17 @@ def test_a_failing_index_keeps_the_point_of_the_saved_review(event, staff_a, mon
 
     monkeypatch.setattr(store, "sync_index", broken)
     with pytest.raises(RuntimeError):
-        save_review(DB, event, staff_a, {"leak": 75})
+        save_review(DB, event, staff_a, {"leak": 75}, sensor_orders=event.sensor_orders)
     review = ProgeoMeasureEventReview.objects.using(DB).get(event=event, user=staff_a)
     row = ProgeoQA.objects.get()
     assert (row.user_id, row.created) == (staff_a.pk, review.created_at)
     monkeypatch.undo()
-    save_review(DB, event, staff_a, {"leak": 100})  # the retry: nothing extra
+    save_review(DB, event, staff_a, {"leak": 100}, sensor_orders=event.sensor_orders)  # the retry: nothing extra
     assert ProgeoQA.objects.count() == 1
 
 
 def test_backfill_gives_no_second_point_for_a_moved_event(event, device, staff_a):
-    save_review(DB, event, staff_a, {"leak": 75})
+    save_review(DB, event, staff_a, {"leak": 75}, sensor_orders=event.sensor_orders)
     review = ProgeoMeasureEventReview.objects.using(DB).get(event=event, user=staff_a)
     # A move copies the event with a new id - and its review with its time.
     copy = store_tests.plain_event(device, PROJECT, hour=3)
@@ -197,7 +197,7 @@ def test_backfill_gives_no_second_point_for_a_moved_event(event, device, staff_a
 def test_the_scoreboard_bundles_the_measure_event_points_per_day(device, location, staff_a):
     events = [store_tests.plain_event(device, PROJECT, hour=hour) for hour in (1, 2, 3)]
     for event in events:
-        save_review(DB, event, staff_a, {"leak": 50})
+        save_review(DB, event, staff_a, {"leak": 50}, sensor_orders=event.sensor_orders)
 
     user = {row["id"]: row for row in qa.scoreboard()["users"]}[staff_a.pk]
 

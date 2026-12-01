@@ -21,6 +21,7 @@ import {
   MANUAL_MAX_SENSORS,
   manualEventBody,
   manualRegionProblem,
+  MAX_REVIEW_SENSORS,
   measureEventUrl,
   nextUnrated,
   orderedSensors,
@@ -293,7 +294,8 @@ const MeasureEventDetail = ({
   const [picked, setPicked] = useState<Selection | null>(null);
   // Picked by the reviewer: the EP/WP pane stays on its sensor.
   const [pinned, setPinned] = useState(false);
-  // All sensors shown, not only the first SENSOR_DISPLAY_CAP.
+  // All sensors shown, not only the first SENSOR_DISPLAY_CAP - the one source: selecting
+  // a hidden sensor sets it, collapsing replaces hidden selected ones.
   const [expanded, setExpanded] = useState(false);
   const seeded = useRef(false);
   const [ratings, setRatings] = useState<Ratings>({});
@@ -320,6 +322,13 @@ const MeasureEventDetail = ({
         // The form shows my rating of the sensor selected first (the strongest).
         const first = defaultSensor(detail.series.sensors, detail.event);
         const mine = reviewOfSensor(detail.my_reviews ?? [], first);
+        // A strongest sensor beyond the cap: all rows shown.
+        const shownFirst = orderedSensors(detail.series.sensors)
+          .slice(0, SENSOR_DISPLAY_CAP)
+          .some((sensor) => sensor.sensor_order === first);
+        if (first != null && !shownFirst) {
+          setExpanded(true);
+        }
         setRatings(mine?.ratings ?? {});
         setComment(mine?.comment ?? '');
         setActiveClass(null);
@@ -367,18 +376,18 @@ const MeasureEventDetail = ({
     () => ratedSensors(myReviews, eventSensors),
     [myReviews, eventSensors],
   );
-  // A hidden sensor selected (picked, stepped to, the strongest) shows the whole list.
-  const showAll =
-    expanded || selection.sensors.some((sensor) => hidden.has(sensor));
   const shownSensors = useMemo(
-    () => (showAll ? ordered : ordered.slice(0, SENSOR_DISPLAY_CAP)),
-    [showAll, ordered],
+    () => (expanded ? ordered : ordered.slice(0, SENSOR_DISPLAY_CAP)),
+    [expanded, ordered],
   );
   const moreCount = Math.max(0, ordered.length - SENSOR_DISPLAY_CAP);
 
   const hasRatings = Object.keys(ratings).length > 0;
 
-  /** One sensor alone (its rating, if mine, into the form) - or, `toggle`, added to / taken from the selection. */
+  /**
+   * One sensor alone (the form: my rating of it, else empty) - or, `toggle`,
+   * added to / taken from the selection (the form kept).
+   */
   const select = (sensor: number, toggle = false) => {
     if (toggle) {
       const sensors = toggleSensor(selection.sensors, sensor);
@@ -389,15 +398,34 @@ const MeasureEventDetail = ({
     } else {
       setPicked({ sensors: [sensor], focus: sensor });
       const mine = reviewOfSensor(myReviews, sensor);
-      if (mine) {
-        setRatings(mine.ratings);
-        setComment(mine.comment);
-      }
+      setRatings(mine?.ratings ?? {});
+      setComment(mine?.comment ?? '');
+      setActiveClass(null);
     }
     if (hidden.has(sensor)) {
       setExpanded(true);
     }
     setPinned(true);
+  };
+
+  // Fewer rows: a selected sensor no longer shown gives way to the first one shown.
+  const changeExpanded = (next: boolean) => {
+    setExpanded(next);
+    if (next || !selection.sensors.some((sensor) => hidden.has(sensor))) {
+      return;
+    }
+    const visible = selection.sensors.filter((sensor) => !hidden.has(sensor));
+    const sensors = visible.length ? visible : order.slice(0, 1);
+    const focus =
+      selection.focus != null && sensors.includes(selection.focus)
+        ? selection.focus
+        : (sensors[0] ?? null);
+    setPicked({ sensors, focus });
+    if (!visible.length && focus != null) {
+      const mine = reviewOfSensor(myReviews, focus);
+      setRatings(mine?.ratings ?? {});
+      setComment(mine?.comment ?? '');
+    }
   };
 
   const step = (delta: number) => {
@@ -517,7 +545,12 @@ const MeasureEventDetail = ({
   });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat || isTypingTarget(event.target)) {
+      // Taken by someone else already (a focused widget), typed, or held down.
+      if (
+        event.defaultPrevented ||
+        event.repeat ||
+        isTypingTarget(event.target)
+      ) {
         return;
       }
       const {
@@ -546,7 +579,10 @@ const MeasureEventDetail = ({
         event.preventDefault();
         stepNow(event.key === 'ArrowRight' ? 1 : -1);
       } else if (event.key === 'n' || event.key === 'N') {
-        goNextNow();
+        // Not while a marked region waits for "create".
+        if (!markOpenNow) {
+          goNextNow();
+        }
       } else if (event.key === 'Escape') {
         if (active) {
           setActiveClass(null);
@@ -681,8 +717,8 @@ const MeasureEventDetail = ({
             series={series}
             sensors={shownSensors}
             moreCount={moreCount}
-            expanded={showAll}
-            onExpandedChange={setExpanded}
+            expanded={expanded}
+            onExpandedChange={changeExpanded}
             onsetAt={event.onset_at}
             peakAt={event.peak_at}
             endAt={event.end_at}
@@ -716,8 +752,8 @@ const MeasureEventDetail = ({
             series={series}
             sensors={shownSensors}
             moreCount={moreCount}
-            expanded={showAll}
-            onExpandedChange={setExpanded}
+            expanded={expanded}
+            onExpandedChange={changeExpanded}
             onsetAt={event.onset_at}
             peakAt={event.peak_at}
             endAt={event.end_at}
@@ -777,7 +813,15 @@ const MeasureEventDetail = ({
           })}
         </span>
       </div>
-      <div className="me-rate-hint">{t('me_rate_hint')}</div>
+      <div className="me-rate-hint">
+        {selection.sensors.length >= MAX_REVIEW_SENSORS ? (
+          <span data-testid="measure-events-rate-max">
+            {t('me_rate_max', { max: MAX_REVIEW_SENSORS })}
+          </span>
+        ) : (
+          t('me_rate_hint')
+        )}
+      </div>
       <RatingGrid
         value={ratings}
         onChange={setRatings}

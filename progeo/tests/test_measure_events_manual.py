@@ -103,7 +103,7 @@ def test_create_refuses_a_region_without_data_and_climate_devices(leak_device, l
 
 def test_manual_event_is_rated_and_rebuilt_with_its_origin(leak_device, staff_a):
     event = mark(leak_device, staff_a)
-    save_review(DB, event, staff_a, {"leak": 75})
+    save_review(DB, event, staff_a, {"leak": 75}, sensor_orders=event.sensor_orders)
     ProgeoMeasureEventIndex.objects.all().delete()
     rebuild_index([PROJECT])
     row = ProgeoMeasureEventIndex.objects.get(project_id=PROJECT, event_id=event.pk)

@@ -150,7 +150,7 @@ def test_merge_shifts_event_sensors(world):
     other = f.make_device(main, first_sensor_order=1, sensor_count=10)
     event = ProgeoMeasureEvent.objects.using(f.DB).create(
         device=device, onset_at=_at(2), peak_at=_at(2, 18), sensor_orders=[3, 4], pair_indices=[2, 3],
-        predicted="leak", detector_version="test-1")
+        predicted="leak", detector_version="test-1", features={"founder_pairs": [2]})
     untouched = ProgeoMeasureEvent.objects.using(f.DB).create(
         device=other, onset_at=_at(2), peak_at=_at(2, 18), sensor_orders=[3], pair_indices=[2],
         predicted="step", detector_version="test-1")
@@ -166,6 +166,8 @@ def test_merge_shifts_event_sensors(world):
 
     event.refresh_from_db(using=f.DB)
     assert event.sensor_orders == [13, 14] and event.pair_indices == [2, 3]
+    # The founders are pairs: they stay while the sensor numbers move.
+    assert event.features["founder_pairs"] == [2]
     # The reviews' sensors moved like the event's.
     assert sorted(event.reviews.values_list("sensor_order", "user_id"), key=lambda review: review[0] or 0) == [
         (None, earlier.pk), (13, reviewer.pk), (14, reviewer.pk)]

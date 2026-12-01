@@ -63,10 +63,12 @@ INDEX_FIELDS = [
     "magnitude", "complete", "origin", "review_count", "reviewer_ids", "mean_ratings", "updated",
 ]
 
-# The feature naming the sensor_orders that founded a detected event (their own edge or
-# spike); the event's other sensors were recruited. Missing: not known (events of an older
-# detector run, regions marked by hand).
-FOUNDERS_KEY = "founder_sensors"
+# The feature naming the pairs (0-based pair indices, as pair_indices) that founded a detected
+# event (their own edge or spike); the event's other pairs were recruited. Pairs, not sensor
+# numbers: a merge moves the sensor numbers (shift_event_sensors, project_db_move), never the
+# pairs - and a rescan writes the features of a frozen event anew while its sensor_orders stay.
+# Missing: not known (events of an older detector run, regions marked by hand).
+FOUNDERS_KEY = "founder_pairs"
 
 # A region marked by hand (create_manual_event): its span and its number of sensors.
 MANUAL_MIN_SPAN = timedelta(hours=1)
@@ -368,8 +370,7 @@ def save_events(db: str, scan, device, detected: list[DetectedEvent], start: dat
             # Which of them founded the event (the rest were recruited) - shown to the reviewer.
             founders = set(getattr(event, "founder_pairs", None) or ())
             if founders:  # unknown (none given): no key, rather than every sensor a recruit
-                event.features = {**event.features, FOUNDERS_KEY: [
-                    order for pair, order in zip(pairs, orders, strict=True) if pair in founders]}
+                event.features = {**event.features, FOUNDERS_KEY: [pair for pair in pairs if pair in founders]}
             new.append((pairs, _period(event.onset_at, event.end_at), (event, orders)))
 
     with transaction.atomic(using=db):
@@ -612,9 +613,9 @@ def reviewer_count(user_ids: Iterable) -> int:
     return len({user_id or 0 for user_id in user_ids})
 
 
-def save_review(db: str, event, user, ratings: dict, comment: str = "", sensor_orders=None) -> list:
-    """Save the rating of `user` for these sensors of `event` (None: all the
-    event's sensors) - one review row per sensor, all with the same ratings
+def save_review(db: str, event, user, ratings: dict, comment: str = "", *, sensor_orders) -> list:
+    """Save the rating of `user` for these sensors of `event` (sensor_orders,
+    required - no default) - one review row per sensor, all with the same ratings
     and comment, in one transaction; rating a sensor again replaces its row.
     Then recount the event's reviewers and update its index row. Each sensor
     `user` rates for the first time gains the scoreboard's flat points
@@ -632,8 +633,7 @@ def save_review(db: str, event, user, ratings: dict, comment: str = "", sensor_o
     saved, created = [], []
     with transaction.atomic(using=db):
         locked = ProgeoMeasureEvent.objects.using(db).select_for_update().get(pk=event.pk)
-        orders = review_sensors(list(locked.sensor_orders) if sensor_orders is None else sensor_orders,
-                                locked.sensor_orders)
+        orders = review_sensors(sensor_orders, locked.sensor_orders)
         for order in orders:
             review, new = ProgeoMeasureEventReview.objects.using(db).update_or_create(
                 event_id=locked.pk, user_id=user.id, sensor_order=order,
