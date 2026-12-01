@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Form, Spinner, Table } from 'react-bootstrap';
 import { ArrowRepeat, BoxArrowUpRight, Download, FileEarmarkSpreadsheet, ListCheck } from 'react-bootstrap-icons';
 import { useSnackbar } from 'notistack';
@@ -134,8 +134,16 @@ type Preview = {
   named_like_points?: number;
   /** An MPLE list: each sensor ("149-7") is the point the Auto-Repair named so. */
   mple_names?: boolean;
+  /** Points named right already but on another device - applying puts them on their unit's device. */
+  device_assignments?: { sensor_order: number; device_id: number; points: number }[];
+  /** The Klemmlisten applied together (klemmliste_names.merge_lists) - several: one measuring unit each. */
+  lists?: { label: string; source_name: string; rows: number }[];
   updated?: number;
+  devices_assigned?: number;
 };
+
+/** A finished Klemmliste job: its rows, read by the cad_factory. */
+type KlemmlisteJob = { id: string; name: string; rows: KlemmlisteRow[]; warnings: string[] };
 
 type Device = { id: number; label: string; first_sensor_order?: number | null };
 
@@ -171,14 +179,21 @@ const formatSize = (size: number | null) => {
 /** One line of the preview: what happens to a Klemmliste position. */
 type PreviewLine = PreviewEntry & { state: 'move' | 'change' | 'same' | 'missing' | 'conflict' };
 
-/** What applying writes: the device updates, the moves and the name changes. */
+/** What applying writes: the device updates, the moves, the name changes and the points' devices. */
 export const pendingCount = (preview: Preview | null) =>
   preview
     ? (preview.device_updates?.length ?? 0) +
       (preview.moves?.length ?? 0) +
       preview.changes.length +
+      (preview.device_assignments?.length ?? 0) +
       (preview.mappings ?? []).reduce((sum, mapping) => sum + mapping.changed, 0)
     : 0;
+
+/** The finished jobs with `finished` added - a list read again replaces the one of its name. */
+export const withJob = (jobs: KlemmlisteJob[], finished: KlemmlisteJob) => [
+  ...jobs.filter((job) => job.name !== finished.name && job.id !== finished.id),
+  finished,
+];
 
 const previewLines = (preview: Preview): PreviewLine[] =>
   [
@@ -217,7 +232,10 @@ const lineKey = (line: { unit?: string | null; position: number }) =>
  * can be read as Klemmliste; a link opens the project in Airtable) and the
  * Klemmliste: read by progeo-cad_factory (uploaded or straight from Airtable),
  * its sensor names - position (MUX - 1) * 16 + PIN - previewed against the
- * measure points and written onto them.
+ * measure points and written onto them, every point on its device.
+ * Several lists at once (one per measuring unit, "MEA 1" ... "MEA 6"): each
+ * read list is added, the backend takes each as one unit on one device - in
+ * the order of the devices' first sensor numbers, changeable per list.
  * The documents can come from another Airtable project ("Project number"):
  * a merged project needs the Klemmlisten of the projects its devices come
  * from - the names still go onto the selected location's points.
@@ -251,11 +269,16 @@ const LageplanKlemmliste = ({
   // The first load starts with the step (one step per location - the wizard keys it).
   const [loadingDocuments, setLoadingDocuments] = useState(staff);
   const [downloading, setDownloading] = useState<string | null>(null);
-  // A Klemmliste read from Airtable: its job, followed like an upload.
-  const [airtableJob, setAirtableJob] = useState<{ id: string; name: string } | null>(null);
+  // Klemmlisten read from Airtable: their jobs, followed like an upload.
+  const [airtableJobs, setAirtableJobs] = useState<{ id: string; name: string }[]>([]);
+  // The document being read - "all": every Klemmliste of the project.
   const [starting, setStarting] = useState<string | null>(null);
-  // The finished Klemmliste job (upload or Airtable).
-  const [job, setJob] = useState<{ id: string; name: string; rows: KlemmlisteRow[]; warnings: string[] } | null>(null);
+  // The finished Klemmliste jobs (upload or Airtable) - applied together, one measuring unit each.
+  const [jobs, setJobs] = useState<KlemmlisteJob[]>([]);
+  // The jobs as the latest handler saw them: jobs finish one after another, between renders.
+  const jobsRef = useRef<KlemmlisteJob[]>([]);
+  // Only the newest preview request is shown - an older answer arriving late is dropped.
+  const previewRequest = useRef(0);
   const [deviceId, setDeviceId] = useState<number | ''>('');
   // Measuring units: the device picked per unit (none: the backend's order - first sensor numbers).
   const [unitDevices, setUnitDevices] = useState<Record<string, number | null> | null>(null);
@@ -325,17 +348,26 @@ const LageplanKlemmliste = ({
     setDownloading(null);
   };
 
-  const readFromAirtable = (document: MeaDocument) => {
-    setStarting(document.id);
+  /** Read Klemmlisten from Airtable - each in its own job; a list read before stays (several are applied together). */
+  const readFromAirtable = (chosen: MeaDocument[], key: string) => {
+    setStarting(key);
     void axiosConfig.perform_post(
       auth,
       `${STATUS_URL}/klemmliste/`,
-      { location_id: locationId, document: document.id, ...(projectNumber ? { project_number: projectNumber } : {}) },
+      {
+        location_id: locationId,
+        documents: chosen.map((document) => document.id),
+        ...(projectNumber ? { project_number: projectNumber } : {}),
+      },
       (response) => {
         setStarting(null);
-        setJob(null);
-        setPreview(null);
-        setAirtableJob({ id: String(response?.data?.job_id), name: document.name });
+        const started = Array.isArray(response?.data?.jobs)
+          ? (response.data.jobs as { job_id: string; source_name: string }[])
+          : [{ job_id: String(response?.data?.job_id), source_name: chosen[0]?.name ?? 'Klemmliste' }];
+        setAirtableJobs((current) => [
+          ...current.filter((job) => !started.some((next) => next.source_name === job.name)),
+          ...started.map((job) => ({ id: String(job.job_id), name: job.source_name })),
+        ]);
       },
       (error) => {
         setStarting(null);
@@ -344,9 +376,12 @@ const LageplanKlemmliste = ({
     );
   };
 
-  /** klemmliste/apply of job `jobId` - dry_run: only the preview. */
+  /** The project's documents named like a Klemmliste - "Read all" reads them together. */
+  const klemmlisten = (documents ?? []).filter((document) => document.kind === 'klemmliste');
+
+  /** klemmliste/apply of the jobs `jobIds` - dry_run: only the preview. */
   const post = (
-    jobId: string,
+    jobIds: string[],
     device: number | '',
     units: Record<string, number | null> | null,
     dryRun: boolean,
@@ -359,7 +394,7 @@ const LageplanKlemmliste = ({
       `${STATUS_URL}/klemmliste/apply/`,
       {
         location_id: locationId,
-        job_id: jobId,
+        job_ids: jobIds,
         device_id: device === '' ? null : device,
         ...(units ? { unit_devices: units } : {}),
         strategy: chosen ?? 'points',
@@ -370,25 +405,34 @@ const LageplanKlemmliste = ({
     );
   };
 
-  /** What applying would change - after reading the list and when another device is picked. */
+  /** What applying would change - after reading a list and when another device is picked. */
   const loadPreview = (
-    jobId: string,
+    jobIds: string[],
     device: number | '',
     units: Record<string, number | null> | null,
     chosen: Strategy | null = strategy,
   ) => {
+    const request = ++previewRequest.current;
+    if (!jobIds.length) {
+      setPreview(null);
+      setPreviewing(false);
+      return;
+    }
     setPreviewing(true);
     setPreview(null);
     post(
-      jobId,
+      jobIds,
       device,
       units,
       true,
       (result) => {
+        if (request !== previewRequest.current) {
+          return;
+        }
         // Nothing chosen yet: the suggestion - asked again when it is the other one.
         if (chosen === null && result.suggested_strategy && result.suggested_strategy !== 'points') {
           setStrategy(result.suggested_strategy);
-          loadPreview(jobId, device, units, result.suggested_strategy);
+          loadPreview(jobIds, device, units, result.suggested_strategy);
           return;
         }
         if (chosen === null) {
@@ -398,6 +442,9 @@ const LageplanKlemmliste = ({
         setPreviewing(false);
       },
       (error) => {
+        if (request !== previewRequest.current) {
+          return;
+        }
         setPreviewing(false);
         showRequestError(enqueueSnackbar, 'The Klemmliste could not be compared with the measure points', error);
       },
@@ -405,11 +452,25 @@ const LageplanKlemmliste = ({
     );
   };
 
+  const jobIds = () => jobsRef.current.map((job) => job.id);
+
+  /** Another set of lists: their units go to the devices in order again, the strategy is suggested again. */
+  const changeJobs = (next: KlemmlisteJob[]) => {
+    jobsRef.current = next;
+    setJobs(next);
+    setUnitDevices(null);
+    setStrategy(null);
+    loadPreview(
+      next.map((job) => job.id),
+      deviceId,
+      null,
+      null,
+    );
+  };
+
   const pickStrategy = (next: Strategy) => {
     setStrategy(next);
-    if (job) {
-      loadPreview(job.id, deviceId, unitDevices, next);
-    }
+    loadPreview(jobIds(), deviceId, unitDevices, next);
   };
 
   const jobFinished = (finished: CadImportJob | undefined, result: unknown) => {
@@ -417,44 +478,45 @@ const LageplanKlemmliste = ({
     if (!finished || finished.status !== 'done' || !Array.isArray(data.rows)) {
       return;
     }
-    setJob({
-      id: finished.job_id,
-      name: finished.source_name ?? 'Klemmliste',
-      rows: data.rows,
-      warnings: Array.isArray(data.warnings) ? data.warnings : [],
-    });
-    // A new list: its units go to the devices in order again, the strategy is suggested again.
-    setUnitDevices(null);
-    setStrategy(null);
-    loadPreview(finished.job_id, deviceId, null, null);
+    changeJobs(
+      withJob(jobsRef.current, {
+        id: finished.job_id,
+        name: finished.source_name ?? 'Klemmliste',
+        rows: data.rows,
+        warnings: Array.isArray(data.warnings) ? data.warnings : [],
+      }),
+    );
+  };
+
+  /** A list taken out again - the others stay. */
+  const removeJob = (id: string) => {
+    changeJobs(jobsRef.current.filter((job) => job.id !== id));
   };
 
   const pickDevice = (device: number | '') => {
     setDeviceId(device);
-    if (job) {
-      loadPreview(job.id, device, unitDevices);
-    }
+    loadPreview(jobIds(), device, unitDevices);
   };
 
-  /** Another device for a measuring unit - the others keep theirs. */
+  /** Another device for a measuring unit (with several lists: a list) - the others keep theirs. */
   const pickUnitDevice = (unit: string, device: number | null) => {
     const current = Object.fromEntries((preview?.units ?? []).map((entry) => [entry.unit, entry.device_id]));
     const next = { ...current, ...unitDevices, [unit]: device };
     setUnitDevices(next);
-    if (job) {
-      loadPreview(job.id, deviceId, next);
-    }
+    loadPreview(jobIds(), deviceId, next);
   };
 
-  const hasUnits = Boolean(job?.rows.some((row) => row.unit));
+  // Several lists are one measuring unit each - their device is picked per list, not for all.
+  const hasUnits = jobs.length > 1 || jobs.some((job) => job.rows.some((row) => row.unit));
+  const sensorCount = jobs.reduce((sum, job) => sum + job.rows.length, 0);
 
   const apply = () => {
-    if (!job) {
+    if (!jobs.length) {
       return;
     }
     setApplying(true);
     post(
-      job.id,
+      jobIds(),
       deviceId,
       unitDevices,
       false,
@@ -468,15 +530,19 @@ const LageplanKlemmliste = ({
           moves: [],
           changes: [],
           device_updates: [],
+          device_assignments: [],
           mappings: (result.mappings ?? []).map((mapping) => ({ ...mapping, changed: 0 })),
           unchanged: [...result.unchanged, ...done],
         });
         const mapped = (result.mappings ?? []).reduce((sum, mapping) => sum + mapping.positions.length, 0);
+        const assigned = result.devices_assigned ? `, ${result.devices_assigned} put on their device` : '';
+        const source = (result.lists?.length ?? 0) > 1 ? `the ${result.lists?.length} Klemmlisten` : 'the Klemmliste';
         showSuccessBar(
           enqueueSnackbar,
           result.strategy === 'map'
-            ? `${mapped} input(s) mapped from now on, ${result.updated ?? 0} measure point(s) named`
-            : `${result.updated ?? 0} measure point(s) ${result.moves?.length ? 'renumbered and ' : ''}named from the Klemmliste`,
+            ? `${mapped} input(s) mapped from now on, ${result.updated ?? 0} measure point(s) named${assigned}`
+            : `${result.updated ?? 0} measure point(s) ${result.moves?.length ? 'renumbered and ' : ''}named from ` +
+                `${source}${assigned}`,
         );
         if (result.strategy === 'map') {
           setMappingRevision((revision) => revision + 1);
@@ -547,6 +613,16 @@ const LageplanKlemmliste = ({
               Open in Airtable
             </a>
           )}
+          {klemmlisten.length > 1 && (
+            // One list per measuring unit (MEA 1 ... MEA 6): read them together, applied together.
+            <PillButton
+              icon={starting === 'all' ? <Spinner animation="border" size="sm" /> : <ListCheck size={13} />}
+              label={`Read all ${klemmlisten.length} Klemmlisten`}
+              onClick={() => readFromAirtable(klemmlisten, 'all')}
+              disabled={starting !== null}
+              testId="lageplan-wizard-mea-read-all"
+            />
+          )}
           <PillButton
             variant="ghost"
             icon={loadingDocuments ? <Spinner animation="border" size="sm" /> : <ArrowRepeat size={13} />}
@@ -611,7 +687,7 @@ const LageplanKlemmliste = ({
                           <PillButton
                             icon={starting === document.id ? <Spinner animation="border" size="sm" /> : <ListCheck size={13} />}
                             label="Read names"
-                            onClick={() => readFromAirtable(document)}
+                            onClick={() => readFromAirtable([document], document.id)}
                             disabled={starting !== null}
                             testId="lageplan-wizard-mea-read"
                             testKey={document.id}
@@ -661,7 +737,8 @@ const LageplanKlemmliste = ({
         </div>
         <div className="lageplan-klemmliste-note">
           The columns Sensor, MUX Karte and PIN name every measure point: position (MUX - 1) × 16 + PIN is
-          its sensor number. Nothing is written before you apply it.
+          its sensor number. Several Klemmlisten (one per measuring unit) are applied together - each read list is
+          added. Nothing is written before you apply it.
         </div>
         <CadUploadDropbox
           auth={auth}
@@ -669,18 +746,19 @@ const LageplanKlemmliste = ({
           accept="pdf"
           testId="lageplan-wizard-klemmliste-upload"
           maxSizeMB={50}
-          hint="Drop a Klemmliste PDF here, or click to choose"
+          hint="Drop one or more Klemmliste PDFs here, or click to choose"
           instantFileUpload={true}
           withPreview={false}
           payload={{ location_id: locationId }}
           callBackProcessing={(result: unknown, finished?: CadImportJob) => jobFinished(finished, result)}
         />
-        {airtableJob && (
+        {airtableJobs.map((airtableJob) => (
           <CadJobView
+            key={airtableJob.id}
             auth={auth}
             jobId={airtableJob.id}
             name={airtableJob.name}
-            compact={false}
+            compact={airtableJobs.length > 1}
             onFinished={(finished) => {
               if (finished.status === 'failed') {
                 enqueueSnackbar(`The Klemmliste could not be read: ${finished.error || 'unknown error'}`, {
@@ -691,13 +769,37 @@ const LageplanKlemmliste = ({
             }}
             testId="lageplan-wizard-klemmliste-airtable-job"
           />
-        )}
+        ))}
 
-        {job && (
+        {jobs.length > 0 && (
           <div className="lageplan-klemmliste-result" data-testid="lageplan-wizard-klemmliste-result">
             <div className="lageplan-klemmliste-result-head">
-              <span>
-                <strong>{job.rows.length}</strong> sensor name(s) from {job.name}
+              <span className="lageplan-klemmliste-lists">
+                <span>
+                  <strong>{sensorCount}</strong> sensor name(s) from
+                </span>
+                {jobs.map((job) => (
+                  <Badge
+                    key={job.id}
+                    bg="light"
+                    text="dark"
+                    className="lageplan-klemmliste-list"
+                    title={job.name}
+                    {...repeatedTestId('lageplan-wizard-klemmliste-list', job.name)}
+                  >
+                    {job.name}
+                    <button
+                      type="button"
+                      className="lageplan-klemmliste-list-remove"
+                      onClick={() => removeJob(job.id)}
+                      disabled={applying}
+                      aria-label={`Remove ${job.name}`}
+                      {...repeatedTestId('lageplan-wizard-klemmliste-list-remove', job.name)}
+                    >
+                      ×
+                    </button>
+                  </Badge>
+                ))}
               </span>
               {devices.length > 1 && !hasUnits && (
                 <Form.Select
@@ -726,11 +828,13 @@ const LageplanKlemmliste = ({
                 testId="lageplan-wizard-klemmliste-apply"
               />
             </div>
-            {job.warnings.length > 0 && (
+            {jobs.some((job) => job.warnings.length > 0) && (
               <ul className="lageplan-klemmliste-warnings" data-testid="lageplan-wizard-klemmliste-warnings">
-                {job.warnings.map((warning) => (
-                  <li key={warning}>{warning}</li>
-                ))}
+                {jobs.flatMap((job) =>
+                  job.warnings.map((warning) => (
+                    <li key={`${job.id}-${warning}`}>{jobs.length > 1 ? `${job.name}: ${warning}` : warning}</li>
+                  )),
+                )}
               </ul>
             )}
             <div className="lageplan-klemmliste-strategy" data-testid="lageplan-wizard-klemmliste-strategy">
@@ -799,9 +903,14 @@ const LageplanKlemmliste = ({
               ))}
             {preview && (preview.units?.length ?? 0) > 0 && (
               <div className="lageplan-klemmliste-units" data-testid="lageplan-wizard-klemmliste-units">
-                <div className="lageplan-klemmliste-note">
-                  One list for {preview.units?.length} measuring units - each counts its MUX cards from 1 and goes to
-                  one device (in the order of their first sensor number). Check the order and the sensor counts.
+                <div className="lageplan-klemmliste-note" data-testid="lageplan-wizard-klemmliste-units-note">
+                  {(preview.lists?.length ?? 0) > 1
+                    ? `${preview.lists?.length} Klemmlisten, one measuring unit each - each counts its MUX cards ` +
+                      'from 1 and goes to one device: in the order of the lists onto the devices in the order of ' +
+                      'their first sensor number. Check the devices and the sensor counts.'
+                    : `One list for ${preview.units?.length} measuring units - each counts its MUX cards from 1 and ` +
+                      'goes to one device (in the order of their first sensor number). Check the order and the ' +
+                      'sensor counts.'}
                 </div>
                 <Table size="sm" className="mb-0">
                   <thead>
@@ -891,6 +1000,12 @@ const LageplanKlemmliste = ({
                       </li>
                     ))}
                   </ul>
+                )}
+                {(preview.device_assignments?.length ?? 0) > 0 && (
+                  <div className="lageplan-klemmliste-note" data-testid="lageplan-wizard-klemmliste-device-assignments">
+                    <strong>{preview.device_assignments?.length}</strong> sensor(s) named right already go onto their
+                    device.
+                  </div>
                 )}
                 {(preview.unit_warnings?.length ?? 0) > 0 && (
                   <ul className="lageplan-klemmliste-warnings" data-testid="lageplan-wizard-klemmliste-unit-warnings">

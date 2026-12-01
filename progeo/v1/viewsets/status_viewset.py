@@ -732,60 +732,88 @@ class StatusViewSet(ProgeoModalViewSet):
     @require_module_permissions("module_devices_enabled", "module_devices_edit")
     @action(detail=False, url_path="measure_points/klemmliste", methods=["POST"])
     def klemmliste(self, request, *args, **kwargs):
-        """Read a Klemmliste PDF - the uploaded files0, or the Airtable document
-        "document" (staff) - as a background job of progeo-cad_factory
-        (helper/cad_import.py, kind "klemmliste"); its result are the rows
-        {sensor, mux, pin, position}. Nothing is stored: klemmliste/apply does."""
+        """Read Klemmliste PDFs - the uploaded files0, files1, ..., or the
+        Airtable documents "documents" (or one "document"; staff) - each as a
+        background job of progeo-cad_factory (helper/cad_import.py, kind
+        "klemmliste"); its result are the rows {sensor, mux, pin, position}.
+        The answer lists the jobs {"jobs": [{job_id, source_name}, ...]} (and
+        "job_id" / "source_name": the first's). Nothing is stored:
+        klemmliste/apply does - for several lists at once."""
         location, db_name, error = self._wizard_location(request)
         if error:
             return error
-        document_id = str(request.data.get("document") or "").strip() if hasattr(request.data, "get") else ""
-        if document_id:
+        data = request.data if hasattr(request.data, "get") else {}
+        documents = data.get("documents")
+        if documents is None:
+            documents = [data.get("document")] if str(data.get("document") or "").strip() else []
+        if not isinstance(documents, list) or not all(isinstance(document, str) for document in documents):
+            return RequestFailed({"reason": "documents must be a list of Airtable record ids"})
+        documents = list(dict.fromkeys(document.strip() for document in documents if document.strip()))
+        if documents:
             from progeo.helper import airtable_documents
 
             if not is_staff_admin(request.user):
                 return RequestFailed({"reason": "Staff access required"}, status=403)
+            if len(documents) > MAX_PDF_UPLOADS:
+                return RequestFailed({"reason": f"At most {MAX_PDF_UPLOADS} Klemmlisten at once."})
+            project_number = self._airtable_project_number(request, location)
+            uploads = []
             try:
-                entry = airtable_documents.document(location, document_id,
-                                                    self._airtable_project_number(request, location))
-                if entry["kind"] not in airtable_documents.READABLE_KINDS:
-                    return RequestFailed({"reason": "Only a PDF can be read as Klemmliste"})
-                upload = ContentFile(airtable_documents.read_bytes(entry), name=entry["name"])
+                # All or none: every document is fetched before a job starts.
+                for document_id in documents:
+                    entry = airtable_documents.document(location, document_id, project_number)
+                    if entry["kind"] not in airtable_documents.READABLE_KINDS:
+                        return RequestFailed({"reason": "Only a PDF can be read as Klemmliste"})
+                    uploads.append(ContentFile(airtable_documents.read_bytes(entry), name=entry["name"]))
             except airtable_documents.AirtableDocumentsError as exc:
                 return RequestFailed({"reason": str(exc)})
         else:
-            upload = request.FILES.get("files0") or next(iter(request.FILES.values()), None)
-            if upload is None:
+            uploads = list(request.FILES.values())
+            if not uploads:
                 return RequestFailed({"reason": "Upload a Klemmliste PDF or pick one from Airtable."})
-            if os.path.splitext(upload.name)[1].lower() != ".pdf":
-                return RequestFailed({"reason": "A Klemmliste is a PDF file."})
-        job_id = self._start_cad_job(request, location, db_name, upload, ".pdf", kind="klemmliste")
-        return RequestSuccess({"job_id": job_id, "status": "queued", "location_id": location.id,
-                               "source_name": upload.name})
+            if len(uploads) > MAX_PDF_UPLOADS:
+                return RequestFailed({"reason": f"At most {MAX_PDF_UPLOADS} Klemmlisten at once."})
+            wrong = [upload.name for upload in uploads if os.path.splitext(upload.name)[1].lower() != ".pdf"]
+            if wrong:
+                return RequestFailed({"reason": f"A Klemmliste is a PDF file: {', '.join(wrong)}"})
+        jobs = [{"job_id": self._start_cad_job(request, location, db_name, upload, ".pdf", kind="klemmliste"),
+                 "source_name": upload.name} for upload in uploads]
+        return RequestSuccess({"jobs": jobs, "job_id": jobs[0]["job_id"], "status": "queued",
+                               "location_id": location.id, "source_name": jobs[0]["source_name"]})
 
     @calc_runtime
     @require_module_permissions("module_devices_enabled", "module_devices_edit")
     @action(detail=False, url_path="measure_points/klemmliste/apply", methods=["POST"])
     def klemmliste_apply(self, request, *args, **kwargs):
-        """The names of a finished klemmliste job onto the location's measure
-        points (helper/klemmliste_names.py): {job_id, device_id?, unit_devices?
-        ({measuring unit: device id | null}), strategy? ("points": renumber /
-        name the points - the default; "map": a sensor mapping per device from
-        now on, the points keep their numbers), dry_run?} - dry_run only lists
-        what would change; its answer names the "suggested_strategy"."""
+        """The names of finished klemmliste jobs onto the location's measure
+        points (helper/klemmliste_names.py): {job_ids (or one job_id),
+        device_id?, unit_devices? ({measuring unit: device id | null} - with
+        several lists a unit is a list: "MEA 1"), strategy? ("points": renumber
+        / name the points - the default; "map": a sensor mapping per device
+        from now on, the points keep their numbers), dry_run?} - dry_run only
+        lists what would change; its answer names the "suggested_strategy" and
+        the "lists" (klemmliste_names.merge_lists)."""
         from progeo.helper import klemmliste_names
 
         location, db_name, error = self._wizard_location(request)
         if error:
             return error
         data = request.data if hasattr(request.data, "get") else {}
-        job = cad_import.get_job(str(data.get("job_id") or "").strip())
-        if not job or job.get("user_id") != request.user.pk or job.get("kind") != "klemmliste":
-            return RequestFailed({"reason": "Klemmliste job not found"})
-        if job.get("location_pk") != location.pk:
-            return RequestFailed({"reason": "The Klemmliste was read for another location"})
-        if job.get("status") != "done":
-            return RequestFailed({"reason": "The Klemmliste is not read yet"})
+        job_ids = data.get("job_ids") if "job_ids" in data else [data.get("job_id")]
+        if not isinstance(job_ids, list) or not job_ids:
+            return RequestFailed({"reason": "job_ids must be a list of job ids"})
+        if len(job_ids) > MAX_PDF_UPLOADS:
+            return RequestFailed({"reason": f"At most {MAX_PDF_UPLOADS} Klemmlisten at once."})
+        jobs = []
+        for job_id in dict.fromkeys(str(job_id or "").strip() for job_id in job_ids):
+            job = cad_import.get_job(job_id)
+            if not job or job.get("user_id") != request.user.pk or job.get("kind") != "klemmliste":
+                return RequestFailed({"reason": "Klemmliste job not found"})
+            if job.get("location_pk") != location.pk:
+                return RequestFailed({"reason": "The Klemmliste was read for another location"})
+            if job.get("status") != "done":
+                return RequestFailed({"reason": "The Klemmliste is not read yet"})
+            jobs.append(job)
         dry_run = data.get("dry_run") in (True, "1", "true")
         unit_devices = data.get("unit_devices")
         if unit_devices is not None and not isinstance(unit_devices, dict):
@@ -793,14 +821,17 @@ class StatusViewSet(ProgeoModalViewSet):
         strategy = str(data.get("strategy") or "points")
         if strategy not in klemmliste_names.STRATEGIES:
             return RequestFailed({"reason": f"strategy must be one of {', '.join(klemmliste_names.STRATEGIES)}"})
-        rows = job["result"]["rows"]
+        source_names = ", ".join(job.get("source_name") or "" for job in jobs)
         try:
+            rows, lists = klemmliste_names.merge_lists(
+                [(job.get("source_name") or "", job["result"]["rows"]) for job in jobs])
             if strategy == "map":
                 result = (klemmliste_names.preview_map(db_name, location, rows, data.get("device_id"), unit_devices)
                           if dry_run else
                           klemmliste_names.apply_map(db_name, location, rows, data.get("device_id"), unit_devices,
-                                                     source_name=job.get("source_name") or "",
-                                                     user_id=request.user.pk))
+                                                     source_name=source_names, user_id=request.user.pk,
+                                                     list_sources={entry["label"]: entry["source_name"]
+                                                                   for entry in lists}))
             else:
                 handler = klemmliste_names.preview if dry_run else klemmliste_names.apply
                 result = handler(db_name, location, rows, data.get("device_id"), unit_devices)
@@ -808,9 +839,11 @@ class StatusViewSet(ProgeoModalViewSet):
             return RequestFailed({"reason": str(exc)})
         result["strategy"] = strategy
         result["suggested_strategy"] = klemmliste_names.suggested_strategy(db_name, location)
+        result["lists"] = lists
         if not dry_run:
-            ilog(f"[klemmliste] {result['updated']} measure point name(s) of location {location.pk} "
-                 f"from {job.get('source_name')} ({strategy}) by {request.user.username}")
+            ilog(f"[klemmliste] {result['updated']} measure point name(s), {result.get('devices_assigned', 0)} "
+                 f"device(s) assigned of location {location.pk} from {source_names} ({strategy}) "
+                 f"by {request.user.username}")
         return RequestSuccess({"result": result, "applied": not dry_run})
 
     def _mapping_device(self, request):

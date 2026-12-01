@@ -262,7 +262,7 @@ def test_an_uploaded_klemmliste_starts_a_job(api_client, staff, location, tmp_pa
     assert (job["kind"], job["source_name"], queued) == ("klemmliste", "Klemmliste_dm.pdf", [job["job_id"]])
     assert (tmp_path / "cad_imports" / Path(job["cad_input"]).name).read_bytes() == b"%PDF-1.7"
     wrong = api_client.post(url, {"location_id": location.project_id, "files0": SimpleUploadedFile("k.xlsx", b"x")})
-    assert wrong.json()["reason"] == "A Klemmliste is a PDF file."
+    assert wrong.json()["reason"] == "A Klemmliste is a PDF file: k.xlsx"
 
 
 def test_apply_previews_then_writes_only_for_its_user_and_location(api_client, staff, location):

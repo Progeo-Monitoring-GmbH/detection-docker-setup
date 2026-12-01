@@ -106,6 +106,27 @@ def test_the_sensor_column_wins_over_a_numbered_messpunkt_column(klemmliste, tmp
     assert _positions(result) == {3: "Nordwand", 64: "Südwand"}
 
 
+def test_the_filled_messpunkt_column_wins_over_a_merged_sensor_leitung_column(klemmliste, tmp_path):
+    """The layout of the MEA Klemmlisten of project 7011 (one list per measuring
+    unit): "Sensor / Leitung" names the Sammelleitung in one merged cell, the
+    sensors are in "Messpunkt" - the header-named column with the names wins."""
+    def build(doc):
+        page = doc.new_page()
+        columns = [(30, 45, "Bereich"), (75, 30, "EP"), (105, 75, "Sensor / Leitung"), (180, 55, "Messpunkt"),
+                   (235, 65, "Farbcode"), (300, 50, "MUX-Karte"), (350, 25, "PIN"), (375, 160, "Bemerkung")]
+        rows = [("Haus B", "EP 2", "SL 2", "mx 10", "rot ohne", "MUX 1", 1, "Abstand zu Vorgänger 6,5 m"),
+                ("", "", "", "mx 11", "rot einfach", "MUX 1", 2, "Abstand zu Vorgänger 0,5 m"),
+                ("", "", "", "mx 12", "rot 2 weit", "MUX 1", 3, ""),
+                ("", "", "", "mx 13", "rot 2 eng", "MUX 1", 4, ""),
+                ("", "", "GE", "GE 2", "", "Block", "GE", "Typ prüfen")]
+        _text_table(page, 54, columns, rows, ruled=True)
+
+    result = klemmliste.read_klemmliste(_pdf(tmp_path / "Klemmliste_MEA2_7011.pdf", build))
+
+    assert _positions(result) == {1: "mx 10", 2: "mx 11", 3: "mx 12", 4: "mx 13"}
+    assert result["warnings"] == []
+
+
 def test_the_7078_variant_ruled_seven_columns_mux_as_text_and_ge_rows(klemmliste, tmp_path):
     """The layout of the Klemmliste of project 7078 (Gebrüder Weiss Robinigstraße):
     wrapped headers, "MUX 1" as card, underscores in the names, GE rows in between."""

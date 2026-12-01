@@ -15,6 +15,8 @@ const api = vi.hoisted(() => ({
   // The job view's / dropbox's finish callbacks, to end a job by hand.
   finishJob: null as null | ((job: Job) => void),
   finishUpload: null as null | ((result: unknown, job: Job) => void),
+  // Per job id - several Klemmlisten from Airtable are followed side by side.
+  finishJobs: {} as Record<string, (job: Job) => void>,
 }));
 
 const DOCUMENTS = [
@@ -58,11 +60,12 @@ vi.mock('../components/form/CadUploadDropbox', () => ({
   },
   CadJobView: ({ jobId, onFinished }: { jobId: string; onFinished: (job: Job) => void }) => {
     api.finishJob = onFinished;
+    api.finishJobs[jobId] = onFinished;
     return <div data-testid="job-stub" data-job={jobId} />;
   },
 }));
 
-const { default: LageplanKlemmliste } = await import('./LageplanKlemmliste');
+const { default: LageplanKlemmliste, withJob } = await import('./LageplanKlemmliste');
 
 let container: HTMLDivElement;
 let root: Root;
@@ -174,7 +177,7 @@ describe('LageplanKlemmliste', () => {
       '/v1/status/measure_points/airtable_documents/download/?location_id=7078&document=recDwg&project_number=5180',
     );
     await click('lageplan-wizard-mea-read', 'recKlemm');
-    expect(api.post.mock.calls[0][1]).toEqual({ location_id: 7078, document: 'recKlemm', project_number: '5180' });
+    expect(api.post.mock.calls[0][1]).toEqual({ location_id: 7078, documents: ['recKlemm'], project_number: '5180' });
 
     // Back to the location's own project.
     await click('lageplan-wizard-mea-project-own');
@@ -201,7 +204,7 @@ describe('LageplanKlemmliste', () => {
     await click('lageplan-wizard-mea-read', 'recKlemm');
     expect(api.post.mock.calls[0].slice(0, 2)).toEqual([
       '/v1/status/measure_points/klemmliste/',
-      { location_id: 7078, document: 'recKlemm' },
+      { location_id: 7078, documents: ['recKlemm'] },
     ]);
     expect(byTestId('job-stub')!.dataset.job).toBe('job-airtable');
 
@@ -213,7 +216,7 @@ describe('LageplanKlemmliste', () => {
     const dry = api.post.mock.calls[1];
     expect(dry[0]).toBe('/v1/status/measure_points/klemmliste/apply/');
     expect(dry[1]).toEqual({
-      location_id: 7078, job_id: 'job-airtable', device_id: null, strategy: 'points', dry_run: true,
+      location_id: 7078, job_ids: ['job-airtable'], device_id: null, strategy: 'points', dry_run: true,
     });
     const states = [...container.querySelectorAll('[data-testid="lageplan-wizard-klemmliste-line"]')].map(
       (row) => [row.getAttribute('data-test-key'), row.className.replace(/.*--/, '')],
@@ -231,9 +234,84 @@ describe('LageplanKlemmliste', () => {
 
     await click('lageplan-wizard-klemmliste-apply');
 
-    expect(api.post.mock.calls[2][1]).toMatchObject({ job_id: 'job-airtable', dry_run: false });
+    expect(api.post.mock.calls[2][1]).toMatchObject({ job_ids: ['job-airtable'], dry_run: false });
     expect(onNamesApplied).toHaveBeenCalledTimes(1);
     expect((byTestId('lageplan-wizard-klemmliste-apply') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('reads all Klemmlisten of the project together and applies them as one measuring unit each', async () => {
+    const meaDocs = [1, 2, 3].map((n) => ({
+      id: `recMea${n}`, name: `Klemmliste_MEA${n}_7011.pdf`, kind: 'klemmliste', size: 70000, type: null, created: null,
+    }));
+    api.get.mockImplementation(() => ({ project_found: true, project_url: PROJECT_URL, documents: meaDocs }));
+    const units = [1, 2, 3].map((n) => ({
+      unit: `MEA ${n}`, rows: 2, device_id: 10 + n, device_label: `smartex mx (#${10 + n})`,
+      first_sensor_order: 2 * n - 1, last_sensor_order: 2 * n, sensor_count: 2, count_matches: true,
+    }));
+    const lists = [1, 2, 3].map((n) => ({ label: `MEA ${n}`, source_name: `Klemmliste_MEA${n}_7011.pdf`, rows: 2 }));
+    api.post.mockImplementation((url: string, body: Record<string, unknown>, ok: Ok) => {
+      if (url.endsWith('/klemmliste/')) {
+        ok({ data: { jobs: meaDocs.map((doc, index) => ({ job_id: `job-${index + 1}`, source_name: doc.name })) } });
+      } else {
+        const ids = body.job_ids as string[];
+        ok({ data: { result: { ...PREVIEW, units: units.slice(0, ids.length), lists: lists.slice(0, ids.length),
+          device_assignments: [{ sensor_order: 2, device_id: 11, points: 1 }], updated: 1, devices_assigned: 1 } } });
+      }
+    });
+    await render({ devices: [11, 12, 13].map((id) => ({ id, label: 'smartex mx', first_sensor_order: 1 })) });
+
+    // One Klemmliste per measuring unit: read together, each in its own job.
+    expect(byTestId('lageplan-wizard-mea-read-all')!.textContent).toContain('Read all 3 Klemmlisten');
+    await click('lageplan-wizard-mea-read-all');
+    expect(api.post.mock.calls[0][1]).toEqual({ location_id: 7078, documents: ['recMea1', 'recMea2', 'recMea3'] });
+    expect([...container.querySelectorAll('[data-testid="job-stub"]')].map((job) => (job as HTMLElement).dataset.job))
+      .toEqual(['job-1', 'job-2', 'job-3']);
+
+    // They finish one after another - each adds its list, none replaces another.
+    for (const [index, doc] of meaDocs.entries()) {
+      await act(async () =>
+        api.finishJobs[`job-${index + 1}`]({ job_id: `job-${index + 1}`, status: 'done', source_name: doc.name,
+          result: { rows: ROWS.slice(0, 2), warnings: [] }, log: [], error: null }),
+      );
+    }
+
+    const previews = api.post.mock.calls.filter(([url]) => url.endsWith('/apply/'));
+    expect(previews.map(([, body]) => body.job_ids)).toEqual([['job-1'], ['job-1', 'job-2'], ['job-1', 'job-2', 'job-3']]);
+    const chips = [...container.querySelectorAll('[data-testid="lageplan-wizard-klemmliste-list"]')];
+    expect(chips.map((chip) => chip.getAttribute('data-test-key'))).toEqual(meaDocs.map((doc) => doc.name));
+    expect(byTestId('lageplan-wizard-klemmliste-result')!.textContent).toContain('6 sensor name(s) from');
+    // One device per list - no single device to pick for all of them.
+    expect(byTestId('lageplan-wizard-klemmliste-device')).toBeNull();
+    expect(byTestId('lageplan-wizard-klemmliste-units-note')!.textContent).toContain('3 Klemmlisten, one measuring unit');
+    expect(byTestId('lageplan-wizard-klemmliste-unit', 'MEA 3')).not.toBeNull();
+    expect(byTestId('lageplan-wizard-klemmliste-device-assignments')!.textContent).toContain('1 sensor(s) named right');
+    // A name change and a device to assign.
+    expect(byTestId('lageplan-wizard-klemmliste-apply')!.textContent).toContain('Apply 2 change(s)');
+
+    // Another device for MEA 2: the request names it for that list, the others keep theirs.
+    const select = byTestId('lageplan-wizard-klemmliste-unit-device', 'MEA 2') as HTMLSelectElement;
+    await act(async () => {
+      select.value = '13';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(api.post.mock.calls.at(-1)![1]).toMatchObject({
+      job_ids: ['job-1', 'job-2', 'job-3'], unit_devices: { 'MEA 1': 11, 'MEA 2': 13, 'MEA 3': 13 }, dry_run: true,
+    });
+
+    await click('lageplan-wizard-klemmliste-apply');
+    expect(api.post.mock.calls.at(-1)![1]).toMatchObject({ job_ids: ['job-1', 'job-2', 'job-3'], dry_run: false });
+    expect(onNamesApplied).toHaveBeenCalledTimes(1);
+
+    // A list taken out again: the others are previewed alone.
+    await click('lageplan-wizard-klemmliste-list-remove', 'Klemmliste_MEA2_7011.pdf');
+    expect(api.post.mock.calls.at(-1)![1]).toMatchObject({ job_ids: ['job-1', 'job-3'], dry_run: true });
+    expect(container.querySelectorAll('[data-testid="lageplan-wizard-klemmliste-list"]')).toHaveLength(2);
+  });
+
+  it('a list read again replaces the one of its name', () => {
+    const job = (id: string, name: string) => ({ id, name, rows: [], warnings: [] });
+    expect(withJob([job('a', 'MEA1.pdf'), job('b', 'MEA2.pdf')], job('c', 'MEA1.pdf')).map((entry) => entry.id))
+      .toEqual(['b', 'c']);
   });
 
   it('takes the suggested sensor mapping once the location has measurements', async () => {
@@ -414,7 +492,7 @@ describe('LageplanKlemmliste', () => {
     });
 
     const last = api.post.mock.calls[api.post.mock.calls.length - 1];
-    expect(last[1]).toMatchObject({ job_id: 'job-units', unit_devices: { 'Area A': 6, 'Area B': 6 }, dry_run: true });
+    expect(last[1]).toMatchObject({ job_ids: ['job-units'], unit_devices: { 'Area A': 6, 'Area B': 6 }, dry_run: true });
   });
 
   it('previews again for another device of the location', async () => {
@@ -432,7 +510,7 @@ describe('LageplanKlemmliste', () => {
 
     const last = api.post.mock.calls[api.post.mock.calls.length - 1];
     expect(last[1]).toEqual({
-      location_id: 7078, job_id: 'job-upload', device_id: 6, strategy: 'points', dry_run: true,
+      location_id: 7078, job_ids: ['job-upload'], device_id: 6, strategy: 'points', dry_run: true,
     });
   });
 

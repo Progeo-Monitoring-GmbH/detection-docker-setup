@@ -140,6 +140,39 @@ a.lageplan-klemmliste-link {
   margin-left: auto;
 }
 
+/* The Klemmlisten applied together - one chip each, removable. */
+.lageplan-klemmliste-lists {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.badge.lageplan-klemmliste-list {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 100%;
+  border: 1px solid var(--bs-border-color);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lageplan-klemmliste-list-remove {
+  padding: 0 0.15rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.lageplan-klemmliste-list-remove:disabled {
+  opacity: 0.4;
+}
+
 .lageplan-klemmliste-warnings {
   margin: 0;
   padding-left: 1.1rem;

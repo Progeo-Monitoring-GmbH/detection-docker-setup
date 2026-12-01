@@ -230,9 +230,27 @@ def find_columns(header_rows, data_rows, width) -> dict | None:
         return None  # a data row ("MUX 1", a PIN), not a header
     known = header_roles(cells)
     mapping = infer_columns(known, data_rows, width)
-    if mapping and _readable_rows(data_rows, mapping) >= MIN_ROWS:
+    if not mapping:
+        return None
+    mapping = _filled_sensor_column(cells, data_rows, mapping)
+    if _readable_rows(data_rows, mapping) >= MIN_ROWS:
         return mapping
     return None
+
+
+def _filled_sensor_column(cells, data_rows, mapping) -> dict:
+    """`mapping` with the sensor column the header names that gives the most
+    rows a name - the best label on a tie. The MEA lists of project 7011 have
+    "Sensor / Leitung" (the Sammelleitung "SL 2", one merged cell for all its
+    rows) left of "Messpunkt" (the sensors "mx 10", "mx 11", ...)."""
+    named = sorted((rank, index) for index, cell in enumerate(cells)
+                   if (match := header_match(cell)) and match[0] == "sensor"
+                   for rank in (match[1],) if index not in {mapping[role] for role in mapping if role != "sensor"})
+    if len(named) < 2:
+        return mapping
+    scored = [(_readable_rows(data_rows, {**mapping, "sensor": index}), -position, index)
+              for position, (_rank, index) in enumerate(named)]
+    return {**mapping, "sensor": max(scored)[2]}
 
 
 def first_number(text) -> int | None:

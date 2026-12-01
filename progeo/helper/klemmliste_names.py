@@ -40,9 +40,19 @@ missing sensor_count becomes the unit's number of inputs. The preview lists
 these device_updates; apply() writes them with the points. Per unit it
 compares the list's sensors with the device's sensor_count, and in total
 with the location's measure points.
+
+Several lists at once (merge_lists): one list per measuring unit, like the
+Klemmlisten "MEA 1" ... "MEA 6" of one location - each list becomes a unit
+named after it (list_label; a list's own units go under its name), the
+lists in the order of their numbers. They go to the devices in that order
+(by first_sensor_order) - no estimate by size: the lists name their units.
+
+Every point the list reaches gets its unit's device - a point named right
+already too (device_assignments).
 """
 import itertools
 import math
+import os
 import re
 from itertools import pairwise
 
@@ -56,6 +66,8 @@ MUX_INPUTS = 16
 # Units are estimated onto at most this many devices (all orders are tried).
 ESTIMATE_MAX_DEVICES = 7
 _LAST_NUMBER_RE = re.compile(r"(\d+)\D*$")
+# A Klemmliste of one measuring unit: "Klemmliste_MEA1_7011.pdf", "... MEA 12 ...".
+_LIST_NUMBER_RE = re.compile(r"MEA[\s_-]*(\d+)", re.IGNORECASE)
 
 
 def name_number(name) -> int | None:
@@ -176,6 +188,46 @@ def _implicit_units(rows) -> list:
     return units if number > 1 else rows
 
 
+def list_label(source_name) -> str:
+    """A list's name as a measuring unit: "MEA <n>" by the number in its file
+    name, else the file name without its extension."""
+    stem = os.path.splitext(os.path.basename(str(source_name or "")))[0]
+    match = _LIST_NUMBER_RE.search(stem)
+    if match:
+        return f"MEA {int(match.group(1))}"
+    return " ".join(stem.replace("_", " ").split()) or "Klemmliste"
+
+
+def _natural_key(text) -> list:
+    """"MEA 2" before "MEA 10"."""
+    return [(0, int(part), "") if part.isdigit() else (1, 0, part.lower()) for part in re.split(r"(\d+)", text)]
+
+
+def merge_lists(lists) -> tuple:
+    """(rows, [{label, source_name, rows}]) of several Klemmlisten [(source_name,
+    rows)] - one list as it is; several: in the order of their labels, each
+    list's rows with unit = its label ("MEA 1"; a unit of its own under it:
+    "MEA 1 · Area A") and "list" = its label - the units go to the devices in
+    that order (_unit_devices). Equal labels are told apart: "MEA 1 (2)"."""
+    if not lists:
+        raise KlemmlisteError("No Klemmliste")
+    # The numbered lists (MEA 1, MEA 2, ...) first, in their order - then the others by name.
+    labelled = sorted(((list_label(name), str(name or ""), rows) for name, rows in lists),
+                      key=lambda entry: (not entry[0].startswith("MEA "), _natural_key(entry[0]),
+                                         _natural_key(entry[1])))
+    taken, merged, summary = {}, [], []
+    for label, name, rows in labelled:
+        taken[label] = taken.get(label, 0) + 1
+        if taken[label] > 1:
+            label = f"{label} ({taken[label]})"
+        valid = _valid_rows(rows)
+        summary.append({"label": label, "source_name": name, "rows": len(valid)})
+        if len(labelled) > 1:
+            merged.extend({**row, "unit": f"{label} · {row['unit']}" if row.get("unit") else label, "list": label}
+                          for row in valid)
+    return (merged if len(labelled) > 1 else list(lists[0][1])), summary
+
+
 def _named_like_points(rows, points) -> int:
     """Rows naming an existing point by their number ("D_124") - an MPLE
     row's number is its position on the MPLE, no point number."""
@@ -228,15 +280,15 @@ def _estimated_devices(db_name, units, devices, spans) -> dict:
     return {unit: devices[device] for unit, device in zip(units, best[1] if best else ())}
 
 
-def _unit_devices(db_name, location, units, unit_devices, spans=None) -> dict:
+def _unit_devices(db_name, location, units, unit_devices, spans=None, in_order=False) -> dict:
     """{unit: device or None}: `unit_devices` ({unit: device id | None}) where
     given, else estimated by size (_estimated_devices: each unit on the device
-    whose MUX boards fit its inputs, `spans`) - without sizes, or for more
-    than ESTIMATE_MAX_DEVICES devices, the units in list order on the devices
-    by first_sensor_order."""
+    whose MUX boards fit its inputs, `spans`) - without sizes, for more than
+    ESTIMATE_MAX_DEVICES devices or `in_order` (several lists, merge_lists),
+    the units in list order on the devices by first_sensor_order."""
     devices = list(ProgeoDevice.objects.using(db_name).filter(location=location).order_by("first_sensor_order", "pk"))
     by_id = {device.pk: device for device in devices}
-    if spans and len(units) > 1 and 1 < len(devices) <= ESTIMATE_MAX_DEVICES:
+    if not in_order and spans and len(units) > 1 and 1 < len(devices) <= ESTIMATE_MAX_DEVICES:
         mapping = _estimated_devices(db_name, units, devices, spans)
     else:
         mapping = dict(zip(units, devices, strict=False))
@@ -349,7 +401,7 @@ def preview(db_name, location, rows, device_id=None, unit_devices=None) -> dict:
     unit_summary, unit_warnings, unassigned, device_updates, unit_device = [], [], 0, [], {}
     if units:
         spans = _spans(units, rows)
-        mapping = _unit_devices(db_name, location, units, unit_devices, spans)
+        mapping = _unit_devices(db_name, location, units, unit_devices, spans, in_order=_several_lists(rows))
         firsts, device_updates = _plan_devices(units, spans, mapping)
         unit_summary, unit_warnings = _unit_summary(units, rows, mapping, firsts, spans)
         if any(update["first_sensor_order"][0] != update["first_sensor_order"][1] for update in device_updates):
@@ -411,6 +463,7 @@ def preview(db_name, location, rows, device_id=None, unit_devices=None) -> dict:
         else:
             result["unchanged" if old == [row["sensor"]] else "changes"].append(entry)
     result["without_name"] = sorted(order for order in points if order not in touched)
+    result["device_assignments"] = _device_assignments(db_name, location, result["unchanged"])
     result["point_orders"] = {"count": len(points), "min": min(points, default=None),
                               "max": max(points, default=None)}
     result["named_like_points"] = _named_like_points(rows, points)
@@ -422,6 +475,32 @@ def preview(db_name, location, rows, device_id=None, unit_devices=None) -> dict:
     result["mapping_resets"] = _mapping_resets(db_name, location, list(unit_device.values()) or [device_id])
     result["rows_total"] = len(rows)
     return result
+
+
+def _several_lists(rows) -> bool:
+    """Rows of several Klemmlisten (merge_lists): their units go to the devices in order."""
+    return any(row.get("list") for row in rows)
+
+
+def _device_assignments(db_name, location, entries) -> list:
+    """[{sensor_order, device_id, points}]: the `entries` (named right already)
+    whose points are on another device than their unit's - applying puts them
+    on it."""
+    wanted = {entry["sensor_order"]: entry["device_id"] for entry in entries if entry.get("device_id")}
+    off = {}
+    for order, device in (ProgeoMeasurePoint.objects.using(db_name)
+                          .filter(location=location, sensor_order__in=list(wanted))
+                          .values_list("sensor_order", "device_id")):
+        if device != wanted[order]:
+            off[order] = off.get(order, 0) + 1
+    return [{"sensor_order": order, "device_id": wanted[order], "points": count}
+            for order, count in sorted(off.items())]
+
+
+def _assign_devices(points, assignments) -> int:
+    """The points of the device_assignments onto their device - how many."""
+    return sum(points.filter(sensor_order=entry["sensor_order"]).update(device_id=entry["device_id"])
+               for entry in assignments)
 
 
 def _mapping_resets(db_name, location, device_ids) -> list:
@@ -470,6 +549,7 @@ def apply(db_name, location, rows, device_id=None, unit_devices=None) -> dict:
                                                                   name=move["new"]))
         for change in result["changes"]:
             updated += points.filter(sensor_order=change["sensor_order"]).update(**fields(change, name=change["new"]))
+        result["devices_assigned"] = _assign_devices(points, result["device_assignments"])
     result["updated"] = updated
     return result
 
@@ -500,7 +580,8 @@ def _map_devices(db_name, location, rows, device_id, unit_devices):
     needs one device: `device_id`, or the location's only one."""
     units = list(dict.fromkeys(row["unit"] for row in rows if row.get("unit")))
     if units:
-        return units, _unit_devices(db_name, location, units, unit_devices, _spans(units, rows))
+        return units, _unit_devices(db_name, location, units, unit_devices, _spans(units, rows),
+                                    in_order=_several_lists(rows))
     devices = list(ProgeoDevice.objects.using(db_name).filter(location=location).order_by("pk"))
     if device_id not in (None, ""):
         try:
@@ -588,6 +669,8 @@ def preview_map(db_name, location, rows, device_id=None, unit_devices=None) -> d
         span = max([device.sensor_count or 0, *listed])
         result["mappings"].append({
             "unit": unit, "device_id": device.pk, "device_label": device_label(device),
+            # The Klemmliste of the unit when several are applied (merge_lists).
+            "list": next((row.get("list") for row in rows if unit and row.get("unit") == unit), None),
             "positions": entries,
             "remapped": sum(1 for entry in entries if entry["sensor_order"] != entry["formula"]),
             "changed": sum(1 for entry in entries if entry["sensor_order"] != entry["current"]),
@@ -615,17 +698,20 @@ def preview_map(db_name, location, rows, device_id=None, unit_devices=None) -> d
                        for unit, device in mapping.items() if unit is not None]
     result["unassigned"] = sum(1 for row in rows if row.get("unit") and mapping.get(row["unit"]) is None)
     result["without_name"] = sorted(order for order in points if order not in touched)
+    result["device_assignments"] = _device_assignments(db_name, location, result["unchanged"])
     result["point_orders"] = {"count": len(points), "min": min(points, default=None), "max": max(points, default=None)}
     result["named_like_points"] = _named_like_points(rows, points)
     result["rows_total"] = len(rows)
     return result
 
 
-def apply_map(db_name, location, rows, device_id=None, unit_devices=None, source_name="", user_id=None) -> dict:
+def apply_map(db_name, location, rows, device_id=None, unit_devices=None, source_name="", user_id=None,
+              list_sources=None) -> dict:
     """preview_map() written: per device a new sensor mapping from now on
     (helper/sensor_mapping.from_klemmliste - it replaces the inputs set by
     hand), the names onto the points (and their device), missing sensor
-    counts."""
+    counts. Each mapping names its source: `list_sources` {list label: file
+    name} for several lists (merge_lists), else `source_name`."""
     from progeo.helper import sensor_mapping
 
     result = preview_map(db_name, location, rows, device_id, unit_devices)
@@ -639,10 +725,11 @@ def apply_map(db_name, location, rows, device_id=None, unit_devices=None, source
             device = ProgeoDevice.objects.using(db_name).get(pk=entry["device_id"])
             sensor_mapping.from_klemmliste(
                 device, db_name, {item["position"]: item["sensor_order"] for item in entry["positions"]},
-                source_name=source_name, user_id=user_id,
+                source_name=(list_sources or {}).get(entry["list"]) or source_name, user_id=user_id,
             )
         for change in result["changes"]:
             updated += points.filter(sensor_order=change["sensor_order"]).update(
                 name=change["new"], device_id=change["device_id"])
+        result["devices_assigned"] = _assign_devices(points, result["device_assignments"])
     result["updated"] = updated
     return result

@@ -39,7 +39,7 @@ AREA_MODULES = {
     "integrations": """
         airtable_dm_sensors airtable_locations airtable_fill_missing cad_import data_transfer_api interface_api
         legacy_gprs legacy_climate_null legacy_gprs_port gprs_state sensor_count_from_samples legacy_gprs_config
-        klemmliste klemmliste_import
+        klemmliste klemmliste_import klemmliste_lists
         matrix_account_sync modbus_tcp
     """,
     "locations": """
