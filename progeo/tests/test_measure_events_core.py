@@ -875,8 +875,10 @@ def test_a_leak_reaching_the_floor_on_two_of_four_sensors_keeps_those_two():
     assert detect_one(ts, ep, wp, noise_floor=0).pair_indices == [0, 1, 2, 3]
     event = detect_one(ts, ep, wp)
     assert event.pair_indices == [0, 1] and event.predicted == "leak" and event.features["n_sensors"] == 2
-    # per sensor: a floor of 60 on sensor 1 leaves sensor 0 alone; above every sensor: no event
-    assert detect_one(ts, ep, wp, noise_floor=np.array([25, 60, 25, 25])).pair_indices == [0]
+    # per sensor: with a floor of 60 on sensor 1 three of four founders are below it - more than
+    # half: background, the whole group kept but no leak; above every sensor: no event at all
+    background = detect_one(ts, ep, wp, noise_floor=np.array([25, 60, 25, 25]))
+    assert background.pair_indices == [0, 1, 2, 3] and background.predicted not in ("leak", "step", "overlay")
     assert detect(ts, ep, wp, noise_floor=100) == []
 
 
@@ -900,19 +902,75 @@ def test_spikes_need_three_sensors_at_once(sensors, kept):
         assert len(detect(ts, ep, wp, params={"spike_min_sensors": 1})) == 1  # found, then dropped
 
 
-def test_a_daily_cycle_below_the_noise_floor_is_not_taken_out():
-    ts, ep, wp = flat(days=30, sensors=2, level=2)
-    add_daily_cycle(wp, ts, [0], amplitude=15)  # up to 17 < 25
-    raw = resample(ts, np.abs(wp - ep), 30, 24)
-    noise = noise_scale(raw.med)
-    assert not daily_profile(raw.med, noise, DEFAULT_PARAMS)[0].any()
-    assert daily_profile(raw.med, noise, {**DEFAULT_PARAMS, "noise_floor": 0})[0][:, 0].any()
-
-
 def test_the_noise_floor_at_other_pulldowns():
     from progeo.helper.measure_events.params import floor_for_pulldown
 
-    assert floor_for_pulldown(100_000, 25) == pytest.approx(25)
-    assert floor_for_pulldown(10_000, 25) == pytest.approx(2.56, abs=0.01)  # ~ linear: 2.5
-    assert floor_for_pulldown(1_000, 25) == pytest.approx(0.256, abs=0.001)
-    assert floor_for_pulldown(None, 25) == 25  # pulldown off / unknown
+    assert floor_for_pulldown(100_000, 25, 15) == pytest.approx(25)
+    assert floor_for_pulldown(10_000, 25, 3) == pytest.approx(7.9, abs=0.01)  # cautious: square root
+    assert floor_for_pulldown(10_000, 25, 15) == 15  # clamped at the minimum
+    assert floor_for_pulldown(1_000, 25, 15) == 15 and floor_for_pulldown(100, 25, 15) == 15
+    assert floor_for_pulldown(None, 25, 15) == 25  # pulldown off / unknown
+
+
+def test_a_group_mostly_below_the_floor_never_turns_into_a_leak():
+    """Project 5959: ten sensors in the background noise (5 -> 17) carry a disturbance, two always
+    high ones (40) rise like a leak at the same time. The class is that of the whole group -
+    leaving out the low ones first made the two high ones a "leak"."""
+    ts, ep, wp = flat(days=20, sensors=12, level=5)
+    wp[:, 10:] += 35
+    add_step(wp, ts, list(range(5)), at=day(8), height=12)
+    add_box(wp, ts, list(range(5, 10)), at=day(8), hours=30, height=12)
+    add_leak(wp, ts, [10, 11], at=day(8), height=14)
+    event = detect_one(ts, ep, wp)
+    assert event.predicted == "none" and event.pair_indices == list(range(12))
+    # mostly below the floor and a step on all of them: a background disturbance, no step either
+    ts, ep, wp = flat(days=20, sensors=12, level=5)
+    wp[:, 10:] += 35
+    add_step(wp, ts, list(range(10)), at=day(8), height=12)
+    add_leak(wp, ts, [10, 11], at=day(8), height=14)
+    assert detect_one(ts, ep, wp, noise_floor=0).predicted == "step"
+    background = detect_one(ts, ep, wp)
+    assert background.predicted == "none" and len(background.pair_indices) == 12
+    assert background.scores["step"] == background.scores["leak"] == background.scores["overlay"] == 0
+
+
+def test_an_overlay_below_the_floor_founds_nothing():
+    """A leak with box noise on top (an overlay-like shape, sharp falls) entirely below the floor:
+    no overlay or leak founder - and as a none without any sensor above the floor, no event."""
+    ts, ep, wp = flat(days=20, sensors=10, level=2)
+    add_leak(wp, ts, [2, 3, 4], at=day(8), height=13)
+    for k in range(20):
+        add_box(wp, ts, [2, 3, 4], at=day(8) + hours(4 + 6 * k), hours=3, height=5)
+    assert detect(ts, ep, wp) == []
+
+
+def test_a_box_keeps_its_recruits_below_the_floor():
+    ts, ep, wp = flat(days=20, sensors=10)  # level 10
+    add_box(wp, ts, [2, 3, 4], at=day(8), hours=20, height=200)
+    add_box(wp, ts, [5, 6], at=day(8), hours=20, height=7)  # moderate, up to 17 < 25
+    event = detect_one(ts, ep, wp)
+    assert event.predicted == "box" and event.pair_indices == [2, 3, 4, 5, 6]
+
+
+def test_a_box_still_running_at_the_data_end_is_kept_whole():
+    """Not back yet (no fall to see): a none on all three sensors, one of them above the floor -
+    kept whole, not cut down to that one."""
+    ts, ep, wp = flat(days=20, sensors=6, level=2)
+    wp[:, 1] += 30
+    add_box(wp, ts, [1, 2, 3], at=day(19.6), hours=48, height=15)
+    event = detect_one(ts, ep, wp)
+    assert event.pair_indices == [1, 2, 3] and not event.complete
+
+
+def test_a_predicted_spike_needs_three_founders_recruits_do_not_count(monkeypatch):
+    from progeo.helper.measure_events import pipeline
+
+    ts, ep, wp = flat(days=20, sensors=10, level=30)
+    add_leak(wp, ts, [2], at=day(8))
+    for sensor, height in ((5, 7), (6, 8)):
+        add_leak(wp, ts, [sensor], at=day(8), height=height)  # recruits
+    spiky = dict.fromkeys(CLASSES, 0.05) | {"spike": 0.9}
+    monkeypatch.setattr(pipeline, "score", lambda features, kind, params=None: dict(spiky))
+    assert detect(ts, ep, wp) == []  # one founder, two recruits
+    event = detect_one(ts, ep, wp, params={"spike_min_sensors": 1})
+    assert event.predicted == "spike" and event.pair_indices == [2, 5, 6]

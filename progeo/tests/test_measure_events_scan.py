@@ -266,7 +266,7 @@ def test_a_scan_of_an_explicit_period_does_not_move_the_incremental_cursor(locat
 
 
 
-@pytest.mark.parametrize("pulldown, floor", [(136, 25.0), (72, 2.56), (8, 25.0)])
+@pytest.mark.parametrize("pulldown, floor", [(136, 25.0), (72, 15.0), (40, 15.0), (24, 15.0), (8, 25.0)])
 def test_the_scan_hands_the_noise_floor_of_the_devices_pulldown_to_the_detector(location, monkeypatch, pulldown, floor):
     device = make_device(location, type=ProgeoDevice.DeviceType.NODE, hardware="smartex mx", pull_resistance=pulldown)
     store_tests.write_series(device, *store_tests.series())

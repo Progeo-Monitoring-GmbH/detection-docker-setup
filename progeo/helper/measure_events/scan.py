@@ -95,19 +95,13 @@ def rain_starts_of(db: str, device) -> list[datetime]:
     return [_naive(start) for start in starts]
 
 
-# ProgeoDevice.pull_resistance code -> pulldown in ohm (helper/device_provisioning.py, readingUnit.ts).
-PULLDOWN_OHM = {
-    ProgeoDevice.Resistance.DEFAULT_100K: 100_000,
-    ProgeoDevice.Resistance.RES_10K: 10_000,
-    ProgeoDevice.Resistance.RES_1k: 1_000,
-    ProgeoDevice.Resistance.RES_100: 100,
-}
-
-
 def noise_floor_of(device, params: dict) -> float:
     """The device's noise floor (rules-5): params noise_floor at 100 kOhm, for another pulldown
-    params.floor_for_pulldown (an assumption, see there); pulldown off: the 100 kOhm one."""
-    return floor_for_pulldown(PULLDOWN_OHM.get(device.pull_resistance), float(params["noise_floor"]))
+    params.floor_for_pulldown (square root, at least noise_floor_min); pulldown off: the 100 kOhm one."""
+    from progeo.helper.device_provisioning import _PULLDOWN_OHM  # pull_resistance code -> ohm
+
+    return floor_for_pulldown(_PULLDOWN_OHM.get(device.pull_resistance), float(params["noise_floor"]),
+                              float(params["noise_floor_min"]))
 
 
 def positions_of(db: str, device, sensors: int) -> np.ndarray:

@@ -21,8 +21,7 @@ the same times of day in every block):
    a smooth profile, as the sun makes it: sharpness = the largest step between neighbouring
    slots / amplitude; the weight falls from 1 at diurnal_sharp_lo to 0 at diurnal_sharp_hi. A
    box switched on at the same hour every day (project 5838, sensor 31) is a sharp profile:
-   it stays in the series and is found as the box it is. rules-5: a block whose values all
-   stay below the noise floor (params noise_floor) has no cycle to take out either.
+   it stays in the series and is found as the box it is.
 4. Per cell the block's profile, weight and amplitude are blended linearly with the
    neighbouring block's towards the block's edges: no jump between days.
 
@@ -116,11 +115,6 @@ def daily_profile(med: np.ndarray, noise: np.ndarray, params: dict) -> tuple[np.
     weight = np.clip((amplitude / noise - low) / max(high - low, 1e-6), 0, 1)
     smooth_lo, smooth_hi = float(params["diurnal_sharp_lo"]), float(params["diurnal_sharp_hi"])
     weight = weight * np.clip((smooth_hi - sharpness) / max(smooth_hi - smooth_lo, 1e-6), 0, 1)
-    # rules-5: a cycle entirely below the noise floor (the block's highest value) is background noise
-    floor = np.broadcast_to(np.asarray(params.get("noise_floor", 0.0), dtype=np.float32), (sensors,))
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)  # blocks without data
-        weight = np.where(np.nanmax(blocks, axis=1) < floor[None, :], 0.0, weight)
     weight = np.nan_to_num(weight, nan=0.0)
     removed = np.nan_to_num(profile, nan=0.0) * weight[:, None, :]  # days x cpd x S
     correction = _blend(removed, cpd)

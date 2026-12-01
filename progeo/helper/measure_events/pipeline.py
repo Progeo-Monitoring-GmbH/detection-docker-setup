@@ -65,13 +65,16 @@ def _high_enough(features, params, kind):
     return kind == "spike" or features["rise_height"] > params["c_daily"] * features["daily_amplitude"]
 
 
-def _is_disturbance(features, kind, params):
-    """A spike, or an event back down sharply (returned, fall_sharpness >= floor_box_fall): a
-    box-like disturbance - kept even on sensors below the noise floor."""
-    if kind == "spike":
-        return True
-    fall = features.get("fall_sharpness")
-    return bool(features.get("returned")) and fall is not None and fall >= params["floor_box_fall"]
+# rules-5: the classes a sensor below the noise floor can never found
+EVENT_CLASSES = ("leak", "step", "overlay")
+
+
+def _no_event_class(scores):
+    """`scores` of an event that cannot be a leak, step or overlay (mostly in the background
+    noise): those three 0, none = 1 - the larger of box and spike, as in scoring.score."""
+    out = {**scores, **dict.fromkeys(EVENT_CLASSES, 0.0)}
+    out["none"] = 1 - max(out["box"], out["spike"])
+    return out
 
 
 def _reaching(raw, group, sensors, cells, features, floor, params):
@@ -189,14 +192,16 @@ def detect(
 
     rules-5: noise_floor (a number or one per sensor; None: params["noise_floor"], the floor at
     the default pulldown of 100 kOhm - params.floor_for_pulldown) - |WP - EP| below it is the
-    background noise / the accuracy limit of the measurement. A sensor founds or joins a leak,
-    step or overlay only if its level as measured reaches the floor within the event
-    (_reaching: the highest cell median from its onset to the return, else window_after_cells);
-    the others are left out, and an event none of whose sensors reaches it is dropped. A
-    disturbance keeps its sensors whatever their level (_is_disturbance: a spike, or back
-    sharply - returned with fall_sharpness >= floor_box_fall). A daily cycle below the floor is
-    not taken out (diurnal.py). Spikes - found as such or predicted - need spike_min_sensors
-    sensors at once; fewer are dropped.
+    background noise / the accuracy limit of the measurement. The class is decided on all
+    founders first. A box, spike or none stays whole, sensors below the floor included (a
+    disturbance); a none none of whose sensors reaches the floor is dropped. A leak, step or
+    overlay loses its sensors below the floor (_reaching: the highest cell median from the
+    sensor's onset to the return, else window_after_cells) and is scored anew on the rest -
+    which may confirm such a class, never create one: falling to box, spike or none, or with
+    more than floor_max_below_share of the founders below the floor, the whole group is kept as
+    a disturbance with leak, step and overlay set to 0 (_no_event_class). Recruits join a leak,
+    step or overlay only above the floor. Spikes - found as such or predicted - need
+    spike_min_sensors founders at once; fewer are dropped.
     """
     params = dict(DEFAULT_PARAMS, **(params or {}))
     if noise_floor is not None:
@@ -221,19 +226,33 @@ def detect(
         features = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions, raw=raw)
         if not _high_enough(features, params, group.kind):
             continue  # tiny against the baseline (or the daily swing): ratio features would be meaningless
-        disturbance = _is_disturbance(features, group.kind, params)
-        if not disturbance:
-            above = _reaching(raw, group, group.sensors, group.cells, features, floor, params)
-            if not above:
-                continue  # all in the background noise: no leak, step or overlay
-            if len(above) < len(group.sensors):
-                cells = dict(zip(group.sensors, group.cells, strict=True))
-                group = Group(min(cells[s] for s in above), above, group.kind, [cells[s] for s in above])
-                features = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions,
-                                          raw=raw)
-                if not _high_enough(features, params, group.kind):
-                    continue
-        features["daily_recurrence"] = daily_recurrence(group, spikes if group.kind == "spike" else edges, params)
+        recurring = spikes if group.kind == "spike" else edges
+        features["daily_recurrence"] = daily_recurrence(group, recurring, params)
+        # rules-5: the class is decided on ALL founders first, the noise floor only then.
+        scores = score(features, group.kind, params)
+        above = _reaching(raw, group, group.sensors, group.cells, features, floor, params)
+        background = len(group.sensors) - len(above) > params["floor_max_below_share"] * len(group.sensors)
+        disturbance = max(scores, key=scores.get) not in EVENT_CLASSES or background
+        if not disturbance and len(above) < len(group.sensors):
+            # a leak, step or overlay: its sensors below the floor are left out and the rest scored
+            # anew - which may confirm one of those classes, never create it
+            cells = dict(zip(group.sensors, group.cells, strict=True))
+            trimmed = Group(min(cells[s] for s in above), above, group.kind, [cells[s] for s in above])
+            trimmed_features = event_features(grid, ep_grid, wp_grid, trimmed, noise, params, rain_cells,
+                                              positions, raw=raw)
+            trimmed_scores = None
+            if _high_enough(trimmed_features, params, trimmed.kind):
+                trimmed_features["daily_recurrence"] = daily_recurrence(trimmed, recurring, params)
+                trimmed_scores = score(trimmed_features, trimmed.kind, params)
+            if trimmed_scores is not None and max(trimmed_scores, key=trimmed_scores.get) in EVENT_CLASSES:
+                group, features, scores = trimmed, trimmed_features, trimmed_scores
+            else:
+                disturbance = True  # the survivors alone are no leak: the whole group as a disturbance
+        if disturbance:
+            if max(scores, key=scores.get) in EVENT_CLASSES:
+                scores = _no_event_class(scores)  # mostly in the background noise: never leak/step/overlay
+            if max(scores, key=scores.get) == "none" and not above:
+                continue  # nothing but background noise
         # Moderately rising sensors join only now and widen the event's scope; the shape features
         # (and so the scores) stay those of the founding sensors - low-SNR members would blur them.
         founders = list(group.sensors)
@@ -248,9 +267,8 @@ def detect(
             if len(group.sensors) > len(founders):
                 widened = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions, raw=raw)
                 features.update({key: widened[key] for key in SCOPE_KEYS})
-        scores = score(features, group.kind, params)
-        if max(scores, key=scores.get) == "spike" and len(group.sensors) < params["spike_min_sensors"]:
-            continue
+        if max(scores, key=scores.get) == "spike" and len(founders) < params["spike_min_sensors"]:
+            continue  # recruits do not count: a spike needs that many founders
         onset_at = _cell_time(grid.times, group.onset)
         events.append(DetectedEvent(
             onset_at=onset_at,
