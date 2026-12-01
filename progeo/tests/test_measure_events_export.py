@@ -63,14 +63,15 @@ def test_export_unreviewed_on_request(tmp_path, open_event):
     row = labels(tmp_path)[0]
     assert stats["events"] == 1 and row["review_count"] == "0" and json.loads(row["ratings"]) == {}
     assert json.loads(row["mean_ratings"]) == {}
+    assert json.loads(row["window_review_count"]) == {"3": 0, "4": 0, "5": 0}
 
 
 def test_export_keeps_disagreeing_reviewers(tmp_path, open_event, anna, ben):
-    save_review(DB, open_event, anna, {"leak": 100})
-    save_review(DB, open_event, ben, {"leak": 50, "box": 25})
+    save_review(DB, open_event, anna, {"leak": 100}, sensor_orders=[3])
+    save_review(DB, open_event, ben, {"leak": 50, "box": 25}, sensor_orders=[3])
     export_dataset([PROJECT], tmp_path)
     row = labels(tmp_path)[0]
-    assert json.loads(row["ratings"]) == {"anna.test": {"leak": 100}, "ben.test": {"leak": 50, "box": 25}}
+    assert json.loads(row["ratings"]) == {"anna.test": {"3": {"leak": 100}}, "ben.test": {"3": {"leak": 50, "box": 25}}}
     assert json.loads(row["mean_ratings"]) == {"leak": 75.0, "box": 25.0} and row["review_count"] == "2"
     assert row["project_id"] == str(PROJECT) and row["event_id"] == str(open_event.pk) and row["row"] == "0"
     assert json.loads(row["sensor_orders"]) == list(open_event.sensor_orders)
@@ -141,3 +142,38 @@ def test_climate_channels_of_the_event(tmp_path, open_event, anna, leak_device, 
     assert (climate[0, 1][~np.isnan(climate[0, 1])] == 85).all()
     assert np.nanmax(climate[0, 0]) < 5.01 and np.nanmin(climate[0, 2]) > -2.01  # outdoor
     assert np.nanmax(climate[0, 3]) < np.nanmax(temp)  # the device: dew point below its temperature at 65 %
+
+
+def test_labels_per_window_take_the_ratings_of_its_sensor(tmp_path, open_event, anna, ben):
+    """Each window is one sensor's: its labels are the ratings of that sensor
+    (or a reviewer's whole-event review from before the rating per sensor)."""
+    from progeo.v1.models import ProgeoMeasureEventReview
+
+    assert open_event.sensor_orders == [3, 4, 5]
+    save_review(DB, open_event, anna, {"leak": 100}, sensor_orders=[3, 4])
+    save_review(DB, open_event, anna, {"step": 75}, sensor_orders=[5])
+    # Ben rated the whole event before the rating per sensor, then sensor 4 on its own.
+    ProgeoMeasureEventReview.objects.using(DB).create(event=open_event, user=ben, ratings={"box": 50})
+    save_review(DB, open_event, ben, {"leak": 50}, sensor_orders=[4])
+    export_dataset([PROJECT], tmp_path)
+
+    data = np.load(tmp_path / "windows.npz")
+    assert list(data["sensor_order"]) == [3, 4, 5] and data["sensor_order"].dtype == np.int32
+    assert list(data["event_row"]) == [0, 0, 0]
+    row = labels(tmp_path)[0]
+    assert json.loads(row["window_ratings"]) == {
+        "3": {"anna.test": {"leak": 100}, "ben.test": {"box": 50}},
+        "4": {"anna.test": {"leak": 100}, "ben.test": {"leak": 50}},
+        "5": {"anna.test": {"step": 75}, "ben.test": {"box": 50}},
+    }
+    assert json.loads(row["window_mean_ratings"]) == {
+        "3": {"leak": 100.0, "box": 50.0}, "4": {"leak": 75.0}, "5": {"step": 75.0, "box": 50.0},
+    }
+    assert json.loads(row["window_review_count"]) == {"3": 2, "4": 2, "5": 2}
+    # The event level: every review row, the distinct reviewers.
+    assert json.loads(row["ratings"]) == {
+        "anna.test": {"3": {"leak": 100}, "4": {"leak": 100}, "5": {"step": 75}},
+        "ben.test": {"all": {"box": 50}, "4": {"leak": 50}},
+    }
+    assert row["review_count"] == "2"
+    assert json.loads(row["mean_ratings"]) == {"leak": 250 / 3, "step": 75.0, "box": 50.0}

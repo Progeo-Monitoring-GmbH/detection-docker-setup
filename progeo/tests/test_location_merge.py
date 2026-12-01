@@ -25,6 +25,7 @@ from progeo.v1.models import (
     ProgeoLocation,
     ProgeoMeasureEvent,
     ProgeoMeasureEventIndex,
+    ProgeoMeasureEventReview,
     ProgeoMeasurement,
     ProgeoMeasurePoint,
     ProgeoSensorMapping,
@@ -154,19 +155,27 @@ def test_merge_shifts_event_sensors(world):
         device=other, onset_at=_at(2), peak_at=_at(2, 18), sensor_orders=[3], pair_indices=[2],
         predicted="step", detector_version="test-1")
     reviewer = f.make_user(username=f.unique("ole-reviewer"), staff=True)
-    save_review(f.DB, event, reviewer, {"leak": 100})  # indexed as the part's
+    save_review(f.DB, event, reviewer, {"leak": 100}, sensor_orders=[3, 4])  # indexed as the part's
+    # A whole-event review from before the rating per sensor: no sensor to move.
+    earlier = f.make_user(username=f.unique("eva-reviewer"), staff=True)
+    ProgeoMeasureEventReview.objects.using(f.DB).create(event=event, user=earlier, ratings={"box": 25})
+    save_review(f.DB, untouched, reviewer, {"step": 50}, sensor_orders=[3])
     sync_index(f.DB, main.project_id, [untouched])
 
     location_merge.merge_into(None, main, account, [part])
 
     event.refresh_from_db(using=f.DB)
     assert event.sensor_orders == [13, 14] and event.pair_indices == [2, 3]
-    assert event.reviews.get().user_id == reviewer.pk
+    # The reviews' sensors moved like the event's.
+    assert sorted(event.reviews.values_list("sensor_order", "user_id"), key=lambda review: review[0] or 0) == [
+        (None, earlier.pk), (13, reviewer.pk), (14, reviewer.pk)]
     untouched.refresh_from_db(using=f.DB)
     assert untouched.sensor_orders == [3]
+    assert list(untouched.reviews.values_list("sensor_order", flat=True)) == [3]
     rows = dict(ProgeoMeasureEventIndex.objects.using(f.DB).values_list("event_id", "project_id"))
     assert rows == {event.pk: main.project_id, untouched.pk: main.project_id}
-    assert ProgeoMeasureEventIndex.objects.using(f.DB).get(event_id=event.pk).reviewer_ids == [reviewer.pk]
+    assert ProgeoMeasureEventIndex.objects.using(f.DB).get(event_id=event.pk).reviewer_ids == sorted(
+        [reviewer.pk, earlier.pk])
 
 
 @pytest.mark.django_db

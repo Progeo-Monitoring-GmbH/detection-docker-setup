@@ -3,7 +3,11 @@ import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MeasureEventDetail, MeasureEventRow } from './measureEvents';
+import type {
+  MeasureEventDetail,
+  MeasureEventRow,
+  MeasureEventSensorSeries,
+} from './measureEvents';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -170,12 +174,15 @@ const TIMES = Array.from({ length: 480 }, (_, i) =>
   new Date(Date.UTC(2026, 10, 17) + i * 1800000).toISOString().slice(0, 19),
 );
 /** A sensor's series: flat at its number, sensor 2 rises by 10 after the onset (cell 150). */
-const sensorSeries = (order: number, inEvent: boolean) => ({
+const sensorSeries = (
+  order: number,
+  changes: Partial<MeasureEventSensorSeries> = {},
+): MeasureEventSensorSeries => ({
   sensor_order: order,
-  in_event: inEvent,
   d: TIMES.map((_, i) => order + (order === 2 && i >= 150 ? 10 : 0)),
   ep: TIMES.map(() => order),
   wp: TIMES.map((_, i) => order * 2 + (order === 2 && i >= 150 ? 10 : 0)),
+  ...changes,
 });
 
 /** Features of a leak: even decay, soft return edge, only WP jumps, 11 % left after 5 days. */
@@ -221,11 +228,11 @@ const detail = (
     origin: 'detected',
     created_by: null,
   },
-  my_review: null,
+  my_reviews: [],
   reviews: [],
   series: {
     times: TIMES,
-    sensors: [1, 2].map((order) => sensorSeries(order, true)),
+    sensors: [1, 2].map((order) => sensorSeries(order)),
     mean: TIMES.map(() => 1.5),
     available_sensors: [1, 2, 3, 4, 5, 6, 7, 8],
     // Like the leak controllers: no climate sensor.
@@ -779,9 +786,33 @@ const saved = (changes: Partial<MeasureEventRow> = {}) => ({
   reviews: [],
 });
 
+/** Rates every sensor of the event (two in the fixture: the strongest, 2, then 1) with `keys`. */
+const rateAllSensors = async (keys = ['1', '4']) => {
+  for (let sensor = 0; sensor < 2; sensor += 1) {
+    for (const key of [...keys, 'Enter']) {
+      await press(key);
+    }
+  }
+};
+const rateTarget = () => byTestId('measure-events-rate-target')!.textContent;
+/** The posted sensors of each review request. */
+const postedSensors = () =>
+  api.post.mock.calls
+    .filter(([url]) => /\/review\/$/.test(url as string))
+    .map(([, body]) => (body as { sensor_orders: number[] }).sensor_orders);
+
+const hoverHeat = (row: number, cell = 200) =>
+  act(() =>
+    chart().onHover!({
+      points: [{ curveNumber: 1, pointNumber: [row, cell] }],
+    }),
+  );
+
 describe('MeasureEventDetail', () => {
-  it('keys 1+3 rate leak 75 %, 5+1 rate overlay 25 %, Enter posts and advances', async () => {
+  it('keys 1+3 rate leak 75 %, 5+1 rate overlay 25 %, Enter posts for the selected sensor; the last one advances', async () => {
     await renderWithRows([row({ id: 7 }), row({ id: 8 })], '?event=7');
+    // The strongest sensor is selected first.
+    expect(rateTarget()).toContain('me_rate_target {"count":1,"sensors":"2"}');
     await press('1');
     await press('3');
     await press('5');
@@ -790,10 +821,29 @@ describe('MeasureEventDetail', () => {
 
     expect(api.post).toHaveBeenCalledWith(
       expect.stringContaining('/7/review/'),
-      expect.objectContaining({ ratings: { leak: 75, overlay: 25 } }),
+      expect.objectContaining({
+        ratings: { leak: 75, overlay: 25 },
+        sensor_orders: [2],
+      }),
       expect.anything(),
       expect.anything(),
     );
+    // Sensor 1 is not rated yet: it is selected next, the form empty, the event stays.
+    expect(location).toContain('event=7');
+    expect(rateTarget()).toContain('"sensors":"1"');
+    expect(byTestId('measure-events-rate-progress')!.textContent).toContain(
+      '"rated":1,"total":2',
+    );
+    expect(saveButton().disabled).toBe(true);
+    // A check mark on the rated row.
+    expect(
+      chart().data.find((trace) => trace.type === 'heatmap').y[1],
+    ).toContain('✓');
+
+    await press('1');
+    await press('3');
+    await press('Enter');
+    expect(postedSensors()).toEqual([[2], [1]]);
     expect(location).toContain('event=8');
   });
 
@@ -862,9 +912,7 @@ describe('MeasureEventDetail', () => {
   it('removes the saved row from the list while "not rated by me" is active', async () => {
     api.post.mockImplementation(() => saved());
     await renderWithRows([row({ id: 7 }), row({ id: 8 })], '?event=7');
-    await press('1');
-    await press('4');
-    await press('Enter');
+    await rateAllSensors();
 
     expect(renderedRowIds()).toEqual([8]);
     expect(location).toContain('event=8');
@@ -873,9 +921,7 @@ describe('MeasureEventDetail', () => {
   it('keeps and updates the row with mine=all', async () => {
     api.post.mockImplementation(() => saved({ mean_ratings: { leak: 100 } }));
     await renderWithRows([row({ id: 7 }), row({ id: 8 })], '?event=7&mine=all');
-    await press('1');
-    await press('4');
-    await press('Enter');
+    await rateAllSensors();
 
     expect(renderedRowIds()).toEqual([7, 8]);
     // The updated row shows the new strongest class in its list cell.
@@ -890,9 +936,7 @@ describe('MeasureEventDetail', () => {
     const listLoads = () =>
       urls().filter((url) => url.includes('mine=')).length;
     const before = listLoads();
-    await press('1');
-    await press('4');
-    await press('Enter');
+    await rateAllSensors();
 
     expect(location).not.toContain('event=');
     expect(listLoads()).toBeGreaterThan(before);
@@ -914,6 +958,7 @@ describe('MeasureEventDetail', () => {
   it('lists the reviews once I reviewed', async () => {
     const mine = {
       user: 'ich@progeo.com',
+      sensor_order: 2,
       ratings: { leak: 50 },
       comment: 'sieht nach Leck aus',
       updated_at: null,
@@ -922,11 +967,12 @@ describe('MeasureEventDetail', () => {
       singleId(url)
         ? detail({
             index: row({ id: 7, review_count: 2, reviewed_by_me: true }),
-            my_review: mine,
+            my_reviews: [mine],
             reviews: [
               mine,
               {
                 user: 'anna@progeo.com',
+                sensor_order: null,
                 ratings: { step: 25 },
                 comment: '',
                 updated_at: null,
@@ -936,21 +982,24 @@ describe('MeasureEventDetail', () => {
         : { elements: [row({ id: 7, review_count: 2 })] },
     );
     await render('/staff/measure-events/?event=7&mine=all');
-    expect(byTestId('measure-events-other-reviews')!.textContent).toContain(
-      'anna@progeo.com',
-    );
+    const reviews = byTestId('measure-events-other-reviews')!.textContent;
+    expect(reviews).toContain('anna@progeo.com');
+    // Each with its sensor - a review from before the rating per sensor is of the whole event.
+    expect(reviews).toContain('me_chart_sensor {"order":2}');
+    expect(reviews).toContain('me_review_whole_event');
   });
 
   it('prefills my existing review', async () => {
     const mine = {
       user: 'ich@progeo.com',
+      sensor_order: 2,
       ratings: { box: 25 },
       comment: 'Kasten',
       updated_at: null,
     } as const;
     api.get.mockImplementation((url: string) =>
       singleId(url)
-        ? detail({ my_review: mine, reviews: [mine] })
+        ? detail({ my_reviews: [mine], reviews: [mine] })
         : { elements: [row({ id: 7 })] },
     );
     await render('/staff/measure-events/?event=7');
@@ -977,13 +1026,15 @@ describe('MeasureEventDetail', () => {
   it('draws the event span with thin onset and end lines, the peak as a triangle on top', async () => {
     await renderWithRows([row({ id: 7 })], '?event=7');
 
-    const { shapes, annotations } = chart().layout;
+    const { annotations } = chart().layout;
+    const shapes = chart().layout.shapes.filter(
+      (shape: any) => shape.yref === 'paper',
+    );
     expect(shapes.map((shape: any) => shape.type)).toEqual([
       'rect',
       'line',
       'line',
     ]);
-    expect(shapes.every((shape: any) => shape.yref === 'paper')).toBe(true);
     expect(shapes[1].line).toMatchObject({ dash: 'dash', width: 1 });
     expect(shapes[2].line).toMatchObject({ dash: 'dot', width: 1 });
     // The span's fill is light - the data below stays readable.
@@ -1010,7 +1061,9 @@ describe('MeasureEventDetail', () => {
 
     expect(text()).toContain('me_incomplete_hint');
     // span + onset, no end line (the peak is a triangle on top)
-    expect(chart().layout.shapes).toHaveLength(2);
+    expect(
+      chart().layout.shapes.filter((shape: any) => shape.yref === 'paper'),
+    ).toHaveLength(2);
   });
   it('chart: mean, heat strip (one row per sensor, baseline taken off) and EP/WP of the strongest sensor', async () => {
     await renderWithRows([row({ id: 7 })], '?event=7');
@@ -1030,7 +1083,7 @@ describe('MeasureEventDetail', () => {
     expect(heat.z[1][100]).toBe(0);
     expect(heat.z[1][200]).toBe(10);
     // |WP-EP|, EP and WP of the cell for its tooltip.
-    expect(heat.customdata[1][200]).toEqual(['12', '2', '14']);
+    expect(heat.customdata[1][200].slice(0, 3)).toEqual(['12', '2', '14']);
     expect(heat.hovertemplate).toContain('%{customdata[2]}');
     const pair = data.filter((trace) => trace.yaxis === 'y3');
     expect(pair.map((trace) => trace.name)).toEqual([
@@ -1158,9 +1211,12 @@ describe('MeasureEventDetail', () => {
     expect(layout.yaxis4.domain[0]).toBe(0);
     expect(layout.yaxis4.domain[1]).toBeLessThan(layout.yaxis3.domain[0]);
     expect(layout.yaxis3.domain[1]).toBeLessThan(layout.yaxis2.domain[0]);
-    expect(layout.shapes.every((shape: any) => shape.yref === 'paper')).toBe(
-      true,
-    );
+    // The markers over all panes; only the selected row's outline lies on the heat strip.
+    expect(
+      layout.shapes
+        .filter((shape: any) => shape.yref !== 'paper')
+        .map((shape: any) => shape.yref),
+    ).toEqual(['y2']);
     // The heat strip stays curve 1 (hover and pinning read it).
     expect(data[1].type).toBe('heatmap');
 
@@ -1234,68 +1290,14 @@ describe('MeasureEventDetail', () => {
     expect(kpi('rise')).toContain('+42,4');
   });
 
-  it('a further sensor is requested with ?sensors= and added as a marked heat row', async () => {
-    api.get.mockImplementation((url: string) => {
-      const match = /\/measure-events\/(\d+)\/(?:\?sensors=([\d,]+))?$/.exec(
-        url,
-      );
-      if (!match) {
-        return { elements: [row({ id: 7 })] };
-      }
-      const d = detail({}, Number(match[1]));
-      const extra = (match[2] ?? '')
-        .split(',')
-        .filter(Boolean)
-        .map((order) => sensorSeries(Number(order), false));
-      return {
-        ...d,
-        series: { ...d.series, sensors: [...d.series.sensors, ...extra] },
-      };
-    });
-    await render('/staff/measure-events/?event=7');
-    await act(async () => levelButton('step', 50).click());
-
-    const input = byTestId(
-      'measure-events-extra-sensors-input',
-    ) as HTMLInputElement;
-    const setValue = Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      'value',
-    )!.set!;
-    await act(async () => {
-      input.focus();
-      setValue.call(input, '7');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await sleep(10);
-    // Event sensors are no option.
-    expect(
-      document.body.querySelectorAll(
-        '[data-testid="measure-events-extra-sensors-option"]',
-      ),
-    ).toHaveLength(1);
-    const option = document.body.querySelector<HTMLElement>(
-      '[data-testid="measure-events-extra-sensors-option"][data-test-key="7"]',
-    )!;
-    await act(async () => {
-      option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-    });
-
-    expect(lastUrl()).toMatch(/\/measure-events\/7\/\?sensors=7$/);
-    const heat = chart().data.find((trace) => trace.type === 'heatmap');
-    expect(heat.y).toEqual([
-      'me_chart_sensor_short {"order":1}',
-      'me_chart_sensor_short {"order":2}',
-      'me_chart_sensor_extra {"order":7}',
-    ]);
-    // A line between the event's rows and the added one.
-    expect(
-      chart().layout.shapes.filter((shape: any) => shape.yref === 'y2'),
-    ).toHaveLength(1);
-    // Loading the sensor keeps the rating in progress.
-    expect(levelButton('step', 50).classList.contains('me-level--set')).toBe(
-      true,
+  it('no "further sensors" any more: no picker, no ?sensors=, only the event\'s rows', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    expect(byTestId('measure-events-extra-sensors-input')).toBeNull();
+    expect(urls().some((url) => url.includes('sensors='))).toBe(false);
+    expect(urls().filter((url) => singleId(url))).toEqual(
+      urls().filter((url) => url === '/v1/measure-events/7/'),
     );
+    expect(chart().data.find((trace) => trace.type === 'heatmap').y).toHaveLength(2);
   });
 
   it('hovering a heat row shows that sensor in the EP/WP pane, a click pins it', async () => {
@@ -1333,17 +1335,17 @@ describe('MeasureEventDetail', () => {
       '{\\"order\\":1}',
     );
 
+    // The click selected the sensor for the rating as well.
+    expect(rateTarget()).toContain('"sensors":"1"');
+
     await act(async () => byTestId('measure-events-unpin')!.click());
     expect(byTestId('measure-events-pinned')).toBeNull();
+    // Released: the pane shows the selected sensor until a row is hovered again.
+    expect(paneSensor()).toContain('"order":1');
+    hoverHeat(1);
+    await sleep(120);
     expect(paneSensor()).toContain('"order":2');
   });
-
-  const hoverHeat = (row: number, cell = 200) =>
-    act(() =>
-      chart().onHover!({
-        points: [{ curveNumber: 1, pointNumber: [row, cell] }],
-      }),
-    );
 
   it('a pinned sensor stays in the EP/WP pane while other rows are hovered', async () => {
     await renderWithRows([row({ id: 7 })], '?event=7');
@@ -1378,34 +1380,40 @@ describe('MeasureEventDetail', () => {
     expect(paneSensor()).toContain('"order":1');
   });
 
-  it('mini charts: one per sensor up to 12, then "show all"; they fold and a click pins', async () => {
+  it('mini charts: one per sensor up to 25, "+ N more" shows all and fewer again; they fold and a click selects', async () => {
     api.get.mockImplementation((url: string) => {
       if (singleId(url)) {
         const d = detail();
-        const sensors = Array.from({ length: 14 }, (_, i) =>
-          sensorSeries(i + 1, i < 2),
-        );
-        return { ...d, series: { ...d.series, sensors } };
+        const sensors = Array.from({ length: 30 }, (_, i) => sensorSeries(i + 1));
+        return {
+          ...d,
+          event: { ...d.event, sensor_orders: sensors.map((x) => x.sensor_order) },
+          series: { ...d.series, sensors },
+        };
       }
       return { elements: [row({ id: 7 })] };
     });
     await render('/staff/measure-events/?event=7');
 
-    expect(minis().data).toHaveLength(24);
+    expect(minis().data).toHaveLength(50);
+    expect(chart().data.find((trace) => trace.type === 'heatmap').y).toHaveLength(25);
     // Per mini its peak triangle and its name.
     const names = () =>
       minis().layout.annotations.filter((note: any) => note.text !== '▼');
-    expect(minis().layout.annotations).toHaveLength(24);
+    expect(minis().layout.annotations).toHaveLength(50);
     expect(names()[0].text).toBe('<b>me_chart_sensor_short {"order":1}</b>');
-    expect(names()[2].text).toContain('me_sensor_grid_extra');
     // No zoom or drag: the page scrolls over the minis.
     expect(minis().layout.dragmode).toBe(false);
     expect(minis().layout.xaxis.fixedrange).toBe(true);
-    const all = byTestId('measure-events-sensor-grid-all')!;
-    expect(all.textContent).toContain('"count":14');
-    await act(async () => all.click());
-    expect(minis().data).toHaveLength(28);
-    expect(byTestId('measure-events-sensor-grid-all')).toBeNull();
+    const all = () => byTestId('measure-events-sensor-grid-all')!;
+    expect(all().textContent).toContain('me_sensors_more {"count":5}');
+    await act(async () => all().click());
+    expect(minis().data).toHaveLength(60);
+    expect(chart().data.find((trace) => trace.type === 'heatmap').y).toHaveLength(30);
+    expect(all().textContent).toContain('me_sensors_less');
+    // The same toggle under the heat strip: back to 25.
+    await act(async () => byTestId('measure-events-sensors-more')!.click());
+    expect(minis().data).toHaveLength(50);
 
     const fold = document.body.querySelector<HTMLElement>(
       '[data-testid="fold-toggle"][data-test-key="measure-events-sensor-grid"]',
@@ -1414,13 +1422,257 @@ describe('MeasureEventDetail', () => {
     await act(async () => fold.click());
     expect(fold.getAttribute('aria-expanded')).toBe('false');
 
-    // The fifth trace: EP of the third sensor.
+    // The fifth trace: EP of the third sensor - selected and outlined.
     act(() => minis().onClick!({ points: [{ curveNumber: 4 }] }));
     // The sensor's label nested in the hint's options.
     expect(byTestId('measure-events-pinned')!.textContent).toContain(
       '{\\"order\\":3}',
     );
     expect(paneSensor()).toContain('"order":3');
+    expect(rateTarget()).toContain('"sensors":"3"');
+    expect(
+      minis().layout.shapes.filter((shape: any) => shape.xref === 'x3 domain' && shape.type === 'rect'
+        && shape.line.width === 2),
+    ).toHaveLength(1);
+  });
+
+  it('a click selects a row, Ctrl+click adds another; both are outlined and rated at once', async () => {
+    await renderWithRows([row({ id: 7 }), row({ id: 8 })], '?event=7');
+    const outlined = () =>
+      chart()
+        .layout.shapes.filter((shape: any) => shape.yref === 'y2')
+        .map((shape: any) => shape.y0 + 0.5);
+    expect(outlined()).toEqual([1]); // the strongest, sensor 2
+    act(() =>
+      chart().onClick!({ points: [{ curveNumber: 1, pointNumber: [0, 10] }] }),
+    );
+    expect(outlined()).toEqual([0]);
+    act(() =>
+      chart().onClick!({
+        points: [{ curveNumber: 1, pointNumber: [1, 10] }],
+        event: { ctrlKey: true },
+      }),
+    );
+    expect(outlined()).toEqual([0, 1]);
+    expect(rateTarget()).toContain('me_rate_target {"count":2,"sensors":"1, 2"}');
+    // ⌘ + click takes one out again, the last one stays.
+    act(() =>
+      chart().onClick!({
+        points: [{ curveNumber: 1, pointNumber: [0, 10] }],
+        event: { metaKey: true },
+      }),
+    );
+    expect(rateTarget()).toContain('"sensors":"2"');
+    act(() =>
+      chart().onClick!({
+        points: [{ curveNumber: 1, pointNumber: [1, 10] }],
+        event: { metaKey: true },
+      }),
+    );
+    expect(rateTarget()).toContain('"sensors":"2"');
+    act(() =>
+      minis().onClick!({ points: [{ curveNumber: 0 }], event: { ctrlKey: true } }),
+    );
+    expect(rateTarget()).toContain('"sensors":"2, 1"');
+
+    await press('1');
+    await press('4');
+    await press('Enter');
+    // One request for both - all sensors rated: on to the next event.
+    expect(postedSensors()).toEqual([[2, 1]]);
+    expect(location).toContain('event=8');
+  });
+
+  it('[ ] and ← → step the selected sensor through the event (AltGr too); a rated one comes into the form', async () => {
+    api.get.mockImplementation((url: string) =>
+      singleId(url)
+        ? detail({
+            my_reviews: [
+              {
+                user: 'ich@progeo.com',
+                sensor_order: 1,
+                ratings: { box: 25 },
+                comment: 'Kasten',
+                updated_at: null,
+              },
+            ],
+          })
+        : { elements: [row({ id: 7 })] },
+    );
+    await render('/staff/measure-events/?event=7');
+    // Sensor 2 (the strongest) is not rated by me: an empty form.
+    expect(rateTarget()).toContain('"sensors":"2"');
+    expect(saveButton().disabled).toBe(true);
+
+    await press(']');
+    expect(rateTarget()).toContain('"sensors":"1"');
+    expect(levelButton('box', 25).classList.contains('me-level--set')).toBe(true);
+    expect(paneSensor()).toContain('"order":1');
+    await press('ArrowRight');
+    expect(rateTarget()).toContain('"sensors":"2"');
+    await press('ArrowLeft');
+    expect(rateTarget()).toContain('"sensors":"1"');
+    // [ with AltGr (Ctrl + Alt on Windows) - a German keyboard; Ctrl alone is no step.
+    await act(() => {
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: '[', ctrlKey: true, altKey: true, bubbles: true }),
+      );
+    });
+    expect(rateTarget()).toContain('"sensors":"2"');
+    await act(() => {
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: ']', ctrlKey: true, bubbles: true }),
+      );
+    });
+    expect(rateTarget()).toContain('"sensors":"2"');
+    expect(text()).toContain('me_key_sensor');
+    expect(text()).toContain('me_key_next');
+  });
+
+  it('N or "next event" goes on without a rating; the skipped event stays in the list', async () => {
+    await renderWithRows([row({ id: 7 }), row({ id: 8 })], '?event=7');
+    await press('n');
+    expect(api.post).not.toHaveBeenCalled();
+    expect(location).toContain('event=8');
+    expect(renderedRowIds()).toEqual([7, 8]);
+  });
+
+  it('"next event" after rating one sensor: the rated event leaves "not rated by me"', async () => {
+    api.post.mockImplementation(() => saved());
+    await renderWithRows([row({ id: 7 }), row({ id: 8 })], '?event=7');
+    await press('1');
+    await press('4');
+    await press('Enter');
+    // One of two sensors: the event stays open and in the list.
+    expect(location).toContain('event=7');
+    expect(renderedRowIds()).toEqual([7, 8]);
+    await act(async () => byTestId('measure-events-next')!.click());
+    expect(location).toContain('event=8');
+    expect(renderedRowIds()).toEqual([8]);
+  });
+
+  it('a whole-event review from before counts every sensor as rated', async () => {
+    api.get.mockImplementation((url: string) =>
+      singleId(url)
+        ? detail({
+            my_reviews: [
+              {
+                user: 'ich@progeo.com',
+                sensor_order: null,
+                ratings: { leak: 75 },
+                comment: '',
+                updated_at: null,
+              },
+            ],
+          })
+        : { elements: [row({ id: 7 })] },
+    );
+    await render('/staff/measure-events/?event=7');
+    expect(levelButton('leak', 75).classList.contains('me-level--set')).toBe(true);
+    expect(byTestId('measure-events-rate-progress')!.textContent).toContain(
+      '"rated":2,"total":2',
+    );
+  });
+});
+
+describe('MeasureEventsView: why a sensor is in the event, the cap', () => {
+  /** 30 sensors: 28-30 founders (rises 50, 60, 40), the others recruits rising by their number; 29 the strongest. */
+  const thirty = () => {
+    const d = detail();
+    const sensors = Array.from({ length: 30 }, (_, i) => {
+      const order = i + 1;
+      const founder = order >= 28;
+      return sensorSeries(order, {
+        role: founder ? 'founder' : 'recruit',
+        rise: founder ? { 28: 50, 29: 60, 30: 40 }[order] : order,
+        noise: 1.5,
+        threshold: founder ? 9 : 4.5,
+        ...(order === 29
+          ? { d: TIMES.map((_, cell) => 29 + (cell >= 150 ? 20 : 0)) }
+          : {}),
+      });
+    });
+    return {
+      ...d,
+      event: { ...d.event, sensor_orders: sensors.map((x) => x.sensor_order) },
+      series: { ...d.series, sensors },
+    };
+  };
+  const heat = () => chart().data.find((trace) => trace.type === 'heatmap');
+
+  beforeEach(() => {
+    api.get.mockImplementation((url: string) =>
+      singleId(url) ? thirty() : { elements: [row({ id: 7 })] },
+    );
+  });
+
+  it('founders ● first, then recruits ○, each by their rise; 25 rows, "+ 5 more"; a legend', async () => {
+    await render('/staff/measure-events/?event=7');
+    const labels: string[] = heat().y;
+    expect(labels).toHaveLength(25);
+    expect(labels.slice(0, 4)).toEqual([
+      'me_chart_sensor_short {"order":29} ●',
+      'me_chart_sensor_short {"order":28} ●',
+      'me_chart_sensor_short {"order":30} ●',
+      'me_chart_sensor_short {"order":27} ○',
+    ]);
+    // The recruits rising least are hidden.
+    expect(labels[24]).toBe('me_chart_sensor_short {"order":6} ○');
+    expect(byTestId('measure-events-sensors-more')!.textContent).toContain(
+      'me_sensors_more {"count":5}',
+    );
+    expect(byTestId('measure-events-roles-legend')!.textContent).toBe(
+      'me_roles_legend',
+    );
+    // The minis follow the same order.
+    expect(
+      minis().layout.annotations.find((note: any) => note.text !== '▼').text,
+    ).toBe('<b>me_chart_sensor_short {"order":29} ●</b>');
+  });
+
+  it('the tooltip of a row tells the role, rise, noise and threshold', async () => {
+    await render('/staff/measure-events/?event=7');
+    expect(heat().hovertemplate).toContain('%{customdata[3]}');
+    expect(heat().customdata[0][100][3]).toBe(
+      'me_role_founder · me_sensor_evidence {"rise":"60","noise":"1,5","threshold":"9"}',
+    );
+    expect(heat().customdata[3][100][3]).toContain('me_role_recruit');
+  });
+
+  it('no role known (an older event): no marks, no legend, the rise without threshold', async () => {
+    api.get.mockImplementation((url: string) => {
+      if (!singleId(url)) {
+        return { elements: [row({ id: 7 })] };
+      }
+      const d = detail();
+      return {
+        ...d,
+        series: {
+          ...d.series,
+          sensors: d.series.sensors.map((x) => ({ ...x, role: null, rise: 3, noise: 1, threshold: null })),
+        },
+      };
+    });
+    await render('/staff/measure-events/?event=7');
+    expect(heat().y).toEqual([
+      'me_chart_sensor_short {"order":1}',
+      'me_chart_sensor_short {"order":2}',
+    ]);
+    expect(byTestId('measure-events-roles-legend')).toBeNull();
+    expect(byTestId('measure-events-sensors-more')).toBeNull();
+    expect(heat().customdata[0][0][3]).toMatch(
+      /^me_sensor_evidence_no_threshold \{"rise":"3","noise":"1"/,
+    );
+  });
+
+  it('stepping onto a hidden sensor shows all rows', async () => {
+    await render('/staff/measure-events/?event=7');
+    expect(rateTarget()).toContain('"sensors":"29"');
+    // [ from the first row wraps to the last one: sensor 1, hidden.
+    await press('[');
+    expect(rateTarget()).toContain('"sensors":"1"');
+    expect(heat().y).toHaveLength(30);
+    expect(paneSensor()).toContain('"order":1');
   });
 });
 
@@ -1431,9 +1683,7 @@ describe('MeasureEventsView: the next event across pages', () => {
     api.get.mockImplementation(serveRows(four, 2));
     api.post.mockImplementation(() => saved({ id: 8 }));
     await render('/staff/measure-events/?event=8&mine=all');
-    await press('1');
-    await press('4');
-    await press('Enter');
+    await rateAllSensors();
 
     expect(locationParams().get('page')).toBe('2');
     expect(locationParams().get('event')).toBe('9');
@@ -1454,13 +1704,9 @@ describe('MeasureEventsView: the next event across pages', () => {
       saved({ id: Number(/\/(\d+)\/review\/$/.exec(url)?.[1]) }),
     );
     await render('/staff/measure-events/?event=7&mine=all');
-    for (const key of ['1', '4', 'Enter']) {
-      await press(key);
-    }
+    await rateAllSensors();
     expect(locationParams().get('event')).toBe('8');
-    for (const key of ['1', '4', 'Enter']) {
-      await press(key);
-    }
+    await rateAllSensors();
 
     // 9 and 10 moved up onto page 1: they open, page 2 (7 and 8 now) is not where they are.
     expect(locationParams().get('page')).toBeNull();
@@ -1483,9 +1729,7 @@ describe('MeasureEventsView: the next event across pages', () => {
     api.get.mockImplementation(serveRows(four, 2));
     api.post.mockImplementation(() => saved({ id: 8 }));
     await render('/staff/measure-events/?event=8');
-    await press('1');
-    await press('4');
-    await press('Enter');
+    await rateAllSensors();
 
     // Event 9 moved from page 2 onto page 1 - the page stays.
     expect(locationParams().get('page')).toBeNull();
@@ -1497,9 +1741,7 @@ describe('MeasureEventsView: the next event across pages', () => {
     api.get.mockImplementation(serveRows(four, 2));
     api.post.mockImplementation(() => saved({ id: 7 }));
     await render('/staff/measure-events/?event=7');
-    await press('1');
-    await press('4');
-    await press('Enter');
+    await rateAllSensors();
 
     expect(locationParams().get('event')).toBe('8');
     // The page's last row is the one of page 2 now; paging on skips nothing.

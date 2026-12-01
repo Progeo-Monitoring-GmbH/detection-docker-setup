@@ -24,7 +24,16 @@ For the consumer:
 - origin: "detected" (a search run) or "manual" (a region a reviewer marked:
   onset/end as marked, the features of exactly that region); created_by: the
   username of the reviewer who marked it (empty for detected events,
-  "deleted-user" when that user is gone)."""
+  "deleted-user" when that user is gone).
+- Ratings are given per sensor - the labels of a window are its sensor's:
+  windows.npz `sensor_order` names each window's sensor (event_row its
+  row); labels.csv `window_ratings` {sensor: {username: {class: level}}},
+  `window_mean_ratings` {sensor: {class: mean}}, `window_review_count`
+  {sensor: reviewers}, keyed by the sensor as text. A reviewer's rating of
+  that sensor, else their whole-event review from before the rating per
+  sensor. The event-level columns stay: `ratings` {username: {sensor or
+  "all": {class: level}}}, `mean_ratings` over all review rows,
+  `review_count` the distinct reviewers."""
 
 import csv
 import json
@@ -44,7 +53,7 @@ from progeo.v1.models import (
 )
 
 from .params import DEFAULT_PARAMS, DETECTOR_VERSION
-from .store import events_db, load_climate, load_device_climate, load_device_series
+from .store import events_db, load_climate, load_device_climate, load_device_series, reviewer_count
 from .window import CLIMATE_CHANNELS, climate_window, event_window
 
 WINDOWS_FILE = "windows.npz"
@@ -52,6 +61,7 @@ LABELS_FILE = "labels.csv"
 LABEL_COLUMNS = [
     "row", "project_id", "event_id", "device_id", "sensor_orders", "onset_at", "complete", "detector_version",
     "ratings", "mean_ratings", "review_count", "features", "scores", "export_params", "origin", "created_by",
+    "window_ratings", "window_mean_ratings", "window_review_count",
 ]
 # The parameters that shape the window (what the consumer needs to know).
 PARAM_KEYS = ("step_min", "window_before_cells", "window_after_cells", "baseline_days")
@@ -61,17 +71,59 @@ def _json(value) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True)
 
 
+def _name_of(review) -> str:
+    return review.user.username if review.user else "deleted-user"
+
+
+def _put(target: dict, name: str, value) -> None:
+    """target[name] = value - a name taken already gets a number ("deleted-user#2")."""
+    unique, n = name, 1
+    while unique in target:
+        n += 1
+        unique = f"{name}#{n}"
+    target[unique] = value
+
+
+def _sensor_key(review) -> str:
+    return "all" if review.sensor_order is None else str(review.sensor_order)
+
+
 def _ratings_of(reviews) -> dict:
-    """{username: {class: level}}; a deleted user is named "deleted-user", clashes get a number."""
-    ratings = {}
+    """{username: {sensor ("12", or "all" for a whole-event review from before
+    the rating per sensor): {class: level}}} of all the event's review rows;
+    the rows of deleted users are "deleted-user", each on its own (numbered)."""
+    ratings, by_user = {}, {}
     for review in reviews:
-        name = review.user.username if review.user else "deleted-user"
-        unique, n = name, 1
-        while unique in ratings:
-            n += 1
-            unique = f"{name}#{n}"
-        ratings[unique] = review.ratings
+        if review.user_id is None:
+            _put(ratings, _name_of(review), {_sensor_key(review): review.ratings})
+            continue
+        if review.user_id not in by_user:
+            by_user[review.user_id] = {}
+            _put(ratings, _name_of(review), by_user[review.user_id])
+        by_user[review.user_id][_sensor_key(review)] = review.ratings
     return ratings
+
+
+def _window_ratings(reviews, sensor_order) -> dict:
+    """{username: {class: level}} of one window (sensor `sensor_order`): each
+    reviewer's rating of that sensor, else their whole-event review (sensor
+    NULL, from before the rating per sensor)."""
+    chosen, whole = {}, []
+    for review in reviews:
+        if review.sensor_order == sensor_order:
+            chosen[review.user_id if review.user_id is not None else ("deleted", review.pk)] = review
+        elif review.sensor_order is None:
+            whole.append(review)
+    for review in whole:
+        chosen.setdefault(review.user_id if review.user_id is not None else ("deleted", review.pk), review)
+    ratings = {}
+    for review in sorted(chosen.values(), key=lambda review: (review.created_at, review.pk)):
+        _put(ratings, _name_of(review), review.ratings)
+    return ratings
+
+
+def _reviewer_count(reviews) -> int:
+    return reviewer_count(review.user_id for review in reviews)
 
 
 def _created_by(event) -> str:
@@ -86,13 +138,21 @@ def _complete(event) -> bool:
     return bool(event.complete or event.origin == EventOrigin.MANUAL)
 
 
-def _mean_ratings(ratings: dict) -> dict:
-    """{class: mean over the reviewers who rated that class} - like the index."""
+def _mean_ratings(ratings) -> dict:
+    """{class: mean over the ratings (iterable of {class: level}) that rated that
+    class} - like the index (over all review rows)."""
     levels = defaultdict(list)
-    for given in ratings.values():
+    for given in ratings:
         for klass, level in given.items():
             levels[klass].append(level)
     return {klass: sum(values) / len(values) for klass, values in levels.items()}
+
+
+def _window_sensors(event, windows: int) -> list[int]:
+    """The sensor of each of the event's windows (one per pair, in the order
+    of pair_indices - sensor_orders runs alongside); -1 where none."""
+    orders = list(event.sensor_orders)[:windows]
+    return orders + [-1] * (windows - len(orders))
 
 
 def _project_events(project_id: int, include_unreviewed: bool):
@@ -140,7 +200,7 @@ def export_dataset(project_ids: list[int] | None, out_dir: Path, include_unrevie
 
     params = {key: DEFAULT_PARAMS[key] for key in PARAM_KEYS} | {"detector_version": DETECTOR_VERSION}
     out_dir.mkdir(parents=True, exist_ok=True)
-    xs, masks, rows, means, climates = [], [], [], [], []
+    xs, masks, rows, means, climates, sensor_orders = [], [], [], [], [], []
     with open(out_dir / LABELS_FILE, "w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
         writer.writerow(LABEL_COLUMNS)
@@ -151,13 +211,19 @@ def export_dataset(project_ids: list[int] | None, out_dir: Path, include_unrevie
             rows.extend([row] * len(x))
             means.append(mean)
             climates.append(climate)
-            ratings = _ratings_of(reviews)
+            sensors_of_windows = _window_sensors(event, len(x))
+            sensor_orders.extend(sensors_of_windows)
+            windows_ratings = {str(order): _window_ratings(reviews, order) for order in sensors_of_windows}
             writer.writerow([
                 row, project_id, event.pk, event.device_id, _json(list(event.sensor_orders)),
                 event.onset_at.isoformat(), _complete(event), event.detector_version,
-                _json(ratings), _json(_mean_ratings(ratings)), len(ratings),
+                _json(_ratings_of(reviews)), _json(_mean_ratings(review.ratings for review in reviews)),
+                _reviewer_count(reviews),
                 _json(event.features), _json(event.scores), _json(params),
                 event.origin, _created_by(event),
+                _json(windows_ratings),
+                _json({key: _mean_ratings(given.values()) for key, given in windows_ratings.items()}),
+                _json({key: len(given) for key, given in windows_ratings.items()}),
             ])
     cells = DEFAULT_PARAMS["window_before_cells"] + DEFAULT_PARAMS["window_after_cells"]
     np.savez_compressed(
@@ -165,6 +231,7 @@ def export_dataset(project_ids: list[int] | None, out_dir: Path, include_unrevie
         x=np.concatenate(xs).astype(np.float32) if xs else np.empty((0, 3, cells), np.float32),
         mask=np.concatenate(masks) if masks else np.empty((0, cells), bool),
         event_row=np.array(rows, dtype=np.int32),
+        sensor_order=np.array(sensor_orders, dtype=np.int32),
         mean=np.stack(means).astype(np.float32) if means else np.empty((0, cells), np.float32),
         climate=np.stack(climates).astype(np.float32) if climates else np.empty((0, len(CLIMATE_CHANNELS), cells), np.float32),
     )

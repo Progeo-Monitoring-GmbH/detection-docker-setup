@@ -89,7 +89,7 @@ def test_list_row_format(index, staff_a):
 
 
 def test_default_list_hides_events_i_already_reviewed(index, staff_a, staff_b):
-    assert post(staff_a, f"{index.pk}/review/", {"ratings": {"leak": 100}}).status_code == 200
+    assert post(staff_a, f"{index.pk}/review/", {"sensor_orders": [3], "ratings": {"leak": 100}}).status_code == 200
     assert index.pk not in ids(get(staff_a))
     assert index.pk in ids(get(staff_b))
     mine = get(staff_a, mine="all").json()["elements"]
@@ -140,13 +140,13 @@ def test_search_matches_location_name_and_project_id(index, staff_a):
 
 
 def test_detail_returns_window_series_and_hides_others_until_own_review(index, staff_a, staff_b):
-    assert post(staff_a, f"{index.pk}/review/", {"ratings": {"leak": 75}, "comment": "clear"}).status_code == 200
+    assert post(staff_a, f"{index.pk}/review/", {"sensor_orders": [3], "ratings": {"leak": 75}, "comment": "clear"}).status_code == 200
     body = get(staff_b, f"{index.pk}/").json()
     series = body["series"]
     assert len(series["times"]) == 480 and len(series["mean"]) == 480
     assert series["sensors"][0]["sensor_order"] == 3
     assert all(len(series["sensors"][0][key]) == 480 for key in ("d", "ep", "wp"))
-    assert body["reviews"] == [] and body["index"]["review_count"] == 1 and body["my_review"] is None
+    assert body["reviews"] == [] and body["index"]["review_count"] == 1 and body["my_reviews"] == []
     assert body["event"]["detector_version"] and "features" in body["event"] and "scores" in body["event"]
 
     event = ProgeoMeasureEvent.objects.get(pk=index.event_id)
@@ -158,64 +158,27 @@ def test_detail_returns_window_series_and_hides_others_until_own_review(index, s
     assert any(v is not None for v in series["mean"])
 
     own = get(staff_a, f"{index.pk}/").json()
-    assert own["my_review"]["ratings"] == {"leak": 75} and own["my_review"]["comment"] == "clear"
+    assert [(r["sensor_order"], r["ratings"], r["comment"]) for r in own["my_reviews"]] == [(3, {"leak": 75}, "clear")]
     assert [r["user"] for r in own["reviews"]] == [staff_a.username]
 
 
 def test_detail_marks_event_sensors_and_lists_the_device_sensors(index, staff_a):
     series = get(staff_a, f"{index.pk}/").json()["series"]
-    assert [(s["sensor_order"], s["in_event"]) for s in series["sensors"]] == [(3, True), (4, True), (5, True)]
-    # The device measures 10 pairs, first_sensor_order 1: sensors 1-10.
+    assert [s["sensor_order"] for s in series["sensors"]] == [3, 4, 5]
+    assert all(set(s) == {"sensor_order", "role", "rise", "noise", "threshold", "d", "ep", "wp"}
+               for s in series["sensors"])
+    # The device measures 10 pairs, first_sensor_order 1: sensors 1-10 (what a marked region may take).
     assert series["available_sensors"] == list(range(1, 11))
-
-
-def test_detail_adds_extra_sensors_after_the_event_ones(index, staff_a):
-    series = get(staff_a, f"{index.pk}/", sensors="7,4,1,7").json()["series"]
-    # 4 is an event sensor (ignored as extra), 7 twice counts once.
-    assert [(s["sensor_order"], s["in_event"]) for s in series["sensors"]] == [
-        (3, True), (4, True), (5, True), (7, False), (1, False),
-    ]
-    extra = series["sensors"][3]
-    assert all(len(extra[key]) == 480 for key in ("d", "ep", "wp"))
-    assert any(v is not None for v in extra["ep"])
-    # Sensor 7 (pair 6) has no leak: its D stays flat after the onset.
-    assert max(v for v in extra["d"][144:200] if v is not None) < 20
-
-
-@pytest.mark.parametrize("sensors", [
-    "x", "1.5", "-3", "0", "3,,4", " ", "٣", ",".join(str(n) for n in range(1, 32)), "11", "99",
-])
-def test_detail_rejects_invalid_extra_sensors(index, staff_a, sensors):
-    response = get(staff_a, f"{index.pk}/", sensors=sensors)
-    assert response.status_code == 400 and response.json()["reason"]
-
-
-def test_detail_takes_at_most_30_extra_sensors(index, staff_a):
-    # Sensors 1-10 of the device, repeated: only the count of entries decides.
-    thirty = ",".join(str(n % 10 + 1) for n in range(30))
-    assert get(staff_a, f"{index.pk}/", sensors=thirty).status_code == 200
-    response = get(staff_a, f"{index.pk}/", sensors=f"{thirty},1")
-    assert response.status_code == 400 and "30" in response.json()["reason"]
-
-
-def test_detail_names_the_sensor_not_on_the_device(index, staff_a):
-    response = get(staff_a, f"{index.pk}/", sensors="2,11")
-    assert response.status_code == 400 and "11" in response.json()["reason"]
-
-
-def test_detail_with_extra_sensors_is_staff_and_superuser_only(index):
-    assert get(make_user(accounts=[make_account()]), f"{index.pk}/", sensors="7").status_code == 403
-    assert get(make_user(is_superuser=True), f"{index.pk}/", sensors="7").status_code == 200
 
 
 def test_detail_unknown_index_is_404(db, staff_a):
     assert get(staff_a, "999999/").status_code == 404
-    assert post(staff_a, "999999/review/", {"ratings": {"leak": 50}}).status_code == 404
+    assert post(staff_a, "999999/review/", {"sensor_orders": [3], "ratings": {"leak": 50}}).status_code == 404
 
 
 def test_two_reviewers_both_kept_and_mean_in_index(index, staff_a, staff_b):
-    post(staff_a, f"{index.pk}/review/", {"ratings": {"leak": 100}})
-    response = post(staff_b, f"{index.pk}/review/", {"ratings": {"leak": 50, "box": 25}})
+    post(staff_a, f"{index.pk}/review/", {"sensor_orders": [3], "ratings": {"leak": 100}})
+    response = post(staff_b, f"{index.pk}/review/", {"sensor_orders": [3], "ratings": {"leak": 50, "box": 25}})
     index.refresh_from_db()
     event = ProgeoMeasureEvent.objects.get(pk=index.event_id)
     assert event.reviews.count() == 2 and index.mean_ratings == {"leak": 75.0, "box": 25.0}
@@ -225,16 +188,16 @@ def test_two_reviewers_both_kept_and_mean_in_index(index, staff_a, staff_b):
 
 @pytest.mark.parametrize("ratings", [{"leak": 30}, {}, {"bogus": 50}, "leak", None])
 def test_review_rejects_invalid_ratings(index, staff_a, ratings):
-    response = post(staff_a, f"{index.pk}/review/", {"ratings": ratings})
+    response = post(staff_a, f"{index.pk}/review/", {"sensor_orders": [3], "ratings": ratings})
     assert response.status_code == 400 and response.json()["reason"]
     assert ProgeoMeasureEvent.objects.get(pk=index.event_id).review_count == 0
 
 
 def test_review_is_staff_and_superuser_only(index):
     customer = make_user(accounts=[make_account()])
-    assert post(customer, f"{index.pk}/review/", {"ratings": {"leak": 50}}).status_code == 403
+    assert post(customer, f"{index.pk}/review/", {"sensor_orders": [3], "ratings": {"leak": 50}}).status_code == 403
     assert get(customer, f"{index.pk}/").status_code == 403
-    assert post(make_user(is_superuser=True), f"{index.pk}/review/", {"ratings": {"leak": 50}}).status_code == 200
+    assert post(make_user(is_superuser=True), f"{index.pk}/review/", {"sensor_orders": [3], "ratings": {"leak": 50}}).status_code == 200
 
 
 def test_scan_is_superuser_only(db, staff_a):
@@ -278,11 +241,11 @@ def test_scan_full_flag_reaches_the_task(db):
 
 
 def test_others_mean_ratings_hidden_until_own_review(index, staff_a, staff_b):
-    post(staff_a, f"{index.pk}/review/", {"ratings": {"leak": 100}})
+    post(staff_a, f"{index.pk}/review/", {"sensor_orders": [3], "ratings": {"leak": 100}})
     assert get(staff_b, mine="all").json()["elements"][0]["mean_ratings"] == {}
     assert get(staff_b, f"{index.pk}/").json()["index"]["mean_ratings"] == {}
     assert get(staff_b, mine="all").json()["elements"][0]["review_count"] == 1
-    assert post(staff_b, f"{index.pk}/review/", {"ratings": {"leak": 50}}).json()["mean_ratings"] == {"leak": 75.0}
+    assert post(staff_b, f"{index.pk}/review/", {"sensor_orders": [3], "ratings": {"leak": 50}}).json()["mean_ratings"] == {"leak": 75.0}
     assert get(staff_b, mine="all").json()["elements"][0]["mean_ratings"] == {"leak": 75.0}
     assert get(staff_b, f"{index.pk}/").json()["index"]["mean_ratings"] == {"leak": 75.0}
 
@@ -351,13 +314,13 @@ def test_review_of_an_event_deleted_meanwhile_is_404(index, staff_a):
         return save_review(db, event, *args, **kwargs)
 
     with mock.patch("progeo.v1.viewsets.measure_events_viewset.save_review", side_effect=deleted_first):
-        response = post(staff_a, f"{index.pk}/review/", {"ratings": {"leak": 50}})
+        response = post(staff_a, f"{index.pk}/review/", {"sensor_orders": [3], "ratings": {"leak": 50}})
     assert response.status_code == 404 and "no longer exists" in response.json()["reason"]
 
 
 def test_review_comment_is_limited_to_2000_characters(index, staff_a):
-    assert post(staff_a, f"{index.pk}/review/", {"ratings": {"leak": 50}, "comment": "x" * 2000}).status_code == 200
-    response = post(staff_a, f"{index.pk}/review/", {"ratings": {"leak": 50}, "comment": "x" * 2001})
+    assert post(staff_a, f"{index.pk}/review/", {"sensor_orders": [3], "ratings": {"leak": 50}, "comment": "x" * 2000}).status_code == 200
+    response = post(staff_a, f"{index.pk}/review/", {"sensor_orders": [3], "ratings": {"leak": 50}, "comment": "x" * 2001})
     assert response.status_code == 400 and "2000" in response.json()["reason"]
     assert ProgeoMeasureEvent.objects.get(pk=index.event_id).reviews.get().comment == "x" * 2000
 
@@ -372,7 +335,7 @@ def test_review_mirrors_the_user_into_the_events_database_first(index, staff_a):
         calls.append((alias, list(user_ids), ProgeoMeasureEvent.objects.get(pk=index.event_id).reviews.count()))
 
     with mock.patch("progeo.helper.project_db_signals.ensure_users_in", side_effect=spy):
-        assert post(staff_a, f"{index.pk}/review/", {"ratings": {"leak": 50}}).status_code == 200
+        assert post(staff_a, f"{index.pk}/review/", {"sensor_orders": [3], "ratings": {"leak": 50}}).status_code == 200
     assert calls == [(events_db(PROJECT), [staff_a.pk], 0)]  # before the review row was written
 
 
@@ -592,3 +555,103 @@ def test_delete_matching_uses_the_list_filters(two_projects):
 def test_delete_matching_rejects_crafted_input(two_projects, data, query):
     assert post(make_user(is_superuser=True), "delete-matching/", data, mine="all", **query).status_code == 400
     assert remaining() == (3, 3)
+
+
+def rate(user, index, sensors, ratings=None, comment=""):
+    body = {"ratings": ratings or {"leak": 50}, "comment": comment, "sensor_orders": sensors}
+    return post(user, f"{index.pk}/review/", body)
+
+
+def test_detail_has_no_further_sensors_any_more(index, staff_a):
+    """?sensors= is gone: the chart shows the event's sensors only."""
+    series = get(staff_a, f"{index.pk}/", sensors="7,1").json()["series"]
+    assert [s["sensor_order"] for s in series["sensors"]] == [3, 4, 5]
+
+
+@pytest.mark.parametrize("sensors", [
+    "missing", None, [], "3", [3, "4"], [True], [0], [-3], [3.0], [2**31], list(range(1, 52)), [2], [3, 11],
+])
+def test_review_rejects_invalid_sensors(index, staff_a, sensors):
+    body = {"ratings": {"leak": 50}}
+    if sensors != "missing":
+        body["sensor_orders"] = sensors
+    response = post(staff_a, f"{index.pk}/review/", body)
+    assert response.status_code == 400 and "sensor_orders" in response.json()["reason"]
+    event = ProgeoMeasureEvent.objects.get(pk=index.event_id)
+    assert event.review_count == 0 and not event.reviews.exists()
+
+
+def test_review_of_several_sensors_is_a_row_each_and_one_reviewer(index, staff_a, staff_b):
+    response = rate(staff_a, index, [5, 3, 5], {"leak": 100}, "beide")
+    assert response.status_code == 200
+    body = response.json()
+    assert [(r["sensor_order"], r["ratings"], r["comment"]) for r in body["my_reviews"]] == [
+        (3, {"leak": 100}, "beide"), (5, {"leak": 100}, "beide"),
+    ]
+    assert body["review_count"] == 1 and body["reviewed_by_me"] is True
+    # Sensor 3 rated again (replaced), b rates sensor 4.
+    rate(staff_a, index, [3], {"leak": 0})
+    rate(staff_b, index, [4], {"leak": 50})
+    index.refresh_from_db()
+    assert index.review_count == 2 and index.reviewer_ids == sorted([staff_a.pk, staff_b.pk])
+    # Over all rows: 0 (3), 100 (5), 50 (4 of b).
+    assert index.mean_ratings == {"leak": 50.0}
+    assert ProgeoMeasureEvent.objects.get(pk=index.event_id).review_count == 2
+
+    detail = get(staff_b, f"{index.pk}/").json()
+    assert [(r["sensor_order"], r["ratings"]) for r in detail["my_reviews"]] == [(4, {"leak": 50})]
+    # The others' reviews with their sensor - the newest reviewer first.
+    assert [(r["user"], r["sensor_order"]) for r in detail["reviews"]] == [
+        (staff_b.username, 4), (staff_a.username, 3), (staff_a.username, 5),
+    ]
+
+
+def test_the_others_stay_hidden_until_any_own_sensor_is_rated(index, staff_a, staff_b):
+    rate(staff_a, index, [3, 4])
+    hidden = get(staff_b, f"{index.pk}/").json()
+    assert hidden["reviews"] == [] and hidden["my_reviews"] == [] and hidden["index"]["mean_ratings"] == {}
+    rate(staff_b, index, [5])
+    shown = get(staff_b, f"{index.pk}/").json()
+    assert len(shown["reviews"]) == 3 and shown["index"]["mean_ratings"] == {"leak": 50.0}
+    # Rated by me (one sensor is enough): out of "not rated by me".
+    assert index.pk not in ids(get(staff_b))
+
+
+def test_a_whole_event_review_from_before_shows_without_sensor(index, staff_a):
+    from progeo.helper.measure_events.store import events_db, sync_index
+    from progeo.v1.models import ProgeoMeasureEventReview
+
+    db = events_db(PROJECT)
+    event = ProgeoMeasureEvent.objects.using(db).get(pk=index.event_id)
+    ProgeoMeasureEventReview.objects.using(db).create(event=event, user=staff_a, ratings={"box": 75})
+    sync_index(db, PROJECT, [event])
+    body = get(staff_a, f"{index.pk}/").json()
+    assert [(r["sensor_order"], r["ratings"]) for r in body["my_reviews"]] == [(None, {"box": 75})]
+    assert body["index"]["reviewed_by_me"] is True
+
+
+def test_detail_says_why_each_sensor_is_in_the_event(index, staff_a):
+    """Founders (their own edge) and recruits (rising with them): role, rise, noise and the threshold of the role."""
+    from progeo.helper.measure_events.params import DEFAULT_PARAMS as P
+
+    event = ProgeoMeasureEvent.objects.get(pk=index.event_id)
+    assert event.features["founder_sensors"] == [3, 4, 5]  # the scan stored them: all three rise strongly
+    event.features = {**event.features, "founder_sensors": [3, 4]}
+    event.save()
+    sensors = get(staff_a, f"{index.pk}/").json()["series"]["sensors"]
+    assert [(s["sensor_order"], s["role"]) for s in sensors] == [(3, "founder"), (4, "founder"), (5, "recruit")]
+    for sensor in sensors:
+        assert sensor["rise"] > 20 and sensor["noise"] >= 1
+    founder, recruit = sensors[0], sensors[2]
+    # (rounded to 0.001 each)
+    assert founder["threshold"] >= max(P["k_noise"] * founder["noise"], P["min_height"]) - 0.01
+    assert recruit["threshold"] == pytest.approx(max(P["k_member"] * recruit["noise"], P["min_height"]), abs=0.01)
+
+
+def test_detail_role_is_unknown_for_older_events(index, staff_a):
+    event = ProgeoMeasureEvent.objects.get(pk=index.event_id)
+    event.features = {key: value for key, value in event.features.items() if key != "founder_sensors"}
+    event.save()
+    sensors = get(staff_a, f"{index.pk}/").json()["series"]["sensors"]
+    assert {s["role"] for s in sensors} == {None} and {s["threshold"] for s in sensors} == {None}
+    assert all(s["rise"] is not None for s in sensors)

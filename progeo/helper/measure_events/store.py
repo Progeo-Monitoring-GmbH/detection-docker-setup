@@ -8,6 +8,7 @@ are written first (atomic on `db`), the index after - rebuild_index (command
 rebuild_measure_event_index) repairs any drift."""
 
 import math
+from collections import Counter
 from collections.abc import Iterable
 from datetime import datetime, timedelta
 
@@ -61,6 +62,11 @@ INDEX_FIELDS = [
     "device_id", "device_label", "location", "onset_at", "sensor_count", "predicted", "predicted_score",
     "magnitude", "complete", "origin", "review_count", "reviewer_ids", "mean_ratings", "updated",
 ]
+
+# The feature naming the sensor_orders that founded a detected event (their own edge or
+# spike); the event's other sensors were recruited. Missing: not known (events of an older
+# detector run, regions marked by hand).
+FOUNDERS_KEY = "founder_sensors"
 
 # A region marked by hand (create_manual_event): its span and its number of sensors.
 MANUAL_MIN_SPAN = timedelta(hours=1)
@@ -359,6 +365,11 @@ def save_events(db: str, scan, device, detected: list[DetectedEvent], start: dat
                 pairs.append(int(index))
                 orders.append(int(order))
         if pairs:
+            # Which of them founded the event (the rest were recruited) - shown to the reviewer.
+            founders = set(getattr(event, "founder_pairs", None) or ())
+            if founders:  # unknown (none given): no key, rather than every sensor a recruit
+                event.features = {**event.features, FOUNDERS_KEY: [
+                    order for pair, order in zip(pairs, orders, strict=True) if pair in founders]}
             new.append((pairs, _period(event.onset_at, event.end_at), (event, orders)))
 
     with transaction.atomic(using=db):
@@ -573,13 +584,44 @@ def create_manual_event(db: str, device, start: datetime, end: datetime, sensor_
 
 # ---------------------------------------------------------------------------- reviews
 
-def save_review(db: str, event, user, ratings: dict, comment: str = ""):
-    """Save the rating of `user` for `event` (a second one replaces the
-    first), recount the event's reviews, then update its index row. The first
-    rating of the event by `user` gains the scoreboard's flat points
-    (readiness_qa.event_rated). ValueError: invalid ratings or a comment over
-    MAX_COMMENT characters; ProgeoMeasureEvent.DoesNotExist: the event was
-    deleted meanwhile."""
+# Sensors one rating may cover at once (as many as a marked region holds).
+MAX_REVIEW_SENSORS = MANUAL_MAX_SENSORS
+
+
+def review_sensors(sensor_orders, event_sensors) -> list[int]:
+    """The sensors of a rating: `sensor_orders` without repeats (first
+    kept) - ValueError: not a list of 1 to MAX_REVIEW_SENSORS integers, or
+    one that is not among the event's `event_sensors`."""
+    if not isinstance(sensor_orders, (list, tuple)) or not all(
+        isinstance(order, int) and not isinstance(order, bool) for order in sensor_orders
+    ):
+        raise ValueError("sensor_orders: list of integers expected")
+    if not 1 <= len(sensor_orders) <= MAX_REVIEW_SENSORS:
+        raise ValueError(f"sensor_orders: 1 to {MAX_REVIEW_SENSORS} sensors expected")
+    orders, known = list(dict.fromkeys(sensor_orders)), set(event_sensors)
+    unknown = [order for order in orders if order not in known]
+    if unknown:
+        raise ValueError(f"sensor_orders: {', '.join(map(str, unknown))} not a sensor of this event")
+    return orders
+
+
+def reviewer_count(user_ids: Iterable) -> int:
+    """Distinct reviewers of review rows with these user ids - a reviewer of
+    several sensors counts once; the rows of deleted users (None) count as
+    one (they cannot be told apart)."""
+    return len({user_id or 0 for user_id in user_ids})
+
+
+def save_review(db: str, event, user, ratings: dict, comment: str = "", sensor_orders=None) -> list:
+    """Save the rating of `user` for these sensors of `event` (None: all the
+    event's sensors) - one review row per sensor, all with the same ratings
+    and comment, in one transaction; rating a sensor again replaces its row.
+    Then recount the event's reviewers and update its index row. Each sensor
+    `user` rates for the first time gains the scoreboard's flat points
+    (readiness_qa.event_rated). Returns the saved rows. ValueError: invalid
+    ratings or sensors (review_sensors - checked against the locked event),
+    a comment over MAX_COMMENT characters; ProgeoMeasureEvent.DoesNotExist:
+    the event was deleted meanwhile."""
     from progeo.helper.project_db_signals import ensure_users_in
 
     cleaned = clean_ratings(ratings)
@@ -587,24 +629,35 @@ def save_review(db: str, event, user, ratings: dict, comment: str = ""):
         raise ValueError(f"comment: at most {MAX_COMMENT} characters")
     # A staff user created moments ago is not mirrored into the project database yet.
     ensure_users_in(db, [user.pk])
+    saved, created = [], []
     with transaction.atomic(using=db):
         locked = ProgeoMeasureEvent.objects.using(db).select_for_update().get(pk=event.pk)
-        review, created = ProgeoMeasureEventReview.objects.using(db).update_or_create(
-            event_id=locked.pk, user_id=user.id, defaults={"ratings": cleaned, "comment": comment or ""}
+        orders = review_sensors(list(locked.sensor_orders) if sensor_orders is None else sensor_orders,
+                                locked.sensor_orders)
+        for order in orders:
+            review, new = ProgeoMeasureEventReview.objects.using(db).update_or_create(
+                event_id=locked.pk, user_id=user.id, sensor_order=order,
+                defaults={"ratings": cleaned, "comment": comment or ""},
+            )
+            saved.append(review)
+            if new:
+                created.append(review)
+        locked.review_count = reviewer_count(
+            ProgeoMeasureEventReview.objects.using(db).filter(event_id=locked.pk).values_list("user_id", flat=True)
         )
-        locked.review_count = ProgeoMeasureEventReview.objects.using(db).filter(event_id=locked.pk).count()
         locked.save(update_fields=["review_count", "updated"])
     event.review_count = locked.review_count
     project_id = _project_id_of(db, locked.device)
     if project_id is None:
         wlog(f"event {locked.pk}: no project id, not indexed", tag=TAG)
-        return review
-    if created:
+        return saved
+    for review in created:
         # Before the index: the review is saved, a failing sync must not lose its point
         # (a retry finds the review there and gains nothing). Never raises.
-        readiness_qa.event_rated(user, project_id, locked.pk, locked.device.location_id, at=review.created_at)
+        readiness_qa.event_rated(user, project_id, locked.pk, locked.device.location_id, at=review.created_at,
+                                 sensor_order=review.sensor_order)
     sync_index(db, project_id, [locked])
-    return review
+    return saved
 
 
 # ---------------------------------------------------------------------------- index
@@ -615,8 +668,9 @@ def _device_label(device):
 
 def sync_index(db: str, project_id: int, events: Iterable) -> None:
     """Write (insert or update) the index rows of `events` from database `db`
-    as rows of project `project_id`, with the reviews' reviewer ids and
-    per-class means (over the reviewers who rated that class). Events no
+    as rows of project `project_id`, with the distinct reviewers (count and
+    ids) and per-class means over all review rows that rated that class (a
+    rating of several sensors counts once per sensor). Events no
     longer in `db` are skipped: one deleted (delete_events) between a save's
     commit and this sync must not come back as a ghost row of the index."""
     events = list(events)
@@ -662,8 +716,8 @@ def sync_index(db: str, project_id: int, events: Iterable) -> None:
             magnitude=_finite(event.magnitude),
             complete=event.complete,
             origin=event.origin,
-            review_count=len(event_reviews),
-            reviewer_ids=sorted(user_id for user_id, _ in event_reviews if user_id is not None),
+            review_count=reviewer_count(user_id for user_id, _ in event_reviews),
+            reviewer_ids=sorted({user_id for user_id, _ in event_reviews if user_id is not None}),
             mean_ratings={klass: sums[klass] / counts[klass] for klass in sums},
             updated=now,
         ))
@@ -730,7 +784,8 @@ def delete_events(index_rows: Iterable) -> dict:
 def shift_event_sensors(db: str, device_pk: int, shift: int) -> int:
     """The sensor numbers (sensor_orders) of the device's events in `db` moved
     by `shift` - a merge whose device stays in its database (the sensors keep
-    their measurements, only their numbers change; pair_indices stay).
+    their measurements, only their numbers change; pair_indices stay) - and
+    with them the sensor of their reviews (a whole-event review, NULL, stays).
     Returns the number of events."""
     if not shift:
         return 0
@@ -740,6 +795,11 @@ def shift_event_sensors(db: str, device_pk: int, shift: int) -> int:
         for event in events:
             event.sensor_orders = [order + shift for order in event.sensor_orders]
         ProgeoMeasureEvent.objects.using(db).bulk_update(events, ["sensor_orders"], batch_size=500)
+        reviews = ProgeoMeasureEventReview.objects.using(db).filter(event__device_id=device_pk)
+        # Unique (event, user, sensor) is checked row by row: moved through the negative
+        # numbers (no sensor has one), so 1 -> 2 never meets the 2 not yet moved.
+        reviews.filter(sensor_order__gt=0).update(sensor_order=-(F("sensor_order") + shift))
+        reviews.filter(sensor_order__lt=0).update(sensor_order=-F("sensor_order"))
     return len(events)
 
 
@@ -863,10 +923,11 @@ def _qa_candidates(db, project_id=None, project_ids=None) -> list[tuple]:
         reviews = reviews.annotate(project=Value(project_id))
         marked = marked.annotate(project=Value(project_id))
     rows = [
-        (readiness_qa.event_rated_key(project, event_id, user_id), readiness_qa.EVENT_RATED_POINTS,
+        # One per rated sensor; a whole-event review (sensor NULL) under the old key.
+        (readiness_qa.event_rated_key(project, event_id, user_id, sensor_order), readiness_qa.EVENT_RATED_POINTS,
          user_id, project, location_id, at)
-        for event_id, user_id, project, location_id, at in reviews.values_list(
-            "event_id", "user_id", "project", "event__device__location_id", "created_at")
+        for event_id, user_id, sensor_order, project, location_id, at in reviews.values_list(
+            "event_id", "user_id", "sensor_order", "project", "event__device__location_id", "created_at")
     ]
     rows += [
         (readiness_qa.region_marked_key(project, event_id), readiness_qa.REGION_MARKED_POINTS,
@@ -888,7 +949,10 @@ def backfill_qa_points(project_ids: list[int] | None = None) -> dict:
     are: running it again adds nothing. A merge or move copies events and
     reviews with new ids (a new check_key) but keeps their times - a review
     or region whose user has a row of its category at exactly its time
-    already is the same work and gains nothing either.
+    already is the same work and gains nothing either. Counted: a rating of
+    several sensors may save its rows at the same time, so each row there
+    stands for one piece of work - the rows whose check_key is still a
+    candidate's first, the rest for the copies.
     Returns {"rated": new rows, "marked": new rows}."""
     candidates = []
     if project_ids is not None:
@@ -919,21 +983,26 @@ def backfill_qa_points(project_ids: list[int] | None = None) -> dict:
         Q(check_key__startswith=f"{readiness_qa.EVENT_RATED_KEY}:")
         | Q(check_key__startswith=f"{readiness_qa.REGION_MARKED_KEY}:")
     ).values_list("check_key", "user_id", "created")
-    seen, done = set(), set()  # check_keys; (category, user, time) - the same work under a new id
-    for key, user_id, created in existing:
-        seen.add(key)
-        done.add((readiness_qa.qa_category(key), user_id, created))
+    # check_key -> (category, user, time); the rows per (category, user, time) not yet
+    # matched to a candidate - the same work under a new id (a copy).
+    recorded = {key: (readiness_qa.qa_category(key), user_id, created) for key, user_id, created in existing}
+    spare = Counter(recorded.values())
+    for key in {row[0] for row in candidates} & recorded.keys():
+        spare[recorded[key]] -= 1
+    seen = set(recorded)
     users = set(User.objects.using(db).filter(Q(is_staff=True) | Q(is_superuser=True))
                 .filter(pk__in={row[2] for row in candidates}).values_list("pk", flat=True))
     facts = readiness_qa.location_facts({row[4] for row in candidates})
     now = timezone.now()
     new = []
     for key, points, user_id, project_id, location_id, at in candidates:
-        work = (readiness_qa.qa_category(key), user_id, at)
-        if key in seen or work in done or user_id not in users:
+        if key in seen or user_id not in users:
             continue
         seen.add(key)
-        done.add(work)
+        work = (readiness_qa.qa_category(key), user_id, at)
+        if spare[work] > 0:
+            spare[work] -= 1
+            continue
         new.append(readiness_qa.measure_event_row(key, points, user_id, project_id, location_id, at or now,
                                                   facts=facts.get(location_id), notified_at=now))
     ProgeoQA.objects.using(db).bulk_create(new, batch_size=500, ignore_conflicts=True)

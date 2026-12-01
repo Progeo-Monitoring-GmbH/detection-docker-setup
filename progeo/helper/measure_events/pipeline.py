@@ -3,7 +3,8 @@ add_climate(): the climate features of detected events (a step after detect, the
 outdoor climate only around the events). scan_windows() / detect_windowed(): a history month
 by month, so the memory of a scan stays bounded."""
 
-from dataclasses import dataclass
+import warnings
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -36,6 +37,9 @@ class DetectedEvent:
     predicted: str
     magnitude: float
     complete: bool
+    # The pairs that founded the event (their own edge or spike) - the others of pair_indices were
+    # recruited (recruit_members); empty where not known (a region marked by hand).
+    founder_pairs: list[int] = field(default_factory=list)
 
 
 # Features describing which sensors an event covers: taken from all members, recruited ones included.
@@ -283,11 +287,52 @@ def detect(
             predicted=max(scores, key=scores.get),
             magnitude=features["rise_height_sum"],
             complete=bool(features["complete"]),
+            founder_pairs=[int(s) for s in founders],
         ))
     events.sort(key=lambda event: (event.onset_at, event.pair_indices))
     if temp is not None or dew is not None or device_climate is not None:
         _climate_into(events, raw, params, *_climate_on_grid(raw, ts, params, temp, rh, climate_ts, dew, device_climate))
     return events
+
+
+def sensor_evidence(ts, ep, wp, onset_at, pair_indices, params: dict | None = None) -> list[dict]:
+    """Why each pair of `pair_indices` belongs to an event with onset `onset_at`,
+    as detect() sees it: on D without the daily cycle (deseasonalise) its noise
+    (noise_scale), its rise (median of the edge_cells cells from the onset's cell
+    on minus the median of the edge_cells before) and the thresholds - a
+    founder's max(k_noise * noise, min_height, c_daily * the daily swing taken
+    out at the onset), a recruit's max(k_member * noise, min_height). For the
+    reviewer (staff detail): the detector looked at each sensor's own onset, here
+    the event's is taken. {"rise", "noise", "founder_threshold",
+    "recruit_threshold"} per pair, NaN where it cannot be computed."""
+    p = dict(DEFAULT_PARAMS, **(params or {}))
+    step, e = p["step_min"], int(p["edge_cells"])
+    nan = float("nan")
+    empty = {"rise": nan, "noise": nan, "founder_threshold": nan, "recruit_threshold": nan}
+    if len(ts) == 0:
+        return [dict(empty) for _ in pair_indices]
+    raw = _d_grid(ts, ep, wp, p)
+    grid = deseasonalise(raw, noise_scale(raw.med), p)
+    noise = noise_scale(grid.med)
+    cell = int((floor_to_step(onset_at, step) - grid.times[0]) // np.timedelta64(step, "m"))
+    out = []
+    for pair in pair_indices:
+        if not (0 <= pair < grid.med.shape[1] and 0 <= cell < len(grid.times)):
+            out.append(dict(empty))
+            continue
+        column = grid.med[:, pair].astype(np.float64)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)  # cells without data
+            rise = float(np.nanmedian(column[cell:cell + e]) - np.nanmedian(column[max(cell - e, 0):cell]))
+        daily = float(grid.daily_amp[cell, pair]) if grid.daily_amp is not None else 0.0
+        sensor_noise = float(noise[pair])
+        out.append({
+            "rise": rise,
+            "noise": sensor_noise,
+            "founder_threshold": max(p["k_noise"] * sensor_noise, p["min_height"], p["c_daily"] * daily),
+            "recruit_threshold": max(p["k_member"] * sensor_noise, p["min_height"]),
+        })
+    return out
 
 
 def region_event(

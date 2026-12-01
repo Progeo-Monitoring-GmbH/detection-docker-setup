@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Form, Spinner } from 'react-bootstrap';
 import { useTranslation } from 'react-i18next';
 import { useSnackbar } from 'notistack';
@@ -22,15 +22,25 @@ import {
   manualEventBody,
   manualRegionProblem,
   measureEventUrl,
+  nextUnrated,
+  orderedSensors,
   RATING_LEVELS,
+  ratedSensors,
+  reviewOfSensor,
   reviewUrl,
+  SENSOR_DISPLAY_CAP,
+  stepSensor,
+  strongestSensor,
+  toggleSensor,
   viewSpan,
+  withMyRating,
   type ChartView,
   type EventClass,
   type MarkRange,
   type MeasureEventDetail as MeasureEventDetailData,
   type MeasureEventReview,
   type MeasureEventRow,
+  type MeasureEventSensorSeries,
   type RatingLevel,
   type Ratings,
 } from './measureEvents';
@@ -118,6 +128,11 @@ const ReviewRatings = ({ review }: { review: MeasureEventReview }) => {
       {...repeatedTestId('measure-events-review', review.user ?? '')}
     >
       <b>{review.user ?? '–'}</b>{' '}
+      <b className="me-review-sensor">
+        {review.sensor_order == null
+          ? t('me_review_whole_event')
+          : t('me_chart_sensor', { order: review.sensor_order })}
+      </b>{' '}
       {parts.map((cls) => (
         <span key={cls} className={`me-class me-class--${cls} me-review-part`}>
           {t(`me_class_${cls}`)} <b>{review.ratings[cls]} %</b>
@@ -239,30 +254,47 @@ export const MarkPanel = ({
 
 type MeasureEventDetailProps = {
   id: number;
-  onReviewed: (row: MeasureEventRow) => void;
+  /**
+   * A rating was saved - `done`: every sensor of the event is rated by me now
+   * (the page goes on to the next event), else the detail stays on the event.
+   */
+  onReviewed: (row: MeasureEventRow, done: boolean) => void;
+  /** "Next event" (button, key N) - `row`: the event's list row as it is now. */
+  onNext?: (row: MeasureEventRow) => void;
   /** A region marked on the chart was saved as a manual event: open it. */
   onMarked?: (row: MeasureEventRow) => void;
 };
 
+/** The sensors being rated and the one of them in the EP/WP pane. */
+type Selection = { sensors: number[]; focus: number | null };
+
 /**
- * One event: head, feature cards, the combined chart (with further sensors
- * of the device on request), a mini chart per sensor, scores and the rating
- * form (keys 1-6, 0-4, Enter, Esc). Added and pinned sensors live here only -
- * the page keys the detail by event, so they reset with the event. "Mark a
- * region": a span dragged on the chart becomes a manual event (its sensors:
- * the event's and the added ones, editable) that opens for rating.
+ * One event: head, feature cards, the combined chart, a mini chart per
+ * sensor, scores and the rating form (keys 1-6, 0-4, Enter, Esc). The rating
+ * is per sensor: it goes to the selected ones - at first the strongest; a
+ * click on a heat row or a mini selects that sensor, Ctrl/⌘ + click several,
+ * [ ] or ← → step through the event's sensors. After a save the next sensor
+ * not rated by me is selected; the page goes on to the next event once all
+ * are rated, or on "Next event" (N). The selection lives here only - the page
+ * keys the detail by event, so it resets with the event. "Mark a region": a
+ * span dragged on the chart becomes a manual event (its sensors: the event's,
+ * editable) that opens for rating.
  */
 const MeasureEventDetail = ({
   id,
   onReviewed,
+  onNext,
   onMarked,
 }: MeasureEventDetailProps) => {
   const { t } = useTranslation();
   const auth = useAuth();
   const { enqueueSnackbar } = useSnackbar();
-  const [extraSensors, setExtraSensors] = useState<number[]>([]);
-  const [pinned, setPinned] = useState<number | null>(null);
-  // The form is seeded by the first answer only - adding sensors loads again.
+  // null: the strongest sensor, until the reviewer picks or a save moves on.
+  const [picked, setPicked] = useState<Selection | null>(null);
+  // Picked by the reviewer: the EP/WP pane stays on its sensor.
+  const [pinned, setPinned] = useState(false);
+  // All sensors shown, not only the first SENSOR_DISPLAY_CAP.
+  const [expanded, setExpanded] = useState(false);
   const seeded = useRef(false);
   const [ratings, setRatings] = useState<Ratings>({});
   const [comment, setComment] = useState('');
@@ -272,12 +304,12 @@ const MeasureEventDetail = ({
   const [view, setView] = useState<ChartView>('event');
   const [marking, setMarking] = useState(false);
   const [draft, setDraft] = useState<MarkRange | null>(null);
-  // The region's sensors - null: the event's and the added ones.
+  // The region's sensors - null: the event's.
   const [draftSensors, setDraftSensors] = useState<number[] | null>(null);
   const [markSaving, setMarkSaving] = useState(false);
 
   const { data, loading, setData } = useRequest<MeasureEventDetailData>(
-    measureEventUrl(id, extraSensors),
+    measureEventUrl(id),
     {
       auth,
       onSuccess: (detail) => {
@@ -285,8 +317,11 @@ const MeasureEventDetail = ({
           return;
         }
         seeded.current = true;
-        setRatings(detail.my_review?.ratings ?? {});
-        setComment(detail.my_review?.comment ?? '');
+        // The form shows my rating of the sensor selected first (the strongest).
+        const first = defaultSensor(detail.series.sensors, detail.event);
+        const mine = reviewOfSensor(detail.my_reviews ?? [], first);
+        setRatings(mine?.ratings ?? {});
+        setComment(mine?.comment ?? '');
         setActiveClass(null);
       },
       onError: (error) => {
@@ -294,45 +329,131 @@ const MeasureEventDetail = ({
           enqueueSnackbar,
           t('me_detail_load_failed', { reason: errorReason(error) }),
         );
-        // Back to the sensors the chart shows.
-        setExtraSensors(shownExtras.current);
       },
     },
   );
-  const shownExtras = useLatestRef(
-    (data?.series.sensors ?? [])
-      .filter((sensor) => !sensor.in_event)
-      .map((sensor) => sensor.sensor_order),
+
+  const eventSensors = useMemo(
+    () => data?.event.sensor_orders ?? [],
+    [data?.event.sensor_orders],
   );
+  const myReviews = useMemo(() => data?.my_reviews ?? [], [data?.my_reviews]);
+  const ordered = useMemo(
+    () => orderedSensors(data?.series.sensors ?? []),
+    [data?.series.sensors],
+  );
+  // The order the step keys and "next unrated" walk: the shown one (hidden sensors too).
+  const order = useMemo(
+    () => ordered.map((sensor) => sensor.sensor_order),
+    [ordered],
+  );
+  const hidden = useMemo(
+    () => new Set(order.slice(SENSOR_DISPLAY_CAP)),
+    [order],
+  );
+  const strongest = useMemo(
+    () => (data ? defaultSensor(data.series.sensors, data.event) : null),
+    [data],
+  );
+  const selection = useMemo<Selection>(
+    () =>
+      picked ??
+      (strongest == null
+        ? { sensors: [], focus: null }
+        : { sensors: [strongest], focus: strongest }),
+    [picked, strongest],
+  );
+  const rated = useMemo(
+    () => ratedSensors(myReviews, eventSensors),
+    [myReviews, eventSensors],
+  );
+  // A hidden sensor selected (picked, stepped to, the strongest) shows the whole list.
+  const showAll =
+    expanded || selection.sensors.some((sensor) => hidden.has(sensor));
+  const shownSensors = useMemo(
+    () => (showAll ? ordered : ordered.slice(0, SENSOR_DISPLAY_CAP)),
+    [showAll, ordered],
+  );
+  const moreCount = Math.max(0, ordered.length - SENSOR_DISPLAY_CAP);
 
   const hasRatings = Object.keys(ratings).length > 0;
 
+  /** One sensor alone (its rating, if mine, into the form) - or, `toggle`, added to / taken from the selection. */
+  const select = (sensor: number, toggle = false) => {
+    if (toggle) {
+      const sensors = toggleSensor(selection.sensors, sensor);
+      setPicked({
+        sensors,
+        focus: sensors.includes(sensor) ? sensor : sensors[sensors.length - 1],
+      });
+    } else {
+      setPicked({ sensors: [sensor], focus: sensor });
+      const mine = reviewOfSensor(myReviews, sensor);
+      if (mine) {
+        setRatings(mine.ratings);
+        setComment(mine.comment);
+      }
+    }
+    if (hidden.has(sensor)) {
+      setExpanded(true);
+    }
+    setPinned(true);
+  };
+
+  const step = (delta: number) => {
+    const sensor = stepSensor(order, selection.focus, delta);
+    if (sensor != null) {
+      select(sensor);
+    }
+  };
+
+  const goNext = () => {
+    if (data) {
+      onNext?.(data.index);
+    }
+  };
+
   const save = () => {
-    if (!hasRatings || saving || !data) {
+    const sensors = selection.sensors;
+    if (!hasRatings || saving || !data || sensors.length === 0) {
       return;
     }
     setSaving(true);
     axiosConfig.perform_post(
       auth,
       reviewUrl(id),
-      { ratings, comment },
+      { ratings, comment, sensor_orders: sensors },
       (response: {
-        data: MeasureEventRow & { reviews: MeasureEventReview[] };
-      }) => {
-        const { reviews, ...row } = response.data;
-        const mine: MeasureEventReview = {
-          user: null,
-          ratings,
-          comment,
-          updated_at: null,
+        data: MeasureEventRow & {
+          reviews: MeasureEventReview[];
+          my_reviews?: MeasureEventReview[];
         };
+      }) => {
+        const { reviews, my_reviews: serverMine, ...row } = response.data;
+        const mine =
+          serverMine ?? withMyRating(myReviews, sensors, ratings, comment);
+        const nowRated = ratedSensors(mine, eventSensors);
+        const done = eventSensors.every((sensor) => nowRated.includes(sensor));
         setData((previous) =>
           previous
-            ? { ...previous, index: row, my_review: mine, reviews }
+            ? { ...previous, index: row, my_reviews: mine, reviews }
             : previous,
         );
         setSaving(false);
-        onReviewed(row);
+        if (!done) {
+          // On to the next sensor I have not rated yet, with an empty form.
+          const next = nextUnrated(order, nowRated, sensors[sensors.length - 1]);
+          if (next != null) {
+            setPicked({ sensors: [next], focus: next });
+            if (hidden.has(next)) {
+              setExpanded(true);
+            }
+          }
+          setRatings({});
+          setComment('');
+          setActiveClass(null);
+        }
+        onReviewed(row, done);
       },
       (error: unknown) => {
         setSaving(false);
@@ -350,12 +471,8 @@ const MeasureEventDetail = ({
     setDraftSensors(null);
   };
 
-  // The marked region's sensors: as edited, else the event's and the added ones.
-  const eventOrders = data?.event.sensor_orders ?? [];
-  const regionSensors = draftSensors ?? [
-    ...eventOrders,
-    ...extraSensors.filter((order) => !eventOrders.includes(order)),
-  ];
+  // The marked region's sensors: as edited, else the event's.
+  const regionSensors = draftSensors ?? eventSensors;
   const markOpen = marking && draft !== null;
 
   const confirmMark = () => {
@@ -395,16 +512,12 @@ const MeasureEventDetail = ({
     marking,
     markOpen,
     confirmMark,
+    step,
+    goNext,
   });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.repeat ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.altKey ||
-        isTypingTarget(event.target)
-      ) {
+      if (event.repeat || isTypingTarget(event.target)) {
         return;
       }
       const {
@@ -414,8 +527,27 @@ const MeasureEventDetail = ({
         marking: markingNow,
         markOpen: markOpenNow,
         confirmMark: confirmMarkNow,
+        step: stepNow,
+        goNext: goNextNow,
       } = latest.current;
-      if (event.key === 'Escape') {
+      // [ ] step through the sensors - on a German keyboard they come with AltGr (Ctrl + Alt).
+      if (event.key === '[' || event.key === ']') {
+        const altGr = event.ctrlKey && event.altKey;
+        if (!event.metaKey && (altGr || !(event.ctrlKey || event.altKey))) {
+          event.preventDefault();
+          stepNow(event.key === ']' ? 1 : -1);
+        }
+        return;
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey) {
+        return;
+      }
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        stepNow(event.key === 'ArrowRight' ? 1 : -1);
+      } else if (event.key === 'n' || event.key === 'N') {
+        goNextNow();
+      } else if (event.key === 'Escape') {
         if (active) {
           setActiveClass(null);
         } else if (markingNow) {
@@ -464,17 +596,6 @@ const MeasureEventDetail = ({
   }
 
   const { index, event, series, reviews } = data;
-  // An added sensor taken out again is no longer pinned.
-  const changeExtraSensors = (sensors: number[]) => {
-    setExtraSensors(sensors);
-    if (
-      pinned !== null &&
-      !sensors.includes(pinned) &&
-      !event.sensor_orders.includes(pinned)
-    ) {
-      setPinned(null);
-    }
-  };
   const scoreEntries = EVENT_CLASSES.filter((cls) => event.scores[cls] != null);
   const manual = event.origin === 'manual';
   // A manual event is complete: the reviewer set its end.
@@ -558,14 +679,19 @@ const MeasureEventDetail = ({
         <>
           <MeasureEventChart
             series={series}
+            sensors={shownSensors}
+            moreCount={moreCount}
+            expanded={showAll}
+            onExpandedChange={setExpanded}
             onsetAt={event.onset_at}
             peakAt={event.peak_at}
             endAt={event.end_at}
+            selected={selection.sensors}
+            focus={selection.focus}
             pinned={pinned}
-            onPin={setPinned}
-            extraSensors={extraSensors}
-            onExtraSensorsChange={changeExtraSensors}
-            loading={loading}
+            onSelect={select}
+            onUnpin={() => setPinned(false)}
+            rated={rated}
             view={view}
             onViewChange={setView}
             marking={marking}
@@ -588,11 +714,16 @@ const MeasureEventDetail = ({
           )}
           <MeasureEventSensorGrid
             series={series}
+            sensors={shownSensors}
+            moreCount={moreCount}
+            expanded={showAll}
+            onExpandedChange={setExpanded}
             onsetAt={event.onset_at}
             peakAt={event.peak_at}
             endAt={event.end_at}
-            pinned={pinned}
-            onPin={setPinned}
+            selected={selection.sensors}
+            rated={rated}
+            onSelect={select}
             visibleRange={visibleRange}
           />
         </>
@@ -629,6 +760,24 @@ const MeasureEventDetail = ({
         <b>{t('me_review_count', { count: index.review_count })}</b>
       </div>
 
+      <div className="me-rate-target" data-testid="measure-events-rate-target">
+        <b>
+          {t('me_rate_target', {
+            count: selection.sensors.length,
+            sensors: selection.sensors.join(', '),
+          })}
+        </b>
+        <span
+          className="me-rate-progress"
+          data-testid="measure-events-rate-progress"
+        >
+          {t('me_rate_progress', {
+            rated: rated.length,
+            total: eventSensors.length,
+          })}
+        </span>
+      </div>
+      <div className="me-rate-hint">{t('me_rate_hint')}</div>
       <RatingGrid
         value={ratings}
         onChange={setRatings}
@@ -650,19 +799,31 @@ const MeasureEventDetail = ({
         <Button
           variant="primary"
           size="sm"
-          disabled={!hasRatings || saving}
+          disabled={!hasRatings || saving || selection.sensors.length === 0}
           onClick={save}
           data-testid="measure-events-save"
         >
           {saving ? <Spinner size="sm" animation="border" /> : t('me_save')}
         </Button>
+        {onNext && (
+          <Button
+            variant="outline-secondary"
+            size="sm"
+            onClick={goNext}
+            data-testid="measure-events-next"
+          >
+            {t('me_next_event')}
+          </Button>
+        )}
         <span className="me-keys-hint">
           <KeyChip>Enter</KeyChip> {t('me_key_save')} <KeyChip>Esc</KeyChip>{' '}
-          {t('me_key_clear')}
+          {t('me_key_clear')} <KeyChip>[</KeyChip> <KeyChip>]</KeyChip>{' '}
+          <KeyChip>←</KeyChip> <KeyChip>→</KeyChip> {t('me_key_sensor')}{' '}
+          <KeyChip>N</KeyChip> {t('me_key_next')}
         </span>
       </div>
 
-      {!data.my_review && index.review_count > 0 && (
+      {myReviews.length === 0 && index.review_count > 0 && (
         <div className="me-others-hidden text-muted small">
           {t('me_others_hidden')}
         </div>
@@ -671,8 +832,11 @@ const MeasureEventDetail = ({
         <div data-testid="measure-events-other-reviews">
           <div className="me-scores-title">{t('me_other_reviews')}</div>
           <ul className="me-reviews">
-            {reviews.map((review) => (
-              <ReviewRatings key={review.user ?? 'unknown'} review={review} />
+            {reviews.map((review, position) => (
+              <ReviewRatings
+                key={`${review.user ?? 'unknown'}-${review.sensor_order ?? 'all'}-${position}`}
+                review={review}
+              />
             ))}
           </ul>
         </div>
@@ -680,5 +844,11 @@ const MeasureEventDetail = ({
     </div>
   );
 };
+
+/** The sensor selected first: the strongest of the event (the first one without series). */
+const defaultSensor = (
+  sensors: MeasureEventSensorSeries[],
+  event: MeasureEventDetailData['event'],
+) => strongestSensor(sensors)?.sensor_order ?? event.sensor_orders[0] ?? null;
 
 export default MeasureEventDetail;

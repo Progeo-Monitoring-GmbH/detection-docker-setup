@@ -253,35 +253,25 @@
   min-width: 0;
 }
 
-.me-page .me-extra-sensors {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-}
-
-.me-page .me-extra-label {
-  color: var(--bs-secondary-color);
-  white-space: nowrap;
-}
-
-.me-page .me-extra-sensors .badge-picker {
-  width: 170px;
-}
-
-/* Narrow phones: the tools wrap under the title, the picker shrinks to fit. */
+/* Narrow phones: the tools wrap under the title. */
 @media (max-width: 640px) {
-  .me-page .me-chart-tools,
-  .me-page .me-extra-sensors {
+  .me-page .me-chart-tools {
     flex: 1 1 100%;
     flex-wrap: wrap;
   }
+}
 
-  .me-page .me-extra-sensors .badge-picker {
-    flex: 1 1 140px;
-    width: auto;
-    min-width: 0;
-  }
+/* Below the heat strip: "+ N more" and the legend of the roles (● founder, ○ recruit). */
+.me-page .me-chart-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.me-page .me-roles-legend {
+  color: var(--bs-secondary-color);
 }
 
 .me-page .me-pinned {
@@ -349,6 +339,25 @@
 
 .me-page .me-review-count {
   margin: 8px 0;
+}
+
+/* The sensors the rating goes to, and how many of the event's I rated. */
+.me-page .me-rate-target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-bottom: 2px;
+}
+
+.me-page .me-rate-progress,
+.me-page .me-rate-hint {
+  font-size: 12px;
+  color: var(--bs-secondary-color);
+}
+
+.me-page .me-rate-hint {
+  margin-bottom: 6px;
 }
 
 /* Rating grid: a class per row, five levels per row; set levels in the accent colour. */
@@ -471,6 +480,10 @@
 
 .me-page .me-review-part {
   margin-right: 8px;
+}
+
+.me-page .me-review-sensor {
+  margin-right: 6px;
 }
 
 .me-page .me-review-comment {

@@ -274,10 +274,50 @@ const MeasureEventsView = () => {
     [isSuperuser, selected],
   );
 
-  // A saved review: the row is updated (or leaves the "not rated by me" list)
-  // and the detail goes on to the next row of the list as it is ordered now -
-  // past the page's last row onto the next page.
-  const handleReviewed = (saved: MeasureEventRow) => {
+  // A saved review: the row is updated. Once every sensor of the event is
+  // rated by me (or on "next event" after a rating) it leaves the "not rated
+  // by me" list and the detail goes on to the next row of the list as it is
+  // ordered now - past the page's last row onto the next page.
+  const handleReviewed = (saved: MeasureEventRow, done: boolean) => {
+    if (done) {
+      advance(saved);
+      return;
+    }
+    // More sensors of the event to rate: the detail stays, the row stays in the list.
+    void reloadSummary();
+    setData((previous) =>
+      previous
+        ? {
+            ...previous,
+            elements: previous.elements.map((row) =>
+              row.id === saved.id ? saved : row,
+            ),
+          }
+        : previous,
+    );
+  };
+
+  // "Next event" in the detail: a rated event goes on like after its last
+  // sensor, an unrated one is skipped - it stays in the list.
+  const handleNext = (current: MeasureEventRow) => {
+    if (current.reviewed_by_me) {
+      advance(current);
+      return;
+    }
+    const position = rows.findIndex((row) => row.id === current.id);
+    const next = position >= 0 ? rows[position + 1] : undefined;
+    if (next) {
+      update({ event: String(next.id) });
+    } else if (data && page < data.pages) {
+      // The first row of the next page opens once it is loaded (onSuccess).
+      nextOnLoad.current = true;
+      update({ page: String(page + 1) });
+    } else {
+      update({ event: null });
+    }
+  };
+
+  const advance = (saved: MeasureEventRow) => {
     const position = rows.findIndex((row) => row.id === saved.id);
     const next = position >= 0 ? rows[position + 1] : undefined;
     void reloadSummary();
@@ -895,6 +935,7 @@ const MeasureEventsView = () => {
               key={eventId}
               id={eventId}
               onReviewed={handleReviewed}
+              onNext={handleNext}
               onMarked={handleMarked}
             />
           </PanelCard>

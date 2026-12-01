@@ -75,6 +75,7 @@ class ProgeoMeasureEvent(models.Model):
     predicted = models.CharField(max_length=16, choices=CLASS_CHOICES)
     magnitude = models.FloatField(default=0)
     detector_version = models.CharField(max_length=32)
+    # Distinct reviewers (store.reviewer_count) - a reviewer rating several sensors counts once.
     review_count = models.PositiveIntegerField(default=0)
     origin = models.CharField(max_length=16, choices=EventOrigin.choices, default=EventOrigin.DETECTED)
     # The reviewer who marked a manual event (users are mirrored into every project database).
@@ -91,11 +92,17 @@ class ProgeoMeasureEvent(models.Model):
 
 
 class ProgeoMeasureEventReview(models.Model):
-    """The rating of one reviewer: a level per class (params.RATING_LEVELS),
-    at least one. Validated by params.clean_ratings. Rating again replaces it."""
+    """The rating of one reviewer for ONE sensor of the event (sensor_order,
+    one of the event's sensor_orders): a level per class
+    (params.RATING_LEVELS), at least one. Validated by params.clean_ratings.
+    One row per (event, user, sensor) - rating that sensor again replaces it;
+    a rating of several sensors at once is one row each (store.save_review).
+    sensor_order NULL: a review from before the per-sensor rating, of the
+    whole event (all its sensors) - kept, never created any more."""
 
     event = models.ForeignKey(ProgeoMeasureEvent, on_delete=models.CASCADE, related_name="reviews")
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    sensor_order = models.IntegerField(null=True, blank=True)
     ratings = models.JSONField(default=dict)
     comment = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -104,12 +111,16 @@ class ProgeoMeasureEventReview(models.Model):
     class Meta:
         ordering = ["-updated_at"]
         constraints = [
-            models.UniqueConstraint(fields=["event", "user"], name="progeo_mevent_review_user"),
+            models.UniqueConstraint(fields=["event", "user", "sensor_order"], name="progeo_mevent_review_sensor"),
+            # NULLs are distinct in the one above: one whole-event review per reviewer.
+            models.UniqueConstraint(fields=["event", "user"], condition=models.Q(sensor_order__isnull=True),
+                                    name="progeo_mevent_review_whole"),
         ]
 
     def __str__(self):
         _id = f"[{self.pk}] " if settings.DEBUG else ""
-        return f"{_id} review of event {self.event_id} by user {self.user_id}"
+        sensor = "all sensors" if self.sensor_order is None else f"sensor {self.sensor_order}"
+        return f"{_id} review of event {self.event_id} ({sensor}) by user {self.user_id}"
 
 
 class ProgeoMeasureEventIndex(models.Model):
@@ -129,10 +140,11 @@ class ProgeoMeasureEventIndex(models.Model):
     magnitude = models.FloatField(default=0)
     complete = models.BooleanField(default=False)
     origin = models.CharField(max_length=16, choices=EventOrigin.choices, default=EventOrigin.DETECTED)
+    # Distinct reviewers (any sensor).
     review_count = models.PositiveIntegerField(default=0)
-    # Filter "not yet rated by me": ~Q(reviewer_ids__contains=[user.id]).
+    # Filter "not yet rated by me": ~Q(reviewer_ids__contains=[user.id]) - distinct users.
     reviewer_ids = ArrayField(models.IntegerField(), default=list, blank=True)
-    # {class: mean 0..100} over all reviewers.
+    # {class: mean 0..100} over all review rows (each sensor's rating counts once).
     mean_ratings = models.JSONField(default=dict)
     updated = models.DateTimeField(auto_now=True)
 

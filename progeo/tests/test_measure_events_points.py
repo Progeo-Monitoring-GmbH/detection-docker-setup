@@ -1,6 +1,7 @@
 """The scoreboard's flat points for measure events (helper/readiness_qa.py):
-rating an event (once per event and reviewer) and marking a region (a manual
-event) - recorded in "default" when it happens, kept when the event is
+rating an event (once per sensor of the event and reviewer; a whole-event
+review from before the rating per sensor: once per event) and marking a
+region (a manual event) - recorded in "default" when it happens, kept when the event is
 deleted, backfilled for the work from before (command
 backfill_measure_event_points), shown on the scoreboard with names."""
 
@@ -69,7 +70,7 @@ def test_rating_an_event_gains_one_point_once_per_reviewer(event, location, staf
     rated = rows(qa.EVENT_RATED_KEY)
     assert [(row.user_id, row.points) for row in rated] == [(staff_a.pk, 1.0), (staff_b.pk, 1.0)]
     first = rated[0]
-    assert first.check_key == f"event_rated:{PROJECT}:{event.pk}:{staff_a.pk}"
+    assert first.check_key == f"event_rated:{PROJECT}:{event.pk}:3:{staff_a.pk}"
     assert (first.project_id, first.location_id, first.location_name) == (PROJECT, location.pk, location.name)
     assert first.notified_at is None  # the usual toast
 
@@ -79,7 +80,7 @@ def test_marking_a_region_gains_one_point_and_rating_it_one_more(leak_device, st
     assert [(row.user_id, row.points, row.check_key) for row in rows(qa.REGION_MARKED_KEY)] == [
         (staff_a.pk, 1.0, f"region_marked:{PROJECT}:{event.pk}"),
     ]
-    save_review(DB, event, staff_a, {"leak": 75})
+    save_review(DB, event, staff_a, {"leak": 75}, sensor_orders=event.sensor_orders[:1])
     assert ProgeoQA.objects.filter(user=staff_a).count() == 2
 
 
@@ -104,7 +105,7 @@ def test_backfill_adds_the_points_of_earlier_work_once(leak_device, device, staf
     plain = store_tests.plain_event(device, PROJECT, hour=5)
     for user in (staff_a, staff_b):
         save_review(DB, plain, user, {"leak": 50})
-    save_review(DB, marked, staff_b, {"leak": 75})
+    save_review(DB, marked, staff_b, {"leak": 75}, sensor_orders=marked.sensor_orders[:1])
     expected = sorted(ProgeoQA.objects.values_list("check_key", "user_id", "points"))
     ProgeoQA.objects.all().delete()  # saved before the points were recorded
 
@@ -113,7 +114,7 @@ def test_backfill_adds_the_points_of_earlier_work_once(leak_device, device, staf
     # Old work: no toasts; at the time of the review.
     assert not ProgeoQA.objects.filter(notified_at__isnull=True).exists()
     review = ProgeoMeasureEventReview.objects.using(DB).get(event=plain, user=staff_a)
-    assert ProgeoQA.objects.get(check_key=qa.event_rated_key(PROJECT, plain.pk, staff_a.pk)).created \
+    assert ProgeoQA.objects.get(check_key=qa.event_rated_key(PROJECT, plain.pk, staff_a.pk, 3)).created \
         == review.created_at
 
     # Again: nothing new (also via the command, for one project).
@@ -133,7 +134,7 @@ def test_backfill_for_one_project_leaves_the_others(event, staff_a):
 
 def test_every_staff_member_sees_the_categories_with_names(leak_device, staff_a, staff_b):
     marked = manual_tests.mark(leak_device, staff_a)
-    save_review(DB, marked, staff_b, {"leak": 75})
+    save_review(DB, marked, staff_b, {"leak": 75}, sensor_orders=marked.sensor_orders[:1])
     viewer = make_user(username="kai-viewer", staff=True)
 
     response = board_of(viewer)
@@ -205,6 +206,84 @@ def test_the_scoreboard_bundles_the_measure_event_points_per_day(device, locatio
     assert len(user["awards"]) == 1
     bundle = user["awards"][0]
     assert (bundle["check_key"], bundle["count"], bundle["points"], bundle["location_id"]) == ("event_rated", 3, 3.0, 0)
+
+
+@pytest.fixture
+def three_sensors(device):
+    """An event of sensors 3, 4 and 5, indexed."""
+    from datetime import datetime, timedelta
+
+    from progeo.helper.measure_events.params import DETECTOR_VERSION
+    from progeo.v1.models import ProgeoMeasureEvent
+
+    onset = datetime(2026, 1, 9)
+    event = ProgeoMeasureEvent.objects.using(DB).create(
+        device=device, onset_at=onset, peak_at=onset + timedelta(hours=2), complete=True,
+        sensor_orders=[3, 4, 5], pair_indices=[2, 3, 4], predicted="leak", detector_version=DETECTOR_VERSION,
+    )
+    store.sync_index(DB, PROJECT, [event])
+    return event
+
+
+def test_the_keys_name_the_sensor_the_old_ones_not():
+    assert qa.event_rated_key(PROJECT, 70, 9) == f"event_rated:{PROJECT}:70:9"
+    assert qa.event_rated_key(PROJECT, 70, 9, 12) == f"event_rated:{PROJECT}:70:12:9"
+    assert qa.qa_category(qa.event_rated_key(PROJECT, 70, 9, 12)) == "event_rated"
+
+
+def test_each_newly_rated_sensor_gains_one_point(three_sensors, staff_a, staff_b):
+    event = three_sensors
+    save_review(DB, event, staff_a, {"leak": 75}, sensor_orders=[3, 4])
+    save_review(DB, event, staff_a, {"leak": 50}, sensor_orders=[4, 5])  # 4 rated again: only 5 is new
+    save_review(DB, event, staff_a, {"box": 25}, sensor_orders=[3])  # nothing new
+    save_review(DB, event, staff_b, {"leak": 25}, sensor_orders=[4])
+
+    assert sorted((row.user_id, row.check_key) for row in rows(qa.EVENT_RATED_KEY)) == sorted([
+        (staff_a.pk, f"event_rated:{PROJECT}:{event.pk}:3:{staff_a.pk}"),
+        (staff_a.pk, f"event_rated:{PROJECT}:{event.pk}:4:{staff_a.pk}"),
+        (staff_a.pk, f"event_rated:{PROJECT}:{event.pk}:5:{staff_a.pk}"),
+        (staff_b.pk, f"event_rated:{PROJECT}:{event.pk}:4:{staff_b.pk}"),
+    ])
+    # Each at the time of its sensor's review.
+    for review in ProgeoMeasureEventReview.objects.using(DB).filter(event=event):
+        key = qa.event_rated_key(PROJECT, event.pk, review.user_id, review.sensor_order)
+        assert ProgeoQA.objects.get(check_key=key).created == review.created_at
+
+
+def test_backfill_credits_whole_event_reviews_and_sensor_reviews_once_each(three_sensors, staff_a, staff_b):
+    event = three_sensors
+    # From before the rating per sensor (the old key), and per sensor since.
+    ProgeoMeasureEventReview.objects.using(DB).create(event=event, user=staff_b, ratings={"leak": 50})
+    save_review(DB, event, staff_a, {"leak": 75}, sensor_orders=[3, 4, 5])
+    # Saved in one go: the rows may share their time - still a point each.
+    reviews = ProgeoMeasureEventReview.objects.using(DB).filter(event=event, user=staff_a)
+    reviews.update(created_at=reviews.first().created_at)
+    ProgeoQA.objects.all().delete()
+
+    assert backfill_qa_points() == {"rated": 4, "marked": 0}
+    assert sorted(ProgeoQA.objects.values_list("check_key", flat=True)) == sorted([
+        qa.event_rated_key(PROJECT, event.pk, staff_b.pk),
+        *(qa.event_rated_key(PROJECT, event.pk, staff_a.pk, order) for order in (3, 4, 5)),
+    ])
+    assert backfill_qa_points() == {"rated": 0, "marked": 0}
+
+
+def test_backfill_gives_no_second_point_for_moved_sensor_reviews(three_sensors, device, staff_a):
+    event = three_sensors
+    save_review(DB, event, staff_a, {"leak": 75}, sensor_orders=[3, 4])
+    at = ProgeoMeasureEventReview.objects.using(DB).filter(event=event).first().created_at
+    ProgeoMeasureEventReview.objects.using(DB).filter(event=event).update(created_at=at)
+    ProgeoQA.objects.update(created=at)
+    # A move with a sensor shift: a new event id, the sensors moved by 10, the times kept.
+    copy = store_tests.plain_event(device, PROJECT, hour=3)
+    for order in (13, 14):
+        ProgeoMeasureEventReview.objects.using(DB).create(event=copy, user=staff_a, sensor_order=order,
+                                                         ratings={"leak": 75})
+    ProgeoMeasureEventReview.objects.using(DB).filter(event=copy).update(created_at=at)
+    event.delete(using=DB)
+
+    assert backfill_qa_points() == {"rated": 0, "marked": 0}
+    assert ProgeoQA.objects.count() == 2
 
 
 def test_measure_event_broadcasts_are_coalesced(monkeypatch):

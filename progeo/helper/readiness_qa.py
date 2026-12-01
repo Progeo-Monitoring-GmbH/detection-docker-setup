@@ -325,14 +325,16 @@ def purgeable_changed(location, user, purgeable, now=None):
 
 
 # Reviewing measure events (helper/measure_events/store.py) - QA work too: flat
-# points. Rating an event: once per event and reviewer (rating it again gains
-# nothing); marking a region (a manual event): once per event. The events live
+# points. Rating an event: once per sensor of the event and reviewer (rating
+# that sensor again gains nothing; a whole-event review from before the
+# per-sensor rating had one point per event); marking a region (a manual
+# event): once per event. The events live
 # in the project databases, so the row is written in "default" the moment it
 # happens (store.save_review, store.create_manual_event) - the scoreboard never
 # reads ~1000 databases; store.backfill_qa_points adds the ones from before.
 # The points stay when the event is deleted (no link to it).
 #
-# ProgeoQA's check_key carries the event: "<category>:<project>:<event>[:<user>]"
+# ProgeoQA's check_key carries the event: "<category>:<project>:<event>[:<sensor>][:<user>]"
 # (once per key - an event id is only unique per project database); the
 # scoreboard and the toasts show the category only (qa_category). A row's
 # `created` is the time of the review / of the region (not of recording it):
@@ -353,8 +355,13 @@ def qa_category(check_key: str) -> str:
     return (check_key or "").split(":", 1)[0]
 
 
-def event_rated_key(project_id, event_id, user_id) -> str:
-    return f"{EVENT_RATED_KEY}:{int(project_id)}:{int(event_id)}:{int(user_id)}"
+def event_rated_key(project_id, event_id, user_id, sensor_order=None) -> str:
+    """"event_rated:<project>:<event>:<sensor>:<user>" - one point per rated
+    sensor; without sensor (a whole-event review from before the per-sensor
+    rating) the old "event_rated:<project>:<event>:<user>"."""
+    if sensor_order is None:
+        return f"{EVENT_RATED_KEY}:{int(project_id)}:{int(event_id)}:{int(user_id)}"
+    return f"{EVENT_RATED_KEY}:{int(project_id)}:{int(event_id)}:{int(sensor_order)}:{int(user_id)}"
 
 
 def region_marked_key(project_id, event_id) -> str:
@@ -412,10 +419,11 @@ def _measure_event_award(check_key, points, user, project_id, location_id, at=No
     return award_payload(row)
 
 
-def event_rated(user, project_id, event_id, location_id, at=None):
-    """`user` rated the event for the first time (`at`: the review's
-    created_at): EVENT_RATED_POINTS."""
-    return _measure_event_award(event_rated_key(project_id, event_id, user.pk), EVENT_RATED_POINTS,
+def event_rated(user, project_id, event_id, location_id, at=None, sensor_order=None):
+    """`user` rated this sensor of the event for the first time (`at`: the
+    review's created_at): EVENT_RATED_POINTS. sensor_order None: the whole
+    event (the key of the reviews from before the per-sensor rating)."""
+    return _measure_event_award(event_rated_key(project_id, event_id, user.pk, sensor_order), EVENT_RATED_POINTS,
                                 user, project_id, location_id, at)
 
 

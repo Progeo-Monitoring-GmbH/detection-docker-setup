@@ -56,15 +56,24 @@ export type MeasureEventRow = {
 
 export type MeasureEventReview = {
   user: string | null;
+  /** The sensor rated - null: the whole event (a review from before the rating per sensor). */
+  sensor_order: number | null;
   ratings: Ratings;
   comment: string;
   updated_at: string | null;
 };
 
+/** Why a sensor is in the event: it founded it (its own edge or spike) or was recruited (rising with them). */
+export type SensorRole = 'founder' | 'recruit';
+
 export type MeasureEventSensorSeries = {
   sensor_order: number;
-  /** One of the event's sensors - false: added by the reviewer (?sensors=). */
-  in_event: boolean;
+  /** null: not known (an older search run, a region marked by hand). */
+  role?: SensorRole | null;
+  /** Its rise at the onset, its noise and the threshold of its role - as the detector sees them. */
+  rise?: number | null;
+  noise?: number | null;
+  threshold?: number | null;
   d: (number | null)[];
   ep: (number | null)[];
   wp: (number | null)[];
@@ -92,16 +101,17 @@ export type MeasureEventDetail = {
     /** Who marked a manual event (null: detected, or the user is gone). */
     created_by: string | null;
   };
-  my_review: MeasureEventReview | null;
-  /** The others' reviews - empty until the user rated the event. */
+  /** My ratings, one per sensor (sensor_order null: a whole-event review from before). */
+  my_reviews: MeasureEventReview[];
+  /** All reviews - empty until the user rated a sensor of the event. */
   reviews: MeasureEventReview[];
   series: {
     times: string[];
-    /** The event's sensors, then the added ones. */
+    /** The event's sensors. */
     sensors: MeasureEventSensorSeries[];
     /** |WP-EP| over all sensors of the device. */
     mean: (number | null)[];
-    /** All sensors of the device (sorted) - what the reviewer may add. */
+    /** All sensors of the device (sorted) - what a region marked on the chart may take. */
     available_sensors: number[];
     /**
      * The outdoor climate at the location per cell (°C, % rH, °C) - Open-Meteo,
@@ -210,12 +220,12 @@ export const CLASS_COLORS: Record<EventClass, string> = {
   none: OTHER,
 };
 
-export const measureEventUrl = (id: number, sensors: number[] = []) =>
-  `${MEASURE_EVENTS_URL}${id}/${sensors.length ? `?sensors=${sensors.join(',')}` : ''}`;
+export const measureEventUrl = (id: number) => `${MEASURE_EVENTS_URL}${id}/`;
 
-/** Sensors a reviewer may add to the chart - the server's limit. */
-export const MAX_EXTRA_SENSORS = 30;
+/** POST {ratings, comment, sensor_orders} - one review per sensor. */
 export const reviewUrl = (id: number) => `${MEASURE_EVENTS_URL}${id}/review/`;
+/** Sensors one rating may cover - the server's limit. */
+export const MAX_REVIEW_SENSORS = 50;
 
 /** The orderings the server allows, by column id. */
 export const ORDERING_FIELDS = {
@@ -422,14 +432,11 @@ const range = (values: (number | null)[]) => {
   return high >= low ? high - low : -1;
 };
 
-/** The event sensor with the largest range of |WP-EP| in the window (any sensor without event sensors). */
+/** The event sensor with the largest range of |WP-EP| in the window. */
 export const strongestSensor = (sensors: MeasureEventSensorSeries[]) => {
-  const candidates = sensors.some((sensor) => sensor.in_event)
-    ? sensors.filter((sensor) => sensor.in_event)
-    : sensors;
   let best: MeasureEventSensorSeries | null = null;
   let bestRange = -Infinity;
-  for (const sensor of candidates) {
+  for (const sensor of sensors) {
     const spread = range(sensor.d);
     if (spread > bestRange) {
       best = sensor;
@@ -529,3 +536,111 @@ export const draftShape = (range: MarkRange, xref = 'x', yref = 'paper') => ({
   line: { width: 1.5, color: SEMANTIC.selection, dash: 'dash' },
   layer: 'above',
 });
+
+// ------------------------------------------------------------------ sensors: order, cap, rating
+
+/** Sensors the heat strip and the mini charts show before "+ N more". */
+export const SENSOR_DISPLAY_CAP = 25;
+
+const ROLE_RANK: Record<string, number> = { founder: 0, recruit: 1 };
+
+/**
+ * The event's sensors as shown: the founders first, then the recruits (the
+ * rest after them), each by their rise (highest first, unknown last); ties
+ * keep the event's order.
+ */
+export const orderedSensors = (sensors: MeasureEventSensorSeries[]) =>
+  sensors
+    .map((sensor, index) => ({ sensor, index }))
+    .sort(
+      (a, b) =>
+        (ROLE_RANK[a.sensor.role ?? ''] ?? 2) -
+          (ROLE_RANK[b.sensor.role ?? ''] ?? 2) ||
+        (b.sensor.rise ?? -Infinity) - (a.sensor.rise ?? -Infinity) ||
+        a.index - b.index,
+    )
+    .map(({ sensor }) => sensor);
+
+/** The short mark of a role in a row label: founder ●, recruit ○, none without one. */
+export const roleMark = (role: SensorRole | null | undefined) =>
+  role === 'founder' ? ' ●' : role === 'recruit' ? ' ○' : '';
+
+/** My review covering a sensor: its own one, else a whole-event review from before (sensor null). */
+export const reviewOfSensor = (
+  reviews: MeasureEventReview[],
+  order: number | null,
+) =>
+  reviews.find((review) => review.sensor_order === order) ??
+  reviews.find((review) => review.sensor_order === null) ??
+  null;
+
+/** The sensors (of `sensors`) I rated - all of them with a whole-event review from before. */
+export const ratedSensors = (
+  reviews: MeasureEventReview[],
+  sensors: number[],
+) =>
+  reviews.some((review) => review.sensor_order === null)
+    ? [...sensors]
+    : sensors.filter((order) =>
+        reviews.some((review) => review.sensor_order === order),
+      );
+
+/** My reviews after a rating of `sensors`: theirs replaced, the others kept. */
+export const withMyRating = (
+  reviews: MeasureEventReview[],
+  sensors: number[],
+  ratings: Ratings,
+  comment: string,
+): MeasureEventReview[] => [
+  ...reviews.filter(
+    (review) =>
+      review.sensor_order === null || !sensors.includes(review.sensor_order),
+  ),
+  ...sensors.map((order) => ({
+    user: null,
+    sensor_order: order,
+    ratings,
+    comment,
+    updated_at: null,
+  })),
+];
+
+/** The sensor `delta` steps from `from` in `order` (wrapping); the first one without `from`. */
+export const stepSensor = (
+  order: number[],
+  from: number | null,
+  delta: number,
+) => {
+  if (!order.length) {
+    return null;
+  }
+  const at = from == null ? -1 : order.indexOf(from);
+  if (at < 0) {
+    return order[0];
+  }
+  return order[(((at + delta) % order.length) + order.length) % order.length];
+};
+
+/** The next sensor of `order` after `from` (wrapping) not in `rated` - null when all are. */
+export const nextUnrated = (
+  order: number[],
+  rated: number[],
+  from: number | null,
+) => {
+  const at = from == null ? -1 : order.indexOf(from);
+  for (let step = 1; step <= order.length; step += 1) {
+    const candidate = order[(at + step + order.length) % order.length];
+    if (!rated.includes(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+};
+
+/** A Ctrl/⌘-click: the sensor added to or taken from the selection - the last one stays. */
+export const toggleSensor = (selection: number[], order: number) =>
+  selection.includes(order)
+    ? selection.length > 1
+      ? selection.filter((selected) => selected !== order)
+      : selection
+    : [...selection, order];

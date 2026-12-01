@@ -394,7 +394,8 @@ def _move_measure_events(raw, source, device_pk, target_pk, sensor_shift=0):
     event_id following the new ids, the events' sensor numbers moved by
     `sensor_shift`. A scan or event the target has already (a move run
     again: same start / same device, onset and pairs) is not copied twice,
-    nor a review its reviewer has there already. Returns the counts."""
+    nor a review its reviewer has there already for that sensor (the
+    reviews' sensor moved by `sensor_shift` too). Returns the counts."""
     from progeo.v1.models import (
         ProgeoMeasureEvent,
         ProgeoMeasureEventReview,
@@ -438,22 +439,34 @@ def _move_measure_events(raw, source, device_pk, target_pk, sensor_shift=0):
                                                          where=sql.SQL("NOT x.found"))
 
     # Users are mirrored into every project database with their ids: user_id is kept. A review
-    # the reviewer has there already (a later pass, a move run again) takes the newer rating.
+    # the reviewer has there already for that sensor (a later pass, a move run again) takes the
+    # newer rating. The reviews' sensor moves like the events' sensor_orders (NULL - a review of
+    # the whole event from before the rating per sensor - stays NULL).
     _stage(raw, ProgeoMeasureEventReview, "_mreview", source,
            sql.SQL("event_id IN (SELECT id FROM {} WHERE device_id = %s)").format(events), [device_pk])
     _assign_ids(raw, ProgeoMeasureEventReview, "_mreview")
     raw.execute("UPDATE _mreview x SET event_id = e.new_id FROM _mevent e WHERE x.event_id = e.id")
+    if sensor_shift:
+        raw.execute("UPDATE _mreview SET sensor_order = sensor_order + %s WHERE sensor_order IS NOT NULL",
+                    [sensor_shift])
+    newer = sql.SQL("DO UPDATE SET ratings = EXCLUDED.ratings, comment = EXCLUDED.comment,"
+                    " updated_at = EXCLUDED.updated_at WHERE t.updated_at < EXCLUDED.updated_at")
+    # Without user (deleted) no unique key: not copied twice.
+    once = sql.SQL("(x.user_id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM {} r WHERE r.event_id = x.event_id"
+                   " AND r.user_id IS NULL AND r.sensor_order IS NOT DISTINCT FROM x.sensor_order))").format(reviews)
+    # One INSERT per unique key: (event, user, sensor), and (event, user) of the whole-event reviews.
     counts[ProgeoMeasureEventReview.__name__] = _insert_staged(
         raw, ProgeoMeasureEventReview, "_mreview",
-        # Without user (deleted) no unique key: not copied twice.
-        where=sql.SQL("x.user_id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM {} r WHERE r.event_id = x.event_id"
-                      " AND r.user_id IS NULL)").format(reviews),
-        conflict=sql.SQL("ON CONFLICT (event_id, user_id) DO UPDATE SET ratings = EXCLUDED.ratings,"
-                         " comment = EXCLUDED.comment, updated_at = EXCLUDED.updated_at"
-                         " WHERE t.updated_at < EXCLUDED.updated_at"),
+        where=sql.SQL("x.sensor_order IS NOT NULL AND {}").format(once),
+        conflict=sql.SQL("ON CONFLICT (event_id, user_id, sensor_order) {}").format(newer),
+    ) + _insert_staged(
+        raw, ProgeoMeasureEventReview, "_mreview",
+        where=sql.SQL("x.sensor_order IS NULL AND {}").format(once),
+        conflict=sql.SQL("ON CONFLICT (event_id, user_id) WHERE sensor_order IS NULL {}").format(newer),
     )
-    raw.execute(sql.SQL("UPDATE {} t SET review_count = (SELECT count(*) FROM {} r WHERE r.event_id = t.id)"
-                        " WHERE t.id IN (SELECT new_id FROM _mevent)").format(events, reviews))
+    # The distinct reviewers (store.reviewer_count: the rows without user count as one).
+    raw.execute(sql.SQL("UPDATE {} t SET review_count = (SELECT count(DISTINCT COALESCE(r.user_id, 0)) FROM {} r"
+                        " WHERE r.event_id = t.id) WHERE t.id IN (SELECT new_id FROM _mevent)").format(events, reviews))
     raw.execute("DROP TABLE _mscan, _mevent, _mreview")
     return counts
 

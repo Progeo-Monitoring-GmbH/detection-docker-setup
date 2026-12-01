@@ -251,22 +251,31 @@ def test_move_carries_events_and_reviews_with_shift(project_dbs):
     scan = ProgeoMeasureEventScan.objects.using(UNKNOWN).create(project_id=PROJECT, device_id=device.pk,
                                                                 detector_version="test-1")
     event = _event(UNKNOWN, device, scan=scan)
-    save_review(UNKNOWN, event, reviewer, {"leak": 75}, comment="tropft")  # indexed as the location's project
+    # Both sensors rated (a row each), indexed as the location's project.
+    save_review(UNKNOWN, event, reviewer, {"leak": 75}, comment="tropft", sensor_orders=[3, 4])
+    # A review of the whole event from before the rating per sensor: its sensor stays NULL.
+    earlier = f.make_user(username=f.unique("eva-reviewer"), staff=True)
+    mirror_shared(UNKNOWN, None)  # mirrored like every user
+    mirror_shared(TARGET, PROJECT)
+    ProgeoMeasureEventReview.objects.using(UNKNOWN).create(event=event, user_id=earlier.pk, ratings={"box": 25})
     onset_at = ProgeoMeasureEvent.objects.using(UNKNOWN).get(pk=event.pk).onset_at
 
     summary = move_device_to(device.pk, device.raw_hash, UNKNOWN, location, TARGET, sensor_shift=10)
 
     moved_event = ProgeoMeasureEvent.objects.using(TARGET).get(device_id=summary["device"])
-    assert moved_event.sensor_orders == [13, 14] and moved_event.reviews.count() == 1
-    assert (moved_event.pair_indices, moved_event.review_count, moved_event.onset_at) == ([2, 3], 1, onset_at)
-    review = moved_event.reviews.get()
-    assert (review.user_id, review.ratings, review.comment) == (reviewer.pk, {"leak": 75}, "tropft")
+    assert moved_event.sensor_orders == [13, 14] and moved_event.reviews.count() == 3
+    # Two reviewers (not three rows).
+    assert (moved_event.pair_indices, moved_event.review_count, moved_event.onset_at) == ([2, 3], 2, onset_at)
+    reviews = sorted(moved_event.reviews.values_list("sensor_order", "user_id", "ratings", "comment"),
+                     key=lambda review: review[0] or 0)
+    assert reviews == [(None, earlier.pk, {"box": 25}, ""), (13, reviewer.pk, {"leak": 75}, "tropft"),
+                       (14, reviewer.pk, {"leak": 75}, "tropft")]
     # Its scan came along, now the moved device's.
     assert ProgeoMeasureEventScan.objects.using(TARGET).get(pk=moved_event.scan_id).device_id == summary["device"]
     row = ProgeoMeasureEventIndex.objects.get()
     assert row.project_id == PROJECT
     assert (row.event_id, row.device_id, row.review_count, row.reviewer_ids) == (
-        moved_event.pk, summary["device"], 1, [reviewer.pk])
+        moved_event.pk, summary["device"], 2, sorted([reviewer.pk, earlier.pk]))
     assert row.sensor_count == 2
     # Nothing of it is left in the source.
     assert not ProgeoMeasureEvent.objects.using(UNKNOWN).exists()
@@ -286,7 +295,7 @@ def test_a_moved_event_whose_id_is_taken_keeps_the_other_ones_index_row(project_
                                                                         detector_version="test-1")
     event = _event(UNKNOWN, device, scan=project_scan)
     taken = _event(TARGET, neighbour, sensor_orders=(1,), pair_indices=(0,), pk=event.pk)
-    save_review(UNKNOWN, event, reviewer, {"step": 50})
+    save_review(UNKNOWN, event, reviewer, {"step": 50}, sensor_orders=[3])
     sync_index(TARGET, PROJECT, [taken])  # the same (project, id) - the neighbour's row wins
 
     summary = move_device_to(device.pk, device.raw_hash, UNKNOWN, location, TARGET)
@@ -375,7 +384,12 @@ def test_events_of_a_move_run_again_are_not_copied_twice(project_dbs):
     scan = ProgeoMeasureEventScan.objects.using(UNKNOWN).create(project_id=PROJECT, device_id=device.pk,
                                                                 detector_version="test-1")
     event = _event(UNKNOWN, device, scan=scan)
-    save_review(UNKNOWN, event, reviewer, {"leak": 100})
+    save_review(UNKNOWN, event, reviewer, {"leak": 100}, sensor_orders=[3, 4])
+    # A whole-event review from before the rating per sensor (its own unique key).
+    earlier = f.make_user(username=f.unique("eva-reviewer"), staff=True)
+    mirror_shared(UNKNOWN, None)  # mirrored like every user
+    mirror_shared(TARGET, PROJECT)
+    ProgeoMeasureEventReview.objects.using(UNKNOWN).create(event=event, user_id=earlier.pk, ratings={"box": 25})
 
     with transaction.atomic(using=TARGET), connections[TARGET].cursor() as cursor:
         raw = _raw(cursor)
@@ -385,7 +399,9 @@ def test_events_of_a_move_run_again_are_not_copied_twice(project_dbs):
 
     moved_event = ProgeoMeasureEvent.objects.using(TARGET).get(device_id=target_pk)
     assert moved_event.sensor_orders == [13, 14]
-    assert ProgeoMeasureEventReview.objects.using(TARGET).filter(event_id=moved_event.pk).count() == 1
+    reviews = ProgeoMeasureEventReview.objects.using(TARGET).filter(event_id=moved_event.pk)
+    assert sorted(reviews.values_list("sensor_order", flat=True), key=lambda order: order or 0) == [None, 13, 14]
+    assert moved_event.review_count == 2
     assert ProgeoMeasureEventScan.objects.using(TARGET).filter(device_id=target_pk).count() == 1
 
 

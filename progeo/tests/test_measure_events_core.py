@@ -446,6 +446,26 @@ def test_moderately_rising_sensors_join_the_leak():
     # the scope widens, the shape (and so the class) stays that of the founding sensors
     assert event.onset_at == without.onset_at and event.scores == without.scores and event.predicted == "leak"
     assert event.features["shape_corr"] == without.features["shape_corr"]  # a shape feature: founders only
+    # The founders are known (the staff detail tells them from the recruits); not a feature.
+    assert event.founder_pairs == [2, 3, 4] and without.founder_pairs == [2, 3, 4]
+    assert "founder_pairs" not in event.features
+
+
+def test_sensor_evidence_tells_the_rise_noise_and_thresholds_of_each_sensor():
+    """As the detector sees it: a founder clears k_noise * noise, a recruit only k_member * noise."""
+    from progeo.helper.measure_events.pipeline import sensor_evidence
+
+    ts, ep, wp = leak_with_moderate_neighbours()
+    onset = detect_one(ts, ep, wp).onset_at
+    strong, moderate, quiet = sensor_evidence(ts, ep, wp, onset, [2, 8, 9])  # 8: +8 at the onset
+    p = DEFAULT_PARAMS
+    assert strong["rise"] > strong["founder_threshold"] >= max(p["k_noise"] * strong["noise"], p["min_height"])
+    assert moderate["recruit_threshold"] < moderate["rise"] < moderate["founder_threshold"]
+    assert moderate["recruit_threshold"] == max(p["k_member"] * moderate["noise"], p["min_height"])
+    assert abs(quiet["rise"]) < quiet["recruit_threshold"]
+    # Outside the data or the device: NaN.
+    (outside,) = sensor_evidence(ts, ep, wp, onset, [42])
+    assert all(np.isnan(value) for value in outside.values())
 
 
 def test_moderately_rising_sensors_below_the_noise_floor_do_not_join_the_leak():

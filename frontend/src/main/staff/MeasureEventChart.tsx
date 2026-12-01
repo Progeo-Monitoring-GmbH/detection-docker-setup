@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Spinner } from 'react-bootstrap';
 import { Bullseye } from 'react-bootstrap-icons';
 import Plot from 'react-plotly.js';
 import { useTranslation } from 'react-i18next';
-import BadgePicker from '../../components/ui/kit/BadgePicker';
 import PillButton from '../../components/ui/kit/PillButton';
 import {
   FullscreenButton,
@@ -18,7 +16,6 @@ import {
 } from '../../components/ui/wheelZoom';
 import {
   ACCENT,
-  AXIS,
   baseLayout,
   plotConfig,
   SEMANTIC,
@@ -32,34 +29,42 @@ import {
   hasValues,
   markerAnnotations,
   markerShapes,
-  MAX_EXTRA_SENSORS,
   onsetCell,
   plotMs,
   plotRange,
   plotTime,
+  roleMark,
   showsPoints,
-  strongestSensor,
   viewSpan,
   type ChartView,
   type MarkRange,
   type MeasureEventDetail,
+  type MeasureEventSensorSeries,
 } from './measureEvents';
 
 type Series = MeasureEventDetail['series'];
 
 type Props = {
   series: Series;
+  /** The rows of the heat strip: the event's sensors in the shown order, up to the cap unless expanded. */
+  sensors: MeasureEventSensorSeries[];
+  /** Sensors beyond the cap (0: none) - "+ N more" shows them, and hides them again. */
+  moreCount: number;
+  expanded: boolean;
+  onExpandedChange: (expanded: boolean) => void;
   onsetAt: string;
   peakAt: string;
   endAt: string | null;
-  /** The sensor the reviewer pinned to the EP/WP pane (null: the hovered or strongest one). */
-  pinned: number | null;
-  onPin: (sensor: number | null) => void;
-  /** Sensors of the device added to the chart, and the picker's change. */
-  extraSensors: number[];
-  onExtraSensorsChange: (sensors: number[]) => void;
-  /** Added sensors are loading. */
-  loading: boolean;
+  /** The sensors being rated (outlined rows) and the one of them in the EP/WP pane. */
+  selected: number[];
+  focus: number | null;
+  /** Picked by the reviewer: the EP/WP pane stays on `focus` (else a hovered row shows there). */
+  pinned: boolean;
+  /** A click on a row: that sensor alone - `toggle` (Ctrl/⌘): added to or taken from the selection. */
+  onSelect: (sensor: number, toggle: boolean) => void;
+  onUnpin: () => void;
+  /** The sensors I rated (a check mark). */
+  rated: number[];
   /** Zoomed to the event or the whole window - the sensor grid follows it. */
   view: ChartView;
   onViewChange: (view: ChartView) => void;
@@ -85,7 +90,11 @@ const POINT_SIZE = 3;
 const CONFIG = { ...plotConfig, scrollZoom: true };
 
 type PlotPoint = { curveNumber: number; pointNumber?: number | number[] };
-type PlotEvent = Readonly<{ points: readonly PlotPoint[] }>;
+type PlotEvent = Readonly<{
+  points: readonly PlotPoint[];
+  /** The mouse event of a click (Ctrl/⌘ toggles the selection). */
+  event?: Readonly<{ ctrlKey?: boolean; metaKey?: boolean }>;
+}>;
 type SelectEvent = Readonly<{
   range?: Readonly<Record<string, readonly (string | number)[]>>;
 }> | null;
@@ -134,8 +143,12 @@ export const selectedSpan = (event: SelectEvent): MarkRange | null => {
  * The event on one time axis (the export's window: 3 days before the onset
  * to 7 after, opened zoomed to the event - "Whole window" shows it all):
  * the device mean of |WP-EP| on top, a heat strip with a row per sensor
- * (|WP-EP| minus its baseline) in the middle, EP and WP of one sensor below
- * - the strongest, the hovered row or the pinned one (click a row). With
+ * (|WP-EP| minus its baseline; founders ● first, then recruits ○, each by
+ * their rise, up to SENSOR_DISPLAY_CAP rows before "+ N more"; the tooltip
+ * tells the rise, noise and threshold) in the middle, EP and WP of one
+ * sensor below - the selected one (a click selects a row for the rating,
+ * Ctrl/⌘ + click several; outlined), or a hovered row until the reviewer
+ * picked one. With
  * climate data a thin pane at the bottom shows the dew point - outdoors
  * (Open-Meteo, solid; its temperature hidden in the legend until toggled)
  * and the device's own one (dashed) - the day/night cycle; the Open-Meteo
@@ -145,14 +158,19 @@ export const selectedSpan = (event: SelectEvent): MarkRange | null => {
  */
 const MeasureEventChart = ({
   series,
+  sensors,
+  moreCount,
+  expanded,
+  onExpandedChange,
   onsetAt,
   peakAt,
   endAt,
+  selected,
+  focus,
   pinned,
-  onPin,
-  extraSensors,
-  onExtraSensorsChange,
-  loading,
+  onSelect,
+  onUnpin,
+  rated,
   view,
   onViewChange,
   marking,
@@ -174,8 +192,12 @@ const MeasureEventChart = ({
   // The row whose timer runs - moving along it doesn't restart the timer.
   const pendingRow = useRef<number | null>(null);
   useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
-
-  const { sensors } = series;
+  // A new focus (picked, or the next sensor after a save) shows at once, not a row hovered before.
+  const [shownFocus, setShownFocus] = useState(focus);
+  if (shownFocus !== focus) {
+    setShownFocus(focus);
+    setHovered(null);
+  }
   // The span of the view, and the one shown now (a zoom on top of it).
   const viewed = useMemo(
     () => viewSpan(view, series.times, onsetAt, peakAt, endAt),
@@ -209,19 +231,26 @@ const MeasureEventChart = ({
   const hasDeviceDew = hasValues(series.device_dew_point);
   const hasClimate = hasOutdoor || hasDeviceDew;
   const x = useMemo(() => series.times.map(plotTime), [series.times]);
-  const strongest = useMemo(() => strongestSensor(sensors), [sensors]);
-  // A pinned sensor stays in the pane while the pointer crosses other rows.
-  const shownOrder = pinned ?? hovered ?? strongest?.sensor_order ?? null;
+  // A picked sensor stays in the pane while the pointer crosses other rows.
+  const shownOrder = pinned ? focus : (hovered ?? focus);
   const shown =
-    sensors.find((sensor) => sensor.sensor_order === shownOrder) ?? strongest;
+    series.sensors.find((sensor) => sensor.sensor_order === shownOrder) ??
+    null;
 
-  const label = useCallback(
-    (order: number, inEvent: boolean) =>
-      inEvent
-        ? t('me_chart_sensor_short', { order })
-        : t('me_chart_sensor_extra', { order }),
-    [t],
+  const roles = useMemo(
+    () =>
+      new Map(series.sensors.map((sensor) => [sensor.sensor_order, sensor.role])),
+    [series.sensors],
   );
+  // "S 12 ●" (founder) / "S 12 ○" (recruit), a check mark once I rated it.
+  const label = useCallback(
+    (order: number) =>
+      `${t('me_chart_sensor_short', { order })}${roleMark(roles.get(order))}${
+        rated.includes(order) ? ' ✓' : ''
+      }`,
+    [t, roles, rated],
+  );
+  const hasRoles = series.sensors.some((sensor) => sensor.role != null);
 
   const meanTrace = useMemo(
     () => ({
@@ -246,8 +275,22 @@ const MeasureEventChart = ({
     const number = new Intl.NumberFormat(i18n.language, {
       maximumFractionDigits: 1,
     });
-    const text = (value: number | null) =>
+    const text = (value: number | null | undefined) =>
       value == null ? '–' : number.format(value);
+    // Why the sensor is in the event: its role, rise, noise and the threshold of the role.
+    const evidence = (sensor: MeasureEventSensorSeries) => {
+      const role = sensor.role ? `${t(`me_role_${sensor.role}`)} · ` : '';
+      const values = {
+        rise: text(sensor.rise),
+        noise: text(sensor.noise),
+        threshold: text(sensor.threshold),
+      };
+      return `${role}${
+        sensor.threshold == null
+          ? t('me_sensor_evidence_no_threshold', values)
+          : t('me_sensor_evidence', values)
+      }`;
+    };
     const z = sensors.map((sensor) => baselineDelta(sensor.d, onset));
     const top = Math.max(
       1,
@@ -258,15 +301,17 @@ const MeasureEventChart = ({
     return {
       type: 'heatmap',
       x,
-      y: sensors.map((sensor) => label(sensor.sensor_order, sensor.in_event)),
+      y: sensors.map((sensor) => label(sensor.sensor_order)),
       z,
-      customdata: sensors.map((sensor) =>
-        sensor.d.map((d, cell) => [
+      customdata: sensors.map((sensor) => {
+        const why = evidence(sensor);
+        return sensor.d.map((d, cell) => [
           text(d),
           text(sensor.ep[cell]),
           text(sensor.wp[cell]),
-        ]),
-      ),
+          why,
+        ]);
+      }),
       xaxis: 'x',
       yaxis: 'y2',
       colorscale: SEQUENTIAL,
@@ -284,7 +329,8 @@ const MeasureEventChart = ({
         `<b>%{y}</b> · %{x|%d.%m. %H:%M}<br>` +
         `${t('me_chart_delta')}: <b>%{z:.1f}</b><br>` +
         `${t('me_mode_d')}: <b>%{customdata[0]}</b><br>` +
-        `EP: <b>%{customdata[1]}</b><br>WP: <b>%{customdata[2]}</b><extra></extra>`,
+        `EP: <b>%{customdata[1]}</b><br>WP: <b>%{customdata[2]}</b><br>` +
+        `%{customdata[3]}<extra></extra>`,
     };
   }, [sensors, series.times, onsetAt, x, label, t, i18n.language, hasClimate]);
 
@@ -292,7 +338,7 @@ const MeasureEventChart = ({
     if (!shown) {
       return [];
     }
-    const name = label(shown.sensor_order, shown.in_event);
+    const name = label(shown.sensor_order);
     return (['ep', 'wp'] as const).map((key) => ({
       type: 'scatter',
       mode,
@@ -376,14 +422,21 @@ const MeasureEventChart = ({
     [meanTrace, heatTrace, pairTraces, climateTraces],
   );
 
-  const eventRows = sensors.filter((sensor) => sensor.in_event).length;
   const height =
     160 + ROW_HEIGHT * sensors.length + 200 + (hasClimate ? CLIMATE_HEIGHT : 0);
   const paneTitle = shown
-    ? `${t('me_chart_pane', { sensor: label(shown.sensor_order, shown.in_event) })}${
-        pinned === shown.sensor_order ? ` · ${t('me_chart_pinned')}` : ''
+    ? `${t('me_chart_pane', { sensor: label(shown.sensor_order) })}${
+        pinned && focus === shown.sensor_order ? ` · ${t('me_chart_pinned')}` : ''
       }`
     : '';
+  // The selected rows outlined (a heat row's centre is its index on y2).
+  const selectedRows = useMemo(
+    () =>
+      sensors
+        .map((sensor, row) => (selected.includes(sensor.sensor_order) ? row : -1))
+        .filter((row) => row >= 0),
+    [sensors, selected],
+  );
 
   const layout = useMemo(
     () => ({
@@ -433,21 +486,18 @@ const MeasureEventChart = ({
       autosize: true,
       shapes: [
         ...markerShapes(series.times, onsetAt, endAt, 'x', 'paper', visibleMs),
-        // The added sensors below a line under the event's ones.
-        ...(eventRows > 0 && eventRows < sensors.length
-          ? [
-              {
-                type: 'line',
-                xref: 'paper',
-                yref: 'y2',
-                x0: 0,
-                x1: 1,
-                y0: eventRows - 0.5,
-                y1: eventRows - 0.5,
-                line: { color: AXIS, width: 2 },
-              },
-            ]
-          : []),
+        ...selectedRows.map((row) => ({
+          type: 'rect',
+          xref: 'paper',
+          yref: 'y2',
+          x0: 0,
+          x1: 1,
+          y0: row - 0.5,
+          y1: row + 0.5,
+          fillcolor: SEMANTIC.noFill,
+          // (above the heat strip: the shapes' default layer)
+          line: { color: SEMANTIC.selection, width: 2 },
+        })),
         ...(draft ? [draftShape(draft)] : []),
       ],
       annotations: markerAnnotations(peakAt),
@@ -462,8 +512,7 @@ const MeasureEventChart = ({
       onsetAt,
       peakAt,
       endAt,
-      eventRows,
-      sensors.length,
+      selectedRows,
       marking,
       view,
       viewEpoch,
@@ -508,8 +557,10 @@ const MeasureEventChart = ({
     if (row == null || !sensors[row]) {
       return;
     }
-    const order = sensors[row].sensor_order;
-    onPin(order === pinned ? null : order);
+    onSelect(
+      sensors[row].sensor_order,
+      Boolean(event.event?.ctrlKey || event.event?.metaKey),
+    );
   };
 
   // Zoomed by Ctrl + wheel or a drag: the points and the span's least width follow.
@@ -537,22 +588,6 @@ const MeasureEventChart = ({
     onViewChange(next);
   };
 
-  const eventSensors = new Set(
-    sensors
-      .filter((sensor) => sensor.in_event)
-      .map((sensor) => sensor.sensor_order),
-  );
-  const addable = series.available_sensors.filter(
-    (order) => !eventSensors.has(order),
-  );
-  const toSensors = (text: string) =>
-    text
-      .split(/[,;\s]+/)
-      .map(Number)
-      .filter((order) => addable.includes(order));
-  const changeExtras = (next: number[]) =>
-    onExtraSensorsChange(next.slice(0, MAX_EXTRA_SENSORS));
-
   return (
     <FullscreenFrame state={fullscreen}>
       <div className="me-chart" data-testid="measure-events-chart">
@@ -562,35 +597,6 @@ const MeasureEventChart = ({
             <div className="me-chart-sub">{t('me_chart_sub')}</div>
           </div>
           <div className="me-chart-tools">
-            <div className="me-extra-sensors">
-              <span className="me-extra-label">{t('me_extra_sensors')}</span>
-              <BadgePicker<number>
-                selected={extraSensors}
-                onChange={changeExtras}
-                keyOf={(order) => order}
-                badgeLabel={(order) => <b>{order}</b>}
-                optionLabel={(order) => t('me_chart_sensor', { order })}
-                search={(text) =>
-                  addable.filter(
-                    (order) =>
-                      String(order).includes(text) &&
-                      !extraSensors.includes(order),
-                  )
-                }
-                fromText={toSensors}
-                placeholder={t('me_extra_search')}
-                emptyLabel={t('me_extra_none')}
-                delay={0}
-                testId="measure-events-extra-sensors"
-              />
-              {loading && (
-                <Spinner
-                  size="sm"
-                  animation="border"
-                  data-testid="measure-events-extra-loading"
-                />
-              )}
-            </div>
             <span className="me-view-toggle">
               <PillButton
                 label={t('me_view_event')}
@@ -627,15 +633,13 @@ const MeasureEventChart = ({
             {t('me_mark_hint')}
           </div>
         )}
-        {pinned != null && (
+        {pinned && focus != null && (
           <div className="me-pinned" data-testid="measure-events-pinned">
-            {t('me_chart_pinned_hint', {
-              sensor: label(pinned, eventSensors.has(pinned)),
-            })}
+            {t('me_chart_pinned_hint', { sensor: label(focus) })}
             <PillButton
               label={t('me_chart_unpin')}
               variant="ghost"
-              onClick={() => onPin(null)}
+              onClick={onUnpin}
               testId="measure-events-unpin"
             />
           </div>
@@ -665,6 +669,28 @@ const MeasureEventChart = ({
               height: fullscreen.active ? '85vh' : `${height}px`,
             }}
           />
+        </div>
+        <div className="me-chart-foot">
+          {moreCount > 0 && (
+            <PillButton
+              label={
+                expanded
+                  ? t('me_sensors_less')
+                  : t('me_sensors_more', { count: moreCount })
+              }
+              variant="ghost"
+              onClick={() => onExpandedChange(!expanded)}
+              testId="measure-events-sensors-more"
+            />
+          )}
+          {hasRoles && (
+            <span
+              className="me-roles-legend"
+              data-testid="measure-events-roles-legend"
+            >
+              {t('me_roles_legend')}
+            </span>
+          )}
         </div>
         {hasOutdoor && (
           // Open-Meteo's licence (CC BY 4.0) asks for the attribution.

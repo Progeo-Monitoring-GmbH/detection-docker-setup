@@ -23,6 +23,7 @@ from progeo.helper.measure_events.store import (
     rebuild_index,
     save_events,
     save_review,
+    shift_event_sensors,
     sync_index,
 )
 from progeo.helper.project_db_copy import project_filters
@@ -495,16 +496,71 @@ def test_delete_events_of_nothing_is_a_no_op():
 
 def test_second_review_by_same_user_replaces_first_and_means_are_per_class(leak_device, staff_a, staff_b):
     event = saved_event(leak_device)
-    save_review(DB, event, staff_a, {"leak": 50})
-    save_review(DB, event, staff_a, {"leak": 100}, comment="clearly a leak")
-    review = save_review(DB, event, staff_b, {"leak": 50, "overlay": 25})
-    assert review.ratings == {"leak": 50, "overlay": 25}
+    save_review(DB, event, staff_a, {"leak": 50}, sensor_orders=[3])
+    save_review(DB, event, staff_a, {"leak": 100}, comment="clearly a leak", sensor_orders=[3])
+    [review] = save_review(DB, event, staff_b, {"leak": 50, "overlay": 25}, sensor_orders=[3])
+    assert review.ratings == {"leak": 50, "overlay": 25} and review.sensor_order == 3
     assert ProgeoMeasureEventReview.objects.using(DB).get(user_id=staff_a.id).comment == "clearly a leak"
     event.refresh_from_db()
     assert event.review_count == 2
     row = ProgeoMeasureEventIndex.objects.using(DB).get()
     assert row.review_count == 2 and sorted(row.reviewer_ids) == sorted([staff_a.id, staff_b.id])
     assert row.mean_ratings == {"leak": 75.0, "overlay": 25.0}
+
+
+def test_a_rating_of_several_sensors_saves_a_row_per_sensor(leak_device, staff_a, staff_b):
+    event = saved_event(leak_device)
+    assert event.sensor_orders == [3, 4, 5]
+    saved = save_review(DB, event, staff_a, {"leak": 75}, comment="beide", sensor_orders=[5, 3, 5])
+    assert [(review.sensor_order, review.ratings, review.comment) for review in saved] == [
+        (5, {"leak": 75}, "beide"), (3, {"leak": 75}, "beide"),
+    ]
+    # Rating sensor 3 again replaces its row only; sensor 4 is a new one.
+    save_review(DB, event, staff_a, {"box": 25}, sensor_orders=[3, 4])
+    rows = dict(ProgeoMeasureEventReview.objects.using(DB).filter(user_id=staff_a.id)
+                .values_list("sensor_order", "ratings"))
+    assert rows == {3: {"box": 25}, 4: {"box": 25}, 5: {"leak": 75}}
+    save_review(DB, event, staff_b, {"leak": 25}, sensor_orders=[4])
+    event.refresh_from_db()
+    assert event.review_count == 2  # distinct reviewers, not rows
+    row = ProgeoMeasureEventIndex.objects.using(DB).get()
+    assert row.review_count == 2 and row.reviewer_ids == sorted([staff_a.id, staff_b.id])
+    # Over all four rows: leak 75 (5) and 25 (4 of b); box 25 (3 and 4 of a).
+    assert row.mean_ratings == {"leak": 50.0, "box": 25.0}
+
+
+def test_without_sensors_a_rating_takes_all_the_event_sensors(leak_device, staff_a):
+    event = saved_event(leak_device)
+    saved = save_review(DB, event, staff_a, {"leak": 50})
+    assert [review.sensor_order for review in saved] == [3, 4, 5]
+
+
+@pytest.mark.parametrize("sensors", [[], [2], [3, 11], "3", [True], [3.0], list(range(1, 52))])
+def test_save_review_rejects_sensors_not_of_the_event(leak_device, staff_a, sensors):
+    event = saved_event(leak_device)
+    with pytest.raises(ValueError, match="sensor_orders"):
+        save_review(DB, event, staff_a, {"leak": 50}, sensor_orders=sensors)
+    assert not ProgeoMeasureEventReview.objects.using(DB).exists()
+    event.refresh_from_db()
+    assert event.review_count == 0
+
+
+def test_whole_event_reviews_from_before_stay_and_count(leak_device, staff_a, staff_b):
+    """A review from before the rating per sensor: sensor_order NULL - one per reviewer and event."""
+    from django.db import IntegrityError, transaction
+
+    event = saved_event(leak_device)
+    ProgeoMeasureEventReview.objects.using(DB).create(event=event, user=staff_a, ratings={"leak": 100})
+    with pytest.raises(IntegrityError), transaction.atomic(using=DB):
+        ProgeoMeasureEventReview.objects.using(DB).create(event=event, user=staff_a, ratings={"leak": 50})
+    # A rating per sensor beside it: a row of its own, the old one stays.
+    save_review(DB, event, staff_a, {"leak": 50}, sensor_orders=[4])
+    save_review(DB, event, staff_b, {"box": 75}, sensor_orders=[4])
+    assert ProgeoMeasureEventReview.objects.using(DB).filter(user=staff_a, sensor_order__isnull=True).count() == 1
+    event.refresh_from_db()
+    row = ProgeoMeasureEventIndex.objects.using(DB).get()
+    assert event.review_count == row.review_count == 2
+    assert row.mean_ratings == {"leak": 75.0, "box": 75.0}
 
 
 @pytest.mark.parametrize("bad", [{}, {"leak": 30}, {"rain": 50}])
@@ -745,3 +801,15 @@ def test_all_counts_a_scan_error_as_skipped_not_failed(leak_device, monkeypatch,
     monkeypatch.setattr(command, "run_scan", gone)
     call_command("detect_measure_events", "--all", "--dry-run")  # no CommandError
     assert "1 skipped, 0 failed" in capsys.readouterr().out
+
+
+def test_shifting_the_sensors_moves_the_reviews_sensor_too(leak_device, staff_a, staff_b):
+    """A merge whose device stays in its database: by 1, so 3 -> 4 meets the 4 not yet moved."""
+    event = saved_event(leak_device)
+    save_review(DB, event, staff_a, {"leak": 50}, sensor_orders=[3, 4, 5])
+    ProgeoMeasureEventReview.objects.using(DB).create(event=event, user=staff_b, ratings={"box": 25})
+    assert shift_event_sensors(DB, leak_device.pk, 1) == 1
+    event.refresh_from_db()
+    assert event.sensor_orders == [4, 5, 6]
+    orders = ProgeoMeasureEventReview.objects.using(DB).filter(event=event).values_list("sensor_order", flat=True)
+    assert sorted(orders, key=lambda order: order or 0) == [None, 4, 5, 6]

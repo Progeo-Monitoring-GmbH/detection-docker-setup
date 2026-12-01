@@ -2,7 +2,7 @@ import warnings
 from datetime import date, datetime, timedelta
 
 import numpy as np
-from django.db.models import CharField, Count, Q, Value
+from django.db.models import CharField, Count, F, Q, Value
 from django.db.models.functions import MD5, Cast, Concat
 from rest_framework import viewsets
 from rest_framework.authentication import SessionAuthentication
@@ -16,7 +16,10 @@ from progeo.helper.basics import RequestFailed, RequestSuccess
 from progeo.helper.measure_events.climate import on_grid
 from progeo.helper.measure_events.grid import anchored_medians, window_start
 from progeo.helper.measure_events.params import CLASSES, DEFAULT_PARAMS
+from progeo.helper.measure_events.pipeline import sensor_evidence
 from progeo.helper.measure_events.store import (
+    FOUNDERS_KEY,
+    MAX_REVIEW_SENSORS,
     create_manual_event,
     delete_events,
     events_db,
@@ -40,8 +43,6 @@ ORDERINGS = {"onset_at", "magnitude", "predicted_score", "review_count"}
 ALLOWED_ORDERINGS = ORDERINGS | {f"-{name}" for name in ORDERINGS}
 WINDOW_BEFORE = timedelta(days=3)
 WINDOW_AFTER = timedelta(days=7)
-# Sensors a reviewer may add to an event's chart (?sensors=).
-MAX_EXTRA_SENSORS = 30
 # Index ids of one POST bulk-delete/.
 MAX_BULK_DELETE = 1000
 # Events one POST delete-matching/ deletes at most (more: 400, nothing deleted).
@@ -110,9 +111,21 @@ def _index_row(row, user):
     }
 
 
+def _reviews_of(db, event_id):
+    """The event's review rows: by reviewer (newest change first), then by sensor (a whole-event one first)."""
+    reviews = ProgeoMeasureEventReview.objects.using(db).filter(event_id=event_id).select_related("user")
+    rows = list(reviews.order_by(F("sensor_order").asc(nulls_first=True), "pk"))
+    newest = {}
+    for review in rows:
+        newest[review.user_id] = max(newest.get(review.user_id, review.updated_at), review.updated_at)
+    return sorted(rows, key=lambda review: (-newest[review.user_id].timestamp(), review.user_id or 0))
+
+
 def _review_row(review):
     return {
         "user": review.user.get_username() if review.user_id else None,
+        # null: a review of the whole event (before the rating per sensor).
+        "sensor_order": review.sensor_order,
         "ratings": review.ratings,
         "comment": review.comment,
         "updated_at": _iso(review.updated_at),
@@ -199,35 +212,29 @@ def _count(value):
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
 
+def _number(value):
+    """A finite number rounded like the series, else None."""
+    return round(float(value), 3) if value is not None and np.isfinite(value) else None
+
+
 def _listed(array):
     return [None if np.isnan(v) else round(float(v), 3) for v in array]
 
 
-def _extra_orders(raw):
-    """The sensor_orders of ?sensors=12,57 in their order, without repeats -
-    ValueError: not a list of positive integers, or more than MAX_EXTRA_SENSORS."""
-    if not raw:
-        return []
-    parts = raw.split(",")
-    if len(parts) > MAX_EXTRA_SENSORS:
-        raise ValueError(f"sensors: at most {MAX_EXTRA_SENSORS} expected")
-    if not all(part.isascii() and part.isdigit() and int(part) > 0 for part in parts):
-        raise ValueError("sensors: comma-separated positive integers expected")
-    return list(dict.fromkeys(int(part) for part in parts))
-
-
-def _series(db, event, extra_orders=()):
+def _series(db, event):
     """The 30-min window of the export: onset-3d .. onset+7d, 480 cells (cell
-    144 = onset) - the event's sensors, then the `extra_orders` (sensors of
-    the device the reviewer added; the event's own ones are skipped). Sensor
-    numbers map to the device's pairs as valid at the onset (sensor mapping).
+    144 = onset) - the event's sensors, each with its role ("founder": its own
+    edge or spike, "recruit": rising with them; None: not known - an older
+    detector run or a region marked by hand), rise, noise and the threshold
+    of its role (pipeline.sensor_evidence; None where unknown). available_sensors: the sensor numbers
+    of the device as valid at the onset (sensor mapping) - what a region
+    marked on the chart may take.
     temperature/humidity/dew_point: the outdoor climate at the location
     (store.load_climate, Open-Meteo as stored - never fetched here), hourly
     values filling the half-hour cells (climate.on_grid, like the detector);
     device_dew_point: the dew point of the device's own sensor
     (store.load_device_climate); None where missing or implausible.
-    climate_source: "open-meteo" when the window holds outdoor values, else None.
-    ValueError naming an extra sensor the device does not measure."""
+    climate_source: "open-meteo" when the window holds outdoor values, else None."""
     step = DEFAULT_PARAMS["step_min"]
     cells = DEFAULT_PARAMS["window_before_cells"] + DEFAULT_PARAMS["window_after_cells"]
     # The cells of the export (window.event_window): anchored at the onset, not at the series' start.
@@ -245,10 +252,6 @@ def _series(db, event, extra_orders=()):
         order = sensor_map.order_of(pair, event.onset_at)
         if order is not None:
             available.setdefault(order, pair)
-    extras = [order for order in extra_orders if order not in event.sensor_orders]
-    unknown = [order for order in extras if order not in available]
-    if unknown:
-        raise ValueError(f"sensors: {', '.join(map(str, unknown))} not measured by this device")
 
     d_grid = anchored_medians(ts, np.abs(wp - ep), start64, cells, step)
     ep_grid = anchored_medians(ts, ep, start64, cells, step)
@@ -260,14 +263,21 @@ def _series(db, event, extra_orders=()):
     else:
         mean = np.full(cells, np.nan)
     empty = np.full(cells, np.nan)
-    rows = [(order, pair, True) for order, pair in zip(event.sensor_orders, event.pair_indices, strict=False)]
-    rows += [(order, available[order], False) for order in extras]
+    # Why each sensor is in the event: founder (its own edge or spike) or recruit (rising with it,
+    # store.FOUNDERS_KEY - None where not known), its rise, noise and the threshold of its role.
+    founders = (event.features or {}).get(FOUNDERS_KEY)
+    evidence = sensor_evidence(ts, ep, wp, event.onset_at, event.pair_indices)
     sensors = []
-    for order, pair, in_event in rows:
+    for order, pair, why in zip(event.sensor_orders, event.pair_indices, evidence, strict=False):
         known = pair < d_grid.shape[1]
+        role = None if not isinstance(founders, list) else "founder" if order in founders else "recruit"
+        threshold = {"founder": why["founder_threshold"], "recruit": why["recruit_threshold"]}.get(role)
         sensors.append({
             "sensor_order": order,
-            "in_event": in_event,
+            "role": role,
+            "rise": _number(why["rise"]),
+            "noise": _number(why["noise"]),
+            "threshold": _number(threshold),
             "d": _listed(d_grid[:, pair] if known else empty),
             "ep": _listed(ep_grid[:, pair] if known else empty),
             "wp": _listed(wp_grid[:, pair] if known else empty),
@@ -290,10 +300,12 @@ class MeasureEventViewSet(viewsets.ViewSet):
         GET  /v1/measure-events/                     list from the index, paginated (?page, ?page_size
                                                      up to 200, ?ordering or the random order of ?seed)
         GET  /v1/measure-events/summary/             {"total", "reviewed", "by_class"} for the same filters
-        GET  /v1/measure-events/<index_id>/          event, own review, series (others' reviews after own);
-                                                     ?sensors=12,57 adds further sensors of the device
-        POST /v1/measure-events/<index_id>/review/   {"ratings": {class: 0|25|50|75|100}, "comment"} (comment
-                                                     at most 2000 characters)
+        GET  /v1/measure-events/<index_id>/          event, own reviews (one per sensor), series (the
+                                                     others' reviews after an own one)
+        POST /v1/measure-events/<index_id>/review/   {"ratings": {class: 0|25|50|75|100}, "comment", "sensor_orders":
+                                                     [1-50 of the event's sensors]} - one review per sensor,
+                                                     the same rating; a sensor rated again is replaced
+                                                     (comment at most 2000 characters)
         POST /v1/measure-events/manual/              {"project_id", "device_id", "from", "to", and "sensor_orders"
                                                      or (exactly one of them) "pair_indices" (0-based, numbered as at "from")}:
                                                      a region marked by hand (naive ISO, 1 h - 14 days, 1-50
@@ -414,10 +426,6 @@ class MeasureEventViewSet(viewsets.ViewSet):
     def retrieve(self, request, index_id=None, *args, **kwargs):
         if denied := _require_reviewer(request):
             return denied
-        try:
-            extra_orders = _extra_orders(request.query_params.get("sensors"))
-        except ValueError as exc:
-            return RequestFailed({"reason": str(exc)})
         index = ProgeoMeasureEventIndex.objects.select_related("location").filter(pk=index_id).first()
         if index is None:
             return RequestFailed({"reason": "No such event"}, status=404)
@@ -426,12 +434,9 @@ class MeasureEventViewSet(viewsets.ViewSet):
             .filter(pk=index.event_id).first()
         if event is None:
             return RequestFailed({"reason": "No such event"}, status=404)
-        try:
-            series = _series(db, event, extra_orders)
-        except ValueError as exc:
-            return RequestFailed({"reason": str(exc)})
-        reviews = list(ProgeoMeasureEventReview.objects.using(db).filter(event_id=event.pk).select_related("user"))
-        mine = next((review for review in reviews if review.user_id == request.user.id), None)
+        series = _series(db, event)
+        reviews = _reviews_of(db, event.pk)
+        mine = [review for review in reviews if review.user_id == request.user.id]
         return RequestSuccess({
             "index": _index_row(index, request.user),
             "event": {
@@ -452,8 +457,9 @@ class MeasureEventViewSet(viewsets.ViewSet):
                 "origin": event.origin,
                 "created_by": event.created_by.get_username() if event.created_by_id else None,
             },
-            "my_review": _review_row(mine) if mine else None,
-            # The others' ratings only after the own one, so they do not sway it.
+            # The own ratings, one per sensor (sensor_order null: a whole-event review from before).
+            "my_reviews": [_review_row(review) for review in mine],
+            # The others' ratings only after the own one (any sensor), so they do not sway it.
             "reviews": [_review_row(review) for review in reviews] if mine else [],
             "series": series,
         })
@@ -470,12 +476,19 @@ class MeasureEventViewSet(viewsets.ViewSet):
         ratings = request.data.get("ratings")
         if not isinstance(ratings, dict):
             return RequestFailed({"reason": "ratings: {class: level} expected"})
+        sensor_orders = request.data.get("sensor_orders")
+        if not isinstance(sensor_orders, list) or not all(_positive_int(order) for order in sensor_orders):
+            return RequestFailed({"reason": "sensor_orders: list of positive integers expected"})
+        if not 1 <= len(sensor_orders) <= MAX_REVIEW_SENSORS:
+            return RequestFailed({"reason": f"sensor_orders: 1 to {MAX_REVIEW_SENSORS} sensors expected"})
         db = events_db(index.project_id)
         event = ProgeoMeasureEvent.objects.using(db).filter(pk=index.event_id).first()
         if event is None:
             return RequestFailed({"reason": "No such event"}, status=404)
         try:
-            save_review(db, event, request.user, ratings, str(request.data.get("comment") or ""))
+            # The sensors are checked against the event's (locked) sensors there: ValueError.
+            save_review(db, event, request.user, ratings, str(request.data.get("comment") or ""),
+                        sensor_orders=sensor_orders)
         except ProgeoMeasureEvent.DoesNotExist:
             # A search run deleted the (unreviewed) event between the lookup and the save.
             return RequestFailed({"reason": "Event no longer exists (removed by a search run)"}, status=404)
@@ -485,8 +498,12 @@ class MeasureEventViewSet(viewsets.ViewSet):
         index = ProgeoMeasureEventIndex.objects.select_related("location").filter(
             project_id=index.project_id, event_id=event.pk
         ).first() or index
-        reviews = ProgeoMeasureEventReview.objects.using(db).filter(event_id=event.pk).select_related("user")
-        return RequestSuccess({**_index_row(index, request.user), "reviews": [_review_row(r) for r in reviews]})
+        reviews = _reviews_of(db, event.pk)
+        return RequestSuccess({
+            **_index_row(index, request.user),
+            "reviews": [_review_row(review) for review in reviews],
+            "my_reviews": [_review_row(review) for review in reviews if review.user_id == request.user.id],
+        })
 
     @action(detail=False, methods=["POST"], url_path="manual")
     def manual(self, request, *args, **kwargs):

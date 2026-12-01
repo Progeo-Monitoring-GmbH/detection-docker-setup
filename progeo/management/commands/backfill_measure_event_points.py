@@ -8,7 +8,7 @@ TAG = "[MEASURE-EVENTS]"
 class Command(BaseCommand):
     help = (
         "Readiness scoreboard (helper/readiness_qa.py): the flat points for rating\n"
-        "measure events (once per event and reviewer) and marking regions (manual\n"
+        "measure events (once per rated sensor and reviewer) and marking regions (manual\n"
         "events). Saving a review or a region records them; this adds the ones of\n"
         "the reviews and regions saved before (or missed) - read from the project\n"
         "databases (and the events still in \"default\"), written in \"default\" as\n"
