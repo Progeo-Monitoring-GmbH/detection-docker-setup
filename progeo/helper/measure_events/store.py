@@ -567,7 +567,7 @@ def create_manual_event(db: str, device, start: datetime, end: datetime, sensor_
         ProgeoMeasureEvent.objects.using(db).filter(pk=event.pk).delete()
         raise
     # The scoreboard's flat points for the region (recorded in "default", never raises).
-    readiness_qa.region_marked(user, project_id, event.pk, device.location_id)
+    readiness_qa.region_marked(user, project_id, event.pk, device.location_id, at=event.created)
     return event
 
 
@@ -598,10 +598,12 @@ def save_review(db: str, event, user, ratings: dict, comment: str = ""):
     project_id = _project_id_of(db, locked.device)
     if project_id is None:
         wlog(f"event {locked.pk}: no project id, not indexed", tag=TAG)
-    else:
-        sync_index(db, project_id, [locked])
-        if created:
-            readiness_qa.event_rated(user, project_id, locked.pk, locked.device.location_id)
+        return review
+    if created:
+        # Before the index: the review is saved, a failing sync must not lose its point
+        # (a retry finds the review there and gains nothing). Never raises.
+        readiness_qa.event_rated(user, project_id, locked.pk, locked.device.location_id, at=review.created_at)
+    sync_index(db, project_id, [locked])
     return review
 
 
@@ -881,8 +883,12 @@ def backfill_qa_points(project_ids: list[int] | None = None) -> dict:
     backfill_measure_event_points. Reads the events like rebuild_index (the
     project databases plus the events still in "default"; `project_ids`
     None: all), writes the missing ProgeoQA rows in "default" at the time of
-    the review / region, already notified (no toasts for old work). Rows
-    there already are left as they are: running it again adds nothing.
+    the review / region, already notified (no toasts for old work), for
+    staff members and superusers only. Rows there already are left as they
+    are: running it again adds nothing. A merge or move copies events and
+    reviews with new ids (a new check_key) but keeps their times - a review
+    or region whose user has a row of its category at exactly its time
+    already is the same work and gains nothing either.
     Returns {"rated": new rows, "marked": new rows}."""
     candidates = []
     if project_ids is not None:
@@ -909,18 +915,25 @@ def backfill_qa_points(project_ids: list[int] | None = None) -> dict:
         candidates += [row for row in _qa_candidates(DEFAULT_DB_ALIAS) if row[3] not in with_db]
 
     db = router.db_for_write(ProgeoQA)
-    existing = set(ProgeoQA.objects.using(db).filter(
+    existing = ProgeoQA.objects.using(db).filter(
         Q(check_key__startswith=f"{readiness_qa.EVENT_RATED_KEY}:")
         | Q(check_key__startswith=f"{readiness_qa.REGION_MARKED_KEY}:")
-    ).values_list("check_key", flat=True))
-    users = set(User.objects.using(db).filter(pk__in={row[2] for row in candidates}).values_list("pk", flat=True))
+    ).values_list("check_key", "user_id", "created")
+    seen, done = set(), set()  # check_keys; (category, user, time) - the same work under a new id
+    for key, user_id, created in existing:
+        seen.add(key)
+        done.add((readiness_qa.qa_category(key), user_id, created))
+    users = set(User.objects.using(db).filter(Q(is_staff=True) | Q(is_superuser=True))
+                .filter(pk__in={row[2] for row in candidates}).values_list("pk", flat=True))
     facts = readiness_qa.location_facts({row[4] for row in candidates})
     now = timezone.now()
-    new, seen = [], set(existing)
+    new = []
     for key, points, user_id, project_id, location_id, at in candidates:
-        if key in seen or user_id not in users:
+        work = (readiness_qa.qa_category(key), user_id, at)
+        if key in seen or work in done or user_id not in users:
             continue
         seen.add(key)
+        done.add(work)
         new.append(readiness_qa.measure_event_row(key, points, user_id, project_id, location_id, at or now,
                                                   facts=facts.get(location_id), notified_at=now))
     ProgeoQA.objects.using(db).bulk_create(new, batch_size=500, ignore_conflicts=True)

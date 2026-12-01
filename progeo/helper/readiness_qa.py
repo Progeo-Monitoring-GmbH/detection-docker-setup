@@ -35,6 +35,8 @@ The overall line: ProgeoReadinessSnapshot, the mean score of all locations
 per day - written by the nightly refresh and whenever the scoreboard loads.
 """
 import contextvars
+import threading
+import time
 from datetime import UTC, datetime
 
 from django.conf import settings
@@ -332,11 +334,17 @@ def purgeable_changed(location, user, purgeable, now=None):
 #
 # ProgeoQA's check_key carries the event: "<category>:<project>:<event>[:<user>]"
 # (once per key - an event id is only unique per project database); the
-# scoreboard and the toasts show the category only (qa_category).
+# scoreboard and the toasts show the category only (qa_category). A row's
+# `created` is the time of the review / of the region (not of recording it):
+# a merge or move copies events and reviews with new ids but their times -
+# backfill_qa_points knows them by user and time and adds no second point.
+# The scoreboard bundles these rows per user, category and day; the staff's
+# pages hear of them at most every MEASURE_BROADCAST_INTERVAL seconds.
 EVENT_RATED_KEY = "event_rated"
 EVENT_RATED_POINTS = 1.0
 REGION_MARKED_KEY = "region_marked"
 REGION_MARKED_POINTS = 1.0
+MEASURE_CATEGORIES = (EVENT_RATED_KEY, REGION_MARKED_KEY)
 
 
 def qa_category(check_key: str) -> str:
@@ -377,39 +385,84 @@ def measure_event_row(check_key, points, user_id, project_id, location_id, at, f
     )
 
 
-def _measure_event_award(check_key, points, user, project_id, location_id, now=None):
+def _measure_event_award(check_key, points, user, project_id, location_id, at=None):
     """The flat points of a staff member's work on a measure event - once per
-    `check_key`, whatever location the device has by then. Returns the award
-    (award_payload) or None (nothing new, no staff). Never raises: the review
-    or region stands (backfill_qa_points adds a point missed here)."""
+    `check_key`, whatever location the device has by then; `at`: the time of
+    the review / region. Returns the award (award_payload) or None (nothing
+    new, no staff). Never raises: the review or region stands
+    (backfill_qa_points adds a point missed here)."""
     if user is None or not is_staff_admin(user) or project_id is None:
         return None
     db = router.db_for_write(ProgeoQA)
     try:
         if ProgeoQA.objects.using(db).filter(check_key=check_key).exists():
             return None
-        row = measure_event_row(check_key, points, user.pk, project_id, location_id, now or timezone.now())
+        row = measure_event_row(check_key, points, user.pk, project_id, location_id, at or timezone.now())
         with transaction.atomic(using=db):
             row.save(using=db)
-    except IntegrityError:
-        return None  # a parallel request recorded it first
+    except IntegrityError as exc:
+        # A parallel request recorded it first - anything else is worth a look.
+        if not ProgeoQA.objects.using(db).filter(check_key=check_key).exists():
+            elog(f"Could not record the points of {check_key}: {exc!r}", tag="[READINESS]")
+        return None
     except Exception as exc:  # noqa: BLE001 - the review / region itself stands
         elog(f"Could not record the points of {check_key}: {exc!r}", tag="[READINESS]")
         return None
-    broadcast_update([user.pk], "award", using=db)
+    broadcast_measure_award(user.pk, using=db)
     return award_payload(row)
 
 
-def event_rated(user, project_id, event_id, location_id, now=None):
-    """`user` rated the event for the first time: EVENT_RATED_POINTS."""
+def event_rated(user, project_id, event_id, location_id, at=None):
+    """`user` rated the event for the first time (`at`: the review's
+    created_at): EVENT_RATED_POINTS."""
     return _measure_event_award(event_rated_key(project_id, event_id, user.pk), EVENT_RATED_POINTS,
-                                user, project_id, location_id, now)
+                                user, project_id, location_id, at)
 
 
-def region_marked(user, project_id, event_id, location_id, now=None):
-    """`user` marked the region of a manual event: REGION_MARKED_POINTS."""
+def region_marked(user, project_id, event_id, location_id, at=None):
+    """`user` marked the region of a manual event (`at`: the event's
+    created): REGION_MARKED_POINTS."""
     return _measure_event_award(region_marked_key(project_id, event_id), REGION_MARKED_POINTS,
-                                user, project_id, location_id, now)
+                                user, project_id, location_id, at)
+
+
+# Rating events goes fast: the staff's pages (scoreboard reload, toast) hear
+# of measure event points at most this often per process - the first at
+# once, those meanwhile together when the interval is over.
+MEASURE_BROADCAST_INTERVAL = 10.0
+_measure_lock = threading.Lock()
+_measure_state = {"last": float("-inf"), "pending": set(), "timer": None}
+
+
+def broadcast_measure_award(user_id, using=None):
+    """broadcast_update for a measure event point, coalesced (see
+    MEASURE_BROADCAST_INTERVAL)."""
+    with _measure_lock:
+        now = time.monotonic()
+        state = _measure_state
+        immediate = state["timer"] is None and now - state["last"] >= MEASURE_BROADCAST_INTERVAL
+        if immediate:
+            state["last"] = now
+        else:
+            state["pending"].add(user_id)
+            if state["timer"] is None:
+                delay = max(0.0, state["last"] + MEASURE_BROADCAST_INTERVAL - now)
+                state["timer"] = threading.Timer(delay, _flush_measure_awards)
+                state["timer"].daemon = True
+                state["timer"].start()
+    if immediate:
+        broadcast_update([user_id], "award", using=using)
+
+
+def _flush_measure_awards():
+    """The timer of broadcast_measure_award: the users credited meanwhile, in one message."""
+    with _measure_lock:
+        user_ids = sorted(_measure_state["pending"])
+        _measure_state["pending"].clear()
+        _measure_state["timer"] = None
+        _measure_state["last"] = time.monotonic()
+    if user_ids:
+        _send_update(user_ids, "award")
 
 
 # The websocket group of the scoreboard (consumer.QaScoreboardConsumer).
@@ -421,19 +474,20 @@ def broadcast_update(user_ids, reason, using=None):
     points changed - after the transaction commits. Never raises: without
     the channel layer the pages notice it on their next poll."""
     user_ids = sorted({user_id for user_id in user_ids if user_id})
+    transaction.on_commit(lambda: _send_update(user_ids, reason), using=using)
 
-    def send():
-        try:
-            from asgiref.sync import async_to_sync
-            from channels.layers import get_channel_layer
 
-            layer = get_channel_layer()
-            if layer is not None:
-                async_to_sync(layer.group_send)(QA_GROUP, {"type": "qa.update", "user_ids": user_ids, "reason": reason})
-        except Exception as exc:  # noqa: BLE001 - the change itself stands
-            elog(f"Could not tell the scoreboards about {reason}: {exc!r}", tag="[READINESS]")
+def _send_update(user_ids, reason):
+    """The "qa.update" message to the scoreboard's group - never raises."""
+    try:
+        from asgiref.sync import async_to_sync
+        from channels.layers import get_channel_layer
 
-    transaction.on_commit(send, using=using)
+        layer = get_channel_layer()
+        if layer is not None:
+            async_to_sync(layer.group_send)(QA_GROUP, {"type": "qa.update", "user_ids": user_ids, "reason": reason})
+    except Exception as exc:  # noqa: BLE001 - the change itself stands
+        elog(f"Could not tell the scoreboards about {reason}: {exc!r}", tag="[READINESS]")
 
 
 def award_payload(qa) -> dict:
@@ -509,10 +563,18 @@ def scoreboard(now=None) -> dict:
     "region_marked").
 
         {"mean": [{day, score, locations}],
-         "users": [{id, username, total, count, awards: [{at, points, check_key, location_id,
-                    project_id, location_name}]}],   staff, most points first
+         "users": [{id, username,
+                    total,       all points
+                    count,       all point entries (fixes, purgeable marks, events rated, regions marked)
+                    categories,  {"event_rated" / "region_marked": {count, total}}
+                    awards: [{at, points, check_key, location_id, project_id, location_name, count}]}],
+                                                     staff, most points first
          "unattributed": {total, count},             fixes nobody on the staff touched
          "now": iso}
+
+    An award is one fix or purgeable mark (count 1) - the measure event
+    points (MEASURE_CATEGORIES, hundreds a day) come as one award per local
+    day and category (count: how many, at: the last one, location_id 0).
     """
     now = now or timezone.now()
     record_snapshot(now)
@@ -521,15 +583,35 @@ def scoreboard(now=None) -> dict:
         for row in ProgeoReadinessSnapshot.objects.order_by("day")
     ]
     awards_by_user = {}
+    categories_by_user = {}
+    bundles = {}  # (user, category, day) -> the award of that day
     unattributed = {"total": 0.0, "count": 0}
-    for qa in ProgeoQA.objects.order_by("created"):
-        if qa.user_id is None:
-            unattributed["total"] += qa.points
+    rows = ProgeoQA.objects.order_by("created").values_list(
+        "user_id", "created", "points", "check_key", "location_id", "project_id", "location_name",
+    )
+    for user_id, created, points, check_key, location_id, project_id, location_name in rows.iterator(2000):
+        if user_id is None:
+            unattributed["total"] += points
             unattributed["count"] += 1
             continue
-        awards_by_user.setdefault(qa.user_id, []).append({
-            "at": _iso(qa.created), "points": qa.points, "check_key": qa_category(qa.check_key),
-            "location_id": qa.location_id, "project_id": qa.project_id, "location_name": qa.location_name,
+        category = qa_category(check_key)
+        if category in MEASURE_CATEGORIES:
+            totals = categories_by_user.setdefault(user_id, {}).setdefault(category, {"count": 0, "total": 0.0})
+            totals["count"] += 1
+            totals["total"] += points
+            key = (user_id, category, local_day(created))
+            bundle = bundles.get(key)
+            if bundle is None:
+                bundle = bundles[key] = {
+                    "at": None, "points": 0.0, "check_key": category,
+                    "location_id": 0, "project_id": None, "location_name": "", "count": 0,
+                }
+                awards_by_user.setdefault(user_id, []).append(bundle)
+            bundle["at"], bundle["points"], bundle["count"] = _iso(created), bundle["points"] + points, bundle["count"] + 1
+            continue
+        awards_by_user.setdefault(user_id, []).append({
+            "at": _iso(created), "points": points, "check_key": category,
+            "location_id": location_id, "project_id": project_id, "location_name": location_name, "count": 1,
         })
     # Every active staff member takes part - also those without points yet;
     # a former one keeps the points earned.
@@ -537,10 +619,19 @@ def scoreboard(now=None) -> dict:
     staff.update(User.objects.in_bulk([pk for pk in awards_by_user if pk not in staff]))
     users = []
     for pk, user in staff.items():
-        awards = awards_by_user.get(pk, [])
+        # A bundle's place in the time line: its last entry (rows come in order of time).
+        awards = sorted(awards_by_user.get(pk, []), key=lambda award: award["at"])
+        for award in awards:
+            award["points"] = round(award["points"], 2)
+        categories = {
+            category: {"count": totals["count"], "total": round(totals["total"], 2)}
+            for category, totals in categories_by_user.get(pk, {}).items()
+        }
         users.append({
             "id": pk, "username": user.username,
-            "total": round(sum(award["points"] for award in awards), 2), "count": len(awards),
+            "total": round(sum(award["points"] for award in awards), 2),
+            "count": sum(award["count"] for award in awards),
+            "categories": categories,
             "awards": awards,
         })
     users.sort(key=lambda row: (-row["total"], row["username"].lower()))

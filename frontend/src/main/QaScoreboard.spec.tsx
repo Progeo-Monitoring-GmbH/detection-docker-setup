@@ -186,13 +186,14 @@ describe('QaScoreboard', () => {
   });
 
   it('counts rated events and marked regions beside the fixes, in the totals', async () => {
-    const award = (check_key: string, at: string, points = 1) => ({
+    const award = (check_key: string, at: string, points = 1, count = 1) => ({
       at,
       points,
       check_key,
-      location_id: 2,
-      project_id: 4711,
-      location_name: 'Lager Nord',
+      location_id: count > 1 ? 0 : 2,
+      project_id: count > 1 ? null : 4711,
+      location_name: count > 1 ? '' : 'Lager Nord',
+      count,
     });
     api.board = {
       ...board,
@@ -202,10 +203,14 @@ describe('QaScoreboard', () => {
           username: 'carla',
           total: 6,
           count: 4,
+          // The measure event points: totals per category, bundled per day.
+          categories: {
+            event_rated: { count: 2, total: 2 },
+            region_marked: { count: 1, total: 1 },
+          },
           awards: [
             award('product', '2026-11-17T08:00:00Z', 3),
-            award('event_rated', '2026-11-17T09:00:00Z'),
-            award('event_rated', '2026-11-17T10:00:00Z'),
+            award('event_rated', '2026-11-17T10:00:00Z', 2, 2),
             award('region_marked', '2026-11-18T09:00:00Z'),
           ],
         },

@@ -199,7 +199,8 @@ def test_the_scoreboard_lists_the_staff_and_the_mean_score(api_client, ready_loc
     assert users[staff.username]["count"] == 1
     assert users[staff.username]["total"] == pytest.approx(ProgeoQA.objects.get().points)
     assert users[staff.username]["awards"][0]["check_key"] == "heat_limitation"
-    assert users["idle-staff"] == {"id": idle.pk, "username": "idle-staff", "total": 0, "count": 0, "awards": []}
+    assert users["idle-staff"] == {"id": idle.pk, "username": "idle-staff", "total": 0, "count": 0,
+                                   "categories": {}, "awards": []}
     # Customers take no part.
     assert all(row["id"] in {staff.pk, idle.pk} or row["total"] == 0 for row in body["users"])
     today = body["mean"][-1]

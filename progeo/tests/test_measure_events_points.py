@@ -4,6 +4,7 @@ event) - recorded in "default" when it happens, kept when the event is
 deleted, backfilled for the work from before (command
 backfill_measure_event_points), shown on the scoreboard with names."""
 
+import threading
 from io import StringIO
 
 import pytest
@@ -11,6 +12,7 @@ from django.core.management import call_command
 from rest_framework.test import APIClient
 
 from progeo.helper import readiness_qa as qa
+from progeo.helper.measure_events import store
 from progeo.helper.measure_events.store import backfill_qa_points, delete_events, save_review
 from progeo.tests import test_measure_events_manual as manual_tests
 from progeo.tests import test_measure_events_store as store_tests
@@ -24,6 +26,19 @@ location = store_tests.location
 leak_device = store_tests.leak_device
 staff_a = store_tests.staff_a
 staff_b = store_tests.staff_b
+
+
+@pytest.fixture(autouse=True)
+def quiet_broadcasts():
+    """A fresh throttle of the measure event broadcasts - its timer cancelled afterwards."""
+    def reset():
+        with qa._measure_lock:
+            if qa._measure_state["timer"] is not None:
+                qa._measure_state["timer"].cancel()
+            qa._measure_state.update(last=float("-inf"), pending=set(), timer=None)
+    reset()
+    yield
+    reset()
 
 
 @pytest.fixture
@@ -139,3 +154,71 @@ def test_the_rating_comes_as_the_usual_toast(event, staff_a):
     awards = client.post("/v1/qa/notifications/").json()["awards"]
     assert [(award["check_key"], award["points"]) for award in awards] == [("event_rated", 1.0)]
     assert client.post("/v1/qa/notifications/").json()["awards"] == []
+
+
+def test_backfill_credits_staff_and_superusers_only(event, staff_a):
+    customer = make_user(accounts=[make_account()])
+    superuser = make_user(is_superuser=True)
+    for user in (customer, superuser, staff_a):
+        ProgeoMeasureEventReview.objects.using(DB).create(event=event, user=user, ratings={"leak": 50})
+    assert backfill_qa_points() == {"rated": 2, "marked": 0}
+    assert sorted(ProgeoQA.objects.values_list("user_id", flat=True)) == sorted([superuser.pk, staff_a.pk])
+
+
+def test_a_failing_index_keeps_the_point_of_the_saved_review(event, staff_a, monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("index down")
+
+    monkeypatch.setattr(store, "sync_index", broken)
+    with pytest.raises(RuntimeError):
+        save_review(DB, event, staff_a, {"leak": 75})
+    review = ProgeoMeasureEventReview.objects.using(DB).get(event=event, user=staff_a)
+    row = ProgeoQA.objects.get()
+    assert (row.user_id, row.created) == (staff_a.pk, review.created_at)
+    monkeypatch.undo()
+    save_review(DB, event, staff_a, {"leak": 100})  # the retry: nothing extra
+    assert ProgeoQA.objects.count() == 1
+
+
+def test_backfill_gives_no_second_point_for_a_moved_event(event, device, staff_a):
+    save_review(DB, event, staff_a, {"leak": 75})
+    review = ProgeoMeasureEventReview.objects.using(DB).get(event=event, user=staff_a)
+    # A move copies the event with a new id - and its review with its time.
+    copy = store_tests.plain_event(device, PROJECT, hour=3)
+    ProgeoMeasureEventReview.objects.using(DB).create(event=copy, user=staff_a, ratings={"leak": 75})
+    ProgeoMeasureEventReview.objects.using(DB).filter(event=copy).update(created_at=review.created_at)
+    event.delete(using=DB)
+
+    assert backfill_qa_points() == {"rated": 0, "marked": 0}
+    assert ProgeoQA.objects.count() == 1
+
+
+def test_the_scoreboard_bundles_the_measure_event_points_per_day(device, location, staff_a):
+    events = [store_tests.plain_event(device, PROJECT, hour=hour) for hour in (1, 2, 3)]
+    for event in events:
+        save_review(DB, event, staff_a, {"leak": 50})
+
+    user = {row["id"]: row for row in qa.scoreboard()["users"]}[staff_a.pk]
+
+    assert (user["total"], user["count"]) == (3.0, 3)
+    assert user["categories"] == {"event_rated": {"count": 3, "total": 3.0}}
+    assert len(user["awards"]) == 1
+    bundle = user["awards"][0]
+    assert (bundle["check_key"], bundle["count"], bundle["points"], bundle["location_id"]) == ("event_rated", 3, 3.0, 0)
+
+
+def test_measure_event_broadcasts_are_coalesced(monkeypatch):
+    sent, flushed = [], threading.Event()
+    monkeypatch.setattr(qa, "MEASURE_BROADCAST_INTERVAL", 0.05)
+    monkeypatch.setattr(qa, "broadcast_update", lambda user_ids, reason, using=None: sent.append(("now", user_ids)))
+
+    def send(user_ids, reason):
+        sent.append(("later", user_ids))
+        flushed.set()
+
+    monkeypatch.setattr(qa, "_send_update", send)
+    for user_id in (11, 12, 13, 12):
+        qa.broadcast_measure_award(user_id)
+
+    assert flushed.wait(2)
+    assert sent == [("now", [11]), ("later", [12, 13])]

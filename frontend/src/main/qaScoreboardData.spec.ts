@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   OTHER_COLOR,
   SERIES_COLORS,
+  awardLabel,
   awardToastText,
   categoryCount,
   cumulativeLine,
@@ -159,6 +160,11 @@ describe('measure event categories', () => {
     award('2026-11-18T09:00:00Z', 1, 'region_marked'),
   ]);
 
+  worker.categories = {
+    event_rated: { count: 2, total: 2 },
+    region_marked: { count: 1, total: 1 },
+  };
+
   it('counts each category apart from the fixes', () => {
     expect(categoryCount(worker, 'event_rated')).toBe(2);
     expect(categoryCount(worker, 'region_marked')).toBe(1);
@@ -171,6 +177,16 @@ describe('measure event categories', () => {
       { id: 9, ...award('2026-11-18T10:00:00Z', 1, 'event_rated') },
     ]);
     expect(text).toContain('readiness_check_event_rated · Halle 1 (#4700)');
+  });
+
+  it('names a bundle or a point without location by its category only', () => {
+    const bundle = { ...award('2026-11-18T10:00:00Z', 5, 'event_rated') };
+    expect(
+      awardLabel(t, { ...bundle, location_id: 0, project_id: null, count: 5 }),
+    ).toBe('readiness_check_event_rated · 5×');
+    expect(
+      awardLabel(t, { ...bundle, location_id: 0, location_name: '', count: 1 }),
+    ).toBe('readiness_check_event_rated');
   });
 });
 

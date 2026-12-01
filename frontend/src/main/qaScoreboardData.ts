@@ -6,6 +6,10 @@ import type { TFunction } from 'i18next';
  * mean score of all locations.
  */
 
+/**
+ * A fix or purgeable mark - or the measure event points of one day and
+ * category, bundled (count: how many, location_id 0: no location).
+ */
 export type QaAward = {
   at: string;
   points: number;
@@ -13,13 +17,19 @@ export type QaAward = {
   location_id: number;
   project_id: number | null;
   location_name: string;
+  count?: number;
 };
+
+/** Per measure event category (EVENT_RATED, REGION_MARKED): entries and points. */
+export type QaCategoryTotals = Record<string, { count: number; total: number }>;
 
 export type QaUser = {
   id: number;
   username: string;
   total: number;
+  /** All point entries: fixes, purgeable marks, events rated, regions marked. */
   count: number;
+  categories?: QaCategoryTotals;
   awards: QaAward[];
 };
 
@@ -376,29 +386,38 @@ export const meanRange = (scores: number[]): [number, number] => {
  */
 export const EVENT_RATED = 'event_rated';
 export const REGION_MARKED = 'region_marked';
-const MEASURE_EVENT_CATEGORIES: ReadonlySet<string> = new Set([
-  EVENT_RATED,
-  REGION_MARKED,
-]);
+const MEASURE_EVENT_CATEGORIES = [EVENT_RATED, REGION_MARKED];
 
-/** How many of a staff member's awards are of this category (check_key). */
+/** How many entries of this measure event category a staff member has (server totals). */
 export const categoryCount = (user: QaUser, category: string): number =>
-  user.awards.filter((award) => award.check_key === category).length;
+  user.categories?.[category]?.count ?? 0;
 
-/** A staff member's fixes: the awards that are no measure event work. */
+/** A staff member's fixes (and purgeable marks): the entries that are no measure event work. */
 export const fixCount = (user: QaUser): number =>
-  user.awards.filter((award) => !MEASURE_EVENT_CATEGORIES.has(award.check_key))
-    .length;
+  user.count -
+  MEASURE_EVENT_CATEGORIES.reduce(
+    (sum, category) => sum + categoryCount(user, category),
+    0,
+  );
 
-/** "Lageplan aligned · Halle 1 (#4700)" - the check and its location. */
+/**
+ * "Lageplan aligned · Halle 1 (#4700)" - the check and its location; without
+ * location (location_id 0: a day's bundle, a device without location) the
+ * check only, "Events rated · 12×" for several.
+ */
 export const awardLabel = (
   t: TFunction,
   award: Pick<
     QaAward,
-    'check_key' | 'location_name' | 'project_id' | 'location_id'
+    'check_key' | 'location_name' | 'project_id' | 'location_id' | 'count'
   >,
-) =>
-  `${t(`readiness_check_${award.check_key}`)} · ${award.location_name || t('qa_unnamed_location')} (#${award.project_id ?? award.location_id})`;
+) => {
+  const label = t(`readiness_check_${award.check_key}`);
+  if (!award.location_id) {
+    return (award.count ?? 1) > 1 ? `${label} · ${award.count}×` : label;
+  }
+  return `${label} · ${award.location_name || t('qa_unnamed_location')} (#${award.project_id ?? award.location_id})`;
+};
 
 /** The toast text for fixes just credited to the user. */
 export const awardToastText = (
