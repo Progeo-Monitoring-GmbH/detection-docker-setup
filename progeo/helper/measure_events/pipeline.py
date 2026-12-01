@@ -194,7 +194,8 @@ def detect(
     the default pulldown of 100 kOhm - params.floor_for_pulldown) - |WP - EP| below it is the
     background noise / the accuracy limit of the measurement. The class is decided on all
     founders first. A box, spike or none stays whole, sensors below the floor included (a
-    disturbance); a none none of whose sensors reaches the floor is dropped. A leak, step or
+    disturbance); a none none of whose sensors reaches the floor is dropped, and so is a leak,
+    step or overlay none of whose founders reaches it (no disturbance either). A leak, step or
     overlay loses its sensors below the floor (_reaching: the highest cell median from the
     sensor's onset to the return, else window_after_cells) and is scored anew on the rest -
     which may confirm such a class, never create one: falling to box, spike or none, or with
@@ -231,7 +232,9 @@ def detect(
         # rules-5: the class is decided on ALL founders first, the noise floor only then.
         scores = score(features, group.kind, params)
         above = _reaching(raw, group, group.sensors, group.cells, features, floor, params)
-        background = len(group.sensors) - len(above) > params["floor_max_below_share"] * len(group.sensors)
+        if not above and max(scores, key=scores.get) in EVENT_CLASSES:
+            continue  # a leak, step or overlay entirely below the floor: noise, and no disturbance either
+        background =len(group.sensors) - len(above) > params["floor_max_below_share"] * len(group.sensors)
         disturbance = max(scores, key=scores.get) not in EVENT_CLASSES or background
         if not disturbance and len(above) < len(group.sensors):
             # a leak, step or overlay: its sensors below the floor are left out and the rest scored

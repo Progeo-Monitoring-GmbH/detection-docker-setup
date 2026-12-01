@@ -974,3 +974,12 @@ def test_a_predicted_spike_needs_three_founders_recruits_do_not_count(monkeypatc
     assert detect(ts, ep, wp) == []  # one founder, two recruits
     event = detect_one(ts, ep, wp, params={"spike_min_sensors": 1})
     assert event.predicted == "spike" and event.pair_indices == [2, 5, 6]
+
+
+def test_a_step_entirely_below_the_floor_is_no_event():
+    """Like 5968's sensor 97: a single-sensor step below the floor is no disturbance - dropped,
+    not kept as a box."""
+    ts, ep, wp = flat(days=20, sensors=4, level=2)
+    add_step(wp, ts, [1], at=day(8), height=12)  # 2 -> 14 < 25
+    assert detect_one(ts, ep, wp, noise_floor=0).predicted == "step"
+    assert detect(ts, ep, wp) == []
