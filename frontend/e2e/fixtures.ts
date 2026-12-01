@@ -30,7 +30,8 @@ export const openPage = async (page: Page, path: string, pageTestId: string) => 
  * folded by default) - in rounds, an unfolded panel can hold folded ones.
  */
 export const unfoldAll = async (page: Page) => {
-  await page.waitForLoadState('networkidle').catch(() => undefined);
+  // Bounded: a page that keeps polling never gets idle - unfold what is there.
+  await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined);
   const folded = page.locator('[data-testid="fold-toggle"][aria-expanded="false"]');
   for (let round = 0; round < 5 && (await folded.count()) > 0; round += 1) {
     await folded.evaluateAll((toggles) => toggles.forEach((toggle) => (toggle as HTMLElement).click()));

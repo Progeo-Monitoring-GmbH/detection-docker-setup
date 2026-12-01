@@ -6,6 +6,7 @@ import numpy as np
 
 from .candidates import Group
 from .climate import CLIMATE_KEYS, climate_features
+from .funnel import FUNNEL_KEYS, funnel_features
 from .grid import Grid, rolling_baseline
 from .quality import QUALITY_KEYS, Quality, quality_features
 
@@ -16,7 +17,7 @@ FEATURE_KEYS = (
     "fall_sharpness", "returned", "duration_h", "duration_cells", "peak_cell", "end_cell",
     "ep_share", "rain_48h", "gap_before", "saturated", "spatial_spread",
     "post_days", "complete", "return_h", "daily_amplitude", "daily_recurrence", *CLIMATE_KEYS,
-    *QUALITY_KEYS,
+    *QUALITY_KEYS, *FUNNEL_KEYS,
 )
 
 DECAY_DAYS = 5  # fall/decay are evaluated up to end_cell or peak + 5 days
@@ -286,4 +287,11 @@ def event_features(
     peak = int(out["peak_cell"]) if peaks else onset
     span_end = int(end_cell) if returned else horizon - 1
     out.update(quality_features(quality, sensors, onsets, peak, span_end))
+    # The potential funnel (funnel.py): every sensor's change around the peak (+-1 cell) over
+    # its baseline at the onset - the neighbours outside the event included.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        around = grid.med[max(peak - 1, 0):min(peak + 2, n_cells)]
+        delta = (np.nanmedian(around, axis=0) - base) if len(around) else np.full(n_all, np.nan)
+    out.update(funnel_features(delta, positions, sensors))
     return out

@@ -21,6 +21,7 @@ from .candidates import (
 from .climate import climate_features, dew_point, on_grid
 from .diurnal import deseasonalise
 from .features import event_features
+from .funnel import FUNNEL_KEYS
 from .grid import floor_to_step, noise_scale, resample
 from .params import DEFAULT_PARAMS
 from .quality import Quality, corrupt_groups, quality_features, raw_quality, rise_cover
@@ -44,7 +45,8 @@ class DetectedEvent:
 
 
 # Features describing which sensors an event covers: taken from all members, recruited ones included.
-SCOPE_KEYS = ("n_sensors", "sensor_fraction", "onset_spread_h", "spatial_spread", "rise_height_sum", "saturated")
+SCOPE_KEYS = ("n_sensors", "sensor_fraction", "onset_spread_h", "spatial_spread", "rise_height_sum", "saturated",
+              *FUNNEL_KEYS)
 
 
 def _cell_time(times, cell):

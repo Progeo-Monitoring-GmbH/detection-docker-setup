@@ -73,6 +73,34 @@ on the frontend's origin.
 - `destructive-*.e2e.ts` - every destructive button asks first and explains
   the consequences (`expectConfirmGuard()`); the requests are blocked
   (`blockDestructive()`), the confirm button is never clicked.
+- `status-users.e2e.ts` - the status page as real, normal users (see below).
+
+### Status as real users
+
+A quick look at how `/location/<id>/status` looks to customers, on staging
+with the imported live data. A superuser "logs in as" each user (the
+impersonation of the Benutzerverwaltung: no password, no 2FA, `last_login`
+untouched) and opens the status page of some of the user's locations. A pc
+and a phone screenshot of each go into the report. The test fails if the
+page doesn't render, if a script error or error toast shows up, if the API
+answers 5xx or 401/403, or if the staff-only escalation banner appears.
+Writes to the API are blocked and listed as `blocked writes`.
+
+```bash
+export E2E_SUPERUSER_USERNAME=... E2E_SUPERUSER_PASSWORD=...   # without 2FA; or E2E_USERNAME is a superuser
+npm run e2e:status                                             # 5 users, 2 locations each
+E2E_STATUS_USER_COUNT=10 E2E_STATUS_LOCATIONS=3 npm run e2e:status
+E2E_STATUS_USERS=1234,5678 npm run e2e:status                  # these users (ids, user names or emails)
+npx playwright show-report e2e/report                          # the screenshots
+```
+
+By default it takes the active users who are neither staff nor superuser
+and not demo people, ordered by last login (newest first), and skips users
+without a location. Test titles are slot numbers (`user #1`). The user and
+location ids are in the annotations. No names appear in the code or the
+titles. **The report contains real customer data and the users' names
+(impersonation banner).** Keep `e2e/report/` and `e2e/test-results/` on
+your machine and don't share them.
 
 New tests go in `e2e/*.e2e.ts` and import `test` and `expect` from
 `./fixtures`. `e2e/smoke.e2e.ts` is a starting point. Vitest does not pick
