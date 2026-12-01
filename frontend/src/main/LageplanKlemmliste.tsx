@@ -271,8 +271,10 @@ const LageplanKlemmliste = ({
   const [downloading, setDownloading] = useState<string | null>(null);
   // Klemmlisten read from Airtable: their jobs, followed like an upload.
   const [airtableJobs, setAirtableJobs] = useState<{ id: string; name: string }[]>([]);
-  // The document being read - "all": every Klemmliste of the project.
+  // The document being read - "selected": the ticked ones together.
   const [starting, setStarting] = useState<string | null>(null);
+  // The documents ticked to be read together - picked by hand (old plannings and other PDFs are left out).
+  const [selected, setSelected] = useState<string[]>([]);
   // The finished Klemmliste jobs (upload or Airtable) - applied together, one measuring unit each.
   const [jobs, setJobs] = useState<KlemmlisteJob[]>([]);
   // The jobs as the latest handler saw them: jobs finish one after another, between renders.
@@ -335,6 +337,7 @@ const LageplanKlemmliste = ({
     setDocuments(null);
     setDocumentsError(null);
     setLoadingDocuments(true);
+    setSelected([]);
     setProjectNumber(next);
   };
 
@@ -361,6 +364,7 @@ const LageplanKlemmliste = ({
       },
       (response) => {
         setStarting(null);
+        setSelected([]);
         const started = Array.isArray(response?.data?.jobs)
           ? (response.data.jobs as { job_id: string; source_name: string }[])
           : [{ job_id: String(response?.data?.job_id), source_name: chosen[0]?.name ?? 'Klemmliste' }];
@@ -376,8 +380,11 @@ const LageplanKlemmliste = ({
     );
   };
 
-  /** The project's documents named like a Klemmliste - "Read all" reads them together. */
-  const klemmlisten = (documents ?? []).filter((document) => document.kind === 'klemmliste');
+  /** The documents ticked to be read together (one Klemmliste per measuring unit), in the list's order. */
+  const chosenDocuments = (documents ?? []).filter((document) => selected.includes(document.id));
+
+  const toggleSelected = (id: string) =>
+    setSelected((current) => (current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]));
 
   /** klemmliste/apply of the jobs `jobIds` - dry_run: only the preview. */
   const post = (
@@ -613,14 +620,14 @@ const LageplanKlemmliste = ({
               Open in Airtable
             </a>
           )}
-          {klemmlisten.length > 1 && (
-            // One list per measuring unit (MEA 1 ... MEA 6): read them together, applied together.
+          {chosenDocuments.length > 0 && (
+            // One list per measuring unit (MEA 1 ... MEA 6), ticked by hand: read together, applied together.
             <PillButton
-              icon={starting === 'all' ? <Spinner animation="border" size="sm" /> : <ListCheck size={13} />}
-              label={`Read all ${klemmlisten.length} Klemmlisten`}
-              onClick={() => readFromAirtable(klemmlisten, 'all')}
+              icon={starting === 'selected' ? <Spinner animation="border" size="sm" /> : <ListCheck size={13} />}
+              label={`Read ${chosenDocuments.length} selected`}
+              onClick={() => readFromAirtable(chosenDocuments, 'selected')}
               disabled={starting !== null}
-              testId="lageplan-wizard-mea-read-all"
+              testId="lageplan-wizard-mea-read-selected"
             />
           )}
           <PillButton
@@ -664,6 +671,20 @@ const LageplanKlemmliste = ({
                 <ul className="lageplan-klemmliste-documents">
                   {inGroup.map((document) => (
                     <li key={document.id} {...repeatedTestId('lageplan-wizard-mea-document', document.id)}>
+                      {readable(document) ? (
+                        <Form.Check
+                          type="checkbox"
+                          id={`lageplan-wizard-mea-select-${document.id}`}
+                          className="lageplan-klemmliste-select"
+                          checked={selected.includes(document.id)}
+                          disabled={starting !== null}
+                          onChange={() => toggleSelected(document.id)}
+                          aria-label={`Select ${document.name} to read with others`}
+                          {...repeatedTestId('lageplan-wizard-mea-select', document.id)}
+                        />
+                      ) : (
+                        <span className="lageplan-klemmliste-select" />
+                      )}
                       <Badge bg="light" text="dark" className="lageplan-klemmliste-kind">
                         {KIND_LABEL[document.kind]}
                       </Badge>

@@ -113,6 +113,8 @@ const render = async (props: Partial<React.ComponentProps<typeof LageplanKlemmli
 
 const byTestId = (id: string, key?: string) =>
   container.querySelector<HTMLElement>(`[data-testid="${id}"]${key ? `[data-test-key="${key}"]` : ''}`);
+/** The body of the latest POST. */
+const lastPost = () => api.post.mock.calls[api.post.mock.calls.length - 1][1];
 const click = (id: string, key?: string) =>
   act(async () => {
     byTestId(id, key)!.click();
@@ -239,11 +241,15 @@ describe('LageplanKlemmliste', () => {
     expect((byTestId('lageplan-wizard-klemmliste-apply') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('reads all Klemmlisten of the project together and applies them as one measuring unit each', async () => {
+  it('reads the Klemmlisten ticked by hand together and applies them as one measuring unit each', async () => {
     const meaDocs = [1, 2, 3].map((n) => ({
       id: `recMea${n}`, name: `Klemmliste_MEA${n}_7011.pdf`, kind: 'klemmliste', size: 70000, type: null, created: null,
     }));
-    api.get.mockImplementation(() => ({ project_found: true, project_url: PROJECT_URL, documents: meaDocs }));
+    // An older planning of the same sensors - not ticked, not read.
+    const oldList = { id: 'recMx', name: 'Klemmliste_mx_alt.pdf', kind: 'klemmliste', size: 70000, type: null,
+      created: null };
+    api.get.mockImplementation(() => ({ project_found: true, project_url: PROJECT_URL,
+      documents: [meaDocs[1], oldList, meaDocs[0], meaDocs[2]] }));
     const units = [1, 2, 3].map((n) => ({
       unit: `MEA ${n}`, rows: 2, device_id: 10 + n, device_label: `smartex mx (#${10 + n})`,
       first_sensor_order: 2 * n - 1, last_sensor_order: 2 * n, sensor_count: 2, count_matches: true,
@@ -260,10 +266,20 @@ describe('LageplanKlemmliste', () => {
     });
     await render({ devices: [11, 12, 13].map((id) => ({ id, label: 'smartex mx', first_sensor_order: 1 })) });
 
-    // One Klemmliste per measuring unit: read together, each in its own job.
-    expect(byTestId('lageplan-wizard-mea-read-all')!.textContent).toContain('Read all 3 Klemmlisten');
-    await click('lageplan-wizard-mea-read-all');
-    expect(api.post.mock.calls[0][1]).toEqual({ location_id: 7078, documents: ['recMea1', 'recMea2', 'recMea3'] });
+    // Nothing ticked: nothing to read together. Ticked by hand - one Klemmliste per measuring unit.
+    expect(byTestId('lageplan-wizard-mea-read-selected')).toBeNull();
+    expect(byTestId('lageplan-wizard-mea-select', 'recDwg')).toBeNull();
+    await click('lageplan-wizard-mea-select', 'recMea1');
+    await click('lageplan-wizard-mea-select', 'recMx');
+    await click('lageplan-wizard-mea-select', 'recMea2');
+    await click('lageplan-wizard-mea-select', 'recMea3');
+    await click('lageplan-wizard-mea-select', 'recMx');
+    expect(byTestId('lageplan-wizard-mea-read-selected')!.textContent).toContain('Read 3 selected');
+    await click('lageplan-wizard-mea-read-selected');
+    // Each in its own job, in the order of the documents - the backend sorts them by their MEA number.
+    expect(api.post.mock.calls[0][1]).toEqual({ location_id: 7078, documents: ['recMea2', 'recMea1', 'recMea3'] });
+    expect(byTestId('lageplan-wizard-mea-read-selected')).toBeNull();
+    expect((byTestId('lageplan-wizard-mea-select', 'recMea1') as HTMLInputElement).checked).toBe(false);
     expect([...container.querySelectorAll('[data-testid="job-stub"]')].map((job) => (job as HTMLElement).dataset.job))
       .toEqual(['job-1', 'job-2', 'job-3']);
 
@@ -294,17 +310,17 @@ describe('LageplanKlemmliste', () => {
       select.value = '13';
       select.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    expect(api.post.mock.calls.at(-1)![1]).toMatchObject({
+    expect(lastPost()).toMatchObject({
       job_ids: ['job-1', 'job-2', 'job-3'], unit_devices: { 'MEA 1': 11, 'MEA 2': 13, 'MEA 3': 13 }, dry_run: true,
     });
 
     await click('lageplan-wizard-klemmliste-apply');
-    expect(api.post.mock.calls.at(-1)![1]).toMatchObject({ job_ids: ['job-1', 'job-2', 'job-3'], dry_run: false });
+    expect(lastPost()).toMatchObject({ job_ids: ['job-1', 'job-2', 'job-3'], dry_run: false });
     expect(onNamesApplied).toHaveBeenCalledTimes(1);
 
     // A list taken out again: the others are previewed alone.
     await click('lageplan-wizard-klemmliste-list-remove', 'Klemmliste_MEA2_7011.pdf');
-    expect(api.post.mock.calls.at(-1)![1]).toMatchObject({ job_ids: ['job-1', 'job-3'], dry_run: true });
+    expect(lastPost()).toMatchObject({ job_ids: ['job-1', 'job-3'], dry_run: true });
     expect(container.querySelectorAll('[data-testid="lageplan-wizard-klemmliste-list"]')).toHaveLength(2);
   });
 
