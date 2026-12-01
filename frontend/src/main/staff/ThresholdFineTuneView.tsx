@@ -45,7 +45,7 @@ const ACTIONS: Action[] = [
 ];
 
 /** One location of a findings file (helper/threshold_fine_tune.py, read_file). */
-export type FineTuneEntry = {
+type FineTuneEntry = {
   key: string;
   location_id: number;
   project_id: number | null;

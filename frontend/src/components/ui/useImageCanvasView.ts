@@ -23,6 +23,7 @@ import {
 import { EDIT_KEYS, HELD_KEYS, VIEW_KEYS, type HeldKey, type ImageEdit } from './imageCanvasModes';
 import { isTypingTarget } from './keys';
 import { useLatestRef } from './useLatestRef';
+import { listenWindowKeys } from './windowKeys';
 import { isZoomWheel, useWheelHint } from './wheelZoom';
 
 /** The plan image: local previews (blob:/data:) load directly; backend media
@@ -299,6 +300,13 @@ const canvasKeyOf = (event: KeyboardEvent) =>
 
 const isHeldKey = (key: string | null): key is HeldKey => HELD_KEYS.includes(key as HeldKey);
 
+/** Whether a pressed key (canvasKeyOf) counts: the mouse is over the canvas,
+ * and while `disabled` only the view keys do. */
+const keyCounts = (
+  key: string | null,
+  { isOver, disabled }: { isOver: () => boolean; disabled?: boolean },
+): key is string => !!key && isOver() && (!disabled || VIEW_KEYS.includes(key as HeldKey));
+
 /** A/R/M/D/O/L/I/F/Space (no modifier, not typing) held: what a press on the
  * plan does - released on keyup or leaving the window (F released: onRelease).
  * C/X switch an image edit (onEditKey, not repeated), Escape leaves what is
@@ -328,14 +336,14 @@ export const useHeldKey = (handlers: {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const key = canvasKeyOf(event);
-      const { disabled, isOver } = handlersRef.current;
+      const current = handlersRef.current;
       if (key === 'escape') {
-        if (!disabled) {
-          handlersRef.current.onEscape();
+        if (!current.disabled) {
+          current.onEscape();
         }
         return;
       }
-      if (!key || !isOver() || (disabled && !VIEW_KEYS.includes(key as HeldKey))) {
+      if (!keyCounts(key, current)) {
         return;
       }
       if (key === 'space') {
@@ -345,7 +353,7 @@ export const useHeldKey = (handlers: {
       const edit = EDIT_KEYS[key];
       if (edit) {
         if (!event.repeat) {
-          handlersRef.current.onEditKey(edit);
+          current.onEditKey(edit);
         }
         return;
       }
@@ -360,15 +368,7 @@ export const useHeldKey = (handlers: {
         handlersRef.current.onRelease?.(key);
       }
     };
-    const release = () => setHeld(null);
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', release);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', release);
-    };
+    return listenWindowKeys(onKeyDown, onKeyUp, () => setHeld(null));
   }, [handlersRef]);
   return heldKey;
 };

@@ -53,3 +53,21 @@ export const fittedPlanHeight = (width: number, full: ViewBox, maxHeight: number
   }
   return Math.round(clamp((width * full.h) / full.w, Math.min(MIN_FITTED_HEIGHT, maxHeight), maxHeight));
 };
+
+/** Zoom factor of one wheel step (lines count as 16 pixels). */
+export const wheelZoomFactor = (event: Pick<WheelEvent, 'deltaMode' | 'deltaY'>) => {
+  const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+  return Math.exp(-delta * 0.0015);
+};
+
+type ClientPoint = { x: number; y: number };
+
+/**
+ * Two fingers: the zoom by how far apart they moved (`previous` -> `moved`,
+ * the other finger at `other`); null while they touch.
+ */
+export const pinchFactor = (previous: ClientPoint, moved: ClientPoint, other: ClientPoint) => {
+  const before = Math.hypot(previous.x - other.x, previous.y - other.y);
+  const after = Math.hypot(moved.x - other.x, moved.y - other.y);
+  return before > 0 && after > 0 ? after / before : null;
+};

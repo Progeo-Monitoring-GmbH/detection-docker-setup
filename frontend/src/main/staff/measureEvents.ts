@@ -300,6 +300,51 @@ export const strongestClass = (
   return best;
 };
 
+/**
+ * The translation key naming a rating level in words - 0 "excluded", 100
+ * "definite" - or null for the levels shown as a percentage (25-75).
+ */
+export const levelWordKey = (level: number) =>
+  level === 0
+    ? 'me_level_excluded'
+    : level === 100
+      ? 'me_level_definite'
+      : null;
+
+/**
+ * The digit of a key press - the row of digits or the numeric keypad. The keypad
+ * goes by its physical key (event.code), so it rates with Num Lock off too,
+ * where its keys report arrows, Home, End, ... (keypad 4 would step the sensor).
+ */
+export const pressedDigit = (event: Pick<KeyboardEvent, 'key' | 'code'>) => {
+  const keypad = /^Numpad([0-9])$/.exec(event.code ?? '');
+  if (keypad) {
+    return keypad[1];
+  }
+  return /^[0-9]$/.test(event.key) ? event.key : null;
+};
+
+/** A class's rated sensors (GET training/): "Definitiv" = every reviewer 100, "Ausgeschlossen" = every one 0. */
+export type TrainingClass = {
+  sensors: number;
+  definite: number;
+  excluded: number;
+};
+
+/** How far the training data of the leak model has come (GET /v1/measure-events/training/). */
+export type TrainingStats = {
+  rated_sensors: number;
+  reviewers: number;
+  classes: Partial<Record<EventClass, TrainingClass>>;
+  /** Pairs of reviewers on one class of one sensor; agree: at most one level apart. */
+  agreement: { pairs: number; agree: number; leak_pairs: number; leak_agree: number };
+  /** The evaluation set: its events, those with one reviewer, those with two. */
+  evaluation: { events: number; started: number; complete: number };
+  goals: { leak_sensors: number; leak_definite: number; evaluation_complete: number };
+};
+
+export const TRAINING_URL = '/v1/measure-events/training/';
+
 /** A score 0..1 as "82 %". */
 export const formatScore = (score: number) => `${Math.round(score * 100)} %`;
 

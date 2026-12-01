@@ -5,7 +5,7 @@
  * the frames - see `timeAt`). As many as fit without overlapping.
  */
 
-export type AxisLabel = {
+type AxisLabel = {
   /** Place on the axis, 0..1. */
   fraction: number;
   /** The time there (epoch ms). */

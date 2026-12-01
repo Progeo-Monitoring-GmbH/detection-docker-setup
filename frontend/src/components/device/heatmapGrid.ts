@@ -96,26 +96,47 @@ const shadowOf = (
   };
 };
 
-/** Grid position of a point (clamped to the grid's domain) and the cells
- * within `radiusCells` around it. */
-const kernelWindow = (
+/** The grid a kernel is splatted on (from gridAxis) and the hard borders. */
+type KernelGrid = {
+  domain: GridDomain;
+  origin: number;
+  cell: number;
+  res: number;
+  barriers: BarrierSegment[];
+};
+
+/**
+ * Calls `visit` with the Gaussian kernel exp(-d^2 / (2 sigma^2)) of every
+ * cell within `radiusCells` of the point (clamped to the grid's domain) that
+ * no barrier shadows from it.
+ */
+const forEachKernelCell = (
   point: WeightedPoint,
-  domain: GridDomain,
-  origin: number,
-  cell: number,
-  res: number,
+  { domain, origin, cell, res, barriers }: KernelGrid,
   radiusCells: number,
+  twoSigmaSquared: number,
+  visit: (gx: number, gy: number, kernel: number) => void,
 ) => {
   const cx = (clamp(point.x, domain.lo, domain.hi) - origin) / cell;
   const cy = (clamp(point.y, domain.lo, domain.hi) - origin) / cell;
-  return {
-    cx,
-    cy,
-    startX: Math.max(0, Math.floor(cx - radiusCells)),
-    endX: Math.min(res - 1, Math.ceil(cx + radiusCells)),
-    startY: Math.max(0, Math.floor(cy - radiusCells)),
-    endY: Math.min(res - 1, Math.ceil(cy + radiusCells)),
-  };
+  const startX = Math.max(0, Math.floor(cx - radiusCells));
+  const endX = Math.min(res - 1, Math.ceil(cx + radiusCells));
+  const startY = Math.max(0, Math.floor(cy - radiusCells));
+  const endY = Math.min(res - 1, Math.ceil(cy + radiusCells));
+  const shadowed = barriers.length
+    ? shadowOf(origin + cx * cell, origin + cy * cell, radiusCells * cell, barriers, origin, cell)
+    : null;
+
+  for (let gy = startY; gy <= endY; gy += 1) {
+    const dy = (gy - cy) * cell;
+    for (let gx = startX; gx <= endX; gx += 1) {
+      if (shadowed?.(gx, gy)) {
+        continue;
+      }
+      const dx = (gx - cx) * cell;
+      visit(gx, gy, Math.exp(-(dx * dx + dy * dy) / twoSigmaSquared));
+    }
+  }
 };
 
 /**
@@ -148,6 +169,7 @@ export const buildWeightedGrid = (
 ) => {
   const { res, span, cell, axis, origin } = gridAxis(resolution, pad, domain);
   const grid = Array.from({ length: res }, () => new Float64Array(res));
+  const kernelGrid = { domain, origin, cell, res, barriers };
 
   const twoSigmaSquared = 2 * sigma * sigma;
   const largestWeight = points.reduce(
@@ -168,31 +190,9 @@ export const buildWeightedGrid = (
     const radius = Math.sqrt(twoSigmaSquared * Math.log(point.weight / cutoff));
     const radiusCells = Math.ceil(Math.min(radius, span) / cell);
 
-    const { cx, cy, startX, endX, startY, endY } = kernelWindow(
-      point,
-      domain,
-      origin,
-      cell,
-      res,
-      radiusCells,
-    );
-    const shadowed = barriers.length
-      ? shadowOf(origin + cx * cell, origin + cy * cell, radiusCells * cell, barriers, origin, cell)
-      : null;
-
-    for (let gy = startY; gy <= endY; gy += 1) {
-      const dyNormalized = (gy - cy) * cell;
-      for (let gx = startX; gx <= endX; gx += 1) {
-        if (shadowed?.(gx, gy)) {
-          continue;
-        }
-        const dxNormalized = (gx - cx) * cell;
-        const distanceSquared =
-          dxNormalized * dxNormalized + dyNormalized * dyNormalized;
-        const kernel = Math.exp(-distanceSquared / twoSigmaSquared);
-        grid[gy][gx] += point.weight * kernel;
-      }
-    }
+    forEachKernelCell(point, kernelGrid, radiusCells, twoSigmaSquared, (gx, gy, kernel) => {
+      grid[gy][gx] += point.weight * kernel;
+    });
   });
 
   let max = 0;
@@ -251,6 +251,7 @@ export const buildFieldGrid = (
   const weighted = Array.from({ length: res }, () => new Float64Array(res));
   const weights = Array.from({ length: res }, () => new Float64Array(res));
   const nearest = Array.from({ length: res }, () => new Float64Array(res));
+  const kernelGrid = { domain, origin, cell, res, barriers };
 
   const twoSigmaSquared = 2 * sigma * sigma;
   const radius = Math.sqrt(twoSigmaSquared * Math.log(1 / FIELD_CUTOFF));
@@ -260,34 +261,14 @@ export const buildFieldGrid = (
     if (!Number.isFinite(point.weight)) {
       return;
     }
-    const { cx, cy, startX, endX, startY, endY } = kernelWindow(
-      point,
-      domain,
-      origin,
-      cell,
-      res,
-      radiusCells,
-    );
-    const shadowed = barriers.length
-      ? shadowOf(origin + cx * cell, origin + cy * cell, radiusCells * cell, barriers, origin, cell)
-      : null;
-
-    for (let gy = startY; gy <= endY; gy += 1) {
-      const dy = (gy - cy) * cell;
-      for (let gx = startX; gx <= endX; gx += 1) {
-        if (shadowed?.(gx, gy)) {
-          continue;
-        }
-        const dx = (gx - cx) * cell;
-        const kernel = Math.exp(-(dx * dx + dy * dy) / twoSigmaSquared);
-        if (kernel < FIELD_CUTOFF) {
-          continue;
-        }
-        weighted[gy][gx] += kernel * point.weight;
-        weights[gy][gx] += kernel;
-        nearest[gy][gx] = Math.max(nearest[gy][gx], kernel);
+    forEachKernelCell(point, kernelGrid, radiusCells, twoSigmaSquared, (gx, gy, kernel) => {
+      if (kernel < FIELD_CUTOFF) {
+        return;
       }
-    }
+      weighted[gy][gx] += kernel * point.weight;
+      weights[gy][gx] += kernel;
+      nearest[gy][gx] = Math.max(nearest[gy][gx], kernel);
+    });
   });
 
   const extent = range.max - range.min;

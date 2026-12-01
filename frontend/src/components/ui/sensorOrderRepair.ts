@@ -45,7 +45,7 @@ export type RepairAction =
   | { type: 'swap'; a: number; b: number };
 
 /** A measure point as the repair sees it: its id, stored number and name. */
-export type RepairPoint = { id: number; order: number; name: string };
+type RepairPoint = { id: number; order: number; name: string };
 
 export const repairPointsOf = (items: MarkerItem[]): RepairPoint[] =>
   items
@@ -129,7 +129,7 @@ export const replayRepair = (actions: RepairAction[], points: RepairPoint[]): Re
 };
 
 /** The number a point shows during the repair - null: in the area, not numbered yet. */
-export const shownNumber = (result: RepairResult, point: RepairPoint) =>
+const shownNumber = (result: RepairResult, point: RepairPoint) =>
   result.numbers.get(point.id) ?? (result.area.has(point.id) ? null : point.order);
 
 /** The points an area holds (image pixels, as drawn under the alignment). */

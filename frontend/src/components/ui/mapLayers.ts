@@ -8,7 +8,7 @@ import { useCallback, useState } from 'react';
  */
 export type MapBaseLayer = 'satellite' | 'hybrid' | 'street';
 
-export type MapTileSource = { url: string; attribution: string; maxNativeZoom?: number };
+type MapTileSource = { url: string; attribution: string; maxNativeZoom?: number };
 
 const ESRI_ATTRIBUTION =
   'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community';

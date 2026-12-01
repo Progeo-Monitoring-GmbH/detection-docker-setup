@@ -1,0 +1,17 @@
+/* The prompt after a staff login (RatePromptModal): up to half the screen on a
+   desktop, the full width on a phone (Bootstrap's default there). */
+@media (min-width: 992px) {
+  .modal-dialog.me-prompt-modal {
+    max-width: 50vw;
+  }
+}
+
+.me-prompt-guide {
+  margin: 0;
+  padding-left: 18px;
+}
+
+/* Focused so the rating's keys work at once - no ring around the whole rating. */
+.me-prompt-body:focus {
+  outline: none;
+}

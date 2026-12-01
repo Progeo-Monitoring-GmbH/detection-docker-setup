@@ -56,6 +56,18 @@ const KPI_COLORS: Partial<
   ohne_r_werk: 'var(--fs-check)',
 };
 
+/** The project number column - the same in both tables. */
+const projectColumn = <Row extends { projekt: string }>(
+  t: (key: string) => string,
+): SearchableColumn<Row> => ({
+  id: 'projekt',
+  name: t('fs_col_projekt'),
+  selector: (row) => Number(row.projekt),
+  format: (row) => row.projekt,
+  sortable: true,
+  width: '96px',
+});
+
 /**
  * /staff/sensors/ - the dm sensors' factory values (R_Werk) and what the
  * manuSensor app measured on site: create them (one, a pasted CSV or the
@@ -103,14 +115,7 @@ const FactorySensorsView = () => {
 
   const columns = useMemo<SearchableColumn<FactorySensorRow>[]>(
     () => [
-      {
-        id: 'projekt',
-        name: t('fs_col_projekt'),
-        selector: (row) => Number(row.projekt),
-        format: (row) => row.projekt,
-        sortable: true,
-        width: '96px',
-      },
+      projectColumn(t),
       {
         id: 'sensor',
         name: t('fs_col_sensor'),
@@ -254,14 +259,7 @@ const FactorySensorsView = () => {
 
   const unmatchedColumns = useMemo<SearchableColumn<UnmatchedMeasurement>[]>(
     () => [
-      {
-        id: 'projekt',
-        name: t('fs_col_projekt'),
-        selector: (row) => Number(row.projekt),
-        format: (row) => row.projekt,
-        sortable: true,
-        width: '96px',
-      },
+      projectColumn(t),
       {
         id: 'sensor',
         name: t('fs_col_sensor'),

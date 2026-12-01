@@ -75,7 +75,7 @@ export const formatMv = (mv: number | null | undefined, language?: string) =>
   mv == null || !Number.isFinite(mv) ? NONE : `${formatNumber(mv, 0, language)} mV`;
 
 /** What a reading is shown against: the unit, the sensor's threshold (mV) and the device's pulldown. */
-export type ReadingContext = {
+type ReadingContext = {
   unit: ReadingUnit;
   threshold?: number | null;
   pulldown?: number | null;

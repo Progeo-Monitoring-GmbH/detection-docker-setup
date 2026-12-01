@@ -5,7 +5,7 @@
  * the chunks' counts add up to the finished snapshot's.
  */
 
-export type TypeCount = { type: string; label: string; count: number };
+type TypeCount = { type: string; label: string; count: number };
 
 /** a + b per key (keys of either). */
 export const addCounts = <T extends Record<string, number>>(a: T, b: Partial<T>): T => {

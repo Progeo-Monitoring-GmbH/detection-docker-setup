@@ -20,7 +20,7 @@ const DAY_STEPS = [1, 2, 7, 14];
 /** Fine steps in months. */
 const MONTH_STEPS = [1, 2, 3, 6];
 
-export type AxisTick = {
+type AxisTick = {
   /** Position in chart units. */
   x: number;
   ms: number;
@@ -28,13 +28,13 @@ export type AxisTick = {
   label: string | null;
 };
 
-export type AxisSpanLabel = {
+type AxisSpanLabel = {
   /** Centre of the label in chart units. */
   x: number;
   label: string;
 };
 
-export type TrendTimeAxis = {
+type TrendTimeAxis = {
   /** The fine row: a faint line each, labelled where there is room. */
   minor: AxisTick[];
   /** Boundaries of the coarse row (midnights, 1st of the month, ...): stronger lines. */

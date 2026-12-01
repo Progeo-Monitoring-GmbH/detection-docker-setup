@@ -107,7 +107,7 @@ const heatRowOf = (event: PlotEvent) => {
 };
 
 /** The x span (epoch ms) of a Plotly relayout - undefined: not about x, null: back to the whole window. */
-export const relayoutSpan = (
+const relayoutSpan = (
   event: RelayoutEvent,
 ): MarkRange | null | undefined => {
   if (event['xaxis.autorange']) {
@@ -127,7 +127,7 @@ export const relayoutSpan = (
 };
 
 /** The span a box selection covers (epoch ms) - null for none. */
-export const selectedSpan = (event: SelectEvent): MarkRange | null => {
+const selectedSpan = (event: SelectEvent): MarkRange | null => {
   const range = event?.range?.x;
   if (!range || range.length < 2) {
     return null;

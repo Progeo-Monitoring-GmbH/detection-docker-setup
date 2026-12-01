@@ -33,7 +33,7 @@ const signedValuesOf = (row: BandRow): number[] => {
   return (row.pair_abs_values ?? []).map((value) => Number(value || 0));
 };
 
-export type SignedBands = {
+type SignedBands = {
   /** Sensor numbers (from 1). */
   x: number[];
   mean: number[];

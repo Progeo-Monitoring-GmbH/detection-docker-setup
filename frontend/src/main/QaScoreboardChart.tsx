@@ -93,6 +93,13 @@ const usePlotDiv = () => {
   return [div, setDiv] as const;
 };
 
+/** Plot props that keep usePlotDiv's div current (also on a re-render: onUpdate). */
+const trackPlotDiv = (setDiv: (div: HTMLElement | null) => void) => ({
+  onInitialized: (_figure: unknown, graph: HTMLElement) => setDiv(graph),
+  onUpdate: (_figure: unknown, graph: HTMLElement) => setDiv(graph),
+  onPurge: () => setDiv(null),
+});
+
 const restyle = (
   div: HTMLElement | null,
   update: Record<string, unknown[]>,
@@ -401,10 +408,8 @@ const PointsPlot = ({
           layout={figure.layout}
           config={PLOT_CONFIG_NO_MODEBAR}
           useResizeHandler
-          onInitialized={(_figure, graph) => setDiv(graph)}
-          // Must not restyle here: react-plotly fires onUpdate on every restyle.
-          onUpdate={(_figure, graph) => setDiv(graph)}
-          onPurge={() => setDiv(null)}
+          // Must not restyle in onUpdate: react-plotly fires it on every restyle.
+          {...trackPlotDiv(setDiv)}
           onHover={onHover}
           onUnhover={() => {
             setHovered(null);
@@ -538,9 +543,7 @@ const PointsPie = ({
           layout={figure.layout}
           config={PLOT_CONFIG_NO_MODEBAR}
           useResizeHandler
-          onInitialized={(_figure, graph) => setDiv(graph)}
-          onUpdate={(_figure, graph) => setDiv(graph)}
-          onPurge={() => setDiv(null)}
+          {...trackPlotDiv(setDiv)}
           onHover={(event: HoverEvent) => {
             const index = event.points[0]?.pointNumber;
             onActive(index != null ? (slices[index]?.user.id ?? null) : null);

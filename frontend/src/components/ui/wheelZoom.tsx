@@ -23,7 +23,7 @@ export const TWO_FINGER_TOUCH_ACTION = 'pan-x pan-y';
 const HINT_MS = 1400;
 
 /** Which hint: how to zoom with the wheel, or how to use two fingers. */
-export type ZoomHintKind = 'wheel' | 'touch';
+type ZoomHintKind = 'wheel' | 'touch';
 
 /**
  * [hint shown (false or its kind), show it] - shown for a moment after each

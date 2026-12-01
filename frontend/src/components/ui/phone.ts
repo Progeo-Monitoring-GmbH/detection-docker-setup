@@ -5,7 +5,7 @@
  * progeo/helper/phone_numbers.py - keep the rules in step.
  */
 
-export type CallingCode = {
+type CallingCode = {
   /** ISO 3166-1 alpha-2, also the label in the dropdown. */
   iso: string;
   /** Calling code digits without "+". */
@@ -45,7 +45,7 @@ export const CALLING_CODES: CallingCode[] = [
 ];
 
 export const DEFAULT_DIAL = '49';
-export const ENGLISH_DIAL = '1';
+const ENGLISH_DIAL = '1';
 
 /** The calling code a location's phone fields start with: US +1 for an
  * English location (ProgeoLocation.language "en"), else Germany +49. */
@@ -57,7 +57,7 @@ const KEEPS_LEADING_ZERO = new Set(['39']);
 
 const E164 = /^\+[1-9]\d{6,14}$/;
 
-export type PhoneParts = { dial: string; national: string };
+type PhoneParts = { dial: string; national: string };
 
 const digitsOf = (value: string) => value.replace(/\D/g, '');
 

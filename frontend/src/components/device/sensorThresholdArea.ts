@@ -25,7 +25,7 @@ export const sensorThresholdOf = (
   return threshold != null && threshold > 0 ? threshold : null;
 };
 
-export type ThresholdArea = {
+type ThresholdArea = {
   /** Top of the green band (0..top); null: no threshold to show. */
   top: number | null;
   /** Selected sensors whose threshold lies above the band. */

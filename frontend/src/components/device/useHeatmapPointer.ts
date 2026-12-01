@@ -13,7 +13,7 @@ import type { AreaRect } from './useHeatmapViewport';
 
 /** The plan under the cursor: the position in meters and the heat there
  * (with the cursor, for the reference guides). */
-export type CursorHover = {
+type CursorHover = {
   kind: 'cursor';
   meters: [number, number] | null;
   heat: number | null;
@@ -33,7 +33,7 @@ export type Hover =
   | CursorHover;
 
 /** The drawn plot the pointer is over (the plan's alignment for meters). */
-export type PlotContext = {
+type PlotContext = {
   scene: Scene;
   view: View;
   location: SensorHeatmapLocation | null;

@@ -2,7 +2,7 @@ import { useAuth } from '../../hooks/CoreAuthProvider.tsx';
 import usePermissions from '../../hooks/usePermissions';
 import { staffFlags } from './access';
 
-export type ProgeoRole = 'progeo-admin' | 'kundenadmin' | 'nutzer';
+type ProgeoRole = 'progeo-admin' | 'kundenadmin' | 'nutzer';
 
 /**
  * Maps the mockup's three role labels (Nutzer / Kundenadmin / ProGeo-Admin)

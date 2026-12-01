@@ -22,7 +22,7 @@ const dismissed = () => {
 
 /** Who is offered the ProGeo chat here: staff (is_staff - not while viewing
  * as a normal user) and customer admins (module_customer_admin_enabled). */
-export const useMatrixPromoAudience = () => {
+const useMatrixPromoAudience = () => {
   const auth = useAuth();
   const { hasPermission, isLoading } = usePermissions();
   return !isLoading && (staffFlags(auth?.user).isStaff || hasPermission('module_customer_admin_enabled'));

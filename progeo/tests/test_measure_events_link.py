@@ -124,17 +124,13 @@ def test_detect_keeps_two_corners_on_one_measuring_line_together():
     assert events[0].features["lines_n"] == 1
 
 
-@pytest.mark.parametrize(("funnel", "raised"), [(float("nan"), False), (0.0, False), (0.9, True)])
-def test_a_potential_funnel_raises_the_leak_score(funnel, raised):
+@pytest.mark.parametrize("funnel", [float("nan"), 0.0, 0.9])
+def test_the_potential_funnel_takes_no_part_in_the_scores(funnel):
+    # rules-8: over all projects boxes and spikes were funnels as often as leaks - shown, not scored.
     features = {"duration_cells": 200, "retain_5d": 0.3, "fall_sharpness": 0.2, "decay_r2": 0.7,
                 "roughness": 0.05, "returned": True, "complete": True, "funnel_score": funnel}
-    plain = score({**features, "funnel_score": None}, "edge")["leak"]
 
-    leak = score(features, "edge")["leak"]
-
-    assert (leak > plain) is raised and leak <= 1
-    if not raised:
-        assert leak == pytest.approx(plain)
+    assert score(features, "edge") == score({**features, "funnel_score": None}, "edge")
 
 
 @pytest.fixture

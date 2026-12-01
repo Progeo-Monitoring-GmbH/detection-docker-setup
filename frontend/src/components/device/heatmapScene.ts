@@ -78,7 +78,7 @@ export type SceneOverlay = {
   cursor: [number, number] | null;
 };
 
-export type SceneSize = { width: number; height: number; dpr: number };
+type SceneSize = { width: number; height: number; dpr: number };
 
 /** The heat field as an image (one pixel per grid cell), smoothed when drawn;
  * the calm green fades out over its outer `rimCells` (the layout's border). */

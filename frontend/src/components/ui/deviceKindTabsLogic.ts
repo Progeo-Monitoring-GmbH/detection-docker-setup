@@ -13,7 +13,7 @@ const SWIPE_RATIO = 2;
 export const HINT_STORAGE_KEY = 'progeo.deviceKindTabs.switched';
 /** Gestures starting in these keep their own meaning: sliders, the plan
  * (pan/zoom, marked data-no-swipe), Plotly in zoom/pan mode. */
-export const SWIPE_IGNORE_SELECTOR =
+const SWIPE_IGNORE_SELECTOR =
   'input[type="range"], [data-no-swipe], .js-plotly-plot .draglayer';
 
 /** The tab a horizontal swipe (dx, dy in px) leads to: left = the next one,

@@ -10,9 +10,9 @@ export const FLOW_URL = '/v1/notification-case/timeline/';
 
 export type FlowChannel = 'mail' | 'sms' | 'messenger';
 
-export type FlowMail = { name: string; address: string; status: string };
+type FlowMail = { name: string; address: string; status: string };
 
-export type FlowDetected = { type: 'detected'; at: string };
+type FlowDetected = { type: 'detected'; at: string };
 
 export type FlowSent = {
   type: 'sent';
@@ -29,7 +29,7 @@ export type FlowSent = {
   objektleitung: boolean;
 };
 
-export type FlowRecipient = { name: string; channels: FlowChannel[]; objektleitung: boolean };
+type FlowRecipient = { name: string; channels: FlowChannel[]; objektleitung: boolean };
 
 export type FlowPlanned = {
   type: 'planned';

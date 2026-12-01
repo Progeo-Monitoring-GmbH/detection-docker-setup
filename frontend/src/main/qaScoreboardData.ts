@@ -21,7 +21,7 @@ export type QaAward = {
 };
 
 /** Per measure event category (EVENT_RATED, REGION_MARKED): entries and points. */
-export type QaCategoryTotals = Record<string, { count: number; total: number }>;
+type QaCategoryTotals = Record<string, { count: number; total: number }>;
 
 export type QaUser = {
   id: number;
@@ -33,7 +33,7 @@ export type QaUser = {
   awards: QaAward[];
 };
 
-export type QaMeanDay = { day: string; score: number; locations: number };
+type QaMeanDay = { day: string; score: number; locations: number };
 
 export type Scoreboard = {
   mean: QaMeanDay[];
@@ -96,7 +96,7 @@ export const scoreboardStart = (board: Scoreboard): string => {
   return new Date(first).toISOString();
 };
 
-export type CumulativeLine = {
+type CumulativeLine = {
   x: string[];
   y: number[];
   awards: (QaAward | null)[];
@@ -242,7 +242,7 @@ export const smoothTotalLine = (
 };
 
 /** One staff member's row of ticks in the fix strip under the points plot (px). */
-export const FIX_ROW_PX = 9;
+const FIX_ROW_PX = 9;
 /** From this many staff members on the rows get narrower instead of the strip higher. */
 const FIX_ROWS_MAX = 12;
 /** Between the lines and the strip: the strip's title (px). */

@@ -468,6 +468,160 @@ def sensor_count_from_samples(apply=False):
     return {**filled, "unknown": unknown, "remaining": remaining, "remaining_by_type": dict(remaining_by_type)}
 
 
+# Why hardware_from_project_type leaves a device without model alone - in
+# the order the reasons are checked.
+HARDWARE_LEFT_ALONE = {
+    "not_pair": "not a pair device (smartex io, IMEI, RS485 sensor)",
+    "no_location": "without location",
+    "no_model_type": "their location's project type names no model",
+    "climate_type": "on a smartex io location (climate sensors, no pair controller)",
+    "no_custom_name": "without custom name (mac) - their display_name would turn from the hash into the model",
+}
+
+
+def _location_source(db):
+    """The database a device's location (project_type) is read from: the
+    project databases only hold a mirror of ProgeoLocation
+    (project_dbs.mirrored_models), copied after each save in "default"
+    (project_db_signals) - a failed copy or a queryset update leaves it
+    behind until sync_default repairs it. So "default" is the source of a
+    project database; "default" itself and the demo database hold their own
+    locations."""
+    from django.db import DEFAULT_DB_ALIAS
+
+    from progeo.helper.project_dbs import is_project_alias
+
+    return DEFAULT_DB_ALIAS if is_project_alias(db) else db
+
+
+def _project_type_model(project_type):
+    """The model a location's project type names ("smartex dm"), read like
+    the provisioning (device_provisioning.default_model) and the ML export
+    (measure_events.scenes.product_of) do; None for the types that name no
+    device (device_provisioning._NO_MODEL_TYPES, unknown values)."""
+    from progeo.helper.device_provisioning import _LOCATION_TYPES, _NO_MODEL_TYPES, ascii_model
+
+    if project_type not in _LOCATION_TYPES.values or project_type in _NO_MODEL_TYPES:
+        return None
+    return ascii_model(_LOCATION_TYPES(project_type).label)
+
+
+def _hardware_blank():
+    from django.db.models import Q
+
+    return Q(hardware__isnull=True) | Q(hardware__regex=r"^\s*$")
+
+
+def _hardware_left_alone(device, project_type, located):
+    """The HARDWARE_LEFT_ALONE reason for a device without model, None if it
+    gets the model of its location's project type."""
+    from progeo.helper.device_overview import RS485_HASH_RE
+    from progeo.helper.measure_events.store import is_pair_device
+
+    if not is_pair_device(device) or RS485_HASH_RE.search((device.raw_hash or "").strip()):
+        return "not_pair"
+    if not located:
+        return "no_location"
+    if project_type == ProgeoLocation.PROJECT_TYPE_CHOICES.SMARTEX_IO:
+        return "climate_type"
+    if _project_type_model(project_type) is None:
+        return "no_model_type"
+    if not device.mac:  # the same test as ProgeoDevice.display_name
+        return "no_custom_name"
+    return None
+
+
+def hardware_from_project_type(apply=False):
+    """ProgeoDevice.hardware - the product model (device_overview.device_model)
+    - for the pair devices without one (older smartboxes, legacy GPRS
+    controllers): the model their location's project type names, as the
+    provisioning gives a new controller (device_provisioning.default_model)
+    and the ML export derives it (measure_events.scenes.product_of). The
+    project type is read from the location in "default" (_location_source);
+    where a project database's mirror disagrees, the report names it.
+
+    Left alone (HARDWARE_LEFT_ALONE, counted in the report): devices with a
+    hardware (never overwritten); devices that measure no pairs (smartex io,
+    IMEI, RS485 sensors - their hardware is a sensor name like "7067_S1");
+    devices without location or whose project type names no model
+    (Unknown, Development, Versuchsprojekte, Sonstige); pair devices on a
+    smartex io location (that product is the climate sensors - the model
+    would be wrong for a pair controller); and devices without custom name
+    (mac): ProgeoDevice.display_name is "mac or hardware or raw_hash", so the
+    model would replace their hash as their name in the alarm mails and
+    lists, the Lageplan and climate chart labels, the analysis lanes and the
+    Lageplan wizard - several controllers of a location would all be called
+    "smartex dm". The report says which model those would get. Nothing else
+    reads hardware in a way the model changes: commands need the new hash
+    schema, firmware updates a reported firmware_bundle, and the M5
+    detection is "M5 AIN4", which no project type names.
+
+    Read only unless `apply`."""
+    from collections import Counter
+
+    from progeo.helper.project_dbs import release_connection
+    from progeo.tasks import _task_databases
+
+    filled = Counter()
+    left = dict.fromkeys(HARDWARE_LEFT_ALONE, 0)
+    unnamed_models = Counter()
+    mismatches = []
+    for db in _task_databases():
+        try:
+            devices = list(
+                ProgeoDevice.objects.using(db).filter(_hardware_blank())
+                .only("pk", "raw_hash", "type", "mac", "hardware", "location_id").order_by("pk")
+            )
+            if not devices:
+                continue
+            location_ids = {device.location_id for device in devices if device.location_id}
+            source = _location_source(db)
+            types = dict(
+                ProgeoLocation.objects.using(source).filter(pk__in=location_ids).values_list("pk", "project_type")
+            )
+            mirrored = types if source == db else dict(
+                ProgeoLocation.objects.using(db).filter(pk__in=location_ids).values_list("pk", "project_type")
+            )
+            for device in devices:
+                located = device.location_id in types
+                project_type = types.get(device.location_id)
+                if located and mirrored.get(device.location_id) != project_type:
+                    mismatches.append(f"location #{device.location_id} ({db}: {mirrored.get(device.location_id)}, "
+                                      f"{source}: {project_type})")
+                    dlog(f"device #{device.pk} {device.raw_hash} ({db}): its location #{device.location_id} has "
+                         f"project_type {mirrored.get(device.location_id)} there, {project_type} in {source} - "
+                         f"{source} counts")
+                reason = _hardware_left_alone(device, project_type, located)
+                model = _project_type_model(project_type)
+                if reason is not None:
+                    left[reason] += 1
+                    if reason == "no_custom_name":
+                        unnamed_models[model] += 1
+                    dlog(f"device #{device.pk} {device.raw_hash} ({db}, {device.type or 'no type'}, "
+                         f"project_type {project_type}): left alone - {HARDWARE_LEFT_ALONE[reason]}")
+                    continue
+                filled[model] += 1
+                ilog(f"device #{device.pk} {device.raw_hash} ({db}, {device.type or 'no type'}): "
+                     f"hardware -> {model!r} (project_type {project_type} of location #{device.location_id})")
+                if apply:
+                    ProgeoDevice.objects.using(db).filter(_hardware_blank(), pk=device.pk).update(hardware=model)
+        finally:
+            release_connection(db)
+    total = sum(filled.values())
+    models = ", ".join(f"{model}: {number}" for model, number in filled.most_common())
+    ilog(f"{total} devices {'updated' if apply else 'to update (dry run, use --apply)'}"
+         f"{f' ({models})' if models else ''}")
+    reasons = ", ".join(f"{left[key]} {text}" for key, text in HARDWARE_LEFT_ALONE.items() if left[key])
+    ilog(f"{sum(left.values())} devices without hardware left alone{f' ({reasons})' if reasons else ''}")
+    if unnamed_models:
+        would = ", ".join(f"{model}: {number}" for model, number in unnamed_models.most_common())
+        ilog(f"the {left['no_custom_name']} devices without custom name would get: {would}")
+    if mismatches:
+        ilog(f"{len(mismatches)} devices whose location's project_type differs between its project database "
+             f"and \"default\" (\"default\" counts): {mismatches}")
+    return {"filled": dict(filled), "left": left, "unnamed_models": dict(unnamed_models), "mismatches": mismatches}
+
+
 def unknown_db_devices(apply=False):
     """The devices of the "unknown" project database that belong to a project
     (their location's, or - without location - the one of their project_id /
@@ -928,6 +1082,7 @@ class Command(BaseCommand):
         '  python manage.py patch_live --patch drop_duplicate_locations [--apply]\n'
         '  python manage.py patch_live --patch drop_is_plans [--apply]\n'
         '  python manage.py patch_live --patch sensor_count_from_samples [--apply]\n'
+        '  python manage.py patch_live --patch hardware_from_project_type [--apply]\n'
         '  python manage.py patch_live --patch unknown_db_devices [--apply]\n'
         '  python manage.py patch_live --patch clean_heat_limits [--apply]\n'
         '  python manage.py patch_live --patch airtable_fill_missing [--apply]\n'
@@ -941,7 +1096,8 @@ class Command(BaseCommand):
                             default=None)
         parser.add_argument("--apply", action="store_true",
                             help="drop_duplicate_locations, drop_is_plans, koords_to_points, "
-                                 "sensor_count_from_samples, unknown_db_devices, clean_heat_limits, "
+                                 "sensor_count_from_samples, hardware_from_project_type, unknown_db_devices, "
+                                 "clean_heat_limits, "
                                  "airtable_fill_missing, english_abroad, enable_rain_check: change the data "
                                  "(default: only report)")
 
@@ -967,6 +1123,9 @@ class Command(BaseCommand):
 
         if patch == "sensor_count_from_samples":
             sensor_count_from_samples(apply=options["apply"])
+
+        if patch == "hardware_from_project_type":
+            hardware_from_project_type(apply=options["apply"])
 
         if patch == "unknown_db_devices":
             unknown_db_devices(apply=options["apply"])

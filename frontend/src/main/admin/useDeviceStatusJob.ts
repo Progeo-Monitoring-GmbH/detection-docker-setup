@@ -32,7 +32,7 @@ export type DeviceStatusRow = {
   } | null;
 };
 
-export type DeviceStatusProgress = {
+type DeviceStatusProgress = {
   stage: 'reading' | 'pinging';
   databases: number;
   databases_read: number;

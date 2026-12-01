@@ -36,7 +36,7 @@ import type {
 } from './sensorHeatmapTypes';
 
 /** What SensorHeatmap2D draws besides the heat (its floating controls). */
-export type HeatmapDisplay = {
+type HeatmapDisplay = {
   showDots: boolean;
   showLabels: boolean;
   /** Staff: every sensor labelled with its name ("15-2") instead of its number. */

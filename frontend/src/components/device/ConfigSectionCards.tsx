@@ -7,7 +7,7 @@ import { childTestId, repeatedTestId } from '../../testIds';
 import './ConfigSectionCards.css';
 
 /** The colours of the staff admin's permission groups (StaffAdmin.css). */
-export type SectionTone = 'blue' | 'teal' | 'purple' | 'amber' | 'red' | 'cyan' | 'green' | 'grey';
+type SectionTone = 'blue' | 'teal' | 'purple' | 'amber' | 'red' | 'cyan' | 'green' | 'grey';
 
 export type SectionValues = Record<string, string | boolean>;
 
@@ -15,7 +15,7 @@ export type SectionValues = Record<string, string | boolean>;
 /** `label`: the translated name shown instead of `key`. */
 /** `showWhen`: the key of a switch in the same dialog - the field shows (and counts) only while it is on. */
 /** `hint`: a translated explanation under the field; `optional`: a number field that may stay empty. */
-export type SectionField = {
+type SectionField = {
   key: string;
   label?: string;
   testId?: string;

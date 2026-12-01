@@ -16,7 +16,7 @@ const STORE = 'kv';
 const VERSION = 1;
 const KEY_PREFIX = 'locations-overview:';
 
-export type OverviewCacheEntry<Row, Summary> = {
+type OverviewCacheEntry<Row, Summary> = {
   version: number;
   savedAt: number;
   rows: Row[];

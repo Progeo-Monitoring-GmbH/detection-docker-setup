@@ -8,7 +8,7 @@
 import { sensorThresholdOf } from './sensorThresholdArea';
 
 /** Factor per sensor (pair index) - null when there is no threshold to scale by. */
-export type SensorFactor = (sensor: number) => number;
+type SensorFactor = (sensor: number) => number;
 
 export const ratioFactorOf = (
   threshold: number | null | undefined,

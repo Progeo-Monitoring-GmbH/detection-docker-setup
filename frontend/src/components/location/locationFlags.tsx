@@ -33,7 +33,7 @@ export type LocationFlags = {
   readiness_score?: number | null;
 };
 
-export type ReadinessLevel = 'ready' | 'almost' | 'progress' | 'open';
+type ReadinessLevel = 'ready' | 'almost' | 'progress' | 'open';
 
 /** Like the backend's location_readiness.LEVELS. */
 export const readinessLevel = (score: number): ReadinessLevel =>

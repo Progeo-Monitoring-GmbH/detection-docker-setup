@@ -16,7 +16,7 @@ export type RequestError = {
   message?: string;
 };
 
-export type RequestOptions<T> = {
+type RequestOptions<T> = {
   /** The session (useAuth()). Read when a request starts - its identity
    * changes with every navigation, so it never triggers a refetch. */
   auth: AuthContextType;

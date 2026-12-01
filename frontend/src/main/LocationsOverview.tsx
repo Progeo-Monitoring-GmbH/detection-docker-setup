@@ -1,191 +1,65 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import DataTable, { Media } from 'react-data-table-component';
 import type { TableColumn } from 'react-data-table-component';
-import { Alert, Form, Spinner } from 'react-bootstrap';
-import { Bell, Search, XLg } from 'react-bootstrap-icons';
-import { useSnackbar } from 'notistack';
+import { Spinner } from 'react-bootstrap';
 import { useNavigate } from 'react-router';
 
 import { useAuth } from '../../hooks/CoreAuthProvider';
 import usePermissions from '../../hooks/usePermissions';
-import axiosConfig from '../axiosConfig';
-import { locationAddressLine, matchesLocationSearch } from '../components/location/locationSearch';
-import { showRequestError } from '../components/ui/Snackbar.jsx';
 import PanelCard from '../components/ui/kit/PanelCard';
-import PillButton from '../components/ui/kit/PillButton';
+import { locationAddressLine, matchesLocationSearch } from '../components/location/locationSearch';
 import {
   progeoTableStyles,
   selectedRowStyle,
   selectionColumn,
 } from '../components/ui/kit/SearchableDataTable';
-import FloatingActionBar from '../components/ui/kit/FloatingActionBar';
-import AirtableSyncButton from '../components/device/AirtableSyncButton';
-import AssignLocationsModal from './AssignLocationsModal';
 import { CUSTOMER_ADMIN, staffFlags, useAccess } from './access';
-import MergeProjectsModal from './MergeProjectsModal';
-import { mergeBlocker, type SelectedLocation } from './locationSelection';
 import { formatDate, formatRelativeTime } from './dateFormat';
 import { getProjectTypeLabel } from './projectType';
 import { repeatedTestId } from '../testIds';
 import {
-  LocationFlagIcons,
   locationFlagRowStyles,
   useLocationFlags,
-  type LocationFlags,
 } from '../components/location/locationFlags';
 import {
   LOCATION_LIST_CLASS,
   LocationNameCell,
-  TwoLineCell,
   isRecentMeasurement,
 } from '../components/location/LocationListCells';
 
 import { untaggedRowClick } from './wholeRowClick';
-import { sortLoadedFirst, useChunkedPreload } from './overviewPreload';
-import { overviewCacheKey, readOverviewCache, writeOverviewCache } from './overviewCache';
+import { sortLoadedFirst } from './overviewPreload';
 import useIsMobile from '../components/ui/useIsMobile';
 import { useMobileColumns } from '../components/ui/kit/mobileTable';
 import './LocationsOverview.css';
 import { locationPagePath } from './portalNav';
+import {
+  connectedRowFilter,
+  listedLocationRows,
+  selectedLocationsOf,
+  type FlagsOf,
+  type LocationAlarmSummary,
+  type LocationRow,
+} from './locationsOverviewModel';
+import {
+  useActiveAlarms,
+  useLocationsOverviewData,
+  useVisibleRowsFirst,
+} from './useLocationsOverviewData';
+import {
+  ActiveAlarmsPanel,
+  LocationsFilters,
+  LocationsListCount,
+  LocationsSelectionActions,
+  usePaginationOptions,
+} from './LocationsOverviewParts';
 
-type FlagsOf = (id: number | null | undefined) => LocationFlags | null;
-
-type LocationRow = {
-  id: number;
-  name?: string | null;
-  city?: string | null;
-  address?: string | null;
-  plz?: string | null;
-  project_id?: number | null;
-  /** The customer's own project number - only staff and customer admins get it (searchable). */
-  customer_project_nr?: string | null;
-  /** ProgeoLocation.PROJECT_TYPE_CHOICES - the product (smartex® dm, ...). */
-  project_type?: number | null;
-  measurement_count?: number;
-  /** Devices of the location (details) - the "only connected" switch. */
-  device_count?: number | null;
-  last_measurement_at?: string | null;
-  /** Part of a merged project (helper/location_merge.py): its parent's id. */
-  parent_location?: number | null;
-  /** An older merged project (nothing moved): how many locations it groups. */
-  part_count?: number;
-  /** Merged into its parent_location - its devices moved there (staff only). */
-  merged?: boolean;
-  /** Staff: how many projects were merged into this one. */
-  merged_count?: number;
-};
-
-type LocationAlarmSummary = {
-  count: number;
-  active: number;
-};
-
-/** A row of GET /v1/alarm/active/: a not yet normalized alarm. */
-type ActiveAlarm = {
-  id: number;
-  triggered_at: string | null;
-  still_active_at: string | null;
-  status: string | null;
-  sensor_id: number | null;
-  max_value: number | null;
-  threshold: number | null;
-  device: { id: number; raw_hash: string; display_name: string };
-  location: {
-    id: number;
-    name: string | null;
-    project_id: number | null;
-    city: string | null;
-  };
-};
+// The list helpers live in locationsOverviewModel.ts (shared with the data hook).
+export { connectedRowFilter, mergeAlarmSummary, refreshRows } from './locationsOverviewModel';
 
 type TFn = TFunction;
-
-/** Alarm status labels of the backend (ProgeoAlarm.Status) - translated. */
-const ALARM_STATUS_KEYS: Record<string, string> = {
-  neu: 'ui_neu',
-  quittiert: 'ui_quittiert',
-  geloest: 'ui_geloest',
-};
-
-/** Columns of the active alarms list (a row opens its location's alarms). */
-const activeAlarmColumnsFor = (
-  flagsOf: FlagsOf,
-  t: TFn,
-): TableColumn<ActiveAlarm>[] => [
-  {
-    name: t('locations_col_triggered'),
-    selector: (row) => row.triggered_at ?? '',
-    format: (row) => formatDate(row.triggered_at, 'dateTime'),
-    sortable: true,
-    width: '160px',
-  },
-  {
-    name: t('locations_col_project'),
-    selector: (row) => row.location.project_id ?? '-',
-    sortable: true,
-    width: '110px',
-  },
-  {
-    name: t('locations_col_location'),
-    selector: (row) => row.location.name || '-',
-    cell: (row) => (
-      <span
-        className="location-list-name-wrap"
-        {...repeatedTestId('locations-active-alarm', row.id)}
-      >
-        <TwoLineCell
-          primary={
-            <>
-              <LocationFlagIcons
-                flags={flagsOf(row.location.id)}
-                testKey={`active-alarm-${row.id}`}
-              />
-              {row.location.name || '–'}
-            </>
-          }
-          secondary={row.location.city || undefined}
-        />
-      </span>
-    ),
-    sortable: true,
-    grow: 1.6,
-  },
-  {
-    name: t('locations_col_device'),
-    selector: (row) => row.device.display_name,
-    sortable: true,
-    grow: 1.2,
-  },
-  {
-    name: t('locations_col_sensor'),
-    selector: (row) => row.sensor_id ?? 0,
-    format: (row) => (row.sensor_id != null ? `S${row.sensor_id}` : '-'),
-    sortable: true,
-    width: '90px',
-  },
-  {
-    name: t('locations_col_value'),
-    selector: (row) => row.max_value ?? 0,
-    format: (row) =>
-      row.max_value != null
-        ? `${row.max_value}${row.threshold != null ? ` / ${row.threshold}` : ''}`
-        : '-',
-    sortable: true,
-    width: '120px',
-  },
-  {
-    name: t('locations_col_status'),
-    selector: (row) => row.status ?? '-',
-    format: (row) =>
-      row.status && ALARM_STATUS_KEYS[row.status]
-        ? t(ALARM_STATUS_KEYS[row.status])
-        : (row.status ?? '-'),
-    sortable: true,
-    width: '110px',
-  },
-];
 
 /**
  * Row colouring (classes in LocationsOverview.css): ProGeo orange = open
@@ -198,71 +72,6 @@ const ROW_CLASSES = {
   none: 'locations-row--none',
 };
 
-/**
- * Alarm summaries with a new batch for `ids`: their old (maybe cached) entries
- * replaced. The backend only returns an entry for locations that actually have
- * alarms - the rest of `ids` get an explicit zero, so an absent key reliably
- * means "not loaded yet" (the loading spinner) rather than "confirmed no alarms".
- */
-export const mergeAlarmSummary = (
-  current: Record<string, LocationAlarmSummary>,
-  loaded: Record<string, LocationAlarmSummary>,
-  ids: number[],
-) => {
-  const next = { ...current };
-  ids.forEach((id) => {
-    next[String(id)] = loaded[String(id)] ?? { count: 0, active: 0 };
-  });
-  return next;
-};
-
-/** Rows with the detail fields of `details` merged in. */
-const mergeDetails = (rows: LocationRow[], details: LocationRow[]) => {
-  const detailsById = new Map(details.map((detail) => [detail.id, detail]));
-  return rows.map((row) => {
-    const detail = detailsById.get(row.id);
-    return detail ? { ...row, ...detail } : row;
-  });
-};
-
-/**
- * A fresh /min list over the shown (cached) one: its rows and order, each row
- * keeping the details it had (state, last measurement) until they are
- * refreshed too - a reload shows no loading cells for rows it knows.
- */
-export const refreshRows = (shown: LocationRow[], fresh: LocationRow[]) => {
-  const byId = new Map(shown.map((row) => [row.id, row]));
-  return fresh.map((row) => {
-    const known = byId.get(row.id);
-    return known ? { ...known, ...row } : row;
-  });
-};
-
-/**
- * "Only objects with connected devices" - filtered here, not by the backend.
- * A merged project has no devices of its own: it counts when one of its parts
- * has some. Rows whose devices aren't loaded yet stay (the first load only -
- * after that the cache knows them), so the table never starts empty.
- */
-export const connectedRowFilter = (rows: LocationRow[]) => {
-  const partDevices = new Map<number, number>();
-  // Merged projects with a part whose devices aren't loaded yet.
-  const partsPending = new Set<number>();
-  rows.forEach((row) => {
-    if (row.parent_location == null) {
-      return;
-    }
-    if (row.device_count === undefined) {
-      partsPending.add(row.parent_location);
-    } else {
-      partDevices.set(row.parent_location, (partDevices.get(row.parent_location) ?? 0) + (row.device_count ?? 0));
-    }
-  });
-  const ownDevices = (row: LocationRow) => row.device_count === undefined || (row.device_count ?? 0) > 0;
-  return (row: LocationRow) =>
-    ownDevices(row) || (partDevices.get(row.id) ?? 0) > 0 || partsPending.has(row.id);
-};
-
 type LocationState = keyof typeof ROW_CLASSES;
 
 /** 25 rows by default - the rows are roomier than they were. */
@@ -270,7 +79,7 @@ export const OVERVIEW_ROWS_PER_PAGE = 25;
 const OVERVIEW_ROWS_PER_PAGE_OPTIONS = [10, 25, 50, 100];
 
 /** Online = a measurement within RECENT_MEASUREMENT_HOURS (as on /status and the device list). */
-export type Connectivity = 'online' | 'offline' | 'none';
+type Connectivity = 'online' | 'offline' | 'none';
 
 export const locationConnectivity = (
   row: Pick<LocationRow, 'last_measurement_at'>,
@@ -503,35 +312,52 @@ const LocationMobileStateCell = ({
  * loading (sortLoadedFirst puts those last). The table sorts through this
  * (sortServer), so the rows on screen are known and loaded first.
  */
+type SortValue = string | number | null;
+
+/** Online first, then offline, never measured last (descending). */
+const CONNECTIVITY_RANK: Record<Connectivity, number> = {
+  online: 2,
+  offline: 1,
+  none: 0,
+};
+
+const detailsLoaded = (row: LocationRow) => row.measurement_count !== undefined;
+
+const alarmSortValue = (_row: LocationRow, summary?: LocationAlarmSummary) =>
+  summary ? summary.active * 10_000 + summary.count : null;
+
+const SORT_VALUES = new Map<
+  string,
+  (row: LocationRow, summary: LocationAlarmSummary | undefined, t: TFn) => SortValue
+>([
+  ['project', (row) => row.project_id ?? null],
+  ['customer-project', (row) => (row.customer_project_nr || '').toLowerCase()],
+  ['name', (row) => (row.name || '').toLowerCase()],
+  [
+    'product',
+    (row, _summary, t) =>
+      row.project_type ? getProjectTypeLabel(t, row.project_type) : '',
+  ],
+  [
+    'state',
+    (row) => (detailsLoaded(row) ? CONNECTIVITY_RANK[locationConnectivity(row)] : null),
+  ],
+  ['alarm', alarmSortValue],
+  ['mobile-state', alarmSortValue],
+  [
+    'last-measurement',
+    (row) => (detailsLoaded(row) ? (row.last_measurement_at ?? '') : null),
+  ],
+]);
+
 const sortValueOf = (
   columnId: string,
   row: LocationRow,
   summary: LocationAlarmSummary | undefined,
   t: TFn,
-): string | number | null => {
-  const detailsLoaded = row.measurement_count !== undefined;
-  switch (columnId) {
-    case 'project':
-      return row.project_id ?? null;
-    case 'customer-project':
-      return (row.customer_project_nr || '').toLowerCase();
-    case 'name':
-      return (row.name || '').toLowerCase();
-    case 'product':
-      return row.project_type ? getProjectTypeLabel(t, row.project_type) : '';
-    case 'state':
-      // Online first, then offline, never measured last (descending).
-      return detailsLoaded
-        ? { online: 2, offline: 1, none: 0 }[locationConnectivity(row)]
-        : null;
-    case 'alarm':
-    case 'mobile-state':
-      return summary ? summary.active * 10_000 + summary.count : null;
-    case 'last-measurement':
-      return detailsLoaded ? (row.last_measurement_at ?? '') : null;
-    default:
-      return null;
-  }
+): SortValue => {
+  const valueOf = SORT_VALUES.get(columnId);
+  return valueOf ? valueOf(row, summary, t) : null;
 };
 
 /** Columns of the locations table: compact rows, details as a muted second line. */
@@ -651,8 +477,7 @@ const locationColumns = ({
     id: 'state',
     name: t('locations_col_state'),
     // Online first, then offline, never measured last.
-    selector: (row) =>
-      ({ online: 2, offline: 1, none: 0 })[locationConnectivity(row)],
+    selector: (row) => CONNECTIVITY_RANK[locationConnectivity(row)],
     cell: (row) => (
       <LocationStateCell row={row} failed={failedDetails.has(row.id)} t={t} />
     ),
@@ -714,40 +539,39 @@ const rowStylesFor = (alarmSummary: Record<string, LocationAlarmSummary>) =>
     classNames: [ROW_CLASSES[state]],
   }));
 
-const LocationsOverview = () => {
+
+/** The table sort (sortServer): column id and direction. */
+type SortState = { id: string; ascending: boolean } | null;
+
+/** What the user may do in the overview (the backend checks the same). */
+const useOverviewPermissions = () => {
   const auth = useAuth();
-  const { t } = useTranslation();
   const { hasPermission } = usePermissions();
-  // Customer admins get a column with the customer's own project numbers.
-  const showCustomerProjectNr = useAccess().can(CUSTOMER_ADMIN);
-  // Backend: /v1/alarm/active/ requires module_measurements_enabled.
-  const canListAlarms = hasPermission('module_measurements_enabled');
-  // Checkboxes in the rows: "Assign to user" and "Merge projects" for the selection.
-  const canSelect = hasPermission('module_locations_selectable');
-  // The selection's buttons, each with its own permission (the backend checks the same).
-  const canMerge = hasPermission('module_locations_mergable');
-  const canAssign = hasPermission('module_user_invitable');
-  // "Only objects with connected devices": a device feature - staff, or
-  // module_devices_enabled (like the device overview). Without it the
-  // switch is hidden and every object is listed.
-  const canFilterConnected =
-    staffFlags(auth?.user).isStaffOrSuperuser ||
-    hasPermission('module_devices_enabled');
-  const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [dialog, setDialog] = useState<'assign' | 'merge' | null>(null);
-  const navigate = useNavigate();
-  const { enqueueSnackbar } = useSnackbar();
-  // Only auto-forward on the very first load (an account with a single
-  // location goes straight into the LocationDetailView).
-  const autoForwarded = useRef(false);
-  const [rows, setRows] = useState<LocationRow[]>([]);
-  // Until the cache or the fresh list is there.
-  const [loading, setLoading] = useState(true);
-  const [alarmSummary, setAlarmSummary] = useState<
-    Record<string, LocationAlarmSummary>
-  >({});
+  return {
+    // Customer admins get a column with the customer's own project numbers.
+    showCustomerProjectNr: useAccess().can(CUSTOMER_ADMIN),
+    // Backend: /v1/alarm/active/ requires module_measurements_enabled.
+    canListAlarms: hasPermission('module_measurements_enabled'),
+    // Checkboxes in the rows: "Assign to user" and "Merge projects" for the selection.
+    canSelect: hasPermission('module_locations_selectable'),
+    // The selection's buttons, each with its own permission.
+    canMerge: hasPermission('module_locations_mergable'),
+    canAssign: hasPermission('module_user_invitable'),
+    // "Only objects with connected devices": a device feature - staff, or
+    // module_devices_enabled (like the device overview). Without it the
+    // switch is hidden and every object is listed.
+    canFilterConnected:
+      staffFlags(auth?.user).isStaffOrSuperuser ||
+      hasPermission('module_devices_enabled'),
+  };
+};
+
+/** Search, "only connected", sort and page of the locations table. */
+const useOverviewQuery = () => {
   const [searchText, setSearchText] = useState('');
   const [onlyConnected, setOnlyConnected] = useState(true);
+  // The table sorts through us (sortServer): the rows on screen are known.
+  const [sort, setSort] = useState<SortState>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(OVERVIEW_ROWS_PER_PAGE);
   // Toggled to send the table back to page 1 (a new sort or search).
@@ -756,230 +580,55 @@ const LocationsOverview = () => {
     setCurrentPage(1);
     setResetPage((current) => !current);
   };
-  // The table sorts through us (sortServer): the rows on screen are known.
-  const [sort, setSort] = useState<{ id: string; ascending: boolean } | null>(
-    null,
-  );
-  // Rows whose details / alarm summary could not be loaded - a dash, not a
-  // placeholder forever; one error message per list.
-  const [failedDetails, setFailedDetails] = useState<Set<number>>(new Set());
-  const [failedAlarms, setFailedAlarms] = useState<Set<number>>(new Set());
-  const errorShown = useRef(false);
-  // "Active alarms": every open alarm of all locations, loaded on demand.
-  const [activeAlarms, setActiveAlarms] = useState<ActiveAlarm[] | null>(null);
-  const [activeTruncated, setActiveTruncated] = useState(false);
-  const [loadingActive, setLoadingActive] = useState(false);
-
-  const fetchActiveAlarms = () => {
-    setLoadingActive(true);
-    void axiosConfig.perform_get(
-      auth,
-      '/v1/alarm/active/',
-      (response) => {
-        setActiveAlarms((response?.data?.alarms || []) as ActiveAlarm[]);
-        setActiveTruncated(Boolean(response?.data?.truncated));
-        setLoadingActive(false);
-      },
-      (error) => {
-        showRequestError(
-          enqueueSnackbar,
-          t('locations_error_active_alarms'),
-          error,
-        );
-        setLoadingActive(false);
-      },
-    );
+  return {
+    searchText,
+    onlyConnected,
+    sort,
+    currentPage,
+    rowsPerPage,
+    resetPage,
+    setOnlyConnected,
+    setCurrentPage,
+    search: (value: string) => {
+      setSearchText(value);
+      toFirstPage();
+    },
+    sortBy: (columnId: string | number | undefined, direction: string) => {
+      setSort({ id: String(columnId), ascending: direction === 'asc' });
+      toFirstPage();
+    },
+    changeRowsPerPage: (newPerPage: number, page: number) => {
+      setRowsPerPage(newPerPage);
+      setCurrentPage(page);
+    },
   };
+};
 
-  // The list of this user as last loaded - shown at once on the next visit
-  // or reload, then refreshed (overviewCache.ts).
-  const cacheKey = overviewCacheKey(
-    auth?.user as { user_id?: unknown } | null,
-    Boolean(auth?.viewAsUser),
-  );
-  // The fresh /min list has arrived: from now on the rows are the server's
-  // (a cache read finishing later is ignored), the refresh can start.
-  const [listLoaded, setListLoaded] = useState(false);
-  const listLoadedRef = useRef(false);
-  // Rows whose details were refreshed in this visit (or failed) - the progress.
-  const [refreshed, setRefreshed] = useState<Set<number>>(new Set());
+type OverviewQuery = ReturnType<typeof useOverviewQuery>;
 
-  /** The single-location account goes straight to its location (once). */
-  const forwardSingle = (list: LocationRow[]) => {
-    if (!autoForwarded.current && list.length === 1 && list[0]?.id != null) {
-      autoForwarded.current = true;
-      navigate(locationPagePath(list[0]));
-    }
-  };
-
-  const showLoadError = (message: string, error: unknown) => {
-    if (!errorShown.current) {
-      errorShown.current = true;
-      showRequestError(enqueueSnackbar, message, error);
-    }
-  };
-
-  const addFailed = (setter: typeof setFailedDetails, ids: number[]) =>
-    setter((current) => new Set([...current, ...ids]));
-
-  /**
-   * One chunk of rows: their details (device/measurement counts, last
-   * measurement) and alarm summary - /min stays light, the rest follows in
-   * the background (useChunkedPreload), the rows on screen first.
-   */
-  const loadChunk = (ids: number[], _generation: number, current: () => boolean) => {
-    const details = new Promise<void>((resolve) => {
-      void axiosConfig.perform_get(
-        auth,
-        `/v1/location/details/?ids=${ids.join(',')}&skip_lageplans=1`,
-        (response) => {
-          if (current()) {
-            const loaded = (response?.data || []) as LocationRow[];
-            setRows((prev) => mergeDetails(prev, loaded));
-            const found = new Set(loaded.map((detail) => detail.id));
-            const missing = ids.filter((id) => !found.has(id));
-            if (missing.length) {
-              addFailed(setFailedDetails, missing);
-            }
-            addFailed(setRefreshed, ids);
-          }
-          resolve();
-        },
-        (error) => {
-          if (current()) {
-            // A cached value stays shown; only rows without one get the dash.
-            addFailed(setFailedDetails, ids);
-            addFailed(setRefreshed, ids);
-            showLoadError(t('locations_error_details'), error);
-          }
-          resolve();
-        },
-      );
-    });
-    const alarms = new Promise<void>((resolve) => {
-      void axiosConfig.perform_get(
-        auth,
-        `/v1/alarm/location_summary/?ids=${ids.join(',')}`,
-        (response) => {
-          if (current()) {
-            const payload = (response?.data?.locations || {}) as Record<
-              string,
-              LocationAlarmSummary
-            >;
-            setAlarmSummary((prev) => mergeAlarmSummary(prev, payload, ids));
-          }
-          resolve();
-        },
-        (error) => {
-          if (current()) {
-            addFailed(setFailedAlarms, ids);
-            showLoadError(t('locations_error_alarm_summary'), error);
-          }
-          resolve();
-        },
-      );
-    });
-    return Promise.all([details, alarms]).then(() => undefined);
-  };
-  const preload = useChunkedPreload(loadChunk);
-
-  /**
-   * The fast part: the locations (/min - no state, no alarms). Over the
-   * shown rows, which keep their details until the background refresh
-   * (loadChunk) replaces them; the "only connected" switch and the search
-   * filter here, they never reload.
-   */
-  const fetchLocations = () => {
-    void axiosConfig.perform_get(
-      auth,
-      '/v1/location/min/',
-      (response) => {
-        const next = (response?.data || []) as LocationRow[];
-        // A new list: what was queued for the old one is dropped.
-        preload.reset();
-        errorShown.current = false;
-        setFailedDetails(new Set());
-        setFailedAlarms(new Set());
-        setRefreshed(new Set());
-        setRows((shown) => refreshRows(shown, next));
-        listLoadedRef.current = true;
-        setListLoaded(true);
-        setLoading(false);
-        // State and alarms in the background - the rows on screen move ahead.
-        preload.enqueue(next.map((row) => row.id));
-        forwardSingle(next);
-      },
-      (error) => {
-        showRequestError(enqueueSnackbar, t('locations_error_load'), error);
-        setLoading(false);
-      },
-    );
-  };
-
-  // Once per user: the cached list at once (when there is one), the fresh
-  // one in parallel - whichever comes first is shown, the cache never
-  // overwrites the server's list.
-  useEffect(() => {
-    let active = true;
-    void readOverviewCache<LocationRow, LocationAlarmSummary>(cacheKey).then((entry) => {
-      if (!active || !entry || listLoadedRef.current) {
-        return;
-      }
-      setRows(entry.rows);
-      setAlarmSummary(entry.alarmSummary);
-      setLoading(false);
-    });
-    fetchLocations();
-    return () => {
-      active = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cacheKey]);
-
-  // What was loaded goes to the cache - after the fresh list only (never a
-  // cached list written back as new), at most once a second while the
-  // background refresh fills it in.
-  useEffect(() => {
-    if (!listLoaded) {
-      return undefined;
-    }
-    const timer = window.setTimeout(() => {
-      void writeOverviewCache(cacheKey, rows, alarmSummary);
-    }, 1000);
-    return () => window.clearTimeout(timer);
-  }, [cacheKey, listLoaded, rows, alarmSummary]);
-
-  const handleRowClick = (row: LocationRow) => {
-    navigate(locationPagePath(row));
-  };
-
-  const openAlarmRow = (row: ActiveAlarm) =>
-    navigate(locationPagePath(row.location, 'alarms'));
-
-  const paginationOptions = {
-    rowsPerPageText: t('locations_rows_per_page'),
-    rangeSeparatorText: t('locations_range_separator'),
-  };
-
-  // A merged project is one row: its parts (when the project itself is listed) are hidden.
-  const listedRows = useMemo(() => {
-    const ids = new Set(rows.map((row) => row.id));
-    return rows.filter(
-      (row) => row.parent_location == null || !ids.has(row.parent_location),
-    );
-  }, [rows]);
-
-  // Search and "only connected" filter the loaded rows - no request.
+/**
+ * Search and "only connected" filter the loaded rows (no request), then the
+ * sort - and the ids of the rows on screen.
+ */
+const useShownRows = ({
+  rows,
+  alarmSummary,
+  connectedOnly,
+  query: { searchText, sort, currentPage, rowsPerPage },
+}: {
+  rows: LocationRow[];
+  alarmSummary: Record<string, LocationAlarmSummary>;
+  connectedOnly: boolean;
+  query: OverviewQuery;
+}) => {
+  const { t } = useTranslation();
+  const listedRows = useMemo(() => listedLocationRows(rows), [rows]);
   const filteredRows = useMemo(() => {
-    const connected =
-      canFilterConnected && onlyConnected
-        ? connectedRowFilter(rows)
-        : () => true;
+    const connected = connectedOnly ? connectedRowFilter(rows) : () => true;
     return listedRows.filter(
       (row) => connected(row) && matchesLocationSearch(row, searchText),
     );
-  }, [rows, listedRows, canFilterConnected, onlyConnected, searchText]);
-
+  }, [rows, listedRows, connectedOnly, searchText]);
   const sortedRows = useMemo(
     () =>
       sort
@@ -991,225 +640,165 @@ const LocationsOverview = () => {
         : filteredRows,
     [filteredRows, sort, alarmSummary, t],
   );
-
   // The rows on screen go to the front of the loading queue - after a new
   // page, sort or search they don't wait for the rest of the list.
   const visibleIds = useMemo(() => {
     const start = (currentPage - 1) * rowsPerPage;
     return sortedRows.slice(start, start + rowsPerPage).map((row) => row.id);
   }, [sortedRows, currentPage, rowsPerPage]);
-  const visibleKey = visibleIds.join(',');
-  useEffect(() => {
-    // Not for cached rows before the fresh list: its reset would drop them again.
-    if (listLoaded && visibleIds.length) {
-      preload.enqueue(visibleIds, true);
-    }
-    // Per set of visible rows (visibleKey), not per new array.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleKey, listLoaded, preload.enqueue]);
+  return { listedRows, filteredRows, sortedRows, visibleIds };
+};
 
-  // How far the background refresh is: rows with fresh details (or given up).
-  const preloaded = listLoaded
-    ? rows.filter((row) => refreshed.has(row.id)).length
-    : 0;
+/** The checked rows and the dialog their bar opened. */
+const useLocationSelection = (rows: LocationRow[]) => {
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [dialog, setDialog] = useState<'assign' | 'merge' | null>(null);
+  const selectedLocations = useMemo(
+    () => selectedLocationsOf(rows, selected),
+    [rows, selected],
+  );
+  return {
+    selected,
+    setSelected,
+    dialog,
+    setDialog,
+    selectedLocations,
+    clear: () => setSelected(new Set()),
+  };
+};
 
-  // Staff: switched-off locations striped (grey), purgeable ones red.
-  const { flagsOf } = useLocationFlags([
-    ...rows.map((row) => row.id),
-    ...(activeAlarms ?? []).map((row) => row.location.id),
-  ]);
-
+/** Columns, phone expander, row styles, paging texts and row click of the locations table. */
+const useLocationsTable = ({
+  canSelect,
+  selected,
+  onSelect,
+  filteredRows,
+  ...cells
+}: {
+  canSelect: boolean;
+  selected: Set<number>;
+  onSelect: (selected: Set<number>) => void;
+  filteredRows: LocationRow[];
+  alarmSummary: Record<string, LocationAlarmSummary>;
+  failedDetails: Set<number>;
+  failedAlarms: Set<number>;
+  flagsOf: FlagsOf;
+  showCustomerProjectNr: boolean;
+}) => {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const paginationOptions = usePaginationOptions();
   const mobile = useIsMobile();
   // Phones: name and the compact state in the row, the rest in its expander.
   const selection = useMemo(
     () => ({
       rowKey: (row: LocationRow) => row.id,
       selected,
-      onChange: setSelected,
+      onChange: onSelect,
     }),
-    [selected],
+    [selected, onSelect],
   );
   const { columns, expandable } = useMobileColumns(
     [
       ...(canSelect ? [selectionColumn(selection, filteredRows)] : []),
-      ...locationColumns({
-        alarmSummary,
-        failedDetails,
-        failedAlarms,
-        flagsOf,
-        mobile,
-        showCustomerProjectNr,
-        t,
-      }),
+      ...locationColumns({ ...cells, mobile, t }),
     ],
     canSelect
       ? ['__selected', 'name', 'mobile-state']
       : ['name', 'mobile-state'],
   );
-  const selectedLocations: SelectedLocation[] = useMemo(
-    () =>
-      rows
-        // An older merged project brings its parts (hidden behind its row) along.
-        .filter(
-          (row) =>
-            selected.has(row.id) ||
-            (row.parent_location != null && !row.merged && selected.has(row.parent_location)),
-        )
-        .map((row) => ({
-          id: row.id,
-          name: row.name,
-          project_id: row.project_id,
-          parent_location: row.parent_location,
-          part_count: row.part_count,
-          merged: row.merged,
-        })),
-    [rows, selected],
-  );
-  const blocker = mergeBlocker(selectedLocations);
-  const clearSelection = () => setSelected(new Set());
   // The stripes first (purgeable red, switched off grey): the table keeps the
   // style of the last matching rule, so the state colour stays.
   const conditionalRowStyles = [
-    ...locationFlagRowStyles((row: LocationRow) => flagsOf(row.id)),
-    ...rowStylesFor(alarmSummary),
+    ...locationFlagRowStyles((row: LocationRow) => cells.flagsOf(row.id)),
+    ...rowStylesFor(cells.alarmSummary),
     ...(canSelect ? [selectedRowStyle(selection)] : []),
   ];
+  return {
+    columns,
+    expandable,
+    conditionalRowStyles,
+    paginationOptions,
+    openRow: (row: LocationRow) => navigate(locationPagePath(row)),
+  };
+};
+
+const LocationsOverview = () => {
+  const { t } = useTranslation();
+  const {
+    showCustomerProjectNr,
+    canListAlarms,
+    canSelect,
+    canMerge,
+    canAssign,
+    canFilterConnected,
+  } = useOverviewPermissions();
+  const query = useOverviewQuery();
+  const active = useActiveAlarms();
+  const {
+    rows,
+    loading,
+    alarmSummary,
+    failedDetails,
+    failedAlarms,
+    listLoaded,
+    preloaded,
+    preload,
+    fetchLocations,
+  } = useLocationsOverviewData();
+  const selection = useLocationSelection(rows);
+
+  const { listedRows, filteredRows, sortedRows, visibleIds } = useShownRows({
+    rows,
+    alarmSummary,
+    connectedOnly: canFilterConnected && query.onlyConnected,
+    query,
+  });
+  useVisibleRowsFirst(visibleIds, listLoaded, preload.enqueue);
+
+  // Staff: switched-off locations striped (grey), purgeable ones red.
+  const { flagsOf } = useLocationFlags([
+    ...rows.map((row) => row.id),
+    ...(active.activeAlarms ?? []).map((row) => row.location.id),
+  ]);
+
+  const table = useLocationsTable({
+    canSelect,
+    selected: selection.selected,
+    onSelect: selection.setSelected,
+    filteredRows,
+    alarmSummary,
+    failedDetails,
+    failedAlarms,
+    flagsOf,
+    showCustomerProjectNr,
+  });
 
   const filters = (
-    <div className="locations-filters" data-testid="locations-filters">
-      <div className="progeo-table-search locations-search">
-        <Search aria-hidden size={13} className="progeo-table-search-icon" />
-        <input
-          type="search"
-          value={searchText}
-          placeholder={t('locations_search_placeholder')}
-          aria-label={t('locations_search_placeholder')}
-          onChange={(event) => {
-            setSearchText(event.target.value);
-            toFirstPage();
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              setSearchText('');
-              toFirstPage();
-            }
-          }}
-          className="progeo-table-search-input"
-          data-testid="locations-search"
-        />
-        {searchText && (
-          <button
-            type="button"
-            onClick={() => {
-              setSearchText('');
-              toFirstPage();
-            }}
-            aria-label={t('locations_search_clear')}
-            title={t('locations_search_clear')}
-            className="progeo-table-search-clear"
-          >
-            <XLg size={10} />
-          </button>
-        )}
-      </div>
-      {canFilterConnected && (
-        <Form.Check
-          id="locations-only-connected"
-          data-testid="locations-only-connected"
-          type="switch"
-          className="locations-only-connected"
-          label={t('locations_only_connected')}
-          checked={onlyConnected}
-          onChange={(event) => setOnlyConnected(event.target.checked)}
-        />
-      )}
-      {canListAlarms && (
-        <PillButton
-          label={t('locations_active_alarms')}
-          icon={
-            loadingActive ? (
-              <Spinner size="sm" animation="border" />
-            ) : (
-              <Bell aria-hidden />
-            )
-          }
-          onClick={fetchActiveAlarms}
-          disabled={loadingActive}
-          testId="locations-active-alarms-button"
-        />
-      )}
-      {/* Staff: new and renamed projects from Airtable (renders nothing otherwise). */}
-      <AirtableSyncButton onLocationsChanged={fetchLocations} />
-    </div>
+    <LocationsFilters
+      searchText={query.searchText}
+      onSearch={query.search}
+      canFilterConnected={canFilterConnected}
+      onlyConnected={query.onlyConnected}
+      onOnlyConnected={query.setOnlyConnected}
+      canListAlarms={canListAlarms}
+      loadingActive={active.loadingActive}
+      onActiveAlarms={active.fetchActiveAlarms}
+      onLocationsChanged={fetchLocations}
+    />
   );
 
   return (
     <div className="locations-overview" data-testid="page-location-overview">
       <h2 className="locations-overview-heading">{t('locations_title')}</h2>
 
-      {activeAlarms && (
-        <PanelCard
-          testId="locations-active-alarms"
-          title={
-            <span data-testid="locations-active-alarms-count">
-              {t('locations_active_alarms_count', {
-                count: activeAlarms.length,
-                more: activeTruncated ? '+' : '',
-              })}
-            </span>
-          }
-          actions={
-            <PillButton
-              label={t('locations_close')}
-              variant="ghost"
-              onClick={() => setActiveAlarms(null)}
-              testId="locations-active-alarms-close"
-            />
-          }
-        >
-          {activeTruncated && (
-            <Alert
-              variant="secondary"
-              className="small py-2"
-              data-testid="locations-active-alarms-truncated"
-            >
-              {t('locations_active_alarms_truncated', {
-                count: activeAlarms.length,
-              })}
-            </Alert>
-          )}
-          {activeAlarms.length === 0 ? (
-            <div
-              className="locations-empty"
-              data-testid="locations-active-alarms-empty"
-            >
-              {t('locations_no_active_alarms')}
-            </div>
-          ) : (
-            // Rows keep DataTable's own keyboard handling (Enter on a focused row).
-            <div
-              className={LOCATION_LIST_CLASS}
-              onClick={untaggedRowClick(activeAlarms, openAlarmRow)}
-            >
-              <DataTable
-                columns={activeAlarmColumnsFor(flagsOf, t)}
-                data={activeAlarms}
-                customStyles={progeoTableStyles}
-                conditionalRowStyles={locationFlagRowStyles(
-                  (row: ActiveAlarm) => flagsOf(row.location.id),
-                )}
-                pagination
-                paginationComponentOptions={paginationOptions}
-                highlightOnHover
-                pointerOnHover
-                onRowClicked={openAlarmRow}
-                defaultSortFieldId={1}
-                defaultSortAsc={false}
-                dense
-              />
-            </div>
-          )}
-        </PanelCard>
+      {active.activeAlarms && (
+        <ActiveAlarmsPanel
+          alarms={active.activeAlarms}
+          truncated={active.activeTruncated}
+          flagsOf={flagsOf}
+          onClose={active.closeActiveAlarms}
+        />
       )}
 
       {/* The filters left-aligned in the panel head, right above the table -
@@ -1219,59 +808,36 @@ const LocationsOverview = () => {
         title={filters}
         actions={
           !loading && (
-            <span
-              className="locations-list-count"
-              data-testid="locations-count"
-            >
-              {listLoaded && preloaded < rows.length && (
-                <span
-                  className="locations-preload"
-                  data-testid="locations-preload"
-                >
-                  <Spinner size="sm" animation="border" />
-                  {t('locations_preload_progress', {
-                    done: preloaded,
-                    total: rows.length,
-                  })}
-                </span>
-              )}
-              {t('locations_count', {
-                count: filteredRows.length,
-                total: listedRows.length,
-              })}
-            </span>
+            <LocationsListCount
+              refreshing={listLoaded && preloaded < rows.length}
+              preloaded={preloaded}
+              total={rows.length}
+              shown={filteredRows.length}
+              listed={listedRows.length}
+            />
           )
         }
       >
         {/* Rows keep DataTable's own keyboard handling (Enter on a focused row). */}
         <div
           className={LOCATION_LIST_CLASS}
-          onClick={untaggedRowClick(sortedRows, handleRowClick)}
+          onClick={untaggedRowClick(sortedRows, table.openRow)}
           data-testid="locations-table"
         >
           <DataTable
-            columns={columns}
+            columns={table.columns}
             data={sortedRows}
             customStyles={progeoTableStyles}
-            {...expandable}
+            {...table.expandable}
             sortServer
-            onSort={(column, direction) => {
-              setSort({
-                id: String(column.id),
-                ascending: direction === 'asc',
-              });
-              toFirstPage();
-            }}
+            onSort={(column, direction) => query.sortBy(column.id, direction)}
             pagination
-            paginationResetDefaultPage={resetPage}
-            paginationPerPage={rowsPerPage}
+            paginationResetDefaultPage={query.resetPage}
+            paginationPerPage={query.rowsPerPage}
             paginationRowsPerPageOptions={OVERVIEW_ROWS_PER_PAGE_OPTIONS}
-            paginationComponentOptions={paginationOptions}
-            onChangePage={(page) => setCurrentPage(page)}
-            onChangeRowsPerPage={(newPerPage, page) => {
-              setRowsPerPage(newPerPage);
-              setCurrentPage(page);
-            }}
+            paginationComponentOptions={table.paginationOptions}
+            onChangePage={(page) => query.setCurrentPage(page)}
+            onChangeRowsPerPage={query.changeRowsPerPage}
             progressPending={loading}
             progressComponent={
               <div className="locations-empty">
@@ -1283,72 +849,21 @@ const LocationsOverview = () => {
             }
             highlightOnHover
             pointerOnHover
-            conditionalRowStyles={conditionalRowStyles}
-            onRowClicked={handleRowClick}
+            conditionalRowStyles={table.conditionalRowStyles}
+            onRowClicked={table.openRow}
           />
         </div>
       </PanelCard>
 
-      {canSelect && selectedLocations.length > 0 && !dialog && (
-        <FloatingActionBar
-          testId="locations-selection-bar"
-          message={t('selection_count', { count: selectedLocations.length })}
-          detail={
-            canMerge && blocker && selectedLocations.length > 1
-              ? t(blocker)
-              : undefined
-          }
-          actions={[
-            {
-              label: t('selection_clear'),
-              variant: 'secondary',
-              onClick: clearSelection,
-              testId: 'locations-selection-clear',
-            },
-            ...(canMerge
-              ? [
-                  {
-                    label: t('selection_merge'),
-                    variant: 'secondary' as const,
-                    disabled: blocker !== null,
-                    onClick: () => setDialog('merge'),
-                    testId: 'locations-selection-merge',
-                  },
-                ]
-              : []),
-            ...(canAssign
-              ? [
-                  {
-                    label: t('selection_assign'),
-                    onClick: () => setDialog('assign'),
-                    testId: 'locations-selection-assign',
-                  },
-                ]
-              : []),
-          ]}
-        />
-      )}
-      {dialog === 'assign' && (
-        <AssignLocationsModal
-          locations={selectedLocations}
-          onHide={() => setDialog(null)}
-          onDone={() => {
-            setDialog(null);
-            clearSelection();
-          }}
-        />
-      )}
-      {dialog === 'merge' && (
-        <MergeProjectsModal
-          locations={selectedLocations}
-          onHide={() => setDialog(null)}
-          onDone={(parentId) => {
-            setDialog(null);
-            clearSelection();
-            navigate(`/location/${parentId}/status`);
-          }}
-        />
-      )}
+      <LocationsSelectionActions
+        canSelect={canSelect}
+        locations={selection.selectedLocations}
+        dialog={selection.dialog}
+        onDialog={selection.setDialog}
+        canMerge={canMerge}
+        canAssign={canAssign}
+        onClear={selection.clear}
+      />
     </div>
   );
 };

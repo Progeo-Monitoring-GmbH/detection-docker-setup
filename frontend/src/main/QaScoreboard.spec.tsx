@@ -136,7 +136,8 @@ class FakeSocket {
 (globalThis as { WebSocket?: unknown }).WebSocket = FakeSocket;
 
 const { default: QaScoreboard } = await import('./QaScoreboard');
-const { QaAwardToasts } = await import('./QaAwardToasts');
+// The live part (QaAwardToasts only lazy-loads it for staff).
+const { default: QaAwardToasts } = await import('./QaAwardToastsLive');
 
 let container: HTMLDivElement;
 let root: Root;

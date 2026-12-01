@@ -1,9 +1,10 @@
+import secrets
 import warnings
 from datetime import date, datetime, timedelta
 
 import numpy as np
 from django.db.models import CharField, Count, F, Q, Value
-from django.db.models.functions import MD5, Cast, Concat
+from django.db.models.functions import MD5, Abs, Cast, Concat, Floor
 from rest_framework import viewsets
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import action
@@ -29,6 +30,8 @@ from progeo.helper.measure_events.store import (
     load_device_series,
     save_review,
 )
+from progeo.helper.measure_events.training import EVALUATION_REVIEWERS
+from progeo.helper.measure_events.training_stats import training_stats, with_evaluation
 from progeo.helper.outdoor_climate import SOURCE as OUTDOOR_SOURCE
 from progeo.tasks import run_measure_event_scan
 from progeo.v1.models import (
@@ -51,6 +54,11 @@ MAX_BULK_DELETE = 1000
 MAX_DELETE_MATCHING = 5000
 # ?seed= of the random order: a non-negative integer of at most this many digits.
 MAX_SEED_DIGITS = 18
+# GET prompt/: the events of one request at most (the default: PROMPT_DEFAULT).
+MAX_PROMPT_EVENTS = 3
+PROMPT_DEFAULT = 3
+# The class the prompt after the login asks about.
+PROMPT_CLASS = "leak"
 # GET timeline/: the longest period and the most events of one answer.
 MAX_TIMELINE_SPAN = timedelta(days=400)
 MAX_TIMELINE_EVENTS = 500
@@ -174,6 +182,28 @@ def _filtered(request):
             match |= Q(project_id=int(search))
         rows = rows.filter(match)
     return rows, None
+
+
+def _prompt_rows(user, count, seed):
+    """Up to `count` rule "leak" events (PROMPT_CLASS) the user has not rated - the training
+    queue of docs/measure_events_nn.md until a model exists:
+
+    1. one event of the evaluation set that still lacks reviewers (EVALUATION_REVIEWERS) - the
+       fixed random sample the model is measured on;
+    2. the rest from the other events: the fewest reviewers first, then the most uncertain rule
+       score (the leak score nearest 0.5, in steps of 0.1), random within that (per request)."""
+    rows = with_evaluation(
+        ProgeoMeasureEventIndex.objects.filter(predicted=PROMPT_CLASS)
+        .filter(~Q(reviewer_ids__contains=[user.id]))
+        .select_related("location")
+    ).annotate(shuffle=MD5(Concat(Value(f"{user.id}:{seed}:"), Cast("id", CharField()))))
+    picked = list(rows.filter(evaluation=True, review_count__lt=EVALUATION_REVIEWERS)
+                  .order_by("review_count", "shuffle", "id")[:1])
+    rest = rows.filter(evaluation=False).annotate(
+        uncertainty=Floor(Abs(F("predicted_score") - 0.5) * 10)
+    ).order_by("review_count", "uncertainty", "shuffle", "id")
+    picked += list(rest[:count - len(picked)])
+    return picked
 
 
 def _seed(raw):
@@ -368,6 +398,13 @@ class MeasureEventViewSet(viewsets.ViewSet):
         GET  /v1/measure-events/                     list from the index, paginated (?page, ?page_size
                                                      up to 200, ?ordering or the random order of ?seed)
         GET  /v1/measure-events/summary/             {"total", "reviewed", "by_class"} for the same filters
+        GET  /v1/measure-events/prompt/              ?count (1-3, default 3): rule "leak" events the user has not
+                                                     rated, for the prompt after the login - {"events": [list
+                                                     rows], "evaluation": [their ids in the evaluation set]}
+                                                     (_prompt_rows: the training queue)
+        GET  /v1/measure-events/training/            how far the training data has come: rated sensors per
+                                                     class, the evaluation set, the reviewers' agreement and
+                                                     the goals (training_stats)
         GET  /v1/measure-events/timeline/            ?location, ?from, ?to: the location's events in the
                                                      period (the Analyse page's frame slider)
         GET  /v1/measure-events/<index_id>/          event, own reviews (one per sensor), series (the
@@ -441,6 +478,27 @@ class MeasureEventViewSet(viewsets.ViewSet):
             total += group["events"]
             reviewed += group["reviewed"]
         return RequestSuccess({"total": total, "reviewed": reviewed, "by_class": by_class})
+
+    @action(detail=False, methods=["GET"], url_path="prompt")
+    def prompt(self, request, *args, **kwargs):
+        """The events the prompt after the login asks the reviewer to rate (_prompt_rows)."""
+        if denied := _require_reviewer(request):
+            return denied
+        raw = request.query_params.get("count") or str(PROMPT_DEFAULT)
+        if not (raw.isascii() and raw.isdigit() and 1 <= int(raw) <= MAX_PROMPT_EVENTS):
+            return RequestFailed({"reason": f"count: 1 to {MAX_PROMPT_EVENTS} expected"})
+        rows = _prompt_rows(request.user, int(raw), secrets.randbelow(10 ** MAX_SEED_DIGITS))
+        return RequestSuccess({
+            "events": [_index_row(row, request.user) for row in rows],
+            "evaluation": [row.pk for row in rows if row.evaluation],
+        })
+
+    @action(detail=False, methods=["GET"], url_path="training")
+    def training(self, request, *args, **kwargs):
+        """The figures of the training data at the top of the page (training_stats)."""
+        if denied := _require_reviewer(request):
+            return denied
+        return RequestSuccess(training_stats())
 
     @action(detail=False, methods=["GET"], url_path="timeline")
     def timeline(self, request, *args, **kwargs):

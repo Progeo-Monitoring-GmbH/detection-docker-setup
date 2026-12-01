@@ -1,4 +1,4 @@
-export type PermissionGroup = {
+type PermissionGroup = {
   id: string;
   labelKey: string;
   permissions: string[];

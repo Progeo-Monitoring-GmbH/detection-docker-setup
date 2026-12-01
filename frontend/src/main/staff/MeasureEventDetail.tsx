@@ -27,6 +27,8 @@ import {
   nextUnrated,
   orderedSensors,
   RATING_LEVELS,
+  levelWordKey,
+  pressedDigit,
   ratedSensors,
   reviewOfSensor,
   reviewUrl,
@@ -103,7 +105,7 @@ export const RatingGrid = ({
                   {...repeatedTestId('measure-events-level', `${cls}-${level}`)}
                 >
                   {active && <KeyChip>{String(levelIndex)}</KeyChip>}
-                  {level} %
+                  <LevelText level={level} />
                 </button>
               ))}
             </span>
@@ -112,6 +114,13 @@ export const RatingGrid = ({
       })}
     </div>
   );
+};
+
+/** A rating level: 0 and 100 in words ("Ausgeschlossen", "Definitiv"), the others as "75 %". */
+const LevelText = ({ level }: { level: number }) => {
+  const { t } = useTranslation();
+  const word = levelWordKey(level);
+  return <>{word ? t(word) : `${level} %`}</>;
 };
 
 /** The keys picking a class row: 1 to the number of classes (1-7). */
@@ -141,7 +150,10 @@ const ReviewRatings = ({ review }: { review: MeasureEventReview }) => {
       </b>{' '}
       {parts.map((cls) => (
         <span key={cls} className={`me-class me-class--${cls} me-review-part`}>
-          {t(`me_class_${cls}`)} <b>{review.ratings[cls]} %</b>
+          {t(`me_class_${cls}`)}{' '}
+          <b>
+            <LevelText level={review.ratings[cls]!} />
+          </b>
         </span>
       ))}
       {review.comment && (
@@ -580,6 +592,21 @@ const MeasureEventDetail = ({
       if (event.ctrlKey || event.metaKey || event.altKey) {
         return;
       }
+      // Before the arrows: with Num Lock off the keypad's 4 and 6 report ArrowLeft/Right.
+      const digit = pressedDigit(event);
+      if (digit !== null) {
+        if (active && digit in KEY_LEVELS) {
+          // 1-7 always pick a row, then 0-4 set a level in it and release the
+          // row: the next digit picks a row again (1 3 2 2 = leak 75, step 50).
+          event.preventDefault();
+          setRatings({ ...current, [active]: KEY_LEVELS[digit] });
+          setActiveClass(null);
+        } else if (CLASS_KEYS.test(digit)) {
+          event.preventDefault();
+          setActiveClass(EVENT_CLASSES[Number(digit) - 1]);
+        }
+        return;
+      }
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         event.preventDefault();
         stepNow(event.key === 'ArrowRight' ? 1 : -1);
@@ -603,7 +630,8 @@ const MeasureEventDetail = ({
         const { target } = event;
         if (
           target === document.body ||
-          (target instanceof Element && target.closest('.me-detail'))
+          (target instanceof Element &&
+            target.closest('.me-detail, .me-keys-scope'))
         ) {
           event.preventDefault();
           // The open mark panel takes Enter: it creates the event, no rating is saved.
@@ -613,13 +641,6 @@ const MeasureEventDetail = ({
             saveNow();
           }
         }
-      } else if (active && event.key in KEY_LEVELS) {
-        // 1-7 always pick a row, then 0-4 set a level in it and release the
-        // row: the next digit picks a row again (1 3 2 2 = leak 75, step 50).
-        setRatings({ ...current, [active]: KEY_LEVELS[event.key] });
-        setActiveClass(null);
-      } else if (CLASS_KEYS.test(event.key)) {
-        setActiveClass(EVENT_CLASSES[Number(event.key) - 1]);
       }
     };
     window.addEventListener('keydown', onKeyDown);

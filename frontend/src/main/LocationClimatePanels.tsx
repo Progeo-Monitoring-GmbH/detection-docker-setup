@@ -1,21 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Spinner } from 'react-bootstrap';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSnackbar } from 'notistack';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../hooks/CoreAuthProvider.tsx';
-import axiosConfig from '../axiosConfig';
-import { downloadBlob } from '../download';
-import { showErrorBar, showRequestError, showSuccessBar } from '../components/ui/Snackbar.jsx';
-import ConfirmDialog from '../components/ui/kit/ConfirmDialog';
-import PillButton from '../components/ui/kit/PillButton';
+import { showRequestError } from '../components/ui/Snackbar.jsx';
 import DeviceRenameModal from '../components/modal/DeviceRenameModal';
-import ClimateChart, {
-  type ClimateMetric,
-  type ClimateResponse,
-} from '../components/device/ClimateChart';
-import PanelCard from '../components/ui/kit/PanelCard';
-import PlotHelp from '../components/ui/PlotHelp';
-import TimeRangeSelect from './TimeRangeSelect';
+import type { ClimateResponse } from '../components/device/ClimateChart';
 import {
   availableTimeRanges,
   bucketLabel,
@@ -27,9 +16,9 @@ import {
 import useMeasurementRange from './useMeasurementRange';
 import type { DeviceKind } from './locationTypes';
 import { staffFlags } from './access';
-import { childTestId } from '../testIds';
-import { readJsonFile } from '../readJsonFile';
 import { useRequest } from '../hooks/useRequest';
+import useClimateMeasurementTools from './useClimateMeasurementTools';
+import { ClimatePanel, ClimateToolbar, ClimateToolDialogs } from './LocationClimateParts';
 import './LocationClimatePanels.css';
 
 type LocationClimatePanelsProps = {
@@ -64,32 +53,72 @@ type LocationClimatePanelsProps = {
 };
 
 /**
- * smartex io objects (ProgeoLocation.PROJECT_TYPE_CHOICES.SMARTEX_IO): no samples,
- * so no heatmap - instead humidity, temperature and battery per device, from
- * GET /v1/location/<pk>/climate/.
+ * The device highlighted in every chart: the parent's when it passes
+ * `onHoverDevice`, else the panels' own.
  */
-const LocationClimatePanels = ({
+const useHoveredDevice = (
+  controlled: number | null | undefined,
+  onHoverDevice: ((deviceId: number | null) => void) | undefined,
+) => {
+  const [own, setOwn] = useState<number | null>(null);
+  return onHoverDevice
+    ? { hoveredDeviceId: controlled ?? null, setHoveredDeviceId: onHoverDevice }
+    : { hoveredDeviceId: own, setHoveredDeviceId: setOwn };
+};
+
+/**
+ * Reference time of the comparison tooltips (a clicked point) - shared by
+ * every chart, so humidity and temperature compare against the same moment.
+ * Kept per range - another range (also the parent's) drops it.
+ */
+const useReferenceTime = (range: TimeRange) => {
+  const [reference, setReference] = useState<{ range: TimeRange; time: number } | null>(null);
+  const referenceTime = reference?.range === range ? reference.time : null;
+  const setReferenceTime = useCallback(
+    (time: number | null) => setReference(time == null ? null : { range, time }),
+    [range],
+  );
+  return { referenceTime, setReferenceTime };
+};
+
+/** The times (Unix seconds, oldest first) of all readings of the devices. */
+const useClimateFrames = (
+  climate: ClimateResponse | null | undefined,
+  onFramesChange: ((timestamps: number[]) => void) | undefined,
+) => {
+  const frames = useMemo(
+    () => [...new Set((climate?.devices ?? []).flatMap((device) => device.timestamps))].sort((a, b) => a - b),
+    [climate],
+  );
+  useEffect(() => {
+    onFramesChange?.(frames);
+  }, [frames, onFramesChange]);
+};
+
+/**
+ * The climate data of the range - the own toggle's (only ranges the data
+ * reaches into; an unavailable selection falls back to the longest offered
+ * range) unless the parent picks it.
+ */
+const useClimateData = ({
   locationId,
-  demo = false,
-  showBattery = true,
-  hoveredDeviceId: controlledHoveredDevice,
-  onHoverDevice,
-  range: controlledRange,
-  frameTime = null,
-  onFramesChange,
-  testId = 'climate-panels',
+  demo,
+  isStaff,
+  controlledRange,
+  kind,
   revision,
   onReady,
-  kind,
-}: LocationClimatePanelsProps) => {
+}: {
+  locationId: number;
+  demo: boolean;
+  isStaff: boolean;
+  controlledRange: TimeRange | undefined;
+  kind: DeviceKind | undefined;
+  revision: number | undefined;
+  onReady: (() => void) | undefined;
+}) => {
   const auth = useAuth();
   const { enqueueSnackbar } = useSnackbar();
-  const { t } = useTranslation();
-  const flags = staffFlags(auth?.user);
-  const isStaff = !demo && flags.isStaffOrSuperuser;
-
-  // Only ranges the data reaches into; an unavailable selection falls back
-  // to the longest offered range.
   const measurementRange = useMeasurementRange(locationId, demo, controlledRange == null, kind);
   const availableRanges = useMemo(
     () => availableTimeRanges(measurementRange, timeRangeCandidates({ long: true, staff: isStaff })),
@@ -117,279 +146,125 @@ const LocationClimatePanels = ({
       },
     },
   );
-  const denied = climateError?.response?.status === 403;
   useEffect(() => {
     if (!loading) {
       onReady?.();
     }
   }, [loading, onReady]);
-  // A reload after a change (clean, import, rename).
-  const loadClimate = () => void reloadClimate();
-  const [ownHoveredDevice, setOwnHoveredDevice] = useState<number | null>(null);
-  const hoveredDeviceId = onHoverDevice ? (controlledHoveredDevice ?? null) : ownHoveredDevice;
-  const setHoveredDeviceId = onHoverDevice ?? setOwnHoveredDevice;
-  // Reference time of the comparison tooltips (a clicked point) - shared by
-  // every chart, so humidity and temperature compare against the same moment.
-  // Kept per range - another range (also the parent's) drops it.
-  const [reference, setReference] = useState<{ range: TimeRange; time: number } | null>(null);
-  const referenceTime = reference?.range === range ? reference.time : null;
-  const setReferenceTime = useCallback(
-    (time: number | null) => setReference(time == null ? null : { range, time }),
-    [range],
-  );
-  const importInputRef = useRef<HTMLInputElement>(null);
-  const [renameOpen, setRenameOpen] = useState(false);
+  return {
+    availableRanges,
+    setSelectedRange,
+    range,
+    climate,
+    loading,
+    denied: climateError?.response?.status === 403,
+    // A reload after a change (clean, import, rename).
+    loadClimate: () => void reloadClimate(),
+  };
+};
 
-  const devices = climate?.devices ?? [];
-  const frames = useMemo(
-    () => [...new Set((climate?.devices ?? []).flatMap((device) => device.timestamps))].sort((a, b) => a - b),
-    [climate],
-  );
-  useEffect(() => {
-    onFramesChange?.(frames);
-  }, [frames, onFramesChange]);
+/**
+ * smartex io objects (ProgeoLocation.PROJECT_TYPE_CHOICES.SMARTEX_IO): no samples,
+ * so no heatmap - instead humidity, temperature and battery per device, from
+ * GET /v1/location/<pk>/climate/.
+ */
+const LocationClimatePanels = ({
+  locationId,
+  demo = false,
+  showBattery = true,
+  hoveredDeviceId: controlledHoveredDevice,
+  onHoverDevice,
+  range: controlledRange,
+  frameTime = null,
+  onFramesChange,
+  testId = 'climate-panels',
+  revision,
+  onReady,
+  kind,
+}: LocationClimatePanelsProps) => {
+  const auth = useAuth();
+  const { t } = useTranslation();
+  const flags = staffFlags(auth?.user);
+  const isStaff = !demo && flags.isStaffOrSuperuser;
+  const data = useClimateData({ locationId, demo, isStaff, controlledRange, kind, revision, onReady });
+  const { range, climate } = data;
+  const { hoveredDeviceId, setHoveredDeviceId } = useHoveredDevice(controlledHoveredDevice, onHoverDevice);
+  const { referenceTime, setReferenceTime } = useReferenceTime(range);
+  const [renameOpen, setRenameOpen] = useState(false);
+  useClimateFrames(climate, onFramesChange);
   // Long ranges come back averaged per bucket (null/absent for raw data).
   const bucketSeconds = climate?.bucket_seconds ?? null;
   const bucket = bucketLabel(bucketSeconds);
 
   const isSuperuser = !demo && flags.isSuperuser;
-  // Export, import and "delete all" act on every measurement of the
-  // location - in the Klima tab of a leak object (`kind` set) that is the
-  // leak history too: only in a pure climate object.
-  const offerMeasurementTools = isSuperuser && kind == null;
-  const [busy, setBusy] = useState(false);
-  // The confirmations: deleting every measurement, importing a read file.
-  const [cleanOpen, setCleanOpen] = useState(false);
-  const [pendingImport, setPendingImport] = useState<{ file: string; rows: number; payload: unknown } | null>(null);
+  const tools = useClimateMeasurementTools(locationId, data.loadClimate);
 
-  const cleanMeasurements = () => {
-    setCleanOpen(false);
-    setBusy(true);
-    void axiosConfig.perform_post(
-      auth,
-      `/v1/location/${locationId}/measurements/clean/`,
-      {},
-      (response) => {
-        showSuccessBar(
-          enqueueSnackbar,
-          t('measurements_clean_done', { count: response?.data?.deleted ?? 0 }),
-        );
-        setBusy(false);
-        loadClimate();
-      },
-      (error) => {
-        showRequestError(enqueueSnackbar, 'Could not delete measurements', error);
-        setBusy(false);
-      },
-    );
+  const panel = {
+    testId,
+    denied: data.denied,
+    loading: data.loading && !climate,
+    chart: {
+      devices: climate?.devices ?? [],
+      hoveredDeviceId,
+      onHoverDevice: setHoveredDeviceId,
+      bucketSeconds,
+      referenceTime,
+      onReferenceChange: setReferenceTime,
+      frameTime,
+      rainEvents: climate?.rain_events,
+    },
   };
-
-  const exportMeasurements = () => {
-    setBusy(true);
-    void axiosConfig.perform_get(
-      auth,
-      `/v1/location/${locationId}/measurements/export/`,
-      (response) => {
-        downloadBlob(
-          new Blob([response.data], { type: 'application/json' }),
-          `measurements_location_${locationId}.json`,
-        );
-        setBusy(false);
-      },
-      (error) => {
-        showRequestError(enqueueSnackbar, 'Could not export measurements', error);
-        setBusy(false);
-      },
-      { responseType: 'blob' },
-    );
-  };
-
-  /** Reads the picked file - the import is sent only after the confirmation. */
-  const readImport = (files: FileList | null) =>
-    readJsonFile(
-      files,
-      (payload, file) => {
-        const rows =
-          payload && typeof payload === 'object' && !Array.isArray(payload)
-            ? (payload as { data?: unknown }).data
-            : payload;
-        setPendingImport({ file, rows: Array.isArray(rows) ? rows.length : 0, payload });
-      },
-      () => showErrorBar(enqueueSnackbar, 'File is not valid JSON'),
-    );
-
-  const importMeasurements = () => {
-    if (!pendingImport) {
-      return;
-    }
-    const { payload } = pendingImport;
-    setPendingImport(null);
-    setBusy(true);
-    void axiosConfig.perform_post(
-      auth,
-      `/v1/location/${locationId}/measurements/import/`,
-      payload,
-      (response) => {
-        showSuccessBar(
-          enqueueSnackbar,
-          t('anlegen_import_done', {
-            created: response?.data?.created ?? 0,
-            updated: response?.data?.updated ?? 0,
-          }),
-        );
-        setBusy(false);
-        loadClimate();
-      },
-      (error) => {
-        showRequestError(enqueueSnackbar, 'Could not import measurements', error);
-        setBusy(false);
-      },
-    );
-  };
-
-  const body = (metric: ClimateMetric, axisTitle: string, unit: string) =>
-    denied ? (
-      <div className="climate-muted climate-muted--large" data-testid={childTestId(testId, metric, 'denied')}>
-        {t('status_no_measurement_access')}
-      </div>
-    ) : loading && !climate ? (
-      <div className="d-flex justify-content-center py-5 text-muted" data-testid={childTestId(testId, metric, 'loading')}>
-        <Spinner animation="border" className="me-2" /> {t('ui_loading')}
-      </div>
-    ) : (
-      <ClimateChart
-        devices={devices}
-        metric={metric}
-        axisTitle={axisTitle}
-        unit={unit}
-        emptyLabel={t('climate_empty')}
-        hoveredDeviceId={hoveredDeviceId}
-        onHoverDevice={setHoveredDeviceId}
-        bucketSeconds={bucketSeconds}
-        referenceTime={referenceTime}
-        onReferenceChange={setReferenceTime}
-        frameTime={frameTime}
-        rainEvents={climate?.rain_events}
-      />
-    );
 
   return (
     <div className="climate-panels" data-testid={testId}>
       {(controlledRange == null || bucket || isSuperuser) && (
-        <div className="climate-toolbar" data-testid={childTestId(testId, 'toolbar')}>
-          {controlledRange == null && (
-            <TimeRangeSelect
-              testId={childTestId(testId, 'range')}
-              ranges={availableRanges}
-              value={range}
-              onChange={setSelectedRange}
-            />
-          )}
-          {bucket && (
-            <span className="climate-muted" data-testid={childTestId(testId, 'bucket')}>
-              {t(bucket.key, { count: bucket.count })}
-            </span>
-          )}
-          {isSuperuser && (
-            <div className="climate-tools" data-testid={childTestId(testId, 'tools')}>
-              <PillButton
-                testId={childTestId(testId, 'rename-devices')}
-                variant="ghost"
-                label={t('device_rename_title')}
-                disabled={busy}
-                onClick={() => setRenameOpen(true)}
-              />
-              {offerMeasurementTools && (
-                <>
-                  <PillButton
-                    testId={childTestId(testId, 'export')}
-                    variant="ghost"
-                    label={t('measurements_export')}
-                    disabled={busy}
-                    onClick={exportMeasurements}
-                  />
-                  <PillButton
-                    testId={childTestId(testId, 'import')}
-                    variant="ghost"
-                    label={t('measurements_import')}
-                    disabled={busy}
-                    onClick={() => importInputRef.current?.click()}
-                  />
-                  <input
-                    ref={importInputRef}
-                    type="file"
-                    accept="application/json"
-                    className="climate-file-input"
-                    data-testid={childTestId(testId, 'import-file')}
-                    onChange={(event) => {
-                      readImport(event.target.files);
-                      event.target.value = '';
-                    }}
-                  />
-                  <PillButton
-                    testId={childTestId(testId, 'clean')}
-                    variant="ghost"
-                    label={t('measurements_clean')}
-                    disabled={busy}
-                    onClick={() => setCleanOpen(true)}
-                  />
-                </>
-              )}
-            </div>
-          )}
-        </div>
+        <ClimateToolbar
+          testId={testId}
+          ranges={controlledRange == null ? data.availableRanges : null}
+          range={range}
+          onRange={data.setSelectedRange}
+          bucket={bucket}
+          isSuperuser={isSuperuser}
+          tools={tools}
+          // Export, import and "delete all" act on every measurement of the
+          // location - in the Klima tab of a leak object (`kind` set) that is the
+          // leak history too: only in a pure climate object.
+          offerMeasurementTools={isSuperuser && kind == null}
+          onRename={() => setRenameOpen(true)}
+        />
       )}
-      <PanelCard
-        testId={childTestId(testId, 'humidity')}
+      <ClimatePanel
+        {...panel}
+        metric="humidity"
         title={t('climate_humidity_title')}
-        actions={<PlotHelp topic="climate_chart" testId={childTestId(testId, 'humidity', 'help')} />}
-      >
-        {body('humidity', t('climate_humidity_axis'), '%')}
-      </PanelCard>
-      <PanelCard
-        testId={childTestId(testId, 'temperature')}
+        axisTitle={t('climate_humidity_axis')}
+        unit="%"
+      />
+      <ClimatePanel
+        {...panel}
+        metric="temperature"
         title={t('climate_temperature_title')}
-        actions={<PlotHelp topic="climate_chart" testId={childTestId(testId, 'temperature', 'help')} />}
-      >
-        {body('temperature', t('climate_temperature_axis'), '°C')}
-      </PanelCard>
+        axisTitle={t('climate_temperature_axis')}
+        unit="°C"
+      />
       {showBattery && (
-        <PanelCard
-          testId={childTestId(testId, 'battery')}
+        <ClimatePanel
+          {...panel}
+          metric="battery"
           title={t('climate_battery_title')}
-          actions={<PlotHelp topic="climate_chart" testId={childTestId(testId, 'battery', 'help')} />}
-        >
-          {body('battery', t('climate_battery_axis'), '%')}
-        </PanelCard>
+          axisTitle={t('climate_battery_axis')}
+          unit="%"
+        />
       )}
       {isSuperuser && (
         <DeviceRenameModal
           show={renameOpen}
           locationId={locationId}
           onClose={() => setRenameOpen(false)}
-          onSaved={loadClimate}
+          onSaved={data.loadClimate}
         />
       )}
-      <ConfirmDialog
-        show={cleanOpen}
-        title={t('measurements_clean')}
-        message={t('measurements_clean_confirm')}
-        confirmLabel={t('measurements_clean')}
-        cancelLabel={t('measurements_cancel')}
-        onConfirm={cleanMeasurements}
-        onCancel={() => setCleanOpen(false)}
-        testId={childTestId(testId, 'clean-dialog')}
-      />
-      <ConfirmDialog
-        show={pendingImport !== null}
-        title={t('measurements_import')}
-        message={t('measurements_import_confirm', { file: pendingImport?.file ?? '', count: pendingImport?.rows ?? 0 })}
-        confirmLabel={t('measurements_import')}
-        cancelLabel={t('measurements_cancel')}
-        onConfirm={importMeasurements}
-        onCancel={() => setPendingImport(null)}
-        testId={childTestId(testId, 'import-dialog')}
-      />
+      <ClimateToolDialogs testId={testId} tools={tools} />
     </div>
   );
 };

@@ -19,7 +19,7 @@ const WINDOW_HEIGHT: Record<ScreenDevice, number> = {
   tabletwide: 820,
 };
 export type ScreenRole = 'user' | 'staff';
-export type NoteKind = 'arrow' | 'area' | 'note';
+type NoteKind = 'arrow' | 'area' | 'note';
 export type NoteAction =
   | 'move'
   | 'select'
@@ -140,8 +140,8 @@ export const stepsFor = (
       (!step.role || !role || step.role === role),
   );
 
-export type ArrowGeometry = { x1: number; y1: number; x2: number; y2: number };
-export type AreaGeometry = { x: number; y: number; w: number; h: number };
+type ArrowGeometry = { x1: number; y1: number; x2: number; y2: number };
+type AreaGeometry = { x: number; y: number; w: number; h: number };
 
 export type ScreenNote = {
   id: number;
@@ -349,7 +349,7 @@ export const filterImages = (
     );
 
 /** Where the gallery's keyboard / swipe cursor stands: a screenshot and one of its parts. */
-export type Cursor = { index: number; part: number };
+type Cursor = { index: number; part: number };
 
 export type CursorMove =
   'nextPart' | 'previousPart' | 'nextScreen' | 'previousScreen';

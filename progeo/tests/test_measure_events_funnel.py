@@ -81,6 +81,33 @@ def test_without_positions_or_change_there_is_no_funnel_to_judge():
     assert math.isnan(funnel_features(funnel_delta(), None, [CENTRE])["funnel_score"])
 
 
+def test_a_neighbour_rising_more_than_the_centre_is_no_funnel_around_it():
+    # The event's strongest member is the middle sensor, but its right neighbour (not a member)
+    # rose more - the funnel's middle lies elsewhere.
+    delta = funnel_delta(centre=CENTRE + 1)
+    delta[CENTRE] = delta[CENTRE + 1] * 0.6
+
+    features = funnel_features(delta, POSITIONS, [CENTRE])
+
+    assert features["funnel_near_max"] > 1.5
+    assert features["funnel_score"] < 0.1
+    # Around the right sensor it is one.
+    assert funnel_features(delta, POSITIONS, [CENTRE + 1])["funnel_score"] > 0.8
+
+
+def test_the_far_sensors_falling_against_the_centre_is_no_local_event():
+    # A seesaw: the middle rises, the far ring falls as much - a disturbance of the device.
+    delta = funnel_delta()
+    far = distances() >= 3.5
+    delta[far] = -150
+
+    features = funnel_features(delta, POSITIONS, [CENTRE])
+
+    assert features["funnel_outer"] < -0.3
+    # No funnel (from 0.5) - without the falling ring it would be one (about 0.9).
+    assert features["funnel_score"] < 0.2
+
+
 def test_every_event_carries_the_funnel_features():
     assert set(FUNNEL_KEYS) <= set(FEATURE_KEYS)
 

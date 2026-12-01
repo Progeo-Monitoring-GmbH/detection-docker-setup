@@ -28,7 +28,7 @@ export const fieldReading = ({ range }: FieldScale, heat: number) =>
   range.min + heat * (range.max - range.min);
 
 /** Field mode: a reading with its unit, e.g. "54.3 %". */
-export const formatReading = ({ decimals, unit }: FieldScale, value: number) =>
+export const formatFieldReading = ({ decimals, unit }: FieldScale, value: number) =>
   `${formatNumber(value, decimals)} ${unit}`.trim();
 
 /** Field mode (a unit): one colour scale over the readings of every frame, so
@@ -227,7 +227,7 @@ export const heatReadout = (
   },
 ) => {
   if (fieldScale) {
-    return formatReading(fieldScale, fieldReading(fieldScale, heat));
+    return formatFieldReading(fieldScale, fieldReading(fieldScale, heat));
   }
   if (absoluteScale != null) {
     return `${t('heatmap_heat')} ${absoluteTick(heat * absoluteScale)} ${t('heatmap_scale_unit')}`;

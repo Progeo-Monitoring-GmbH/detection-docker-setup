@@ -2,7 +2,7 @@ import { ProgressBar } from 'react-bootstrap';
 import { useTranslation } from 'react-i18next';
 import { childTestId } from '../../testIds';
 
-export type PasswordStrength = {
+type PasswordStrength = {
   score: number;
   level: 'very_weak' | 'weak' | 'medium' | 'strong' | 'very_strong';
   /** Good enough to be stored - the backend's rule (helper/password_rules.py). */

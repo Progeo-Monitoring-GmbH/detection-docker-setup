@@ -23,7 +23,7 @@ type EventLanesOptions = {
 };
 
 /** Longest wait (ms) for an idle browser before the events load anyway. */
-export const EVENTS_IDLE_TIMEOUT_MS = 2000;
+const EVENTS_IDLE_TIMEOUT_MS = 2000;
 
 /** `run` once the browser is idle (at the latest after EVENTS_IDLE_TIMEOUT_MS)
  * - a timer where requestIdleCallback is missing (Safari). Returns the cancel. */

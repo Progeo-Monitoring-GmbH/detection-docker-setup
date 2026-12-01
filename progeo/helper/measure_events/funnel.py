@@ -12,7 +12,10 @@ positions are plan coordinates):
 
 - funnel_ring1 / funnel_ring2: median change at 1 / 2 spacings (the direct and diagonal
   neighbours, the next ring), as a share of the centre's;
-- funnel_outer: the same at 3.5..6 spacings - near 0 for a local event, high for an area;
+- funnel_outer: the same at 3.5..6 spacings - near 0 for a local event, high for an area,
+  negative when the far sensors fall while the centre rises (a seesaw - no local event either);
+- funnel_near_max: the largest share of a neighbour within 4.5 spacings - above 1 a neighbour
+  rose more than the centre: the middle lies elsewhere, this is no funnel around it;
 - funnel_rho: rank correlation of distance and change up to 4.5 spacings - negative: it falls;
 - funnel_lambda: decay width of change = centre * exp(-r / lambda), in spacings (0: the
   neighbours don't take part - a point);
@@ -20,7 +23,7 @@ positions are plan coordinates):
   centroid of the sensors above half the centre's change (the leak can lie between sensors);
 - funnel_n: placed sensors within 4.5 spacings (what the shape is judged on);
 - funnel_score (0..1): all of it together - neighbours taking part, falling with the distance,
-  local, ring 2 below ring 1.
+  local (|outer| small, rules-8), ring 2 below ring 1, the centre the highest (rules-8).
 
 A device's sensors only (the positions the scan reads per device): a funnel at its edge is seen
 in part. NaN without positions, without a rise at the centre or with too few placed sensors.
@@ -33,7 +36,7 @@ import numpy as np
 
 FUNNEL_KEYS = (
     "funnel_score", "funnel_ring1", "funnel_ring2", "funnel_outer", "funnel_rho", "funnel_lambda",
-    "funnel_dx", "funnel_dy", "funnel_n",
+    "funnel_dx", "funnel_dy", "funnel_n", "funnel_near_max",
 )
 
 # The shape is judged up to this distance (spacings) - and needs this many placed sensors.
@@ -91,15 +94,18 @@ def _spacing_of(raw: bytes, count: int) -> float:
     return float(np.median(distances.min(axis=1)))
 
 
-def funnel_score(ring1, ring2, outer, rho) -> float:
+def funnel_score(ring1, ring2, outer, rho, near_max=float("nan")) -> float:
     """0..1 - a funnel: the neighbours take part (ring 1 from about 15 % of the centre), it
     falls with the distance (rho below -0.5) and ring 2 lies below ring 1, it is local
-    (outer below about 30 %; unknown on a small plan: half). NaN without ring 1 or rho."""
+    (|outer| below about 30 % - the far sensors neither rising nor falling against it; unknown
+    on a small plan: half) and the centre rose the most (no neighbour above about 110 % of it;
+    near_max unknown: no check). NaN without ring 1 or rho."""
     if math.isnan(ring1) or math.isnan(rho):
         return float("nan")
-    local = 0.5 if math.isnan(outer) else _sig(10 * (0.3 - outer))
+    local = 0.5 if math.isnan(outer) else _sig(10 * (0.3 - abs(outer)))
     falling = 1.0 if math.isnan(ring2) else _sig(20 * (ring1 - ring2 + 0.05))
-    return _sig(12 * (ring1 - 0.15)) * _sig(8 * (-rho - 0.5)) * local * falling
+    highest = 1.0 if math.isnan(near_max) else _sig(15 * (1.1 - near_max))
+    return _sig(12 * (ring1 - 0.15)) * _sig(8 * (-rho - 0.5)) * local * falling * highest
 
 
 def funnel_features(delta, positions, members) -> dict:
@@ -137,6 +143,8 @@ def funnel_features(delta, positions, members) -> dict:
     outer = ring(*OUTER_SPACINGS)
     near = r < NEAR_SPACINGS
     rho = _rank_corr(r[near], change[near]) if near.sum() >= MIN_SENSORS else float("nan")
+    neighbours = near & (r > 0)
+    near_max = float(share[neighbours].max()) if neighbours.any() else float("nan")
 
     # change = top * exp(-r / lambda): log(share) = -r / lambda, least squares through the centre.
     fit = (r > 0) & (r < NEAR_SPACINGS) & (share > FIT_MIN_SHARE) & (share < 1)
@@ -152,7 +160,7 @@ def funnel_features(delta, positions, members) -> dict:
     middle = (offset[above] * weight[:, None]).sum(axis=0) / weight.sum() if weight.sum() > 0 else np.zeros(2)
 
     return {
-        "funnel_score": funnel_score(ring1, ring2, outer, rho),
+        "funnel_score": funnel_score(ring1, ring2, outer, rho, near_max),
         "funnel_ring1": ring1,
         "funnel_ring2": ring2,
         "funnel_outer": outer,
@@ -161,4 +169,5 @@ def funnel_features(delta, positions, members) -> dict:
         "funnel_dx": float(middle[0]),
         "funnel_dy": float(middle[1]),
         "funnel_n": float(near.sum()),
+        "funnel_near_max": near_max,
     }

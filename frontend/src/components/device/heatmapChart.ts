@@ -114,7 +114,7 @@ export type FieldRange = { min: number; max: number };
 
 /** What the cursor points at: a sensor (index into layout.sensors, at its
  * screen position), else the position in meters and the heat there. */
-export type HoverTarget =
+type HoverTarget =
   | { kind: 'sensor'; index: number; screen: [number, number]; meters: [number, number] | null }
   | { kind: 'cursor'; meters: [number, number] | null; heat: number | null };
 

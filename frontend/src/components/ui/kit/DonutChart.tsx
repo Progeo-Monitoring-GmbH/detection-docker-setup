@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { childTestId, repeatedTestId } from '../../../testIds';
 import './DonutChart.css';
 
-export type DonutSlice = {
+type DonutSlice = {
   key: string;
   label: string;
   /** The slice's amount (a count, bytes, ...). */

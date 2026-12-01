@@ -14,12 +14,12 @@ import './SensorMappingPanel.css';
 type Auth = ReturnType<typeof useAuth>;
 
 /** Where an input's sensor number comes from (helper/sensor_mapping.py effective). */
-export type InputSource = 'formula' | 'manual' | 'klemmliste' | 'merge' | 'mapped';
+type InputSource = 'formula' | 'manual' | 'klemmliste' | 'merge' | 'mapped';
 
-export type MappingInput = { position: number; sensor_order: number | null; source: InputSource };
+type MappingInput = { position: number; sensor_order: number | null; source: InputSource };
 
 /** GET/POST /v1/status/measure_points/sensor_mapping/. */
-export type SensorMappingAnswer = {
+type SensorMappingAnswer = {
   device_id: number;
   first_sensor_order: number | null;
   sensor_count: number | null;

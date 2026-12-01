@@ -13,7 +13,7 @@ import { useLatestRef } from './useLatestRef';
 
 export type Direction = 'left' | 'right' | 'up' | 'down';
 
-export type NavigationHandlers = Partial<Record<Direction, () => void>> & {
+type NavigationHandlers = Partial<Record<Direction, () => void>> & {
   /** Further keys by their (lower-case) `event.key`, e.g. { r: ..., enter: ... }. */
   keys?: Record<string, () => void>;
 };

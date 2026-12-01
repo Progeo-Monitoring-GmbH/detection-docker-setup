@@ -1,12 +1,12 @@
 import { heatRatioRgb } from '../styles/chartTheme';
 
-export type AlarmMaxValueEntry = {
+type AlarmMaxValueEntry = {
   ts?: string | null;
   value?: number | null;
   sensor_id?: number | null;
 };
 
-export type AlarmSensorMaxValue = {
+type AlarmSensorMaxValue = {
   sensor_id?: number | null;
   max_value?: number | null;
 };

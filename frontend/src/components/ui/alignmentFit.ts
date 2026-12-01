@@ -24,7 +24,7 @@ export type FittedAlignment = {
   errorPx: number;
 };
 
-export type AlignmentFit = { alignment: FittedAlignment } | { problem: string };
+type AlignmentFit = { alignment: FittedAlignment } | { problem: string };
 
 /** Pins needed before the alignment is computed - two are enough when they
  * lie far apart both across and along the plan (TWO_PIN_SPREAD). */

@@ -6,15 +6,15 @@
  * coordinates (image pixels, see heatmapChart.ts).
  */
 import type { TFunction } from 'i18next';
-import type { WorldSize } from './heatmapCanvas';
+import { toScreen, type View, type WorldSize } from './heatmapCanvas';
 import type { HeatLimitation, HeatLimitationKind } from './sensorHeatmapTypes';
 
 export type Point = [number, number];
 
 /** The fewest points of an area (as the backend requires). */
-export const MIN_AREA_POINTS = 3;
+const MIN_AREA_POINTS = 3;
 /** The fewest points of a hard border (an open line). */
-export const MIN_BARRIER_POINTS = 2;
+const MIN_BARRIER_POINTS = 2;
 
 /** The kind of a stored limitation - without one an area. */
 export const kindOf = (area: Pick<HeatLimitation, 'kind'>): HeatLimitationKind => area.kind ?? 'area';
@@ -94,24 +94,44 @@ export const centroid = (points: Point[]): Point => [
   points.reduce((sum, [, y]) => sum + y, 0) / points.length,
 ];
 
+/** Distance of `point` to the segment a -> b. */
+export const segmentDistance = ([ax, ay]: Point, [bx, by]: Point, [px, py]: Point) => {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const length = dx * dx + dy * dy;
+  const t = length > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / length)) : 0;
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+};
+
 /** Index of the edge (i -> i + 1) closest to `point`, where a new point is
  * inserted after i - and its distance. An open line (`closed` false) has no
  * edge from its last point back to its first. */
-export const nearestEdge = (points: Point[], [px, py]: Point, closed = true) => {
+export const nearestEdge = (points: Point[], point: Point, closed = true) => {
   let best = { index: -1, distance: Number.POSITIVE_INFINITY };
-  points.forEach(([ax, ay], index) => {
+  points.forEach((start, index) => {
     if (!closed && index === points.length - 1) {
       return;
     }
-    const [bx, by] = points[(index + 1) % points.length];
-    const dx = bx - ax;
-    const dy = by - ay;
-    const length = dx * dx + dy * dy;
-    const t = length > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / length)) : 0;
-    const distance = Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+    const distance = segmentDistance(start, points[(index + 1) % points.length], point);
     if (distance < best.distance) {
       best = { index, distance };
     }
   });
   return best;
+};
+
+/** Indices of the (normalized) points shown inside the screen rectangle
+ * [x0, y0, x1, y1] - its corners in any order. */
+export const pointsInScreenRect = (
+  points: Point[],
+  [x0, y0, x1, y1]: [number, number, number, number],
+  view: View,
+  world: WorldSize,
+) => {
+  const [left, right] = [Math.min(x0, x1), Math.max(x0, x1)];
+  const [top, bottom] = [Math.min(y0, y1), Math.max(y0, y1)];
+  return points.flatMap((point, index) => {
+    const [sx, sy] = toScreen(view, ...toWorldPoint(point, world));
+    return sx >= left && sx <= right && sy >= top && sy <= bottom ? [index] : [];
+  });
 };

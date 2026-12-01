@@ -63,7 +63,7 @@ const isRefused = (error, auth: AuthContextType | undefined) =>
   !isPendingReviewError(error) &&
   !isDemoUser(auth?.user);
 
-export interface IConfig {
+interface IConfig {
   token?: string;
   headers?: object;
   onUploadProgress?: (_) => void;

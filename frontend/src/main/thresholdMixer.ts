@@ -234,7 +234,7 @@ export const rangeBetween = (orders: number[], anchor: number, order: number) =>
 };
 
 /** What mixerSensorsFromLoaded reads of a page's loaded data. */
-export type LoadedThresholdData = {
+type LoadedThresholdData = {
   /** The heatmap's sensor_points: order (pos), name, threshold, device and pair. */
   points: ReadonlyArray<{
     pos: number;

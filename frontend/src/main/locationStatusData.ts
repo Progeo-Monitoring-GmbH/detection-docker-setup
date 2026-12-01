@@ -56,7 +56,7 @@ export type VerdachtsstelleCluster = {
 };
 
 /** smartex® dm: the sensors of one grid row, drawn and listed as one line. */
-export type SensorLine = {
+type SensorLine = {
   key: string;
   label: string;
   points: SensorHeatmapPoint[];

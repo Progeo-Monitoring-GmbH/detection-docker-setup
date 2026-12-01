@@ -10,7 +10,7 @@
 import { plotToWorld, worldToPlot } from './heatmapCanvas';
 import type { ChartLayout } from './heatmapChart';
 import { gridAxis, type BarrierSegment } from './heatmapGrid';
-import type { Point } from './heatLimitations';
+import { segmentDistance, type Point } from './heatLimitations';
 
 export type HeatArea = {
   /** Indices (into layout.sensors) of the sensors whose heat this area shows. */
@@ -52,15 +52,10 @@ export const insidePolygon = (polygon: Point[], [x, y]: Point) => {
 };
 
 /** Distance of the point to the polygon's outline. */
-export const outlineDistance = (polygon: Point[], [px, py]: Point) => {
+export const outlineDistance = (polygon: Point[], point: Point) => {
   let best = Number.POSITIVE_INFINITY;
-  polygon.forEach(([ax, ay], index) => {
-    const [bx, by] = polygon[(index + 1) % polygon.length];
-    const dx = bx - ax;
-    const dy = by - ay;
-    const length = dx * dx + dy * dy;
-    const t = length > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / length)) : 0;
-    best = Math.min(best, Math.hypot(px - (ax + t * dx), py - (ay + t * dy)));
+  polygon.forEach((start, index) => {
+    best = Math.min(best, segmentDistance(start, polygon[(index + 1) % polygon.length], point));
   });
   return best;
 };

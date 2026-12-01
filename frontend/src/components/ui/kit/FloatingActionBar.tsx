@@ -4,7 +4,7 @@ import { Spinner } from 'react-bootstrap';
 import { childTestId } from '../../../testIds';
 import './FloatingActionBar.css';
 
-export type FloatingAction = {
+type FloatingAction = {
   label: ReactNode;
   onClick: () => void;
   /** primary: the main action (save, apply); danger: it deletes; secondary: cancel/discard. */

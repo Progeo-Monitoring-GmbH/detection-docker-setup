@@ -27,7 +27,7 @@ export { useDeviceKindTab } from './deviceKindTabsLogic';
  * loaded (the other tabs preload then) and what to load (`loadKey`, e.g.
  * the period - a hidden panel gets a new one only once the visible one has
  * loaded it). */
-export type PanelContext<K extends string> = {
+type PanelContext<K extends string> = {
   visible: boolean;
   onReady: () => void;
   loadKey: K;

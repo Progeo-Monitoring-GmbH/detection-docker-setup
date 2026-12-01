@@ -40,13 +40,13 @@ const CHANNEL_ICONS: Record<FlowChannel, ReactNode> = {
 };
 
 /** "heute 18:05" / "morgen 14:05" / "24.11. 09:00". */
-export const whenText = (iso: string, now: number, t: T) => {
+const whenText = (iso: string, now: number, t: T) => {
   const day = relativeDay(iso, now);
   return day ? t(`flow_day_${day}`, { time: formatDate(iso, 'time') }) : formatDate(iso, 'dayMonthTime');
 };
 
 /** "1 h 40 min" / "3 Tg 2 h" / "7 min". */
-export const durationText = (minutes: number, t: T) => {
+const durationText = (minutes: number, t: T) => {
   const parts = durationParts(minutes);
   if ('days' in parts) {
     return t('flow_duration_dh', parts);

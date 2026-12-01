@@ -4,23 +4,23 @@
  * (werk/production_overview.py) and the pure helpers.
  */
 
-export const OVERVIEW_URL = '/v1/werk/produktion/';
+const OVERVIEW_URL = '/v1/werk/produktion/';
 export const QS_URL = `${OVERVIEW_URL}qs/`;
-export const DAYS = 14;
+const DAYS = 14;
 
 export const overviewUrl = (order: string | null) =>
   `${OVERVIEW_URL}?tage=${DAYS}${order ? `&auftrag=${encodeURIComponent(order)}` : ''}`;
 
 /** The look of a value - the manuSensor app's rules (SheetRules.kt). */
-export type Flag = 'none' | 'ok' | 'warn' | 'bad';
-export type Measure = 'r_platine' | 'r_aufgespult' | 'r_kurzschluss';
+type Flag = 'none' | 'ok' | 'warn' | 'bad';
+type Measure = 'r_platine' | 'r_aufgespult' | 'r_kurzschluss';
 export const MEASURES: Measure[] = ['r_platine', 'r_aufgespult', 'r_kurzschluss'];
 
-export type Reading = { ohm: number | null; status: string | null; flag: Flag };
+type Reading = { ohm: number | null; status: string | null; flag: Flag };
 
 /** "QS-Prüfung" in "dm Sensoren". */
 export type QsStatus = 'OK' | 'Nacharbeit' | 'Prüfen';
-export type Qs = {
+type Qs = {
   status: QsStatus;
   manuell: boolean;
   von: string | null;
@@ -47,7 +47,7 @@ export type FlaggedEntry = {
   qs: Qs | null;
 };
 
-export type ProductionDay = {
+type ProductionDay = {
   datum: string;
   sensoren: number;
   messband_m: number;
@@ -92,7 +92,7 @@ export type ProductionRoll = {
   sensoren: number;
 };
 
-export type ProductionFigures = {
+type ProductionFigures = {
   sensoren_heute: number;
   messband_heute_m: number;
   vorlauf_heute_m: number;

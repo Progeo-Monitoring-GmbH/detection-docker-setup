@@ -36,7 +36,7 @@ const URL = '/v1/status/measure_points/device_inputs/';
  * measuring them; below each device's inputs; bands join the inputs to the
  * sensors they measure - a jump shows as a band of its own (orange), free
  * inputs as gaps, sensors no input measures in red under the strip. */
-export const DeviceInputsOverview = ({
+const DeviceInputsOverview = ({
   drafts,
   sensors,
 }: {

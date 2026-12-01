@@ -1,0 +1,155 @@
+import { useEffect, useMemo, useState } from 'react';
+import { TREND_COLORS } from '../components/device/ThresholdTrendChart';
+import { DISABLED_SENSOR_STROKE } from '../components/device/disabledSensors';
+import { useLatestRef } from '../components/ui/useLatestRef';
+import {
+  byPeak,
+  defaultZeitreiheIds,
+  selectedFirst,
+  toggledId,
+  type ZeitreiheSensor,
+} from './zeitreiheSensors';
+
+/** The sensors of the plot as by id, the triggered ones (by peak) and the default choice. */
+const useSensorLists = (sensors: ZeitreiheSensor[]) => {
+  const byId = useMemo(
+    () => new Map(sensors.map((sensor) => [sensor.id, sensor])),
+    [sensors],
+  );
+  const triggeredIds = useMemo(
+    () =>
+      sensors
+        .filter((sensor) => sensor.triggered)
+        .sort(byPeak)
+        .map((sensor) => sensor.id),
+    [sensors],
+  );
+  const defaultIds = useMemo(() => defaultZeitreiheIds(sensors), [sensors]);
+  return { byId, triggeredIds, defaultIds };
+};
+
+/**
+ * Takes `key` over once it changes (a request, a pick on the plan) - once
+ * `ready` (the sensors are there). Adjusted during render, not in an effect.
+ */
+const useAdoptOnChange = <K>(
+  key: K,
+  initial: K,
+  ready: boolean,
+  adopt: () => void,
+) => {
+  const [applied, setApplied] = useState<K>(initial);
+  if (key !== applied && ready) {
+    setApplied(key);
+    adopt();
+  }
+};
+
+/**
+ * Which sensors "Messwerte im Zeitverlauf" plots: the default choice, the
+ * picked ones, only the triggered ones - plus the requested entries (an
+ * escalation's quick link), the sensor picked on the plan, and the row or
+ * line hovered right now.
+ */
+const useZeitreiheShown = ({
+  sensors,
+  selectedSensorId,
+  requestedIds,
+  onShownChange,
+}: {
+  sensors: ZeitreiheSensor[];
+  selectedSensorId: number | null;
+  requestedIds: string[] | null;
+  onShownChange?: (ids: string[]) => void;
+}) => {
+  // null: the default selection (it follows the data, e.g. another period).
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const [onlyTriggered, setOnlyTriggered] = useState(false);
+  const [highlighted, setHighlighted] = useState<string | null>(null);
+  const { byId, triggeredIds, defaultIds } = useSensorLists(sensors);
+  const ready = byId.size > 0;
+  /** Plots exactly `ids`, as if picked. */
+  const choose = (ids: string[]) => {
+    setPicked(ids);
+    setOnlyTriggered(false);
+  };
+
+  // The requested entries (once per request, once the sensors are there).
+  useAdoptOnChange(requestedIds?.join(',') ?? '', '', ready, () => {
+    const known = (requestedIds ?? []).filter((id) => byId.has(id));
+    if (known.length) {
+      choose(known);
+    }
+  });
+
+  // A new period can drop sensors - keep the choice of the others (none
+  // left: the default again - the plot never goes empty). Not before the
+  // sensors are there: a requested choice would be lost.
+  useEffect(() => {
+    if (byId.size === 0) {
+      return;
+    }
+    setPicked((current) => {
+      const kept = current?.filter((id) => byId.has(id)) ?? null;
+      return kept && kept.length > 0 ? kept : null;
+    });
+    setHighlighted((current) =>
+      current && byId.has(current) ? current : null,
+    );
+  }, [byId]);
+
+  // A sensor picked on the plan joins the plot (once per pick - it can be
+  // taken out again like any other).
+  const selectedId =
+    selectedSensorId != null ? `sensor-${selectedSensorId}` : null;
+  const chosenIds = onlyTriggered ? triggeredIds : (picked ?? defaultIds);
+  useAdoptOnChange(selectedId, null, ready, () => {
+    if (selectedId && byId.has(selectedId)) {
+      choose(
+        chosenIds.includes(selectedId) ? chosenIds : [selectedId, ...chosenIds],
+      );
+    }
+  });
+  const shownIds = selectedFirst(chosenIds, selectedId);
+  const shownKey = shownIds.join(',');
+  const onShownRef = useLatestRef(onShownChange);
+  useEffect(() => {
+    onShownRef.current?.(shownKey ? shownKey.split(',') : []);
+  }, [shownKey, onShownRef]);
+
+  // A plotted disabled sensor is gray - the others keep their slot's colour.
+  const colorOf = (id: string) => {
+    const index = shownIds.indexOf(id);
+    if (index < 0) {
+      return null;
+    }
+    return byId.get(id)?.disabled
+      ? DISABLED_SENSOR_STROKE
+      : TREND_COLORS[index % TREND_COLORS.length];
+  };
+
+  const reset = () => {
+    setPicked(null);
+    setOnlyTriggered(false);
+  };
+
+  return {
+    byId,
+    triggeredIds,
+    shownIds,
+    shownKey,
+    // The first entry is the selected sensor.
+    primaryId: shownIds[0] ?? null,
+    colorOf,
+    customized: onlyTriggered || picked != null,
+    onlyTriggered,
+    highlighted,
+    setHighlighted,
+    toggleSensor: (id: string) => choose(toggledId(shownIds, id)),
+    reset,
+    /** "Nur ausgelöste Sensoren": on - or off again (the default). */
+    toggleOnlyTriggered: () => (onlyTriggered ? reset() : setOnlyTriggered(true)),
+  };
+};
+
+export default useZeitreiheShown;

@@ -17,7 +17,7 @@ const EVENT_DOT = 0.022;
 const BAR_SHARE = 0.25;
 const BAR_STEPS = [1, 2, 5];
 
-export type MinimapView = {
+type MinimapView = {
   x: number;
   y: number;
   width: number;

@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Spinner } from 'react-bootstrap';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router';
+import { useAuth } from '../../../hooks/CoreAuthProvider';
 import axiosConfig from '../../axiosConfig';
 import { repeatedTestId } from '../../testIds';
 import AuthPage, { AuthLinks, authButtonClass } from './AuthPage';
@@ -97,6 +99,54 @@ export const useNewPassword = () => {
     submit,
     fieldProps: { password, onPassword: setPassword, repeat, onRepeat: setRepeat, errors, busy },
   };
+};
+
+/**
+ * The pages whose password signs in right away (InviteSetup, MigrationSetup):
+ * the token check, the new password and - once the backend asks for it - the
+ * 2FA code as a second step. On success: logged in, on the start page.
+ * `errorKey`: the page's text for an unexpected failure.
+ */
+export const usePasswordSetupLogin = (
+  token: string | undefined,
+  checkUrl: string,
+  confirmUrl: string,
+  errorKey: string,
+) => {
+  const auth = useAuth();
+  const navigate = useNavigate();
+  const { t } = useTranslation();
+  const tokenCheck = useTokenCheck(token, checkUrl, 'username');
+  const { password, submit, setErrors, fieldProps } = useNewPassword();
+  const [otpStep, setOtpStep] = useState(false);
+  const [otp, setOtp] = useState('');
+
+  const onSubmit = (event: FormEvent) =>
+    submit(
+      event,
+      confirmUrl,
+      otpStep ? { token, password, otp: otp.trim() } : { token, password },
+      (response) => {
+        auth.loginWithTokens(response.data.access, response.data.refresh);
+        navigate('/', { replace: true });
+      },
+      (err) => {
+        const data = err?.response?.data || {};
+        if (data.otp_required) {
+          setOtpStep(true);
+          setErrors(data.reason === 'otp_invalid' ? [t('login_otp_invalid')] : []);
+          return;
+        }
+        const failure = passwordFailure(err, t, errorKey);
+        if (failure) {
+          setErrors(failure);
+        } else {
+          tokenCheck.setState('invalid');
+        }
+      },
+    );
+
+  return { ...tokenCheck, password, fieldProps, otpStep, otp, setOtp, onSubmit };
 };
 
 /**

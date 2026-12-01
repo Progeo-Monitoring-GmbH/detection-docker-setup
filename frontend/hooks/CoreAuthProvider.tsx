@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { markLogin, startsNewSession } from '../src/activity/activityTracker';
+import { markRatePrompt } from '../src/main/staff/ratePrompt';
 import { getBackendBaseUrl } from '../src/backendUrl';
 import { isDemoUser, setDemoToken } from '../src/main/demo';
 import { loginRetryAfter } from '../src/main/loginThrottle';
@@ -258,6 +259,7 @@ const CoreAuthProvider = ({ children }) => {
         clearImpersonation();
         setViewAsUser(false);
         markLogin();
+        markRatePrompt();
 
         // Login for the chat app (progeo/oidc.py): back to the backend.
         const oidcUrl = oidcForwardUrl(forward);
@@ -292,6 +294,7 @@ const CoreAuthProvider = ({ children }) => {
     // the usage analysis - a token swap of the same user or "log in as" not.
     if (startsNewSession(readStoredTokens().access, access)) {
       markLogin();
+      markRatePrompt();
     }
     storeTokens(access, refresh);
     setToken(access);

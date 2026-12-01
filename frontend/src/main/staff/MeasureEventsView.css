@@ -754,3 +754,14 @@
   stroke: var(--bs-body-color);
   stroke-width: 3px;
 }
+
+/* The training data of the leak model (MeasureEventsTraining) under the page's subtitle. */
+.me-page .me-training {
+  margin-top: 12px;
+}
+
+.me-page .me-training-title {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}

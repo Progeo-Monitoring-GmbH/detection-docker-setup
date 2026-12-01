@@ -5,7 +5,7 @@ import type { ChartLayout, PlotSensor } from './heatmapChart';
 import {
   fieldReading,
   fieldScaleOf,
-  formatReading,
+  formatFieldReading,
   heatNormalization,
   colorBarOf,
   poweredMark,
@@ -49,8 +49,8 @@ describe('field readings', () => {
   it('maps a grid value (0..1) onto the scale and formats it with its unit', () => {
     expect(fieldReading(HUMIDITY, 0)).toBe(40);
     expect(fieldReading(HUMIDITY, 0.25)).toBe(45);
-    expect(formatReading(HUMIDITY, 45)).toBe('45.0 %');
-    expect(formatReading({ ...HUMIDITY, unit: '', decimals: 2 }, 3)).toBe(
+    expect(formatFieldReading(HUMIDITY, 45)).toBe('45.0 %');
+    expect(formatFieldReading({ ...HUMIDITY, unit: '', decimals: 2 }, 3)).toBe(
       '3.00',
     );
   });

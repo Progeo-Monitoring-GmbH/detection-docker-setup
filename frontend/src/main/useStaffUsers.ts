@@ -1,0 +1,280 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useSnackbar } from 'notistack';
+import { useTranslation } from 'react-i18next';
+
+import { useAuth } from '../../hooks/CoreAuthProvider';
+import axiosConfig from '../axiosConfig';
+import {
+  errorReason,
+  showErrorBar,
+  showInfoBar,
+  showRequestError,
+  showSuccessBar,
+} from '../components/ui/Snackbar.jsx';
+import { startImpersonation } from './impersonation';
+import { downloadBlob } from '../download';
+import {
+  EMPTY_RESPONSE,
+  type StaffUser,
+  type UserAction,
+  type UsersResponse,
+} from './staffAdminData';
+
+/* The users of the user administration (StaffAdmin.tsx) and what is done with them. */
+
+const USERS_URL = '/api/auth-support/staff/users/';
+
+/** The users (loaded while `canManageUsers`), saving them and the row actions. */
+export const useStaffUsers = (canManageUsers: boolean) => {
+  const { t } = useTranslation();
+  const auth = useAuth();
+  const { enqueueSnackbar } = useSnackbar();
+
+  const [response, setResponse] = useState<UsersResponse>(EMPTY_RESPONSE);
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
+  const [editUser, setEditUser] = useState<StaffUser | null>(null);
+  const [passwordResult, setPasswordResult] = useState<{
+    username: string;
+    password: string;
+  } | null>(null);
+
+  const fetchUsers = useCallback(() => {
+    setLoading(true);
+    void axiosConfig.perform_get(
+      auth,
+      USERS_URL,
+      (result) => {
+        setResponse((result?.data || EMPTY_RESPONSE) as UsersResponse);
+        setLoading(false);
+      },
+      (error) => {
+        showRequestError(enqueueSnackbar, t('staff_load_error'), error);
+        setLoading(false);
+      },
+    );
+  }, [auth, enqueueSnackbar, t]);
+
+  useEffect(() => {
+    if (canManageUsers) {
+      fetchUsers();
+    } else {
+      setLoading(false);
+    }
+  }, [canManageUsers, fetchUsers]);
+
+  /** What the server says besides "saved": refused permissions, a sent invitation, a generated password. */
+  const reportSaved = (data: Record<string, unknown> | undefined) => {
+    const denied = (data?.denied_permissions || []) as string[];
+    const generated = (data?.generated_password || null) as string | null;
+    if (denied.length > 0) {
+      showInfoBar(
+        enqueueSnackbar,
+        t('staff_denied_permissions', { codes: denied.join(', ') }),
+      );
+    }
+    if (data?.invite_sent) {
+      showInfoBar(enqueueSnackbar, t('staff_invite_sent'));
+    }
+    if (generated) {
+      setPasswordResult({
+        username: (data?.user as { username?: string } | undefined)?.username || '',
+        password: generated,
+      });
+    }
+  };
+
+  const handleSave =
+    (user: StaffUser | null, isNew: boolean) =>
+    (data: Record<string, unknown>) => {
+      setBusyId(isNew ? -1 : (user?.id ?? -1));
+      const url = isNew ? USERS_URL : `${USERS_URL}${user!.id}/update/`;
+      void axiosConfig.perform_post(
+        auth,
+        url,
+        data,
+        (result) => {
+          reportSaved(result?.data);
+          showSuccessBar(
+            enqueueSnackbar,
+            isNew ? t('staff_user_created') : t('staff_user_updated'),
+          );
+          setShowCreate(false);
+          setEditUser(null);
+          setBusyId(null);
+          fetchUsers();
+        },
+        (error) => {
+          const reason = errorReason(error);
+          showErrorBar(
+            enqueueSnackbar,
+            isNew
+              ? t('staff_create_error', { reason })
+              : t('staff_update_error', { reason }),
+          );
+          setBusyId(null);
+        },
+      );
+    };
+
+  /**
+   * POST `path` of the user (busy meanwhile) - `done` with the answer's
+   * data, else the error under `errorKey`.
+   */
+  const postForUser = (
+    user: StaffUser,
+    path: string,
+    data: Record<string, unknown>,
+    errorKey: string,
+    done: (result: Record<string, unknown> | undefined) => void,
+  ) => {
+    setBusyId(user.id);
+    void axiosConfig.perform_post(
+      auth,
+      `${USERS_URL}${user.id}/${path}`,
+      data,
+      (result) => {
+        setBusyId(null);
+        done(result?.data);
+      },
+      (error) => {
+        showRequestError(enqueueSnackbar, t(errorKey), error);
+        setBusyId(null);
+      },
+    );
+  };
+
+  const handleGeneratePassword = (user: StaffUser) =>
+    postForUser(user, 'password/', {}, 'staff_password_error', (data) =>
+      setPasswordResult({
+        username: (data?.username as string) || user.username,
+        password: (data?.new_password as string) || '',
+      }),
+    );
+
+  const handleInvite = (user: StaffUser) =>
+    postForUser(user, 'invite/', {}, 'staff_invite_error', () =>
+      showSuccessBar(enqueueSnackbar, t('staff_invite_sent')),
+    );
+
+  // Lost phone: the user sets up 2FA again; all their logins end.
+  const handleResetTwoFactor = (user: StaffUser) =>
+    postForUser(
+      user,
+      'update/',
+      { reset_two_factor: true },
+      'staff_reset_two_factor_error',
+      () => {
+        showSuccessBar(
+          enqueueSnackbar,
+          t('staff_reset_two_factor_done', { username: user.username }),
+        );
+        fetchUsers();
+      },
+    );
+
+  // Superusers only: see the portal as this user (no password, no 2FA).
+  const handleImpersonate = (user: StaffUser) =>
+    postForUser(user, 'impersonate/', {}, 'staff_impersonate_error', (data) => {
+      startImpersonation(auth, data?.access as string);
+      auth.navigate('/');
+    });
+
+  const handleDelete = (user: StaffUser) =>
+    postForUser(user, 'delete/', {}, 'staff_delete_error', (data) => {
+      showSuccessBar(
+        enqueueSnackbar,
+        t('staff_user_deleted', {
+          username: (data?.deleted as string) || user.username,
+        }),
+      );
+      fetchUsers();
+    });
+
+  /** The confirmed row actions (USER_ACTIONS). */
+  const runAction: Record<UserAction, (user: StaffUser) => void> = {
+    password: handleGeneratePassword,
+    invite: handleInvite,
+    'reset-two-factor': handleResetTwoFactor,
+    impersonate: handleImpersonate,
+    delete: handleDelete,
+  };
+
+  return {
+    response,
+    loading,
+    busyId,
+    fetchUsers,
+    showCreate,
+    setShowCreate,
+    editUser,
+    setEditUser,
+    passwordResult,
+    setPasswordResult,
+    handleSave,
+    handleGeneratePassword,
+    runAction,
+  };
+};
+
+/** Superusers: the users ticked for the QR code sheet (StaffUserQrCodesView) and its export. */
+export const useQrCodeExport = () => {
+  const { t } = useTranslation();
+  const auth = useAuth();
+  const { enqueueSnackbar } = useSnackbar();
+  const [qrSelection, setQrSelection] = useState<StaffUser[]>([]);
+  const [clearQrSelection, setClearQrSelection] = useState(false);
+  const [qrBusy, setQrBusy] = useState(false);
+
+  const handleExportQrCodes = () => {
+    setQrBusy(true);
+    void axiosConfig.perform_post(
+      auth,
+      `${USERS_URL}qr-codes/`,
+      { user_ids: qrSelection.map((user) => user.id) },
+      (result) => {
+        const data = result?.data as {
+          html: string;
+          filename: string;
+          created: string[];
+          skipped: { username: string }[];
+        };
+        downloadBlob(
+          new Blob([data.html], { type: 'text/html;charset=utf-8' }),
+          data.filename,
+        );
+        showSuccessBar(
+          enqueueSnackbar,
+          t('staff_qr_codes_done', {
+            count: qrSelection.length - data.skipped.length,
+            created: data.created.length,
+          }),
+        );
+        if (data.skipped.length > 0) {
+          showInfoBar(
+            enqueueSnackbar,
+            t('staff_qr_codes_skipped', {
+              usernames: data.skipped.map((entry) => entry.username).join(', '),
+            }),
+          );
+        }
+        setQrSelection([]);
+        setClearQrSelection((current) => !current);
+        setQrBusy(false);
+      },
+      (error) => {
+        showRequestError(enqueueSnackbar, t('staff_qr_codes_error'), error);
+        setQrBusy(false);
+      },
+    );
+  };
+
+  return {
+    qrSelection,
+    setQrSelection,
+    clearQrSelection,
+    qrBusy,
+    handleExportQrCodes,
+  };
+};

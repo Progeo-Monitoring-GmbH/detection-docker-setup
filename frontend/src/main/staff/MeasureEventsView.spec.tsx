@@ -377,7 +377,11 @@ const renderedRowIds = () =>
     ),
   ].map((element) => Number(element.dataset.testKey));
 const text = () => document.body.textContent ?? '';
-const urls = () => api.get.mock.calls.map(([url]) => url as string);
+/** The requests of the page - the training figures aside (MeasureEventsTraining, their own tests). */
+const urls = () =>
+  api.get.mock.calls
+    .map(([url]) => url as string)
+    .filter((url) => !url.includes('/training/'));
 /** The last request of the list or an event (the pie's summary aside). */
 const lastUrl = () => urls().filter((url) => !isSummary(url)).slice(-1)[0];
 /** The page's own query (after the router's replace). */
@@ -767,10 +771,20 @@ describe('MeasureEventsView', () => {
   });
 });
 
-const press = (key: string, target: EventTarget = document.body) =>
+const press = (
+  key: string,
+  target: EventTarget = document.body,
+  code?: string,
+) =>
   act(() => {
-    target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    target.dispatchEvent(
+      new KeyboardEvent('keydown', { key, code, bubbles: true }),
+    );
   });
+
+/** A key of the numeric keypad: `key` as it reports it (Num Lock off: arrows, End, ...). */
+const pressKeypad = (digit: string, key = digit) =>
+  press(key, document.body, `Numpad${digit}`);
 
 const singleId = (url: string) => /\/measure-events\/(\d+)\/$/.exec(url)?.[1];
 
@@ -982,6 +996,41 @@ describe('MeasureEventDetail', () => {
     );
   });
 
+  it('the numeric keypad rates like the row of digits, with Num Lock on and off', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    // Num Lock on: the keypad reports digits
+    await pressKeypad('1');
+    await pressKeypad('4');
+    // Num Lock off: keypad 2 reports ArrowDown, 6 ArrowRight - still digits here, no sensor step
+    await pressKeypad('2', 'ArrowDown');
+    await pressKeypad('0', 'Insert');
+    await press('Enter', document.body, 'NumpadEnter');
+    expect(api.post).toHaveBeenCalledWith(
+      expect.stringContaining('/7/review/'),
+      expect.objectContaining({ ratings: { leak: 100, step: 0 } }),
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it('keypad 6 with Num Lock off picks no sensor but row 6', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    await pressKeypad('6', 'ArrowRight');
+    expect(
+      document.body
+        .querySelector('.me-rating-row--active')!
+        .getAttribute('data-test-key'),
+    ).toBe('none');
+  });
+
+  it('names the levels 0 and 100 in words, the others in percent', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    expect(levelButton('leak', 0).textContent).toContain('me_level_excluded');
+    expect(levelButton('leak', 100).textContent).toContain('me_level_definite');
+    expect(levelButton('leak', 25).textContent).toContain('25 %');
+    expect(levelButton('leak', 0).textContent).not.toContain('%');
+  });
+
   it('Enter on a focused control outside the detail keeps its own action', async () => {
     await renderWithRows([row({ id: 7 })], '?event=7');
     await press('1');
@@ -1071,6 +1120,30 @@ describe('MeasureEventDetail', () => {
     // Each with its sensor - a review from before the rating per sensor is of the whole event.
     expect(reviews).toContain('me_chart_sensor {"order":2}');
     expect(reviews).toContain('me_review_whole_event');
+    expect(reviews).toContain('50 %');
+  });
+
+  it('shows the 0 and 100 of a review in words', async () => {
+    const mine = {
+      user: 'ich@progeo.com',
+      sensor_order: 2,
+      ratings: { leak: 0, box: 100 },
+      comment: '',
+      updated_at: null,
+    } as const;
+    api.get.mockImplementation((url: string) =>
+      singleId(url)
+        ? detail({
+            index: row({ id: 7, review_count: 1, reviewed_by_me: true }),
+            my_reviews: [mine],
+            reviews: [mine],
+          })
+        : { elements: [row({ id: 7, review_count: 1 })] },
+    );
+    await render('/staff/measure-events/?event=7&mine=all');
+    const reviews = byTestId('measure-events-other-reviews')!.textContent;
+    expect(reviews).toContain('me_level_excluded');
+    expect(reviews).toContain('me_level_definite');
   });
 
   it('prefills my existing review', async () => {

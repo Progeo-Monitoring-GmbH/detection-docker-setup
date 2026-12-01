@@ -36,7 +36,9 @@ For the consumer:
   that sensor, else their whole-event review from before the rating per
   sensor. The event-level columns stay: `ratings` {username: {sensor or
   "all": {class: level}}}, `mean_ratings` over all review rows,
-  `review_count` the distinct reviewers."""
+  `review_count` the distinct reviewers.
+- evaluation_set: the event is in the fixed evaluation set (training.in_evaluation_set) -
+  measure on it, never train on it."""
 
 import csv
 import json
@@ -57,6 +59,7 @@ from progeo.v1.models import (
 
 from .params import DEFAULT_PARAMS, DETECTOR_VERSION
 from .store import events_db, load_climate, load_device_climate, load_device_series, reviewer_count
+from .training import in_evaluation_set
 from .window import CLIMATE_CHANNELS, climate_window, event_window
 
 WINDOWS_FILE = "windows.npz"
@@ -64,7 +67,7 @@ LABELS_FILE = "labels.csv"
 LABEL_COLUMNS = [
     "row", "project_id", "event_id", "device_id", "sensor_orders", "onset_at", "complete", "detector_version",
     "ratings", "mean_ratings", "review_count", "features", "scores", "export_params", "origin", "created_by",
-    "window_ratings", "window_mean_ratings", "window_review_count",
+    "window_ratings", "window_mean_ratings", "window_review_count", "evaluation_set",
 ]
 # The parameters that shape the window (what the consumer needs to know).
 PARAM_KEYS = ("step_min", "window_before_cells", "window_after_cells", "baseline_days")
@@ -227,6 +230,7 @@ def export_dataset(project_ids: list[int] | None, out_dir: Path, include_unrevie
                 _json(windows_ratings),
                 _json({key: _mean_ratings(given.values()) for key, given in windows_ratings.items()}),
                 _json({key: len(given) for key, given in windows_ratings.items()}),
+                in_evaluation_set(project_id, event.pk),
             ])
     cells = DEFAULT_PARAMS["window_before_cells"] + DEFAULT_PARAMS["window_after_cells"]
     np.savez_compressed(

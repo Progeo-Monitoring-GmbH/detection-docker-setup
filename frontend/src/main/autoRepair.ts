@@ -15,7 +15,7 @@
  */
 import type { MeasurePoint } from './lageplanWizardUtils';
 
-export type Coordinates = [number, number];
+type Coordinates = [number, number];
 
 export type AutoCable = {
   number: number | null;
@@ -76,7 +76,7 @@ export const reviewedCables = (result: AutoOrderResult, edits: CableEdits): Revi
 /** Missing numbers in runs longer than this are numbers the plan doesn't have
  * (e.g. 52-69 between MPLE 51 and 70) - as the backend's inference
  * (plan_cables.INFER_MAX_RUN). */
-export const BADGE_MAX_RUN = 3;
+const BADGE_MAX_RUN = 3;
 
 /** The numbers the review offers as badges: the gaps of what was read (short
  * runs only), the numbers read at first (free again once taken from their
@@ -144,7 +144,7 @@ export const orderedNames = (cables: ReviewedCable[]): string[] =>
     .sort((a, b) => Number(a.number) - Number(b.number))
     .flatMap((cable) => cable.marks.map((_mark, index) => `${cable.number}-${index + 1}`));
 
-export type AutoPlace = { id: number; sensor_order: number; nx: number; ny: number };
+type AutoPlace = { id: number; sensor_order: number; nx: number; ny: number };
 
 /** The plan's points by their number onto the marks in order - the first
  * number onto the first mark of the lowest MPLE. Points beyond the marks stay. */

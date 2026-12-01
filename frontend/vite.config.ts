@@ -28,7 +28,7 @@ export default ({ mode }) => {
           moduleSideEffects: (id) => {
             return (
               /src[\\/]i18n\.(jsx|tsx|js|ts)$/.test(id) ||
-              /node_modules[\\/](i18next|react-i18next|i18next-http-backend|i18next-browser-languagedetector)/.test(
+              /node_modules[\\/](i18next|react-i18next|i18next-browser-languagedetector)/.test(
                 id,
               )
             );

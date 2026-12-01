@@ -14,7 +14,7 @@ export type BackupProjectOption = {
 };
 
 // '' = every backup; otherwise the backend's ?project= value.
-export type BackupProjectFilter = '' | 'default' | 'unknown' | `${number}`;
+type BackupProjectFilter = '' | 'default' | 'unknown' | `${number}`;
 
 export const filterValueOf = (project: BackupProject): BackupProjectFilter =>
   project === null ? 'default' : project === 'unknown' ? 'unknown' : `${project}`;
@@ -44,7 +44,7 @@ export const projectOfFilter = (filter: BackupProjectFilter): BackupProject => {
 export const parseDateFilter = (value: string | null): string =>
   value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : '';
 
-export type BackupListFilter = {
+type BackupListFilter = {
   project: BackupProjectFilter;
   date?: string;
   // Only the newest backup per database (of the filtered day/project).

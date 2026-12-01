@@ -21,7 +21,7 @@ const OFFLINE_GAP_MS = 24 * 60 * 60 * 1000;
 /** Measurements of the devices this close together form one moment. */
 const MOMENT_MS = 15 * 60 * 1000;
 
-export type TimeSpan = { from: number; to: number };
+type TimeSpan = { from: number; to: number };
 
 /** One device's measurements of the period. */
 export type DeviceLoad = {

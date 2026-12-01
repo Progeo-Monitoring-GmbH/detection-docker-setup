@@ -76,7 +76,7 @@ export const projectPath = (projectId: string | number, segment = 'status', sear
 
 /** A location as the links need it: pk, number and - known by its detail
  * answer only - whether its number opens it (project_main). */
-export type PortalLocation = {
+type PortalLocation = {
   id?: number | null;
   project_id?: number | null;
   project_main?: boolean | null;

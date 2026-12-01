@@ -53,7 +53,7 @@ const toForm = (location: LocationDetail | null): FormState => ({
 // Figures the save answer may lack (an older backend, a cached detail):
 // keep the loaded ones instead of blanking the tab.
 /** ProgeoLocation.customer_project_nr (max_length). */
-export const CUSTOMER_PROJECT_NR_MAX_LENGTH = 16;
+const CUSTOMER_PROJECT_NR_MAX_LENGTH = 16;
 
 const STAT_FIELDS = [
   'device_count',

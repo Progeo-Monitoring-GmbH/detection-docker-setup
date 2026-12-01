@@ -50,6 +50,141 @@ type AnalyseMeasurementsCardProps = {
   markAction?: ReactNode;
 };
 
+/** More than one device: pick one - or show all of them at once. */
+const DeviceSelect = ({
+  devices,
+  shownDevice,
+  onDeviceChange,
+  allDevices,
+  onAllDevicesChange,
+}: Pick<
+  AnalyseMeasurementsCardProps,
+  'devices' | 'shownDevice' | 'onDeviceChange' | 'allDevices' | 'onAllDevicesChange'
+>) => {
+  const { t } = useTranslation();
+  return (
+    <div className="d-flex align-items-center gap-2">
+      <Form.Select
+        size="sm"
+        aria-label={t('analyse_device')}
+        title={t('analyse_device')}
+        value={allDevices ? '' : (shownDevice ?? '')}
+        onChange={(event) =>
+          onDeviceChange(Number(event.target.value))
+        }
+        className="analyse-device-select"
+        data-testid="analyse-device-select"
+      >
+        {allDevices && (
+          <option value="" disabled>
+            {t('analyse_all_devices_selected', {
+              count: devices.length,
+            })}
+          </option>
+        )}
+        {devices.map((device) => (
+          <option key={device.id} value={device.id}>
+            {device.display_name}
+          </option>
+        ))}
+      </Form.Select>
+      <PillButton
+        testId="analyse-all-devices"
+        variant={allDevices ? 'accent' : 'ghost'}
+        label={t('analyse_all_devices', { count: devices.length })}
+        title={t('analyse_all_devices_title')}
+        onClick={() => onAllDevicesChange(!allDevices)}
+      />
+    </div>
+  );
+};
+
+/** Switch the picked sensors off (the enabled ones) or on again (the disabled ones). */
+const SensorSwitchButtons = ({
+  selectedEnabled,
+  selectedDisabled,
+  switchingSensors,
+  onRequestDisable,
+  onEnable,
+}: Pick<
+  AnalyseMeasurementsCardProps,
+  'selectedEnabled' | 'selectedDisabled' | 'switchingSensors' | 'onRequestDisable' | 'onEnable'
+>) => {
+  const { t } = useTranslation();
+  return (
+    <div
+      className="d-flex flex-wrap gap-2"
+      data-testid="analyse-sensor-switch"
+    >
+      {selectedEnabled.length > 0 && (
+        <Button
+          size="sm"
+          variant="outline-secondary"
+          disabled={switchingSensors}
+          onClick={onRequestDisable}
+          title={t('analyse_sensors_disable_title')}
+          data-testid="analyse-sensor-disable"
+        >
+          <ToggleOff className="me-1" />
+          {t('analyse_sensors_disable', {
+            count: selectedEnabled.length,
+          })}
+        </Button>
+      )}
+      {selectedDisabled.length > 0 && (
+        <Button
+          size="sm"
+          variant="outline-success"
+          disabled={switchingSensors}
+          onClick={onEnable}
+          title={t('analyse_sensors_enable_title')}
+          data-testid="analyse-sensor-enable"
+        >
+          <ToggleOn className="me-1" />
+          {t('analyse_sensors_enable', {
+            count: selectedDisabled.length,
+          })}
+        </Button>
+      )}
+    </div>
+  );
+};
+
+/** Loading, nothing measured - or the chart. */
+const MeasurementsBody = ({
+  measurements,
+  measurementsLoading,
+  children,
+}: {
+  measurements: MeasurementCompareRow[];
+  measurementsLoading: boolean;
+  /** The chart. */
+  children: ReactNode;
+}) => {
+  const { t } = useTranslation();
+  if (measurementsLoading && measurements.length === 0) {
+    return (
+      <div
+        className="d-flex justify-content-center align-items-center py-5 text-muted"
+        data-testid="analyse-measurements-loading"
+      >
+        <Spinner animation="border" className="me-2" /> {t('ui_loading')}
+      </div>
+    );
+  }
+  if (measurements.length === 0) {
+    return (
+      <div
+        className="text-muted py-4 text-center"
+        data-testid="analyse-measurements-empty"
+      >
+        {t('analyse_no_measurements')}
+      </div>
+    );
+  }
+  return children;
+};
+
 const AnalyseMeasurementsCard = ({
   devices,
   shownDevice,
@@ -95,76 +230,22 @@ const AnalyseMeasurementsCard = ({
       actions={
         <div className="d-flex flex-wrap align-items-center gap-3">
           {devices.length > 1 && (
-            <div className="d-flex align-items-center gap-2">
-              <Form.Select
-                size="sm"
-                aria-label={t('analyse_device')}
-                title={t('analyse_device')}
-                value={allDevices ? '' : (shownDevice ?? '')}
-                onChange={(event) =>
-                  onDeviceChange(Number(event.target.value))
-                }
-                className="analyse-device-select"
-                data-testid="analyse-device-select"
-              >
-                {allDevices && (
-                  <option value="" disabled>
-                    {t('analyse_all_devices_selected', {
-                      count: devices.length,
-                    })}
-                  </option>
-                )}
-                {devices.map((device) => (
-                  <option key={device.id} value={device.id}>
-                    {device.display_name}
-                  </option>
-                ))}
-              </Form.Select>
-              <PillButton
-                testId="analyse-all-devices"
-                variant={allDevices ? 'accent' : 'ghost'}
-                label={t('analyse_all_devices', { count: devices.length })}
-                title={t('analyse_all_devices_title')}
-                onClick={() => onAllDevicesChange(!allDevices)}
-              />
-            </div>
+            <DeviceSelect
+              devices={devices}
+              shownDevice={shownDevice}
+              onDeviceChange={onDeviceChange}
+              allDevices={allDevices}
+              onAllDevicesChange={onAllDevicesChange}
+            />
           )}
           {canSwitchSensors && sensors.length > 0 && (
-            <div
-              className="d-flex flex-wrap gap-2"
-              data-testid="analyse-sensor-switch"
-            >
-              {selectedEnabled.length > 0 && (
-                <Button
-                  size="sm"
-                  variant="outline-secondary"
-                  disabled={switchingSensors}
-                  onClick={onRequestDisable}
-                  title={t('analyse_sensors_disable_title')}
-                  data-testid="analyse-sensor-disable"
-                >
-                  <ToggleOff className="me-1" />
-                  {t('analyse_sensors_disable', {
-                    count: selectedEnabled.length,
-                  })}
-                </Button>
-              )}
-              {selectedDisabled.length > 0 && (
-                <Button
-                  size="sm"
-                  variant="outline-success"
-                  disabled={switchingSensors}
-                  onClick={onEnable}
-                  title={t('analyse_sensors_enable_title')}
-                  data-testid="analyse-sensor-enable"
-                >
-                  <ToggleOn className="me-1" />
-                  {t('analyse_sensors_enable', {
-                    count: selectedDisabled.length,
-                  })}
-                </Button>
-              )}
-            </div>
+            <SensorSwitchButtons
+              selectedEnabled={selectedEnabled}
+              selectedDisabled={selectedDisabled}
+              switchingSensors={switchingSensors}
+              onRequestDisable={onRequestDisable}
+              onEnable={onEnable}
+            />
           )}
           {markAction}
           {/* Disabling is only offered for picked sensors - without this
@@ -194,21 +275,10 @@ const AnalyseMeasurementsCard = ({
           })}
         </div>
       )}
-      {measurementsLoading && measurements.length === 0 ? (
-        <div
-          className="d-flex justify-content-center align-items-center py-5 text-muted"
-          data-testid="analyse-measurements-loading"
-        >
-          <Spinner animation="border" className="me-2" /> {t('ui_loading')}
-        </div>
-      ) : measurements.length === 0 ? (
-        <div
-          className="text-muted py-4 text-center"
-          data-testid="analyse-measurements-empty"
-        >
-          {t('analyse_no_measurements')}
-        </div>
-      ) : (
+      <MeasurementsBody
+        measurements={measurements}
+        measurementsLoading={measurementsLoading}
+      >
         <MeasurementSamplesCompareChart
           rows={shownMeasurements}
           frameSlider
@@ -234,7 +304,7 @@ const AnalyseMeasurementsCard = ({
           sensorNaming={sensorNaming}
           offlineSpans={offlineSpans}
         />
-      )}
+      </MeasurementsBody>
     </PanelCard>
   );
 };

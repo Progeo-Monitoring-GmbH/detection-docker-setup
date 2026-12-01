@@ -18,7 +18,7 @@ export type SearchableColumn<T> = TableColumn<T> & {
 
 /** Checkbox selection kept by the caller as a set of row keys, so it
  * survives sorting, filtering and reloaded row objects. */
-export type RowSelection<T, K> = {
+type RowSelection<T, K> = {
   rowKey: (row: T) => K;
   selected: ReadonlySet<K>;
   onChange: (next: Set<K>) => void;
@@ -27,7 +27,7 @@ export type RowSelection<T, K> = {
   toggleOnRowClick?: boolean;
 };
 
-export type SearchableDataTableLabels = {
+type SearchableDataTableLabels = {
   placeholder: string;
   clear: string;
   count: (shown: number, total: number) => string;
@@ -183,7 +183,7 @@ export const selectionColumn = <T, K>(
   };
 };
 
-export type SearchableDataTableProps<T, K> = Omit<
+type SearchableDataTableProps<T, K> = Omit<
   TableProps<T>,
   'columns' | 'data'
 > & {

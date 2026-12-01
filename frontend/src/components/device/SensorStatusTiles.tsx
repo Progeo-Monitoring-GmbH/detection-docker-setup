@@ -6,7 +6,7 @@ import useReadingUnit from './useReadingUnit';
 import './SensorStatusTiles.css';
 
 /** The state a tile shows: below (ok) or above (alarm) its threshold, switched off, or no reading. */
-export type SensorTileState = 'ok' | 'alarm' | 'disabled' | 'nodata';
+type SensorTileState = 'ok' | 'alarm' | 'disabled' | 'nodata';
 
 /**
  * A sensor's state: disabled first (it never alarms), then no reading,

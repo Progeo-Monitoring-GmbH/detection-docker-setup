@@ -15,7 +15,7 @@ export type GroupPin = { source: [number, number]; target: [number, number] };
 
 type Axis = { slope: number; intercept: number };
 export type GroupTransform = { x: Axis; y: Axis };
-export type GroupFit = { transform: GroupTransform } | { problem: string };
+type GroupFit = { transform: GroupTransform } | { problem: string };
 
 type Alignment = Omit<FittedAlignment, 'errorPx'>;
 

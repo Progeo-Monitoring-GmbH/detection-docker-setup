@@ -25,7 +25,7 @@ const DATE_FORMATS = {
   weekdayDayMonth: { weekday: 'short', ...DAY_MONTH },
 } satisfies Record<string, Intl.DateTimeFormatOptions>;
 
-export type DateFormat = keyof typeof DATE_FORMATS;
+type DateFormat = keyof typeof DATE_FORMATS;
 
 /** The pretty format's locale - the fallback. */
 export const PRETTY_LOCALE = 'de-DE';

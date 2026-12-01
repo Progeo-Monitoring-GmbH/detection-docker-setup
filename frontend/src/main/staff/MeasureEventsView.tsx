@@ -41,6 +41,7 @@ import {
   PAGE_SIZES,
   strongestClass,
   summaryUrl,
+  TRAINING_URL,
   type DeleteResult,
   type EventClass,
   type EventOrigin,
@@ -50,6 +51,7 @@ import {
 } from './measureEvents';
 import './StaffInsights.css';
 import './MeasureEventsView.css';
+import { MeasureEventsTraining } from './MeasureEventsTraining';
 
 const ALL = 'all';
 const SEARCH_DEBOUNCE_MS = 300;
@@ -257,6 +259,16 @@ const MeasureEventsView = () => {
         ),
     });
 
+  // The training data of the leak model - reloaded with the summary (after every rating).
+  const { data: training, reload: reloadTraining } = useRequest<unknown>(
+    TRAINING_URL,
+    { auth },
+  );
+  const reloadFigures = () => {
+    void reloadSummary();
+    void reloadTraining();
+  };
+
   // Superusers: the rows ticked on this page (another page or filter starts empty).
   const [selected, setSelected] = useState<ReadonlySet<number>>(
     () => new Set(),
@@ -291,7 +303,7 @@ const MeasureEventsView = () => {
       return;
     }
     // More sensors of the event to rate: the detail stays, the row stays in the list.
-    void reloadSummary();
+    reloadFigures();
     setData((previous) =>
       previous
         ? {
@@ -327,7 +339,7 @@ const MeasureEventsView = () => {
   const advance = (saved: MeasureEventRow) => {
     const position = rows.findIndex((row) => row.id === saved.id);
     const next = position >= 0 ? rows[position + 1] : undefined;
-    void reloadSummary();
+    reloadFigures();
     if (mine === 'unreviewed') {
       setData((previous) =>
         previous
@@ -378,7 +390,7 @@ const MeasureEventsView = () => {
     showSuccessBar(enqueueSnackbar, t('me_mark_saved'));
     update({ event: String(saved.id) });
     void reload();
-    void reloadSummary();
+    reloadFigures();
   };
 
   // ------------------------------------------------------------------ delete (superusers)
@@ -461,7 +473,7 @@ const MeasureEventsView = () => {
       setPendingDelete(null);
       setSelected(new Set());
       void reload();
-      void reloadSummary();
+      reloadFigures();
     };
     setDeleting(true);
     void axiosConfig.perform_post(
@@ -814,6 +826,7 @@ const MeasureEventsView = () => {
     <div className="staff-insights me-page" data-testid="page-measure-events">
       <PanelCard title={t('me_title')} testId="measure-events-header">
         <div className="staff-insights-subtitle">{t('me_subtitle')}</div>
+        <MeasureEventsTraining stats={training} />
       </PanelCard>
       <div
         className={`me-layout${eventId !== null ? ' me-layout--detail' : ''}`}

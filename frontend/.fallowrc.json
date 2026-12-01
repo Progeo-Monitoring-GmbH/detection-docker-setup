@@ -5,16 +5,27 @@
   // .vscode/settings.json points here).
   // Reached only through resolve.alias in vite.config.ts.
   "entry": ["**/src/plotly.ts", "**/src/plotly-no-maplibre.css"],
-  // bootstrap: imported by scss/style.scss (Sass, not seen as a JS import).
   // buffer: browser polyfill aliased for Plotly's source modules.
-  "ignoreDependencies": ["bootstrap", "buffer"],
+  "ignoreDependencies": ["buffer"],
   "duplicates": {
     "ignore": [
       // Vendored @font-face declarations.
       "**/src/assets/fonts/**",
       // The privacy policy in German and English: the same structure on purpose.
       "**/src/main/privacyPolicyContent.tsx",
-      "**/src/main/privacyPolicyContentEn.tsx"
+      "**/src/main/privacyPolicyContentEn.tsx",
+      // The UI texts: de.ts has en.ts's keys on purpose (tsc checks it).
+      "**/src/locales/**",
+      // Playwright tests spell out each scenario's steps, like the unit specs
+      // (which fallow's default ignores already skip).
+      "**/e2e/**/*.e2e.ts"
+    ]
+  },
+  "health": {
+    "ignore": [
+      // The screenshot tooling's mock backend: one dispatcher over every
+      // mocked endpoint, a lookup table by nature - not app code.
+      "**/e2e/screenshots/**"
     ]
   }
 }

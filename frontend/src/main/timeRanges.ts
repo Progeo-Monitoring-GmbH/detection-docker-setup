@@ -114,7 +114,7 @@ export const effectiveTimeRange = (
 };
 
 /** i18n key (+ count) describing what one averaged point stands for. */
-export type BucketLabel = { key: string; count: number };
+type BucketLabel = { key: string; count: number };
 
 const MINUTE_S = 60;
 const HOUR_S = 60 * MINUTE_S;

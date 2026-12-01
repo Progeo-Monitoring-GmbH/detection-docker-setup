@@ -7,9 +7,9 @@
  */
 
 /** Where an input's sensor comes from (helper/sensor_mapping.effective). */
-export type InputSource = 'formula' | 'manual' | 'klemmliste' | 'merge' | 'mapped';
+type InputSource = 'formula' | 'manual' | 'klemmliste' | 'merge' | 'mapped';
 
-export type DeviceInputsRow = {
+type DeviceInputsRow = {
   device_id: number;
   label: string;
   hardware: string | null;
@@ -41,7 +41,7 @@ export type InputsDraft = {
 };
 
 /** The devices' colours, in order. */
-export const DEVICE_COLORS = ['#2f6fde', '#13a38a', '#8b5cf6', '#d97706', '#db2777', '#0891b2'];
+const DEVICE_COLORS = ['#2f6fde', '#13a38a', '#8b5cf6', '#d97706', '#db2777', '#0891b2'];
 export const deviceColor = (index: number) => DEVICE_COLORS[index % DEVICE_COLORS.length];
 
 export const asAnswer = (data: unknown): DeviceInputsAnswer | null => {
@@ -78,7 +78,7 @@ export const clearDraft = (draft: InputsDraft): InputsDraft => ({
 });
 
 /** Sensors measured by more than one input (of any device). */
-export const doubledSensors = (drafts: InputsDraft[]) => {
+const doubledSensors = (drafts: InputsDraft[]) => {
   const seen = new Set<number>();
   const doubled = new Set<number>();
   for (const draft of drafts) {
@@ -99,7 +99,7 @@ export const doubledSensors = (drafts: InputsDraft[]) => {
 export const isLinear = (inputs: (number | null)[]) =>
   inputs.length > 0 && inputs.every((sensor, index) => sensor != null && sensor === (inputs[0] as number) + index);
 
-export type InputRun = { from: number; to: number; start: number; end: number };
+type InputRun = { from: number; to: number; start: number; end: number };
 
 /** Runs of inputs counting on by one (up or down) - the overview's bands. */
 export const inputRuns = (inputs: (number | null)[]): InputRun[] => {

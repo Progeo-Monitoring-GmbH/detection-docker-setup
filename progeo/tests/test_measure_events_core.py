@@ -102,7 +102,7 @@ def test_synth_helpers_shape_events():
 
 def test_constants_and_defaults():
     assert CLASSES == ("leak", "step", "box", "spike", "overlay", "none", "corrupt")
-    assert DETECTOR_VERSION == "rules-7"
+    assert DETECTOR_VERSION == "rules-8"
     assert RATING_LEVELS == (0, 25, 50, 75, 100)
     assert DEFAULT_PARAMS["step_min"] == 30 and DEFAULT_PARAMS["window_after_cells"] == 336
 
@@ -1003,3 +1003,12 @@ def test_a_step_entirely_below_the_floor_is_no_event():
     add_step(wp, ts, [1], at=day(8), height=12)  # 2 -> 14 < 25
     assert detect_one(ts, ep, wp, noise_floor=0).predicted == "step"
     assert detect(ts, ep, wp) == []
+
+
+def test_column_max_of_no_rows_is_nan_not_an_error():
+    # A sensor's span without a single cell (projects 4181/4182/7019/7024): fmax has no identity.
+    from progeo.helper.measure_events.features import _column_max
+
+    out = _column_max(np.empty((0, 3)), np.empty((0, 3), dtype=bool))
+    assert out.shape == (3,) and np.isnan(out).all()
+    assert _column_max(np.array([[1.0, np.nan], [4.0, 2.0]]), np.array([[True, True], [False, True]])).tolist() == [1.0, 2.0]

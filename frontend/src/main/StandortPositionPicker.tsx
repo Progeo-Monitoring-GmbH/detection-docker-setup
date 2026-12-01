@@ -15,7 +15,7 @@ const AnyMapContainer = MapContainer as any;
 const AnyCtrlWheelZoom = CtrlWheelZoom as any;
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-export type LatLng = { lat: number; lng: number };
+type LatLng = { lat: number; lng: number };
 
 /** Where the map opens without a position: Germany as a whole. */
 export const NO_POSITION_START: LatLng & { zoom: number } = {

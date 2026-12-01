@@ -19,7 +19,10 @@ CLASSES = ("leak", "step", "box", "spike", "overlay", "none", "corrupt")
 # into the parts on the same measuring line (MPLE) or near each other on the plan, recruits
 # join only when linked; the potential funnel (funnel.py) raises the leak score
 # (scoring.score); the positions are the plan's normalized ones of the location's points.
-DETECTOR_VERSION = "rules-7"
+# rules-8: the funnel no longer raises the leak score (over all projects boxes and spikes were
+# funnels as often as leaks - a feature shown, no score); funnel_score needs the centre to rise
+# the most (funnel_near_max) and |funnel_outer| small - far sensors falling are no local event.
+DETECTOR_VERSION = "rules-8"
 RATING_LEVELS = (0, 25, 50, 75, 100)
 
 # rules-5: the noise floor of a device follows its pulldown (ProgeoDevice.pull_resistance). The

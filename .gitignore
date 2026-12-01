@@ -1,4 +1,6 @@
 venv/
+# the training environment of ml/ (ml/README.md)
+ml/.venv/
 
 \.idea/
 

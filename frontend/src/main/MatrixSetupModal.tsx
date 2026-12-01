@@ -11,7 +11,7 @@ import PillButton from '../components/ui/kit/PillButton';
 import { repeatedTestId } from '../testIds';
 import './MatrixSetupModal.css';
 
-export type SetupStep = 1 | 2 | 3;
+type SetupStep = 1 | 2 | 3;
 
 type ChatApp = 'element_x' | 'fluffychat';
 

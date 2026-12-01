@@ -20,7 +20,7 @@ import './DmTransferStep.css';
  * saves the chosen ones (nx/ny -> nx_end/ny_end).
  */
 
-export type BandStatus = 'found' | 'shared' | 'unclear' | 'no_line';
+type BandStatus = 'found' | 'shared' | 'unclear' | 'no_line';
 
 export type BandProposal = {
   id: number;

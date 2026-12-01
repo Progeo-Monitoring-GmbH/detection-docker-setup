@@ -10,7 +10,7 @@ export const historyUrl = (id: number) => `${SENSORS_URL}${id}/messungen/`;
 export const adminUrl = (id: number) =>
   `/aadmin/werk/factorysensor/${id}/change/`;
 
-export type MeasurementStatus = 'ok' | 'pruefen' | 'defekt' | 'unbekannt';
+type MeasurementStatus = 'ok' | 'pruefen' | 'defekt' | 'unbekannt';
 export type SensorStatus = MeasurementStatus | 'ungemessen';
 export const SENSOR_STATUSES: SensorStatus[] = [
   'ok',
@@ -96,7 +96,7 @@ export const IMPORT_ACTIONS: ImportAction[] = [
   'vorhanden',
   'uebersprungen',
 ];
-export type SkipReason =
+type SkipReason =
   'kein_projekt' | 'keine_nummer' | 'doppelt' | 'belegt' | 'nummer_geaendert';
 
 /** A "dm Sensoren" row and what the import does with it. */
@@ -177,7 +177,7 @@ const PROJECT = /^\d{1,9}$/;
 const SENSOR = /^\d{1,6}$/;
 const OHM = /^\d+$/;
 
-export type CsvError = { line: number; field: Column };
+type CsvError = { line: number; field: Column };
 
 /**
  * Pasted rows of the import command's format (manage.py

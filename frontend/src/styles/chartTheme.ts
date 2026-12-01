@@ -182,7 +182,7 @@ export const HEAT_STOPS: Array<[number, string]> = HEAT_RATIO_STOPS;
 export const plotConfig: Partial<Config> = { responsive: true, displaylogo: false, displayModeBar: false };
 
 /** Every axis: muted ticks, hairline axis line, no zero line. */
-export const axisStyle = {
+const axisStyle = {
   gridcolor: GRID,
   linecolor: AXIS,
   zeroline: false,

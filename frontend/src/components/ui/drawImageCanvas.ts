@@ -71,7 +71,7 @@ type Positioned = { item: MarkerItem; start: ImagePoint; end: ImagePoint | null 
 const FULL_CIRCLE = Math.PI * 2;
 
 /** Drawing helpers at a screen pixel size. */
-export const pen = (ctx: CanvasRenderingContext2D, px: number) => {
+const pen = (ctx: CanvasRenderingContext2D, px: number) => {
   const line = (from: ImagePoint, to: ImagePoint) => {
     ctx.beginPath();
     ctx.moveTo(from[0], from[1]);

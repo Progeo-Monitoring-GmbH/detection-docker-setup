@@ -98,7 +98,7 @@ A measurement at 31.12. 23:30 Berlin (22:30 UTC) is written naive as 23:30, read
 
 ## 5. Frontend
 
-- `luxon` is used only once (`i18n.jsx`, `DateTime.fromJSDate(...).toLocaleString(DATE_HUGE)`); there is no `fromFormat`, `fromISO` or `setZone`.
+- The frontend no longer uses `luxon` (its one use, an unused `DATE_HUGE` i18n formatter, was removed); dates go through `Date`/`Intl` only.
 - Times are parsed in [alarmUtils.parseTimestamp](../frontend/src/main/alarmUtils.ts): the pretty format `dd.mm.yyyy, HH:MM` goes into `new Date(y, m, d, h, min)`, everything else into `Date.parse`. Both read a string without an offset as the **browser's** local time. [dateFormat.ts](../frontend/src/main/dateFormat.ts) formats in the browser's zone.
 - A browser in Berlin therefore shows the right wall clock. In another zone (staff travelling, customers abroad: `location_language_abroad`) the times are labelled as local but are Berlin times. Relative values ("x minutes ago", time windows against `Date.now()`) are then off by the zone difference.
 - The same mismatch existed on the server: `login_warmup._parse` read the naive `measurement-range` times as UTC, while the browser reads them as Berlin time. The warm-up loaded a heatmap window shifted by one or two hours. It now reads them as Berlin time (`test_naive_times_are_berlin_time_like_in_the_browser`).

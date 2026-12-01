@@ -64,7 +64,7 @@ export const markerIndices = (
   focused: positionIndex(sensors, focusedPosition),
 });
 
-export type CanvasCursor = 'crosshair' | 'pointer' | 'grabbing' | 'grab';
+type CanvasCursor = 'crosshair' | 'pointer' | 'grabbing' | 'grab';
 
 /** The pointer over the plan: selecting an area, over a sensor, panning. */
 export const canvasCursor = ({

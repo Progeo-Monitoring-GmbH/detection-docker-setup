@@ -5,7 +5,7 @@ import { isPendingUser } from '../src/main/pendingReview';
 import { onPermissionsChanged } from '../src/permissionVersion';
 import { tokenUserKey } from '../src/tokenRefresh';
 
-export type ModulePermissions = Record<string, boolean>;
+type ModulePermissions = Record<string, boolean>;
 
 type ModulePermissionPayload = {
   user_id?: number;

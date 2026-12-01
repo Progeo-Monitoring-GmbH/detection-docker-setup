@@ -16,6 +16,7 @@ import {
 import CoreRoutes from './CoreRoutes';
 import { ActivityTracking } from './activity/useActivityTracking';
 import { QaAwardToasts } from './main/QaAwardToasts';
+import { RatePromptModal } from './main/staff/RatePromptModal';
 
 import './i18n';
 import './App.css';
@@ -131,6 +132,8 @@ function App() {
                   <ActivityTracking />
                   {/* Staff: toasts for the readiness scoreboard points just earned. */}
                   <QaAwardToasts />
+                  {/* Staff: after the login, a few leak events to rate (training data). */}
+                  <RatePromptModal />
                   <PortalFrame>
                     <GatedMain />
                     <CookieBanner />

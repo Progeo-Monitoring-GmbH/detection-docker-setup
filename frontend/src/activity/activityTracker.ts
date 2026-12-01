@@ -22,7 +22,7 @@ import { readStoredTokens } from '../tokenRefresh';
 type ActivityKind = 'login' | 'page' | 'click' | 'client';
 
 /** What a session is opened with - '' where the browser does not tell. */
-export type ClientInfo = {
+type ClientInfo = {
   /** Device class and system: "Desktop Windows", "Phone Android", "Tablet iPadOS". */
   device: string;
   /** The browser's name, no version: "Chrome", "Firefox", "Safari", "Edge", ... */
@@ -33,7 +33,7 @@ export type ClientInfo = {
   screen: string;
 };
 
-export type ActivityEvent = Partial<ClientInfo> & {
+type ActivityEvent = Partial<ClientInfo> & {
   kind: ActivityKind;
   path: string;
   target?: string;

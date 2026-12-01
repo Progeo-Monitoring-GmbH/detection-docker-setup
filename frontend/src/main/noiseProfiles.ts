@@ -232,7 +232,7 @@ export const ratingLevel = (measure: RatingMeasure, value: number): RatingLevel 
   return value >= good ? 'good' : value >= fair ? 'fair' : 'poor';
 };
 
-export type SpanUnit = 'day' | 'hour' | 'minute';
+type SpanUnit = 'day' | 'hour' | 'minute';
 
 /**
  * A time span in at most two units, the larger first, zero units left out:

@@ -34,7 +34,7 @@ import useReadingUnit from '../components/device/useReadingUnit';
 /** From this panel width (px) the points are tiles and their details a sheet
  * from below - the side column wrapped under the plan (a tablet held upright).
  * Narrower (the column beside the plan, phones): a list whose details replace it. */
-export const TILE_MIN_WIDTH = 560;
+const TILE_MIN_WIDTH = 560;
 
 /** Below this panel width (px) the alarm history keeps date and value in the
  * row and folds the rest under it - four columns would scroll sideways. */

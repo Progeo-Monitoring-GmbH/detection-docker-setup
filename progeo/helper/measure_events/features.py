@@ -77,7 +77,10 @@ def _first_rows(mask):
 
 
 def _column_max(values, mask):
-    """Per column np.nanmax of values[mask] - NaN where none (all NaN, or nothing)."""
+    """Per column np.nanmax of values[mask] - NaN where none (all NaN, or nothing - no rows at
+    all too: fmax has no identity, projects 4181/4182/7019/7024 stopped on it)."""
+    if not values.shape[0]:
+        return np.full(values.shape[1:], np.nan)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         return np.fmax.reduce(np.where(mask, values, np.nan), axis=0)

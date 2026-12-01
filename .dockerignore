@@ -27,4 +27,8 @@ django.env.*
 ./frontend/dist
 ./frontend/.env.local
 ./frontend/.storybook
+# Local analysis output: the bundle report (vite build, ~2 MB) and fallow's caches.
+./frontend/stats.html
+.fallow
+./frontend/.fallow
 
