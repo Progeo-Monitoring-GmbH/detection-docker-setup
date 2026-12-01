@@ -165,7 +165,9 @@ const MeasureEventChart = ({
   const [graphDiv, setGraphDiv] = useState<HTMLElement | null>(null);
   const [wheelHint, showWheelHint] = useWheelHint();
   usePlotlyWheelZoom(graphDiv, showWheelHint);
-  usePlotlyTouchScroll(graphDiv);
+  // One finger scrolls the page over the chart - while marking it drags the
+  // region instead (two fingers still reach Plotly either way).
+  usePlotlyTouchScroll(marking ? null : graphDiv);
 
   const [hovered, setHovered] = useState<number | null>(null);
   const hoverTimer = useRef<number | undefined>(undefined);
@@ -183,7 +185,19 @@ const MeasureEventChart = ({
     key: string;
     span: MarkRange | null;
   } | null>(null);
-  const zoomKey = `${view}|${onsetAt}`;
+  // Each click on the view toggle starts afresh: Plotly drops a user zoom (uirevision).
+  const [viewEpoch, setViewEpoch] = useState(0);
+  // Plotly's own selection box is dropped after each selection and when
+  // marking ends - the dashed draft shape shows the region (selectionrevision).
+  const [selectionEpoch, setSelectionEpoch] = useState(0);
+  const [wasMarking, setWasMarking] = useState(marking);
+  if (wasMarking !== marking) {
+    setWasMarking(marking);
+    if (!marking) {
+      setSelectionEpoch((epoch) => epoch + 1);
+    }
+  }
+  const zoomKey = `${view}|${onsetAt}|${viewEpoch}`;
   const visible = (zoom?.key === zoomKey ? zoom.span : null) ?? viewed;
   const visibleMs = visible ? visible.to - visible.from : null;
   const points = visibleMs != null && showsPoints(visibleMs);
@@ -383,8 +397,11 @@ const MeasureEventChart = ({
         // A drag marks a region while marking, else it zooms.
         dragmode: marking ? 'select' : 'zoom',
         selectdirection: 'h',
-        // The view's zoom survives the swap of the EP/WP sensor; a new view sets its range.
-        uirevision: `measure-event-${view}`,
+        // The view's zoom survives the swap of the EP/WP sensor; a click on the
+        // view toggle sets its range anew.
+        uirevision: `measure-event-${view}-${viewEpoch}`,
+        selectionrevision: `measure-event-selection-${selectionEpoch}`,
+        selections: [],
         xaxis: {
           type: 'date',
           anchor: hasClimate ? 'y4' : 'y3',
@@ -449,6 +466,8 @@ const MeasureEventChart = ({
       sensors.length,
       marking,
       view,
+      viewEpoch,
+      selectionEpoch,
       viewed,
       visibleMs,
       draft,
@@ -507,6 +526,15 @@ const MeasureEventChart = ({
     if (marking && span) {
       onMark(span);
     }
+    if (span) {
+      setSelectionEpoch((epoch) => epoch + 1);
+    }
+  };
+
+  const changeView = (next: ChartView) => {
+    setZoom(null);
+    setViewEpoch((epoch) => epoch + 1);
+    onViewChange(next);
   };
 
   const eventSensors = new Set(
@@ -568,20 +596,14 @@ const MeasureEventChart = ({
                 label={t('me_view_event')}
                 variant="ghost"
                 active={view === 'event'}
-                onClick={() => {
-                  setZoom(null);
-                  onViewChange('event');
-                }}
+                onClick={() => changeView('event')}
                 testId="measure-events-view-event"
               />
               <PillButton
                 label={t('me_view_full')}
                 variant="ghost"
                 active={view === 'full'}
-                onClick={() => {
-                  setZoom(null);
-                  onViewChange('full');
-                }}
+                onClick={() => changeView('full')}
                 testId="measure-events-view-full"
               />
             </span>

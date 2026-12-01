@@ -176,13 +176,11 @@ def _climate_arrays(times, temps, rhs, dews):
     return np.array(times, dtype="datetime64[us]"), temp, rh, dew
 
 
-def load_outdoor_climate(db: str, location_id: int | None, start: datetime | None, end: datetime | None,
-                         extra: Iterable[dict] | None = None):
+def load_outdoor_climate(db: str, location_id: int | None, start: datetime | None, end: datetime | None):
     """(ts, temp, rh, dew) of the outdoor climate stored for the location
     (ProgeoOutdoorClimate, hourly, Open-Meteo) from baseline_days before
-    `start` to `end` (None: open), plus the `extra` rows (fetched, not
-    stored - a dry run; {"hour", "temperature", "humidity", "dew_point"}) in
-    that period. Empty without location. Only reads the database."""
+    `start` to `end` (None: open). Empty without location. Only reads the
+    database."""
     rows = {}
     if location_id is not None:
         stored = ProgeoOutdoorClimate.objects.using(db).filter(location_id=location_id)
@@ -192,17 +190,11 @@ def load_outdoor_climate(db: str, location_id: int | None, start: datetime | Non
             stored = stored.filter(hour__lte=end)
         for hour, temp, rh, dew in stored.values_list("hour", "temperature", "humidity", "dew_point"):
             rows[_naive(hour)] = (temp, rh, dew)
-    lead = None if start is None else start - timedelta(days=DEFAULT_PARAMS["baseline_days"])
-    for row in extra or ():
-        hour = _naive(row["hour"])
-        if _in_period(hour, lead, end):
-            rows.setdefault(hour, (row.get("temperature"), row.get("humidity"), row.get("dew_point")))
     hours = sorted(rows)
     return _climate_arrays(hours, *(([rows[hour][i] for hour in hours]) for i in range(3)))
 
 
-def load_climate(db: str, device, start: datetime | None, end: datetime | None,
-                 extra: Iterable[dict] | None = None):
+def load_climate(db: str, device, start: datetime | None, end: datetime | None):
     """(ts, temp, rh, dew): the MAIN climate source of the detector (scan),
     the staff detail view and the export - the outdoor climate at the
     device's location (load_outdoor_climate: hourly temperature °C, relative
@@ -210,7 +202,7 @@ def load_climate(db: str, device, start: datetime | None, end: datetime | None,
     Empty for a device without location or a location without coordinates /
     not fetched yet. The device's own sensor is the second source
     (load_device_climate)."""
-    return load_outdoor_climate(db, device.location_id, start, end, extra)
+    return load_outdoor_climate(db, device.location_id, start, end)
 
 
 def load_device_climate(db: str, device, start: datetime | None, end: datetime | None,
@@ -297,6 +289,24 @@ def _matches(new, old, min_overlap):
     return matches
 
 
+def _inside_manual(new, old, taken, min_overlap) -> set[int]:
+    """The indices of `new` not in `taken` that overlap a manual event of
+    `old` by the matching rule of _matches (time touching, at least
+    `min_overlap` common sensors) - detections inside a reviewer's region
+    that the one-to-one matching left over."""
+    manual = [event for event in old if _is_manual(event)]
+    inside = set()
+    for i, (pairs, period, _) in enumerate(new):
+        if i in taken:
+            continue
+        for event in manual:
+            if _time_overlap(period, _period(event.onset_at, event.end_at)) is not None \
+                    and _sensor_overlap(pairs, event.pair_indices) >= min_overlap:
+                inside.add(i)
+                break
+    return inside
+
+
 def _in_period(at, start, end):
     return (start is None or at >= start) and (end is None or at <= end)
 
@@ -325,10 +335,13 @@ def save_events(db: str, scan, device, detected: list[DetectedEvent], start: dat
     event), but they are only ever updated like frozen ones, never moved or
     deleted. Pair indices without sensor (sensor_order_of: None) are left
     out. Manual events (marked by a reviewer, create_manual_event) take part
-    in the matching too - after the detected ones (_matches) - but are never
-    changed or deleted: a detection matching one is no new event and leaves
-    it as the reviewer set it ("matched_manual"). Returns {"created",
-    "updated", "deleted", "kept_reviewed", "matched_manual"}."""
+    in the matching too - every one overlapping the period, however long
+    before `start` it begins (a region spans up to 14 days) - after the
+    detected ones (_matches), but are never changed or deleted: a detection
+    matching one is no new event and leaves it as the reviewer set it; so is
+    every further detection inside the same region (_inside_manual). Returns
+    {"created", "updated", "deleted", "kept_reviewed", "matched_manual": the
+    detections that landed on a manual event}."""
     params = dict(DEFAULT_PARAMS, **(scan.params or {}))
     version = scan.detector_version or DETECTOR_VERSION
 
@@ -346,10 +359,12 @@ def save_events(db: str, scan, device, detected: list[DetectedEvent], start: dat
             new.append((pairs, _period(event.onset_at, event.end_at), (event, orders)))
 
     with transaction.atomic(using=db):
+        # A detected event shortly before the period may be re-detected inside it;
+        # a manual region counts wherever it overlaps the period.
         old = ProgeoMeasureEvent.objects.using(db).filter(device_id=device.pk)
         if start is not None:
-            # An event shortly before the period may be re-detected inside it.
-            old = old.filter(onset_at__gte=start - OPEN_END)
+            # (An empty Q() would swallow the other side of the "|" - so only with a start.)
+            old = old.filter(Q(onset_at__gte=start - OPEN_END) | Q(origin=EventOrigin.MANUAL, end_at__gte=start))
         if end is not None:
             old = old.filter(onset_at__lte=end)
         # Locked: a review arriving meanwhile (save_review locks the event too)
@@ -361,6 +376,9 @@ def save_events(db: str, scan, device, detected: list[DetectedEvent], start: dat
         matches = _matches(new, old, params["match_overlap"])
         matched_new = {i for i, _ in matches}
         matched_old = {event.pk for _, event in matches}
+        # A further detection inside a manual region already matched: no new event either.
+        inside = _inside_manual(new, old, matched_new, params["match_overlap"])
+        matched_new |= inside
         now = timezone.now()
 
         frozen, unfrozen, manual = [], [], []
@@ -394,7 +412,7 @@ def save_events(db: str, scan, device, detected: list[DetectedEvent], start: dat
         ProgeoMeasureEvent.objects.using(db).filter(pk__in=deleted).delete()
 
     stats = {"created": len(created), "updated": len(matches) - len(manual), "deleted": len(deleted),
-             "kept_reviewed": len(unmatched) - len(deleted), "matched_manual": len(manual)}
+             "kept_reviewed": len(unmatched) - len(deleted), "matched_manual": len(manual) + len(inside)}
     project_id = _project_id_of(db, device)
     if project_id is None:
         wlog(f"device {device.pk}: no project id, events not indexed", tag=TAG)
@@ -434,16 +452,52 @@ def _sensor_pairs(device, start, sensor_orders, width) -> list[int]:
     return [available[order] for order in sensor_orders]
 
 
-def create_manual_event(db: str, device, start: datetime, end: datetime, sensor_orders: list[int], user):
+def _pair_sensors(device, start, pair_indices, width) -> list[int]:
+    """The sensor_orders of the 0-based `pair_indices` on `device` as mapped
+    at `start` (the pairs measured, at least the device's sensor_count).
+    ValueError naming the pairs without a sensor then."""
+    sensor_map = device.sensor_map()
+    pairs = max(width, int(device.sensor_count or 0))
+    orders = {pair: sensor_map.order_of(pair, start) if pair < pairs else None for pair in pair_indices}
+    unknown = [pair for pair in pair_indices if orders[pair] is None]
+    if unknown:
+        raise ValueError(f"pair_indices: {', '.join(map(str, unknown))} without a sensor on this device then")
+    return [orders[pair] for pair in pair_indices]
+
+
+def _int_list(values, name, minimum):
+    """`values` without repeats (first kept) - ValueError: not a list of
+    integers >= minimum, or not 1 to MANUAL_MAX_SENSORS of them."""
+    if not isinstance(values, (list, tuple)) or not all(
+        isinstance(value, int) and not isinstance(value, bool) and value >= minimum for value in values
+    ):
+        kind = "positive" if minimum > 0 else "non-negative"
+        raise ValueError(f"{name}: list of {kind} integers expected")
+    values = list(dict.fromkeys(values))
+    if not 1 <= len(values) <= MANUAL_MAX_SENSORS:
+        raise ValueError(f"{name}: 1 to {MANUAL_MAX_SENSORS} sensors expected")
+    return values
+
+
+# Odd data the numpy helpers may stumble over (a region of one row, all-NaN sensors).
+REGION_ERRORS = (ValueError, IndexError, ZeroDivisionError, FloatingPointError, np.linalg.LinAlgError)
+
+
+def create_manual_event(db: str, device, start: datetime, end: datetime, sensor_orders: list[int] | None, user,
+                        pair_indices: list[int] | None = None):
     """A region a reviewer marked by hand (origin "manual", created_by `user`):
-    [start, end] (naive; 1 h to 14 days) on the device's sensors
-    `sensor_orders` (1 to MANUAL_MAX_SENSORS, as mapped at `start`). Its
+    [start, end] (naive; 1 h to 14 days) on 1 to MANUAL_MAX_SENSORS sensors
+    of the device - exactly one of `sensor_orders` (mapped to the pairs at
+    `start`) or `pair_indices` (0-based; their sensor numbers taken at
+    `start` - the Analyse page knows the pairs, not the numbers then). Its
     features and scores are those of exactly that region
     (pipeline.region_event, with the outdoor climate stored for the location
     - nothing is fetched - and the device's own), predicted the class scoring
-    highest; NaN is stored as null. Saved and indexed; a search run never
-    changes or deletes it (save_events). ValueError: invalid input, a device
-    without EP/WP pairs, no measurements in the region."""
+    highest, complete (the reviewer set its end); NaN is stored as null.
+    Saved and indexed - or neither: a failing index removes the event again,
+    a retry duplicates nothing. A search run never changes or deletes it
+    (save_events). ValueError: invalid input, a device without EP/WP pairs or
+    without project, no measurements of the sensors in the region."""
     from progeo.helper.project_db_signals import ensure_users_in
 
     from .scan import positions_of, rain_starts_of  # scan imports this module
@@ -457,28 +511,43 @@ def create_manual_event(db: str, device, start: datetime, end: datetime, sensor_
         raise ValueError("region: at least 1 hour expected")
     if end - start > MANUAL_MAX_SPAN:
         raise ValueError("region: at most 14 days expected")
-    if not isinstance(sensor_orders, (list, tuple)) or not all(
-        isinstance(order, int) and not isinstance(order, bool) and order > 0 for order in sensor_orders
-    ):
-        raise ValueError("sensor_orders: list of positive integers expected")
-    orders = list(dict.fromkeys(sensor_orders))
-    if not 1 <= len(orders) <= MANUAL_MAX_SENSORS:
-        raise ValueError(f"sensor_orders: 1 to {MANUAL_MAX_SENSORS} sensors expected")
+    if (sensor_orders is None) == (pair_indices is None):
+        raise ValueError("either sensor_orders or pair_indices expected")
+    if sensor_orders is not None:
+        orders = _int_list(sensor_orders, "sensor_orders", 1)
+    else:
+        pair_indices = _int_list(pair_indices, "pair_indices", 0)
     if not is_pair_device(device):
         raise ValueError("device: measures no EP/WP pairs")
+    project_id = _project_id_of(db, device)
+    if project_id is None:
+        raise ValueError("device: its location has no project")
 
     params = DEFAULT_PARAMS
     # The same lead as a search run's window (baseline, daily profile, noise).
     ts, ep, wp = load_device_series(db, device, start, end, lead_days=params["chunk_lead_days"])
-    if not (ts >= np.datetime64(start, "us")).any():
+    inside = ts >= np.datetime64(start, "us")
+    if not inside.any():
         raise ValueError("no measurements in the region")
-    pairs =_sensor_pairs(device, start, orders, ep.shape[1])
+    if sensor_orders is not None:
+        pairs = _sensor_pairs(device, start, orders, ep.shape[1])
+    else:
+        pairs, orders = pair_indices, _pair_sensors(device, start, pair_indices, ep.shape[1])
+    known = [pair for pair in pairs if pair < ep.shape[1]]
+    with np.errstate(invalid="ignore"):
+        measured = np.isfinite(np.abs(wp[inside][:, known] - ep[inside][:, known])).any() if known else False
+    if not measured:
+        raise ValueError("no measurements of these sensors in the region")
     climate_ts, temp, rh, dew = load_climate(db, device, start, end)
     device_ts, _, _, device_dew = load_device_climate(db, device, start, end)
     width = max(ep.shape[1], max(pairs) + 1)
-    found = region_event(ts, ep, wp, start, end, pairs, params, rain_starts=rain_starts_of(db, device),
-                         positions=positions_of(db, device, width), temp=temp, rh=rh, climate_ts=climate_ts,
-                         dew=dew, device_climate=(device_ts, device_dew))
+    try:
+        with np.errstate(all="ignore"):
+            found = region_event(ts, ep, wp, start, end, pairs, params, rain_starts=rain_starts_of(db, device),
+                                 positions=positions_of(db, device, width), temp=temp, rh=rh,
+                                 climate_ts=climate_ts, dew=dew, device_climate=(device_ts, device_dew))
+    except REGION_ERRORS as error:
+        raise ValueError(f"region: features cannot be computed from these measurements ({error})") from None
 
     # A staff user created moments ago is not mirrored into the project database yet.
     ensure_users_in(db, [user.pk])
@@ -486,12 +555,14 @@ def create_manual_event(db: str, device, start: datetime, end: datetime, sensor_
                                end_at=found.end_at, pair_indices=pairs, sensor_orders=orders,
                                origin=EventOrigin.MANUAL, created_by_id=user.pk)
     _fill(event, found, None, DETECTOR_VERSION, timezone.now())
+    event.complete = True  # the reviewer set its end
     event.save(using=db)
-    project_id = _project_id_of(db, device)
-    if project_id is None:
-        wlog(f"manual event {event.pk}: no project id, not indexed", tag=TAG)
-    else:
+    try:
         sync_index(db, project_id, [event])
+    except BaseException:
+        # Not left behind unindexed: a retry of the reviewer would duplicate it.
+        ProgeoMeasureEvent.objects.using(db).filter(pk=event.pk).delete()
+        raise
     return event
 
 

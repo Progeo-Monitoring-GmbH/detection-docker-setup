@@ -6,15 +6,22 @@ import csv
 import json
 from datetime import datetime, timedelta
 
+import numpy as np
 import pytest
 
-from progeo.helper.measure_events import CLASSES, store
+from progeo.helper.measure_events import CLASSES, detect, store
 from progeo.helper.measure_events.export import export_dataset
 from progeo.helper.measure_events.store import create_manual_event, rebuild_index, save_review
 from progeo.tests import test_measure_events_api as api_tests
 from progeo.tests import test_measure_events_store as store_tests
 from progeo.tests.factories import make_account, make_device, make_location, make_user
-from progeo.v1.models import EventOrigin, ProgeoDevice, ProgeoMeasureEvent, ProgeoMeasureEventIndex
+from progeo.v1.models import (
+    EventOrigin,
+    ProgeoDevice,
+    ProgeoMeasureEvent,
+    ProgeoMeasureEventIndex,
+    ProgeoSensorMapping,
+)
 
 DB = store_tests.DB
 PROJECT = store_tests.PROJECT
@@ -255,3 +262,152 @@ def test_api_superuser_deletes_a_manual_event(leak_device, staff_a):
     superuser = make_user(username="ria-admin", is_superuser=True)
     assert api_tests.call(superuser, "delete", f"{row['id']}/").json()["deleted"] == 1
     assert not ProgeoMeasureEvent.objects.using(DB).exists()
+
+
+# ---------------------------------------------------------------------------- review fixes
+
+def test_manual_event_is_complete_and_exported_so(tmp_path, leak_device, staff_a):
+    event = mark(leak_device, staff_a, QUIET_FROM, QUIET_TO, QUIET_ORDERS)
+    event.refresh_from_db(using=DB)
+    assert event.complete is True
+    assert ProgeoMeasureEventIndex.objects.get(project_id=PROJECT, event_id=event.pk).complete is True
+    # An older manual event stored incomplete is exported complete all the same.
+    ProgeoMeasureEvent.objects.using(DB).filter(pk=event.pk).update(complete=False)
+    export_dataset([PROJECT], tmp_path, include_unreviewed=True)
+    with open(tmp_path / "labels.csv", encoding="utf-8", newline="") as handle:
+        assert [row["complete"] for row in csv.DictReader(handle)] == ["True"]
+
+
+def test_a_long_manual_region_begun_before_the_scan_window_is_matched(leak_device, staff_a):
+    """A 14-day region from 2 Jan: a scan from 8 Jan (more than OPEN_END after
+    the start of the region) re-detects the leak of 9 Jan inside it - no new event."""
+    event = mark(leak_device, staff_a, datetime(2026, 1, 2), datetime(2026, 1, 16))
+    before = snapshot(event)
+    stats = store_tests.run_save(leak_device, start=datetime(2026, 1, 8))
+    assert stats == {"created": 0, "updated": 0, "deleted": 0, "kept_reviewed": 0, "matched_manual": 1}
+    assert list(ProgeoMeasureEvent.objects.using(DB).values_list("pk", flat=True)) == [event.pk]
+    assert snapshot(event) == before
+
+
+def test_every_detection_inside_one_manual_region_lands_on_it(leak_device, staff_a):
+    ts, ep, wp = store_tests.series()
+    store_tests.add_leak(wp, ts, store_tests.LEAK_SENSORS, at=store_tests.day(13))
+    store_tests.write_series(leak_device, ts, ep, wp)
+    assert len(detect(*store_tests.load_device_series(DB, leak_device, None, None))) == 2
+    event = mark(leak_device, staff_a, datetime(2026, 1, 8, 22), datetime(2026, 1, 19))
+    stats = store_tests.run_save(leak_device)
+    assert stats == {"created": 0, "updated": 0, "deleted": 0, "kept_reviewed": 0, "matched_manual": 2}
+    assert list(ProgeoMeasureEvent.objects.using(DB).values_list("pk", flat=True)) == [event.pk]
+
+
+@pytest.fixture
+def remapped(leak_device):
+    """Sensors renumbered twice: 101-110 from 1 Jan, 201-210 from 1 Feb (now)."""
+    for valid_from, base in ((datetime(2026, 1, 1), 100), (datetime(2026, 2, 1), 200)):
+        ProgeoSensorMapping.objects.using(DB).create(
+            device=leak_device, valid_from=valid_from, origin="manual",
+            positions={str(pair): base + pair for pair in range(1, 11)},
+        )
+    return ProgeoDevice.objects.using(DB).get(pk=leak_device.pk)
+
+
+def test_sensors_are_mapped_as_at_the_region_start_both_ways(remapped, staff_a):
+    by_orders = mark(remapped, staff_a, orders=[103, 104, 105])
+    assert (by_orders.pair_indices, by_orders.sensor_orders) == ([2, 3, 4], [103, 104, 105])
+    by_pairs = create_manual_event(DB, remapped, LEAK_FROM, LEAK_TO, None, staff_a, pair_indices=[4, 2, 3, 2])
+    assert (by_pairs.pair_indices, by_pairs.sensor_orders) == ([4, 2, 3], [105, 103, 104])
+    # The numbers of today are not those of January.
+    with pytest.raises(ValueError, match="203"):
+        mark(remapped, staff_a, orders=[203])
+
+
+@pytest.mark.parametrize(("orders", "pairs", "reason"), [
+    (None, None, "either sensor_orders or pair_indices"),
+    ([3], [2], "either sensor_orders or pair_indices"),
+    (None, [], "1 to 50"),
+    (None, [-1], "non-negative"),
+    (None, [2, 99], "99 without a sensor"),
+])
+def test_create_wants_exactly_one_sensor_list(leak_device, staff_a, orders, pairs, reason):
+    with pytest.raises(ValueError, match=reason):
+        create_manual_event(DB, leak_device, LEAK_FROM, LEAK_TO, orders, staff_a, pair_indices=pairs)
+
+
+def test_odd_data_is_a_value_error(leak_device, location, staff_a, monkeypatch):
+    # A sensor the device counts but never measured (its values: NaN).
+    leak_device.sensor_count = 12
+    leak_device.save(using=DB)
+    with pytest.raises(ValueError, match="no measurements of these sensors"):
+        mark(leak_device, staff_a, orders=[12])
+    # A region holding a single row: features or a ValueError, never another error.
+    single = make_device(location, type=ProgeoDevice.DeviceType.NODE, hardware="smartex mx")
+    ts, ep, wp = store_tests.series()
+    keep = (ts < store_tests.day(8)) | (ts == store_tests.day(8) + np.timedelta64(60, "m"))
+    store_tests.write_series(single, ts[keep], ep[keep], wp[keep])
+    try:
+        event = mark(single, staff_a, datetime(2026, 1, 8, 0, 30), datetime(2026, 1, 8, 6))
+    except ValueError:
+        pass
+    else:
+        assert event.origin == EventOrigin.MANUAL
+    # Whatever the numpy helpers stumble over becomes a ValueError (the 400 of the API).
+    monkeypatch.setattr(store, "region_event", lambda *args, **kwargs: [][0])
+    with pytest.raises(ValueError, match="features cannot be computed"):
+        mark(leak_device, staff_a)
+    assert not ProgeoMeasureEvent.objects.using(DB).filter(device=leak_device).exists()
+
+
+def test_a_failing_index_leaves_no_event_behind(leak_device, staff_a, monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("index down")
+
+    monkeypatch.setattr(store, "sync_index", broken)
+    with pytest.raises(RuntimeError):
+        mark(leak_device, staff_a)
+    assert not ProgeoMeasureEvent.objects.using(DB).exists()
+
+
+def test_a_device_without_project_is_refused_before_saving(staff_a):
+    location = make_location(make_account(), project_id=None)
+    device = make_device(location, type=ProgeoDevice.DeviceType.NODE, hardware="smartex mx")
+    store_tests.write_series(device, *store_tests.series())
+    with pytest.raises(ValueError, match="no project"):
+        mark(device, staff_a)
+    assert not ProgeoMeasureEvent.objects.using(DB).exists()
+
+
+def test_api_takes_pair_indices_numbered_as_at_the_start(remapped, staff_a):
+    data = body(device_id=remapped.pk, pair_indices=[2, 3])
+    data.pop("sensor_orders")
+    response = post_manual(staff_a, data)
+    assert response.status_code == 201, response.content
+    event = ProgeoMeasureEvent.objects.using(DB).get()
+    assert (event.pair_indices, event.sensor_orders) == ([2, 3], [103, 104])
+    detail = api_tests.get(staff_a, f"{response.json()['id']}/").json()
+    assert detail["event"]["sensor_orders"] == [103, 104]
+
+
+@pytest.mark.parametrize(("changes", "reason"), [
+    ({"pair_indices": [2]}, "either sensor_orders or pair_indices"),
+    ({"sensor_orders": None}, "either sensor_orders or pair_indices"),
+    ({"sensor_orders": None, "pair_indices": [-1]}, "pair_indices"),
+    ({"sensor_orders": None, "pair_indices": [2**40]}, "pair_indices"),
+    ({"sensor_orders": None, "pair_indices": [True]}, "pair_indices"),
+    ({"sensor_orders": None, "pair_indices": "2"}, "pair_indices"),
+    ({"sensor_orders": None, "pair_indices": [2, 50]}, "50 without a sensor"),
+])
+def test_api_rejects_invalid_pair_indices_with_400(leak_device, staff_a, changes, reason):
+    data = body(device_id=leak_device.pk)
+    data.update(changes)
+    if data.get("sensor_orders") is None:
+        data.pop("sensor_orders")
+    response = post_manual(staff_a, data)
+    assert response.status_code == 400, response.content
+    assert reason in response.json()["reason"]
+    assert not ProgeoMeasureEvent.objects.using(DB).exists()
+
+
+def test_api_odd_data_is_a_400(leak_device, staff_a, monkeypatch):
+    monkeypatch.setattr(store, "region_event", lambda *args, **kwargs: 1 / 0)
+    response = post_manual(staff_a, body(device_id=leak_device.pk))
+    assert response.status_code == 400 and "features cannot be computed" in response.json()["reason"]

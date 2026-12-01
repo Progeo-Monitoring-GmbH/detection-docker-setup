@@ -299,13 +299,14 @@ export const manualEventBody = (
   projectId: number,
   deviceId: number,
   range: MarkRange,
-  sensorOrders: number[],
+  /** The sensor numbers, or the 0-based pairs (numbered by the server as at `from`). */
+  sensors: { sensor_orders: number[] } | { pair_indices: number[] },
 ) => ({
   project_id: projectId,
   device_id: deviceId,
   from: naiveIso(range.from),
   to: naiveIso(range.to),
-  sensor_orders: sensorOrders,
+  ...sensors,
 });
 
 /** The staff page with one event opened (and its project filter). */
@@ -441,8 +442,8 @@ export const strongestSensor = (sensors: MeasureEventSensorSeries[]) => {
 /** The span's share of the visible range below which it is drawn as an outline of that width. */
 export const MIN_SPAN_SHARE = 0.01;
 /** The span's fill - light, the data below stays readable. */
-const SPAN_FILL = 'rgba(9, 75, 129, 0.05)';
-const NO_FILL = 'rgba(0, 0, 0, 0)';
+const SPAN_FILL = SEMANTIC.eventSpanFill;
+const NO_FILL = SEMANTIC.noFill;
 
 /**
  * The event's span (onset to end - to the window's end while it runs) and

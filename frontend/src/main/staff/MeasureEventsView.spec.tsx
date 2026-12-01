@@ -39,11 +39,14 @@ type PlotProps = {
   onClick?: (event: unknown) => void;
   onRelayout?: (event: unknown) => void;
   onSelected?: (event: unknown) => void;
+  onInitialized?: (figure: unknown, div: HTMLElement) => void;
 };
 
 const api = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
+  graphDiv: null as HTMLElement | null,
+  touchScroll: [] as (HTMLElement | null)[],
   // The props of each Plotly figure, by its class name (the last render).
   plots: {} as Record<string, PlotProps>,
   snackbar: vi.fn(),
@@ -89,12 +92,33 @@ vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTranslation: () => api.translation,
 }));
-vi.mock('react-plotly.js', () => ({
-  default: (props: PlotProps) => {
-    api.plots[props.className ?? 'plot'] = props;
-    return <div data-testid="plot" data-test-key={props.className} />;
-  },
-}));
+vi.mock('react-plotly.js', async () => {
+  const { useEffect } = await import('react');
+  return {
+    default: (props: PlotProps) => {
+      api.plots[props.className ?? 'plot'] = props;
+      // Like Plotly: the graph div once the figure is drawn.
+      useEffect(() => {
+        api.graphDiv ??= document.createElement('div');
+        props.onInitialized?.({}, api.graphDiv);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, []);
+      return <div data-testid="plot" data-test-key={props.className} />;
+    },
+  };
+});
+// Which element the combined chart lets one finger scroll the page over (null: none).
+vi.mock('../../components/ui/wheelZoom', async (importOriginal) => {
+  const real =
+    await importOriginal<typeof import('../../components/ui/wheelZoom')>();
+  return {
+    ...real,
+    usePlotlyTouchScroll: (element: HTMLElement | null) => {
+      api.touchScroll.push(element);
+      real.usePlotlyTouchScroll(element);
+    },
+  };
+});
 // The dialog's bold message (tested in BoldTrans.spec) as the mocked t's text.
 vi.mock('../../components/ui/kit/BoldTrans', () => ({
   default: ({
@@ -1922,5 +1946,86 @@ describe('MeasureEventsView: manual events', () => {
     expect(byTestId('measure-events-empty')!.textContent).toContain(
       'me_origin_manual',
     );
+  });
+});
+
+describe('MeasureEventsView: marking, review fixes', () => {
+  const select = (from: string, to: string) =>
+    act(() => chart().onSelected!({ range: { x: [from, to], y: [0, 1] } }));
+  const lastTouchScroll = () => api.touchScroll[api.touchScroll.length - 1];
+
+  it('phones: one finger scrolls the page - while marking it drags the region', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    expect(lastTouchScroll()).toBe(api.graphDiv);
+    expect(api.graphDiv).not.toBeNull();
+
+    await click('measure-events-mark');
+    expect(lastTouchScroll()).toBeNull();
+
+    await press('Escape');
+    expect(lastTouchScroll()).toBe(api.graphDiv);
+  });
+
+  it('Enter with the mark panel open creates the event, not the rating', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    await press('1');
+    await press('3');
+    await click('measure-events-mark');
+    select('2026-11-20 06:00:00', '2026-11-20 10:00:00');
+    api.post.mockImplementation(() => row({ id: 31, origin: 'manual' }));
+
+    await press('Enter');
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(api.post.mock.calls[0][0]).toBe('/v1/measure-events/manual/');
+    expect(locationParams().get('event')).toBe('31');
+  });
+
+  it('Enter does nothing while the region cannot be created', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    await click('measure-events-mark');
+    select('2026-11-20 06:00:00', '2026-11-20 06:20:00');
+    await press('Enter');
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("Plotly's selection box is dropped after a selection and when marking ends", async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    expect(chart().layout.selections).toEqual([]);
+    const revisions = [chart().layout.selectionrevision];
+    await click('measure-events-mark');
+    select('2026-11-20 06:00:00', '2026-11-20 10:00:00');
+    revisions.push(chart().layout.selectionrevision);
+    await click('measure-events-mark-cancel');
+    revisions.push(chart().layout.selectionrevision);
+    expect(new Set(revisions).size).toBe(3);
+    expect(chart().layout.selections).toEqual([]);
+  });
+
+  it('each click on the view toggle drops a user zoom (new uirevision)', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    const first = chart().layout.uirevision;
+    await click('measure-events-view-event');
+    const second = chart().layout.uirevision;
+    expect(second).not.toBe(first);
+    act(() =>
+      chart().onRelayout!({
+        'xaxis.range[0]': '2026-11-20 08:00:00',
+        'xaxis.range[1]': '2026-11-20 09:00:00',
+      }),
+    );
+    await click('measure-events-view-event');
+    expect(chart().layout.uirevision).not.toBe(second);
+  });
+
+  it('a manual event is complete: no "ongoing" hint', async () => {
+    serveDetail(() => {
+      const d = detail();
+      return {
+        ...d,
+        event: { ...d.event, origin: 'manual', complete: false, created_by: 'ida-reviewer' },
+      };
+    });
+    await render('/staff/measure-events/?event=7');
+    expect(byTestId('measure-events-incomplete')).toBeNull();
   });
 });

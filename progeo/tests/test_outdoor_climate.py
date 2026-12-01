@@ -9,6 +9,7 @@ from unittest.mock import Mock
 import numpy as np
 import pytest
 import requests
+from django.core.cache import cache
 from django.test import override_settings
 from django.utils import timezone
 
@@ -17,9 +18,9 @@ from progeo.helper.measure_events import scan
 from progeo.helper.measure_events.store import load_climate, load_device_climate
 from progeo.helper.outdoor_climate import (
     OutdoorClimateError,
+    _missing_rows,
     ensure_outdoor_climate,
     fetch_outdoor_climate,
-    missing_outdoor_climate,
 )
 from progeo.helper.project_db_copy import project_filters
 from progeo.helper.project_dbs import is_project_model, project_models
@@ -81,6 +82,14 @@ def api_key(settings):
     """Open-Meteo is only asked with a key (the tests of the keyless case remove it)."""
     settings.OPEN_METEO_API_KEY = "test-key"
     settings.OPEN_METEO_BASE_URL = settings.OPEN_METEO_ARCHIVE_URL = ""
+
+
+@pytest.fixture(autouse=True)
+def forget_empty_days():
+    """The days remembered as empty (Django cache, Redis) start and end empty - per test."""
+    cache.delete_pattern("outdoor-climate-empty:*")
+    yield
+    cache.delete_pattern("outdoor-climate-empty:*")
 
 
 @pytest.fixture
@@ -231,12 +240,12 @@ def test_ensure_today_up_to_the_current_hour(open_meteo, field):
 def test_ensure_without_coordinates_asks_nothing(open_meteo, position):
     location = make_location(make_account(), project_id=PROJECT, latitude=position[0], longitude=position[1])
     assert ensure_outdoor_climate(DB, location, date(2026, 1, 1), date(2026, 1, 3)) == 0
-    assert missing_outdoor_climate(DB, location, date(2026, 1, 1), date(2026, 1, 3)) == []
+    assert _missing_rows(DB, location, date(2026, 1, 1), date(2026, 1, 3)) == []
     assert open_meteo.calls == [] and not ProgeoOutdoorClimate.objects.exists()
 
 
 def test_missing_rows_are_not_stored(open_meteo, field):
-    rows = missing_outdoor_climate(DB, field, date(2026, 1, 1), date(2026, 1, 2))
+    rows = _missing_rows(DB, field, date(2026, 1, 1), date(2026, 1, 2))
     assert len(rows) == 48 and not ProgeoOutdoorClimate.objects.exists()
 
 
@@ -254,8 +263,6 @@ def test_load_climate_is_the_outdoor_one_the_device_the_second(field):
     ts_out, temp, rh, dew = load_climate(DB, device, None, None)
     assert len(ts_out) == 6 and set(temp) == {2.0} and set(rh) == {95.0}
     assert dew[0] == 1.5 and 1 < dew[3] < 2  # a missing dew point: Magnus of 2 °C / 95 %
-    extra = [{"hour": datetime(2026, 1, 1, 7), "temperature": 3.0, "humidity": 90.0, "dew_point": 1.0}]
-    assert len(load_climate(DB, device, None, None, extra=extra)[0]) == 7  # a dry run's rows join in
     ts_dev, temp_dev, _, dew_dev = load_device_climate(DB, device, None, None)
     assert len(ts_dev) == len(ts) and set(temp_dev) == {21.0} and 6 < dew_dev[0] < 8
 
@@ -377,7 +384,7 @@ def test_without_a_key_nothing_is_asked_and_the_scan_still_works(settings, field
     with caplog.at_level("INFO"):
         assert fetch_outdoor_climate(LATITUDE, LONGITUDE, date(2026, 1, 1), date(2026, 1, 3)) == []
         assert ensure_outdoor_climate(DB, field, date(2026, 1, 1), date(2026, 1, 3)) == 0
-        assert missing_outdoor_climate(DB, field, date(2026, 1, 1), date(2026, 1, 3)) == []
+        assert _missing_rows(DB, field, date(2026, 1, 1), date(2026, 1, 3)) == []
         result = scan.run_scan(PROJECT)
     get.assert_not_called()
     assert caplog.text.count("Open-Meteo disabled: no API key") == 1  # once per process
@@ -456,3 +463,63 @@ def test_the_key_never_shows_percent_encoded_either(monkeypatch):
     message = str(caught.value)
     assert quote_plus(key) not in message and quote(key, safe="") not in message
     assert message.count("***") == 2
+
+
+class GapOpenMeteo(FakeOpenMeteo):
+    """FakeOpenMeteo without any hour of the days in `gaps` (Open-Meteo has none of them)."""
+
+    def __init__(self, gaps):
+        super().__init__()
+        self.gaps = set(gaps)
+
+    def days(self, url, params):
+        return [day for day in super().days(url, params) if day not in self.gaps]
+
+
+def test_a_day_without_any_hour_is_not_asked_again_within_six_hours(monkeypatch, field):
+    gap = date(2026, 1, 2)
+    fake = GapOpenMeteo([gap])
+    monkeypatch.setattr(outdoor_climate.requests, "get", fake)
+    monkeypatch.setattr(outdoor_climate, "_today_and_now", lambda: (TODAY, NOW))
+    assert ensure_outdoor_climate(DB, field, date(2026, 1, 1), date(2026, 1, 3)) == 48
+    assert stored_days(field) == [date(2026, 1, 1), date(2026, 1, 3)]
+    # The next scans: the empty day is remembered - nothing asked.
+    assert ensure_outdoor_climate(DB, field, date(2026, 1, 1), date(2026, 1, 3)) == 0
+    assert ensure_outdoor_climate(DB, field, gap, gap) == 0
+    assert len(fake.calls) == 1
+    # After REFETCH_AFTER (the cache entry gone) it is asked again - and stored once Open-Meteo has it.
+    cache.delete_pattern("outdoor-climate-empty:*")
+    fake.gaps.clear()
+    assert ensure_outdoor_climate(DB, field, date(2026, 1, 1), date(2026, 1, 3)) == 24
+    assert len(fake.calls) == 2 and fake.calls[-1][1]["start_date"] == "2026-01-02"
+
+
+def test_empty_days_are_remembered_per_location_and_for_six_hours(monkeypatch, field):
+    seen = {}
+    monkeypatch.setattr(outdoor_climate.cache, "set_many", lambda values, timeout: seen.update(timeout=timeout,
+                                                                                                keys=sorted(values)))
+    monkeypatch.setattr(outdoor_climate.requests, "get", GapOpenMeteo([date(2026, 1, 2)]))
+    monkeypatch.setattr(outdoor_climate, "_today_and_now", lambda: (TODAY, NOW))
+    ensure_outdoor_climate(DB, field, date(2026, 1, 1), date(2026, 1, 3))
+    assert seen == {"timeout": 6 * 3600, "keys": [f"outdoor-climate-empty:{DB}:{field.pk}:2026-01-02"]}
+
+
+def test_without_the_cache_an_empty_day_is_simply_asked_again(monkeypatch, field):
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    def down(*args, **kwargs):
+        raise RedisConnectionError("cache down")
+
+    monkeypatch.setattr(outdoor_climate.cache, "get_many", down)
+    monkeypatch.setattr(outdoor_climate.cache, "set_many", down)
+    fake = GapOpenMeteo([date(2026, 1, 2)])
+    monkeypatch.setattr(outdoor_climate.requests, "get", fake)
+    monkeypatch.setattr(outdoor_climate, "_today_and_now", lambda: (TODAY, NOW))
+    assert ensure_outdoor_climate(DB, field, date(2026, 1, 1), date(2026, 1, 3)) == 48
+    assert ensure_outdoor_climate(DB, field, date(2026, 1, 1), date(2026, 1, 3)) == 0
+    assert len(fake.calls) == 2  # the gap asked again, no error
+
+
+def test_endpoints_are_the_customer_ones_without_configuration():
+    assert outdoor_climate.endpoints() == (outdoor_climate.CUSTOMER_FORECAST_URL,
+                                           outdoor_climate.CUSTOMER_ARCHIVE_URL)

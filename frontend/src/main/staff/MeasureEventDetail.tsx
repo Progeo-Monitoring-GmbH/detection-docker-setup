@@ -350,8 +350,52 @@ const MeasureEventDetail = ({
     setDraftSensors(null);
   };
 
+  // The marked region's sensors: as edited, else the event's and the added ones.
+  const eventOrders = data?.event.sensor_orders ?? [];
+  const regionSensors = draftSensors ?? [
+    ...eventOrders,
+    ...extraSensors.filter((order) => !eventOrders.includes(order)),
+  ];
+  const markOpen = marking && draft !== null;
+
+  const confirmMark = () => {
+    if (!data || !draft || markSaving) {
+      return;
+    }
+    if (manualRegionProblem(draft, regionSensors.length) !== null) {
+      return;
+    }
+    setMarkSaving(true);
+    axiosConfig.perform_post(
+      auth,
+      MANUAL_EVENT_URL,
+      manualEventBody(data.index.project_id, data.event.device_id, draft, {
+        sensor_orders: regionSensors,
+      }),
+      (response: { data: MeasureEventRow }) => {
+        setMarkSaving(false);
+        stopMarking();
+        onMarked?.(response.data);
+      },
+      (error: unknown) => {
+        setMarkSaving(false);
+        showErrorBar(
+          enqueueSnackbar,
+          t('me_mark_failed', { reason: errorReason(error) }),
+        );
+      },
+    );
+  };
+
   // Keys, like the Analyse page's: one listener on the window, reading the newest state.
-  const latest = useLatestRef({ activeClass, ratings, save, marking });
+  const latest = useLatestRef({
+    activeClass,
+    ratings,
+    save,
+    marking,
+    markOpen,
+    confirmMark,
+  });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
@@ -368,6 +412,8 @@ const MeasureEventDetail = ({
         ratings: current,
         save: saveNow,
         marking: markingNow,
+        markOpen: markOpenNow,
+        confirmMark: confirmMarkNow,
       } = latest.current;
       if (event.key === 'Escape') {
         if (active) {
@@ -387,7 +433,12 @@ const MeasureEventDetail = ({
           (target instanceof Element && target.closest('.me-detail'))
         ) {
           event.preventDefault();
-          saveNow();
+          // The open mark panel takes Enter: it creates the event, no rating is saved.
+          if (markOpenNow) {
+            confirmMarkNow();
+          } else {
+            saveNow();
+          }
         }
       } else if (active && event.key in KEY_LEVELS) {
         // 1-6 always pick a row, then 0-4 set a level in it and release the
@@ -426,10 +477,8 @@ const MeasureEventDetail = ({
   };
   const scoreEntries = EVENT_CLASSES.filter((cls) => event.scores[cls] != null);
   const manual = event.origin === 'manual';
-  const regionSensors = draftSensors ?? [
-    ...event.sensor_orders,
-    ...extraSensors.filter((order) => !event.sensor_orders.includes(order)),
-  ];
+  // A manual event is complete: the reviewer set its end.
+  const complete = event.complete || manual;
   const visibleRange =
     event.onset_at && event.peak_at
       ? viewSpan(
@@ -440,30 +489,6 @@ const MeasureEventDetail = ({
           event.end_at,
         )
       : null;
-
-  const confirmMark = () => {
-    if (!draft || markSaving) {
-      return;
-    }
-    setMarkSaving(true);
-    axiosConfig.perform_post(
-      auth,
-      MANUAL_EVENT_URL,
-      manualEventBody(index.project_id, event.device_id, draft, regionSensors),
-      (response: { data: MeasureEventRow }) => {
-        setMarkSaving(false);
-        stopMarking();
-        onMarked?.(response.data);
-      },
-      (error: unknown) => {
-        setMarkSaving(false);
-        showErrorBar(
-          enqueueSnackbar,
-          t('me_mark_failed', { reason: errorReason(error) }),
-        );
-      },
-    );
-  };
 
   return (
     <div className="me-detail" data-testid="measure-events-detail-body">
@@ -513,7 +538,7 @@ const MeasureEventDetail = ({
         </div>
       </dl>
 
-      {!event.complete && (
+      {!complete && (
         <div
           className="alert alert-warning py-1 px-2 small mb-2"
           data-testid="measure-events-incomplete"
@@ -525,7 +550,7 @@ const MeasureEventDetail = ({
       <MeasureEventKpis
         features={event.features}
         sensorCount={event.sensor_orders.length}
-        complete={event.complete}
+        complete={complete}
         detectorVersion={event.detector_version}
       />
 
@@ -550,7 +575,7 @@ const MeasureEventDetail = ({
             draft={draft}
             onMark={setDraft}
           />
-          {marking && draft && (
+          {markOpen && draft && (
             <MarkPanel
               range={draft}
               sensors={regionSensors}

@@ -75,7 +75,8 @@ const render = async (
           deviceId={12}
           deviceName="smartex dm 0042"
           range={{ from: FROM, to: TO }}
-          sensorOrders={[5, 3]}
+          pairIndices={[4, 2, 6]}
+          sensorNumbers={[5, 3, null]}
           {...props}
         />
         <LocationProbe />
@@ -108,21 +109,22 @@ describe('MarkMeasureEventButton', () => {
   it('nothing without a picked span or without selected sensors', async () => {
     await render({ range: null });
     expect(byTestId('analyse-mark-event')).toBeNull();
-    await render({ sensorOrders: [] });
+    await render({ pairIndices: [], sensorNumbers: [] });
     expect(byTestId('analyse-mark-event')).toBeNull();
   });
 
-  it('the dialog shows device, from, to and the sensors in bold; confirm creates the event', async () => {
-    await render({ unmapped: 1 });
+  it('the dialog shows device, from, to and the sensors in bold; confirm sends the pairs', async () => {
+    await render();
     expect(byTestId('analyse-mark-event-dialog')).toBeNull();
     await click('analyse-mark-event');
 
     const facts = byTestId('analyse-mark-event-facts')!;
     const bold = [...facts.querySelectorAll('b')].map((b) => b.textContent);
     expect(bold[0]).toBe('smartex dm 0042');
-    expect(bold[bold.length - 1]).toBe('5, 3');
+    // Today's numbers, an input without a plan point by its input number.
+    expect(bold[bold.length - 1]).toBe('5, 3, me_mark_input {"input":7}');
     expect(bold).toHaveLength(4);
-    expect(facts.textContent).toContain('me_mark_unmapped {"count":1}');
+    expect(facts.textContent).toContain('me_mark_numbers_hint');
     expect(byTestId('analyse-mark-event-problem')).toBeNull();
 
     api.post.mockReturnValue({
@@ -137,7 +139,8 @@ describe('MarkMeasureEventButton', () => {
       device_id: 12,
       from: '2026-11-20T06:00:00',
       to: '2026-11-20T10:00:00',
-      sensor_orders: [5, 3],
+      // The pairs: the server numbers them as at "from" (sensor mapping).
+      pair_indices: [4, 2, 6],
     });
     expect(byTestId('analyse-mark-event-dialog')).toBeNull();
 
@@ -178,7 +181,10 @@ describe('MarkMeasureEventButton', () => {
         .disabled,
     ).toBe(true);
 
-    await render({ sensorOrders: Array.from({ length: 51 }, (_, i) => i + 1) });
+    await render({
+      pairIndices: Array.from({ length: 51 }, (_, i) => i),
+      sensorNumbers: Array.from({ length: 51 }, (_, i) => i + 1),
+    });
     expect(byTestId('analyse-mark-event-problem')!.textContent).toBe(
       'me_mark_too_many {"max":50}',
     );

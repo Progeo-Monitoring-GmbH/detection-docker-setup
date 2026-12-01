@@ -189,6 +189,11 @@ def _positive_int(value):
     return isinstance(value, int) and not isinstance(value, bool) and 0 < value <= MAX_INT
 
 
+def _index_int(value):
+    """A non-negative JSON integer a database integer holds (bool is none)."""
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= MAX_INT
+
+
 def _count(value):
     """A non-negative JSON integer (bool is no count), else None."""
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
@@ -289,7 +294,8 @@ class MeasureEventViewSet(viewsets.ViewSet):
                                                      ?sensors=12,57 adds further sensors of the device
         POST /v1/measure-events/<index_id>/review/   {"ratings": {class: 0|25|50|75|100}, "comment"} (comment
                                                      at most 2000 characters)
-        POST /v1/measure-events/manual/              {"project_id", "device_id", "from", "to", "sensor_orders"}:
+        POST /v1/measure-events/manual/              {"project_id", "device_id", "from", "to", and "sensor_orders"
+                                                     or (exactly one of them) "pair_indices" (0-based, numbered as at "from")}:
                                                      a region marked by hand (naive ISO, 1 h - 14 days, 1-50
                                                      sensors) -> 201 with its list row (store.create_manual_event)
         POST /v1/measure-events/scan/                superuser: {"project_id", "from"?, "to"?, "full"?} -> queued;
@@ -499,22 +505,35 @@ class MeasureEventViewSet(viewsets.ViewSet):
             end = _naive_datetime(request.data.get("to"), "to")
         except ValueError as exc:
             return RequestFailed({"reason": str(exc)})
-        sensor_orders = request.data.get("sensor_orders")
-        if not isinstance(sensor_orders, list) or not all(_positive_int(order) for order in sensor_orders):
+        # Exactly one: the sensor numbers, or the pairs (Analyse page) - numbered as at "from".
+        sensor_orders, pair_indices = request.data.get("sensor_orders"), request.data.get("pair_indices")
+        if (sensor_orders is None) == (pair_indices is None):
+            return RequestFailed({"reason": "either sensor_orders or pair_indices expected"})
+        if sensor_orders is not None and (
+            not isinstance(sensor_orders, list) or not all(_positive_int(order) for order in sensor_orders)
+        ):
             return RequestFailed({"reason": "sensor_orders: list of positive integers expected"})
+        if pair_indices is not None and (
+            not isinstance(pair_indices, list) or not all(_index_int(pair) for pair in pair_indices)
+        ):
+            return RequestFailed({"reason": "pair_indices: list of non-negative integers expected"})
         db = events_db(project_id)
         device = ProgeoDevice.objects.using(db).filter(pk=device_id, location__project_id=project_id).first()
         if device is None:
             return RequestFailed({"reason": "No such device in this project"}, status=404)
         try:
-            event = create_manual_event(db, device, start, end, sensor_orders, request.user)
+            event = create_manual_event(db, device, start, end, sensor_orders, request.user,
+                                        pair_indices=pair_indices)
         except ValueError as exc:
             return RequestFailed({"reason": str(exc)})
         index = ProgeoMeasureEventIndex.objects.select_related("location").filter(
             project_id=project_id, event_id=event.pk
         ).first()
-        if index is None:  # the device's location has no project in "default": not indexed
-            return RequestFailed({"reason": "Event saved but not indexed"}, status=409)
+        if index is None:
+            # Indexed as another project (the device's location changed meanwhile): not left behind,
+            # a retry would duplicate it (an index row of the other project: rebuild_index drops it).
+            ProgeoMeasureEvent.objects.using(db).filter(pk=event.pk).delete()
+            return RequestFailed({"reason": "The device's project changed meanwhile - nothing saved"}, status=409)
         return Response({**_index_row(index, request.user), "success": True}, status=201)
 
     @action(detail=False, methods=["POST"], url_path="scan")

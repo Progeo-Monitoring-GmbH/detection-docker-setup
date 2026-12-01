@@ -26,16 +26,21 @@ type MarkMeasureEventButtonProps = {
   deviceName?: string | null;
   /** The span picked with S + drag on the measurements' time plots (epoch ms). */
   range: MarkRange | null;
-  /** The selected sensors (sensor_order) of the shown device. */
-  sensorOrders: number[];
-  /** Selected pairs without a sensor number (no measure point): left out. */
-  unmapped?: number;
+  /**
+   * The selected pairs (0-based) of the shown device - sent as such: the
+   * server numbers them as at the span's start (sensor mapping), the plan's
+   * numbers are today's.
+   */
+  pairIndices: number[];
+  /** Today's sensor number of each pair (its plan point) - null: none known. */
+  sensorNumbers: (number | null)[];
 };
 
 /**
  * Staff on the Analyse page: the picked span and the selected sensors of
  * the shown device as a manual measure event ("Als Ereignis markieren") -
- * a dialog with from, to and the sensors, then POST manual/; the success
+ * a dialog with from, to and the sensors, then POST manual/ with the pairs
+ * (pair_indices: numbered by the server as at the start); the success
  * toast links to the event on the measure events page. Nothing without a
  * span or sensors.
  */
@@ -44,8 +49,8 @@ const MarkMeasureEventButton = ({
   deviceId,
   deviceName,
   range,
-  sensorOrders,
-  unmapped = 0,
+  pairIndices,
+  sensorNumbers,
 }: MarkMeasureEventButtonProps) => {
   const { t } = useTranslation();
   const auth = useAuth();
@@ -54,17 +59,24 @@ const MarkMeasureEventButton = ({
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  if (!range || !sensorOrders.length) {
+  if (!range || !pairIndices.length) {
     return null;
   }
-  const problem = manualRegionProblem(range, sensorOrders.length);
+  const problem = manualRegionProblem(range, pairIndices.length);
+  const labels = pairIndices.map((pair, index) =>
+    sensorNumbers[index] != null
+      ? String(sensorNumbers[index])
+      : t('me_mark_input', { input: pair + 1 }),
+  );
 
   const confirm = () => {
     setSaving(true);
     axiosConfig.perform_post(
       auth,
       MANUAL_EVENT_URL,
-      manualEventBody(projectId, deviceId, range, sensorOrders),
+      manualEventBody(projectId, deviceId, range, {
+        pair_indices: pairIndices,
+      }),
       (response: { data: MeasureEventRow }) => {
         setSaving(false);
         setOpen(false);
@@ -142,14 +154,10 @@ const MarkMeasureEventButton = ({
             <div>
               <dt>{t('me_col_sensors')}</dt>
               <dd>
-                <b>{sensorOrders.join(', ')}</b>
+                <b>{labels.join(', ')}</b>
               </dd>
             </div>
-            {unmapped > 0 && (
-              <div className="mark-event-note">
-                {t('me_mark_unmapped', { count: unmapped })}
-              </div>
-            )}
+            <div className="mark-event-note">{t('me_mark_numbers_hint')}</div>
             {problem && (
               <div
                 className="mark-event-problem"

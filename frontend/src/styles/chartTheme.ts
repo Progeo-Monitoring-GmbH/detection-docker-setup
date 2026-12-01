@@ -56,6 +56,10 @@ export const SEMANTIC = {
   /** A range the user selects (drag with "s"). */
   selection: '#094b81',
   selectionFill: 'rgba(9, 75, 129, 0.10)',
+  /** An event's span (measure events): lighter still - the data below stays readable. */
+  eventSpanFill: 'rgba(9, 75, 129, 0.05)',
+  /** No fill: a shape drawn as an outline only. */
+  noFill: 'rgba(0, 0, 0, 0)',
   /** EP and WP: the same two colours in every plot. */
   ep: SERIES,
   wp: '#1baf7a',

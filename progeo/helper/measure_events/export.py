@@ -81,6 +81,11 @@ def _created_by(event) -> str:
     return event.created_by.username if event.created_by else "deleted-user"
 
 
+def _complete(event) -> bool:
+    """A manual event is complete: the reviewer set its end."""
+    return bool(event.complete or event.origin == EventOrigin.MANUAL)
+
+
 def _mean_ratings(ratings: dict) -> dict:
     """{class: mean over the reviewers who rated that class} - like the index."""
     levels = defaultdict(list)
@@ -149,7 +154,7 @@ def export_dataset(project_ids: list[int] | None, out_dir: Path, include_unrevie
             ratings = _ratings_of(reviews)
             writer.writerow([
                 row, project_id, event.pk, event.device_id, _json(list(event.sensor_orders)),
-                event.onset_at.isoformat(), event.complete, event.detector_version,
+                event.onset_at.isoformat(), _complete(event), event.detector_version,
                 _json(ratings), _json(_mean_ratings(ratings)), len(ratings),
                 _json(event.features), _json(event.scores), _json(params),
                 event.origin, _created_by(event),

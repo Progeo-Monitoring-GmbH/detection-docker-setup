@@ -143,36 +143,31 @@ class OutdoorClimate:
         self.db, self.dry_run = db, dry_run
         self.locations = {}  # location id -> location (from "default")
         self.covered = {}  # location id -> days made sure of
-        self.fetched = {}  # location id -> rows (dry run)
         self.failed = set()
         self.rows = 0
 
-    def prepare(self, device, days: set[date]) -> list[dict] | None:
+    def prepare(self, device, days: set[date]) -> None:
         """Make sure of the outdoor climate of the device's location on `days`
         (event_days: only around the events) - each run of close days
-        (outdoor_climate.day_runs) is one range; returns extra rows for
-        load_climate(extra=) - none now. A dry run asks nothing."""
+        (outdoor_climate.day_runs) is one range. A dry run asks nothing."""
         location_id = device.location_id
-        if self.dry_run:
-            return None
-        if location_id is None or not days or location_id in self.failed:
-            return self.fetched.get(location_id)
+        if self.dry_run or location_id is None or not days or location_id in self.failed:
+            return
         if location_id not in self.locations:
             self.locations[location_id] = ProgeoLocation.objects.using(DEFAULT_DB_ALIAS) \
                 .only("pk", "latitude", "longitude").filter(pk=location_id).first()
         location = self.locations[location_id]
         covered = self.covered.setdefault(location_id, set())
         if location is None or days <= covered:
-            return self.fetched.get(location_id)
+            return
         try:
             for first, last in day_runs(sorted(days - covered)):
                 self.rows += ensure_outdoor_climate(self.db, location, first, last)
         except OutdoorClimateError as error:
             wlog(f"location {location_id}: no outdoor climate ({error}) - scanned without it", tag=TAG)
             self.failed.add(location_id)
-            return self.fetched.get(location_id)
+            return
         covered.update(days)
-        return self.fetched.get(location_id)
 
     def stats(self) -> dict:
         return {"locations": len(self.covered), "rows": self.rows, "failed": sorted(self.failed),
@@ -246,8 +241,8 @@ def scan_device(db: str, device, start: datetime | None, end: datetime | None, p
                        params)
         if found:
             # The climate only now, only around the events: Open-Meteo is asked for those days.
-            extra = outdoor.prepare(device, event_days(found, params))
-            climate_ts, temp, rh, dew = load_climate(db, device, window.load_from, window.load_to, extra=extra)
+            outdoor.prepare(device, event_days(found, params))
+            climate_ts, temp, rh, dew = load_climate(db, device, window.load_from, window.load_to)
             device_ts, _, _, device_dew = load_device_climate(db, device, window.load_from, window.load_to,
                                                               include_archived=include_archived)
             add_climate(found, ts, ep, wp, params, temp=temp, rh=rh, climate_ts=climate_ts, dew=dew,
