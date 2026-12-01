@@ -3,6 +3,7 @@ import {
   planAreaPick,
   planSensorPick,
   selectedPositionsOf,
+  sensorOrdersOf,
   sensorThresholdsOf,
   withSensor,
 } from './analyseSelection';
@@ -100,5 +101,23 @@ describe('planSensorPick', () => {
       device: null,
       pair: 7,
     });
+  });
+});
+
+describe('sensorOrdersOf', () => {
+  it('names the selected pairs of the shown device by their sensor number, in selection order', () => {
+    // Pair index 1 = pos 2, 0 = pos 1, 2 = pos 4 (no device: every one's), 4 = pos 5 (pos is the pair).
+    expect(sensorOrdersOf(points, [1, 0, 2, 4], 10)).toEqual({
+      orders: [2, 1, 4, 5],
+      unmapped: 0,
+    });
+  });
+
+  it('counts pairs without a plan point as unmapped, points of another device do not count', () => {
+    expect(sensorOrdersOf(points, [0, 7], 20)).toEqual({
+      orders: [3],
+      unmapped: 1,
+    });
+    expect(sensorOrdersOf([], [0, 1], 10)).toEqual({ orders: [], unmapped: 2 });
   });
 });

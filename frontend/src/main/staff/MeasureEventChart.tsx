@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Spinner } from 'react-bootstrap';
+import { Bullseye } from 'react-bootstrap-icons';
 import Plot from 'react-plotly.js';
 import { useTranslation } from 'react-i18next';
 import BadgePicker from '../../components/ui/kit/BadgePicker';
@@ -26,12 +27,21 @@ import {
 } from '../../styles/chartTheme';
 import {
   baselineDelta,
+  draftShape,
+  fullWindow,
   hasValues,
+  markerAnnotations,
   markerShapes,
   MAX_EXTRA_SENSORS,
   onsetCell,
+  plotMs,
+  plotRange,
   plotTime,
+  showsPoints,
   strongestSensor,
+  viewSpan,
+  type ChartView,
+  type MarkRange,
   type MeasureEventDetail,
 } from './measureEvents';
 
@@ -50,6 +60,15 @@ type Props = {
   onExtraSensorsChange: (sensors: number[]) => void;
   /** Added sensors are loading. */
   loading: boolean;
+  /** Zoomed to the event or the whole window - the sensor grid follows it. */
+  view: ChartView;
+  onViewChange: (view: ChartView) => void;
+  /** "Mark a region": a drag selects a time span (onMark) instead of zooming. */
+  marking: boolean;
+  onMarkingChange: (marking: boolean) => void;
+  /** The span selected so far (dashed outline), and a new one. */
+  draft: MarkRange | null;
+  onMark: (range: MarkRange) => void;
 };
 
 /** Curve numbers of the figure's traces. */
@@ -59,12 +78,18 @@ const HOVER_DELAY_MS = 80;
 const ROW_HEIGHT = 18;
 /** The thin climate pane (dew point, temperature) below EP/WP - only with climate data. */
 const CLIMATE_HEIGHT = 90;
+/** Points on the lines (short visible ranges): this small. */
+const POINT_SIZE = 3;
 
 // Ctrl + wheel zooms (usePlotlyWheelZoom stops the plain wheel), so Plotly's scrollZoom is on.
 const CONFIG = { ...plotConfig, scrollZoom: true };
 
 type PlotPoint = { curveNumber: number; pointNumber?: number | number[] };
 type PlotEvent = Readonly<{ points: readonly PlotPoint[] }>;
+type SelectEvent = Readonly<{
+  range?: Readonly<Record<string, readonly (string | number)[]>>;
+}> | null;
+type RelayoutEvent = Readonly<Record<string, unknown>>;
 
 /** The sensor of a heat strip point - its row. */
 const heatRowOf = (event: PlotEvent) => {
@@ -72,16 +97,51 @@ const heatRowOf = (event: PlotEvent) => {
   return Array.isArray(point?.pointNumber) ? point.pointNumber[0] : null;
 };
 
+/** The x span (epoch ms) of a Plotly relayout - undefined: not about x, null: back to the whole window. */
+export const relayoutSpan = (
+  event: RelayoutEvent,
+): MarkRange | null | undefined => {
+  if (event['xaxis.autorange']) {
+    return null;
+  }
+  const pair = Array.isArray(event['xaxis.range'])
+    ? (event['xaxis.range'] as (string | number)[])
+    : [event['xaxis.range[0]'], event['xaxis.range[1]']];
+  const [from, to] = pair.map((value) =>
+    typeof value === 'string' || typeof value === 'number'
+      ? plotMs(value)
+      : Number.NaN,
+  );
+  return Number.isFinite(from) && Number.isFinite(to) && to > from
+    ? { from, to }
+    : undefined;
+};
+
+/** The span a box selection covers (epoch ms) - null for none. */
+export const selectedSpan = (event: SelectEvent): MarkRange | null => {
+  const range = event?.range?.x;
+  if (!range || range.length < 2) {
+    return null;
+  }
+  const [a, b] = [plotMs(range[0]), plotMs(range[1])];
+  if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) {
+    return null;
+  }
+  return { from: Math.min(a, b), to: Math.max(a, b) };
+};
+
 /**
  * The event on one time axis (the export's window: 3 days before the onset
- * to 7 after): the device mean of |WP-EP| on top, a heat strip with a row
- * per sensor (|WP-EP| minus its baseline) in the middle, EP and WP of one
- * sensor below - the strongest, the hovered row or the pinned one (click a
- * row). With climate data a thin pane at the bottom shows the dew point -
- * outdoors (Open-Meteo, solid; its temperature hidden in the legend until
- * toggled) and the device's own one (dashed) - the day/night cycle; the
- * Open-Meteo attribution below then. The span and markers run over all
- * panes. Ctrl + wheel zooms.
+ * to 7 after, opened zoomed to the event - "Whole window" shows it all):
+ * the device mean of |WP-EP| on top, a heat strip with a row per sensor
+ * (|WP-EP| minus its baseline) in the middle, EP and WP of one sensor below
+ * - the strongest, the hovered row or the pinned one (click a row). With
+ * climate data a thin pane at the bottom shows the dew point - outdoors
+ * (Open-Meteo, solid; its temperature hidden in the legend until toggled)
+ * and the device's own one (dashed) - the day/night cycle; the Open-Meteo
+ * attribution below then. The span and markers run over all panes, thin;
+ * up to 2 visible days the lines show their points (single-cell spikes).
+ * Ctrl + wheel zooms. "Mark a region": a drag selects a time span.
  */
 const MeasureEventChart = ({
   series,
@@ -93,6 +153,12 @@ const MeasureEventChart = ({
   extraSensors,
   onExtraSensorsChange,
   loading,
+  view,
+  onViewChange,
+  marking,
+  onMarkingChange,
+  draft,
+  onMark,
 }: Props) => {
   const { t, i18n } = useTranslation();
   const fullscreen = useFullscreen();
@@ -108,6 +174,21 @@ const MeasureEventChart = ({
   useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
 
   const { sensors } = series;
+  // The span of the view, and the one shown now (a zoom on top of it).
+  const viewed = useMemo(
+    () => viewSpan(view, series.times, onsetAt, peakAt, endAt),
+    [view, series.times, onsetAt, peakAt, endAt],
+  );
+  const [zoom, setZoom] = useState<{
+    key: string;
+    span: MarkRange | null;
+  } | null>(null);
+  const zoomKey = `${view}|${onsetAt}`;
+  const visible = (zoom?.key === zoomKey ? zoom.span : null) ?? viewed;
+  const visibleMs = visible ? visible.to - visible.from : null;
+  const points = visibleMs != null && showsPoints(visibleMs);
+  const mode = points ? 'lines+markers' : 'lines';
+
   // Outdoor (Open-Meteo, the main source) and the device's own dew point:
   // the pane only when at least one of them holds values.
   const hasOutdoor = hasValues(series.dew_point);
@@ -131,17 +212,18 @@ const MeasureEventChart = ({
   const meanTrace = useMemo(
     () => ({
       type: 'scatter',
-      mode: 'lines',
+      mode,
       x,
       y: series.mean,
       xaxis: 'x',
       yaxis: 'y',
       name: t('me_chart_mean'),
       line: { width: 2, color: SERIES },
+      marker: { size: POINT_SIZE, color: SERIES },
       connectgaps: false,
       hovertemplate: `${t('me_chart_mean')}: <b>%{y:.1f}</b><extra></extra>`,
     }),
-    [x, series.mean, t],
+    [x, series.mean, t, mode],
   );
 
   // The heat strip: built once per answer - hovering only swaps the EP/WP traces.
@@ -199,17 +281,18 @@ const MeasureEventChart = ({
     const name = label(shown.sensor_order, shown.in_event);
     return (['ep', 'wp'] as const).map((key) => ({
       type: 'scatter',
-      mode: 'lines',
+      mode,
       x,
       y: shown[key],
       xaxis: 'x',
       yaxis: 'y3',
       name: `${key.toUpperCase()} · ${name}`,
       line: { width: 1.6, color: SEMANTIC[key] },
+      marker: { size: POINT_SIZE, color: SEMANTIC[key] },
       connectgaps: false,
       hovertemplate: `${key.toUpperCase()}: <b>%{y:.1f}</b><extra></extra>`,
     }));
-  }, [shown, x, label]);
+  }, [shown, x, label, mode]);
 
   const climateTraces = useMemo(() => {
     if (!hasClimate) {
@@ -219,19 +302,20 @@ const MeasureEventChart = ({
       y: (number | null)[],
       name: string,
       color: string,
-      visible: boolean,
+      visibleTrace: boolean,
       dash = 'solid',
     ) => ({
       type: 'scatter',
-      mode: 'lines',
+      mode,
       x,
       y,
       xaxis: 'x',
       yaxis: 'y4',
       name,
       // Hidden ones wait in the legend for a click.
-      visible: visible ? true : 'legendonly',
+      visible: visibleTrace ? true : 'legendonly',
       line: { width: 1.4, color, dash },
+      marker: { size: POINT_SIZE, color },
       connectgaps: false,
       hovertemplate: `${name}: <b>%{y:.1f} °C</b><extra></extra>`,
     });
@@ -270,6 +354,7 @@ const MeasureEventChart = ({
     series.device_dew_point,
     series.temperature,
     t,
+    mode,
   ]);
 
   const data = useMemo(
@@ -289,16 +374,22 @@ const MeasureEventChart = ({
   const layout = useMemo(
     () => ({
       ...baseLayout(fullscreen.active ? undefined : height, {
-        margin: { l: 8, r: 12, t: 8, b: 8 },
+        // Room above the top pane for the peak's triangle.
+        margin: { l: 8, r: 12, t: 16, b: 8 },
         showlegend: true,
         legend: { orientation: 'h', x: 0, y: -0.08, font: { size: 11 } },
-        hovermode: 'x unified',
-        // Zoom survives the swap of the EP/WP sensor.
-        uirevision: 'measure-event',
+        // The nearest point only: a unified box would lie over the event.
+        hovermode: 'closest',
+        // A drag marks a region while marking, else it zooms.
+        dragmode: marking ? 'select' : 'zoom',
+        selectdirection: 'h',
+        // The view's zoom survives the swap of the EP/WP sensor; a new view sets its range.
+        uirevision: `measure-event-${view}`,
         xaxis: {
           type: 'date',
           anchor: hasClimate ? 'y4' : 'y3',
           tickformat: '%d.%m.<br>%H:%M',
+          ...(viewed ? { range: plotRange(viewed), autorange: false } : {}),
         },
         yaxis: {
           domain: hasClimate ? [0.83, 1] : [0.8, 1],
@@ -324,7 +415,7 @@ const MeasureEventChart = ({
       }),
       autosize: true,
       shapes: [
-        ...markerShapes(series.times, onsetAt, peakAt, endAt),
+        ...markerShapes(series.times, onsetAt, endAt, 'x', 'paper', visibleMs),
         // The added sensors below a line under the event's ones.
         ...(eventRows > 0 && eventRows < sensors.length
           ? [
@@ -340,7 +431,9 @@ const MeasureEventChart = ({
               },
             ]
           : []),
+        ...(draft ? [draftShape(draft)] : []),
       ],
+      annotations: markerAnnotations(peakAt),
     }),
     [
       fullscreen.active,
@@ -354,6 +447,11 @@ const MeasureEventChart = ({
       endAt,
       eventRows,
       sensors.length,
+      marking,
+      view,
+      viewed,
+      visibleMs,
+      draft,
     ],
   );
 
@@ -393,6 +491,22 @@ const MeasureEventChart = ({
     }
     const order = sensors[row].sensor_order;
     onPin(order === pinned ? null : order);
+  };
+
+  // Zoomed by Ctrl + wheel or a drag: the points and the span's least width follow.
+  const onRelayout = (event: RelayoutEvent) => {
+    const span = relayoutSpan(event);
+    if (span === undefined) {
+      return;
+    }
+    setZoom({ key: zoomKey, span: span ?? fullWindow(series.times) });
+  };
+
+  const onSelected = (event: SelectEvent) => {
+    const span = selectedSpan(event);
+    if (marking && span) {
+      onMark(span);
+    }
   };
 
   const eventSensors = new Set(
@@ -449,12 +563,48 @@ const MeasureEventChart = ({
                 />
               )}
             </div>
+            <span className="me-view-toggle">
+              <PillButton
+                label={t('me_view_event')}
+                variant="ghost"
+                active={view === 'event'}
+                onClick={() => {
+                  setZoom(null);
+                  onViewChange('event');
+                }}
+                testId="measure-events-view-event"
+              />
+              <PillButton
+                label={t('me_view_full')}
+                variant="ghost"
+                active={view === 'full'}
+                onClick={() => {
+                  setZoom(null);
+                  onViewChange('full');
+                }}
+                testId="measure-events-view-full"
+              />
+            </span>
+            <PillButton
+              label={t('me_mark_region')}
+              icon={<Bullseye size={12} />}
+              variant="ghost"
+              active={marking}
+              title={t('me_mark_region_title')}
+              onClick={() => onMarkingChange(!marking)}
+              testId="measure-events-mark"
+            />
             <FullscreenButton
               state={fullscreen}
               testId="measure-events-chart-fullscreen"
             />
           </div>
         </div>
+        {marking && !draft && (
+          <div className="me-mark-hint" data-testid="measure-events-mark-hint">
+            {t('me_mark_hint')}
+          </div>
+        )}
         {pinned != null && (
           <div className="me-pinned" data-testid="measure-events-pinned">
             {t('me_chart_pinned_hint', {
@@ -468,7 +618,10 @@ const MeasureEventChart = ({
             />
           </div>
         )}
-        <div className="me-chart-body" onMouseLeave={leave}>
+        <div
+          className={`me-chart-body${marking ? ' me-chart-body--marking' : ''}`}
+          onMouseLeave={leave}
+        >
           <WheelZoomHint
             visible={wheelHint}
             radius={0}
@@ -481,6 +634,8 @@ const MeasureEventChart = ({
             onInitialized={(_, div) => setGraphDiv(div as HTMLElement)}
             onHover={onHover as never}
             onClick={onClick as never}
+            onRelayout={onRelayout as never}
+            onSelected={onSelected as never}
             useResizeHandler
             className="me-chart-plot"
             style={{

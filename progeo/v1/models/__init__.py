@@ -64,6 +64,7 @@ from progeo.v1.models.measurements import (
 )
 from progeo.v1.models.outdoor_climate import ProgeoOutdoorClimate
 from progeo.v1.models.measure_events import (
+    EventOrigin,
     ProgeoMeasureEvent,
     ProgeoMeasureEventIndex,
     ProgeoMeasureEventReview,
@@ -120,6 +121,7 @@ __all__ = [
     "Durations",
     "EMail",
     "EmailSuppression",
+    "EventOrigin",
     "LimitedToken",
     "LoginLink",
     "Messenger",

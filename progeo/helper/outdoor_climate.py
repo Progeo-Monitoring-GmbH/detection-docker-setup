@@ -12,12 +12,17 @@ leave the server - no name, id or address.
 ensure_outdoor_climate() reads only the days a location is still missing and
 stores them; the staff API only ever reads the table, it never calls
 Open-Meteo. The scan asks only for the days around the events it found
-(measure_events/scan.py).
+(measure_events/scan.py); a dry run never asks, it uses the stored rows.
 
-Commercial tier: with settings.OPEN_METEO_API_KEY set, the customer
-endpoints are asked (customer-api / customer-archive-api.open-meteo.com,
+Only with settings.OPEN_METEO_API_KEY set is Open-Meteo asked at all (without
+one every function returns without a request - no outdoor data then); the
+customer endpoints are used (customer-api / customer-archive-api.open-meteo.com,
 or settings.OPEN_METEO_BASE_URL / OPEN_METEO_ARCHIVE_URL) and every request
-carries `apikey`; the key never shows in an error or a log line."""
+carries `apikey`; the key never shows in an error or a log line.
+
+No unnecessary calls: a location-day with its hours stored is never read
+again; a partial day (today) at most once per REFETCH_AFTER, by the newest
+`created` of its rows; adjacent missing days are one request (day_runs)."""
 
 import logging
 from collections import Counter
@@ -29,6 +34,7 @@ import requests
 from django.conf import settings
 from django.utils import timezone
 
+from progeo.helper.basics import ilog
 from progeo.helper.weather import OPEN_METEO_FORECAST_URL, valid_position
 
 logger = logging.getLogger(__name__)
@@ -40,6 +46,7 @@ CUSTOMER_FORECAST_URL = "https://customer-api.open-meteo.com/v1/forecast"
 CUSTOMER_ARCHIVE_URL = "https://customer-archive-api.open-meteo.com/v1/archive"
 FORECAST_PATH, ARCHIVE_PATH = "/v1/forecast", "/v1/archive"
 SOURCE = "open-meteo"
+TAG = "[OUTDOOR-CLIMATE]"
 HOURLY = ("temperature_2m", "relative_humidity_2m", "dew_point_2m")
 FIELDS = {"temperature_2m": "temperature", "relative_humidity_2m": "humidity", "dew_point_2m": "dew_point"}
 
@@ -53,6 +60,11 @@ TIMEOUT = (5, 20)
 COMPLETE_HOURS = 23
 # Missing days closer than this are read in one request.
 MERGE_GAP_DAYS = 7
+# A partial day (today, or one Open-Meteo gave too few hours of) is read again after this at the earliest.
+REFETCH_AFTER = timedelta(hours=6)
+
+
+_disabled_logged = False
 
 
 class OutdoorClimateError(Exception):
@@ -80,6 +92,17 @@ def _as_date(value) -> date:
 
 def _api_key() -> str:
     return (getattr(settings, "OPEN_METEO_API_KEY", "") or "").strip()
+
+
+def enabled() -> bool:
+    """Open-Meteo is asked only with an API key; says so once per process when there is none."""
+    global _disabled_logged
+    if _api_key():
+        return True
+    if not _disabled_logged:
+        _disabled_logged = True
+        ilog("Open-Meteo disabled: no API key", tag=TAG)
+    return False
 
 
 def _endpoint(configured: str, path: str, customer: str, free: str) -> str:
@@ -149,7 +172,9 @@ def fetch_outdoor_climate(latitude, longitude, start: date, end: date) -> list[d
     days start..end (inclusive, cut at the current hour) at the coordinates,
     ascending; hours without any value are left out. hour: naive local time
     (settings.TIME_ZONE). Raises OutdoorClimateError on any network, HTTP or
-    format error."""
+    format error. [] without an API key (no request)."""
+    if not enabled():
+        return []
     today, now = _today_and_now()
     start, end = _as_date(start), min(_as_date(end), today)
     if start > end:
@@ -176,25 +201,31 @@ def fetch_outdoor_climate(latitude, longitude, start: date, end: date) -> list[d
 
 
 def _missing_days(db, location_id, start: date, end: date) -> list[date]:
-    """The days start..end (cut at today) the location has too few hours of."""
+    """The days start..end (cut at today) the location has too few hours of
+    - leaving out a partial day whose newest row is younger than REFETCH_AFTER."""
     from progeo.v1.models import ProgeoOutdoorClimate
 
     today, now = _today_and_now()
     end = min(end, today)
     if start > end:
         return []
-    hours = ProgeoOutdoorClimate.objects.using(db).filter(
+    rows = ProgeoOutdoorClimate.objects.using(db).filter(
         location_id=location_id,
         hour__gte=_stored(datetime.combine(start, datetime.min.time())),
         hour__lt=_stored(datetime.combine(end + timedelta(days=1), datetime.min.time())),
-    ).values_list("hour", flat=True)
-    per_day = Counter(_naive(hour).date() for hour in hours)
+    ).values_list("hour", "created")
+    per_day, newest = Counter(), {}
+    for hour, created in rows:
+        per_day[_naive(hour).date()] += 1
+        newest[_naive(hour).date()] = max(created, newest.get(_naive(hour).date(), created))
+    fresh = timezone.now() - REFETCH_AFTER
     missing = []
     day = start
     while day <= end:
         # Today: complete up to the current hour.
         wanted = now.hour + 1 if day == today else COMPLETE_HOURS
-        if per_day[day] < wanted:
+        # A partial day already read within REFETCH_AFTER is left alone.
+        if per_day[day] < wanted and not (per_day[day] and newest[day] > fresh):
             missing.append(day)
         day += timedelta(days=1)
     return missing
@@ -214,11 +245,11 @@ def day_runs(days: list[date]) -> list[tuple[date, date]]:
 def missing_outdoor_climate(db, location, start, end) -> list[dict]:
     """The hours of the days start..end the location (in `db`) is missing,
     read from Open-Meteo but not stored (fetch_outdoor_climate rows; hours
-    already stored are left out). [] without valid coordinates - no request
-    then. Raises OutdoorClimateError."""
+    already stored are left out). [] without an API key or valid coordinates
+    - no request then. Raises OutdoorClimateError."""
     from progeo.v1.models import ProgeoOutdoorClimate
 
-    if not valid_position(location.latitude, location.longitude):
+    if not enabled() or not valid_position(location.latitude, location.longitude):
         return []
     start, end = _as_date(start), _as_date(end)
     missing = _missing_days(db, location.pk, start, end)
@@ -241,7 +272,7 @@ def ensure_outdoor_climate(db, location, start, end) -> int:
     """Store the hours of the days start..end the location is missing in
     ProgeoOutdoorClimate (in `db`, the location's project database) - only
     days with too few hours are read again. Returns the rows added; 0 without
-    valid coordinates (no request). Raises OutdoorClimateError."""
+    valid coordinates or without an API key (no request). Raises OutdoorClimateError."""
     from progeo.v1.models import ProgeoOutdoorClimate
 
     rows = missing_outdoor_climate(db, location, start, end)

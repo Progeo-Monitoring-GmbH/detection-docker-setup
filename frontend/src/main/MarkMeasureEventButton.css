@@ -1,0 +1,52 @@
+/* The "mark as event" dialog of the Analyse page: from, to and sensors as a
+   two-column list (data bold); on phones one column. */
+.progeo-dialog .mark-event-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 16px;
+  margin: 0;
+}
+
+.progeo-dialog .mark-event-facts > div {
+  display: contents;
+}
+
+.progeo-dialog .mark-event-facts dt {
+  font-weight: normal;
+  color: var(--bs-secondary-color);
+}
+
+.progeo-dialog .mark-event-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.progeo-dialog .mark-event-facts .mark-event-note,
+.progeo-dialog .mark-event-facts .mark-event-problem {
+  display: block;
+  grid-column: 1 / -1;
+  font-size: 13px;
+}
+
+.progeo-dialog .mark-event-facts .mark-event-note {
+  color: var(--bs-secondary-color);
+}
+
+.progeo-dialog .mark-event-facts .mark-event-problem {
+  color: var(--bs-danger-text-emphasis);
+}
+
+.progeo-toast-message .mark-event-link {
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .progeo-dialog .mark-event-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0 0;
+  }
+
+  .progeo-dialog .mark-event-facts dd {
+    margin-bottom: 6px;
+  }
+}

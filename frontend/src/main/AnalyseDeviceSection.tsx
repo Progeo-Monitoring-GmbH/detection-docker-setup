@@ -9,6 +9,8 @@ import type { useFullscreen } from '../components/ui/kit/Fullscreen';
 import AnalyseHeatmapCard from './AnalyseHeatmapCard';
 import AnalyseMeasurementsCard from './AnalyseMeasurementsCard';
 import AnalyseNoisePanel from './AnalyseNoisePanel';
+import MarkMeasureEventButton from './MarkMeasureEventButton';
+import { sensorOrdersOf } from './analyseSelection';
 import type { ProfileRange } from './NoiseProfilePanel';
 import type { TimeRange } from './timeRanges';
 import type useAnalyseCompare from './useAnalyseCompare';
@@ -114,6 +116,16 @@ const AnalyseDeviceSection = ({
 }: AnalyseDeviceSectionProps) => {
   const { compare, compareLabel } = comparison;
   const { sensors, changeSensors } = selection;
+  // Staff: the picked span and sensors of one device as a manual measure event.
+  const shownDevice = loads.shownDevice;
+  const marked =
+    isStaff && !allDevices && projectId != null && shownDevice != null
+      ? sensorOrdersOf(
+          heatmap.heatmap?.sensor_points ?? [],
+          sensors,
+          shownDevice,
+        )
+      : null;
   return (
     <>
       <AnalyseHeatmapCard
@@ -214,6 +226,20 @@ const AnalyseDeviceSection = ({
         offerNoiseProfiles={offerNoiseProfiles}
         profileRange={profileRange}
         onProfileRangeChange={onProfileRangeChange}
+        markAction={
+          marked &&
+          projectId != null &&
+          shownDevice != null && (
+            <MarkMeasureEventButton
+              projectId={projectId}
+              deviceId={shownDevice}
+              deviceName={loads.shownDeviceName}
+              range={profileRange}
+              sensorOrders={marked.orders}
+              unmapped={marked.unmapped}
+            />
+          )
+        }
       />
     </>
   );

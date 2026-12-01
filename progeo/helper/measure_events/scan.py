@@ -18,8 +18,9 @@ Load (rules-4):
 - Outdoor climate: read from Open-Meteo (helper/outdoor_climate.py) only
   around the events found - [onset - 3 days, onset + 7 days], the window of
   the climate features, merged per location - after the detection; then the
-  climate features are added (pipeline.add_climate). Stored, or in a dry run
-  kept in memory only.
+  climate features are added (pipeline.add_climate). Stored; a dry run never
+  asks Open-Meteo, it uses the stored rows only. Without an API key
+  (settings.OPEN_METEO_API_KEY) nothing is asked at all.
 - Throttling: `pause` seconds between the devices (the command's --pause,
   also between the projects of --all). Regular runs belong on a dedicated
   celery queue with concurrency 1 (e.g. a worker started with
@@ -40,7 +41,6 @@ from progeo.helper.outdoor_climate import (
     OutdoorClimateError,
     day_runs,
     ensure_outdoor_climate,
-    missing_outdoor_climate,
 )
 from progeo.helper.project_dbs import release_connection
 from progeo.v1.models import ProgeoDevice, ProgeoLocation, ProgeoMeasureEventScan, ProgeoMeasurePoint, ProgeoRainEvent
@@ -58,7 +58,7 @@ from .store import (
     save_events,
 )
 
-SAVE_STATS = ("created", "updated", "deleted", "kept_reviewed")
+SAVE_STATS = ("created", "updated", "deleted", "kept_reviewed", "matched_manual")
 # Done scans looked at for a device's incremental start (the newest that covered it wins).
 RECENT_SCANS = 50
 
@@ -134,8 +134,8 @@ def event_days(events, params: dict) -> set[date]:
 class OutdoorClimate:
     """The outdoor climate of the scanned locations: per location the days
     already made sure of in this scan, so each is read at most once. A
-    dry run writes nothing - it fetches the missing hours into memory only
-    and hands them to store.load_climate (`extra`). A location Open-Meteo
+    dry run neither writes nor asks Open-Meteo - it uses the rows already
+    stored (store.load_climate). A location Open-Meteo
     failed for is logged and left without outdoor data for the rest of the
     scan (its devices are still scanned)."""
 
@@ -150,9 +150,11 @@ class OutdoorClimate:
     def prepare(self, device, days: set[date]) -> list[dict] | None:
         """Make sure of the outdoor climate of the device's location on `days`
         (event_days: only around the events) - each run of close days
-        (outdoor_climate.day_runs) is one range; returns the dry run's rows
-        for load_climate(extra=)."""
+        (outdoor_climate.day_runs) is one range; returns extra rows for
+        load_climate(extra=) - none now. A dry run asks nothing."""
         location_id = device.location_id
+        if self.dry_run:
+            return None
         if location_id is None or not days or location_id in self.failed:
             return self.fetched.get(location_id)
         if location_id not in self.locations:
@@ -164,12 +166,7 @@ class OutdoorClimate:
             return self.fetched.get(location_id)
         try:
             for first, last in day_runs(sorted(days - covered)):
-                if self.dry_run:
-                    rows = missing_outdoor_climate(self.db, location, first, last)
-                    self.fetched.setdefault(location_id, []).extend(rows)
-                    self.rows += len(rows)
-                else:
-                    self.rows += ensure_outdoor_climate(self.db, location, first, last)
+                self.rows += ensure_outdoor_climate(self.db, location, first, last)
         except OutdoorClimateError as error:
             wlog(f"location {location_id}: no outdoor climate ({error}) - scanned without it", tag=TAG)
             self.failed.add(location_id)
@@ -277,7 +274,7 @@ def run_scan(project_id: int, device_id: int | None = None, start: datetime | No
     "span": {"from", "to"}, "outdoor_climate": {"locations", "rows", "failed",
     "stored"}, "incremental": {device id: start or None}} (span: datetimes,
     the overall span of the project; outdoor_climate: hours read from
-    Open-Meteo - stored, or in a dry run only used). Climate: the outdoor one
+    Open-Meteo and stored - none in a dry run or without an API key). Climate: the outdoor one
     (Open-Meteo) as main source, the device's own sensor as second
     (store.load_climate / load_device_climate). The scan row stores per device
     the end of the data read (stats "device_to", for the next incremental

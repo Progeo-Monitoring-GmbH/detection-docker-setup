@@ -20,7 +20,11 @@ For the consumer:
   features (dew_point_mean, dew_point_range_24h, dew_corr from the outdoor
   dew point, device_dew_point_mean, device_dew_corr from the device's own;
   detector rules-3 on - rules-2 took the device's own one) are NaN/null where
-  that source has no data; diurnal_strength needs none."""
+  that source has no data; diurnal_strength needs none.
+- origin: "detected" (a search run) or "manual" (a region a reviewer marked:
+  onset/end as marked, the features of exactly that region); created_by: the
+  username of the reviewer who marked it (empty for detected events,
+  "deleted-user" when that user is gone)."""
 
 import csv
 import json
@@ -31,7 +35,13 @@ from pathlib import Path
 import numpy as np
 
 from progeo.helper.project_dbs import release_connection
-from progeo.v1.models import ProgeoDevice, ProgeoMeasureEvent, ProgeoMeasureEventIndex, ProgeoMeasureEventReview
+from progeo.v1.models import (
+    EventOrigin,
+    ProgeoDevice,
+    ProgeoMeasureEvent,
+    ProgeoMeasureEventIndex,
+    ProgeoMeasureEventReview,
+)
 
 from .params import DEFAULT_PARAMS, DETECTOR_VERSION
 from .store import events_db, load_climate, load_device_climate, load_device_series
@@ -41,7 +51,7 @@ WINDOWS_FILE = "windows.npz"
 LABELS_FILE = "labels.csv"
 LABEL_COLUMNS = [
     "row", "project_id", "event_id", "device_id", "sensor_orders", "onset_at", "complete", "detector_version",
-    "ratings", "mean_ratings", "review_count", "features", "scores", "export_params",
+    "ratings", "mean_ratings", "review_count", "features", "scores", "export_params", "origin", "created_by",
 ]
 # The parameters that shape the window (what the consumer needs to know).
 PARAM_KEYS = ("step_min", "window_before_cells", "window_after_cells", "baseline_days")
@@ -64,6 +74,13 @@ def _ratings_of(reviews) -> dict:
     return ratings
 
 
+def _created_by(event) -> str:
+    """The username of the reviewer who marked a manual event ("" for a detected one)."""
+    if event.origin != EventOrigin.MANUAL:
+        return ""
+    return event.created_by.username if event.created_by else "deleted-user"
+
+
 def _mean_ratings(ratings: dict) -> dict:
     """{class: mean over the reviewers who rated that class} - like the index."""
     levels = defaultdict(list)
@@ -80,7 +97,8 @@ def _project_events(project_id: int, include_unreviewed: bool):
     )
     db = events_db(project_id)
     try:
-        events = ProgeoMeasureEvent.objects.using(db).filter(pk__in=event_ids).order_by("pk")
+        events = ProgeoMeasureEvent.objects.using(db).filter(pk__in=event_ids).select_related("created_by") \
+            .order_by("pk")
         if not include_unreviewed:
             events = events.filter(review_count__gt=0)
         events = list(events)
@@ -134,6 +152,7 @@ def export_dataset(project_ids: list[int] | None, out_dir: Path, include_unrevie
                 event.onset_at.isoformat(), event.complete, event.detector_version,
                 _json(ratings), _json(_mean_ratings(ratings)), len(ratings),
                 _json(event.features), _json(event.scores), _json(params),
+                event.origin, _created_by(event),
             ])
     cells = DEFAULT_PARAMS["window_before_cells"] + DEFAULT_PARAMS["window_after_cells"]
     np.savez_compressed(

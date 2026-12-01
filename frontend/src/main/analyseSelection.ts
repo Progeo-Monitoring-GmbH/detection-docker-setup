@@ -35,6 +35,34 @@ export const selectedPositionsOf = (
       : [],
   );
 
+/**
+ * The sensor numbers (sensor_order: the plan position) of the selected pairs
+ * of the shown device, in the order of `sensors`; `unmapped`: selected pairs
+ * without a plan point (no number known - left out).
+ */
+export const sensorOrdersOf = (
+  points: readonly SelectionPoint[],
+  sensors: readonly number[],
+  shownDevice: number | null,
+): { orders: number[]; unmapped: number } => {
+  const orders: number[] = [];
+  let unmapped = 0;
+  for (const pair of sensors) {
+    const point = points.find(
+      (candidate) =>
+        ofDevice(candidate, shownDevice) && pairOf(candidate) === pair,
+    );
+    if (point) {
+      if (!orders.includes(point.pos)) {
+        orders.push(point.pos);
+      }
+    } else {
+      unmapped += 1;
+    }
+  }
+  return { orders, unmapped };
+};
+
 /** The own alarm thresholds of the shown device's sensors, by pair index. */
 export const sensorThresholdsOf = (
   points: readonly SelectionPoint[],

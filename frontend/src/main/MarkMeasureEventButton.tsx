@@ -1,0 +1,175 @@
+import { useState } from 'react';
+import { Button } from 'react-bootstrap';
+import { Bullseye } from 'react-bootstrap-icons';
+import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router';
+import { useSnackbar } from 'notistack';
+import { useAuth } from '../../hooks/CoreAuthProvider';
+import axiosConfig from '../axiosConfig';
+import { errorReason, showErrorBar } from '../components/ui/Snackbar.jsx';
+import ConfirmDialog from '../components/ui/kit/ConfirmDialog';
+import { formatDate } from './dateFormat';
+import {
+  MANUAL_EVENT_URL,
+  MANUAL_MAX_SENSORS,
+  manualEventBody,
+  manualRegionProblem,
+  measureEventLink,
+  type MarkRange,
+  type MeasureEventRow,
+} from './staff/measureEvents';
+import './MarkMeasureEventButton.css';
+
+type MarkMeasureEventButtonProps = {
+  projectId: number;
+  deviceId: number;
+  deviceName?: string | null;
+  /** The span picked with S + drag on the measurements' time plots (epoch ms). */
+  range: MarkRange | null;
+  /** The selected sensors (sensor_order) of the shown device. */
+  sensorOrders: number[];
+  /** Selected pairs without a sensor number (no measure point): left out. */
+  unmapped?: number;
+};
+
+/**
+ * Staff on the Analyse page: the picked span and the selected sensors of
+ * the shown device as a manual measure event ("Als Ereignis markieren") -
+ * a dialog with from, to and the sensors, then POST manual/; the success
+ * toast links to the event on the measure events page. Nothing without a
+ * span or sensors.
+ */
+const MarkMeasureEventButton = ({
+  projectId,
+  deviceId,
+  deviceName,
+  range,
+  sensorOrders,
+  unmapped = 0,
+}: MarkMeasureEventButtonProps) => {
+  const { t } = useTranslation();
+  const auth = useAuth();
+  const navigate = useNavigate();
+  const { enqueueSnackbar } = useSnackbar();
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  if (!range || !sensorOrders.length) {
+    return null;
+  }
+  const problem = manualRegionProblem(range, sensorOrders.length);
+
+  const confirm = () => {
+    setSaving(true);
+    axiosConfig.perform_post(
+      auth,
+      MANUAL_EVENT_URL,
+      manualEventBody(projectId, deviceId, range, sensorOrders),
+      (response: { data: MeasureEventRow }) => {
+        setSaving(false);
+        setOpen(false);
+        // The toasts sit outside the router: the link navigates itself.
+        const link = measureEventLink(response.data.id, projectId);
+        enqueueSnackbar(
+          <span>
+            {t('me_mark_saved')}{' '}
+            <a
+              href={link}
+              className="mark-event-link"
+              data-testid="analyse-mark-event-link"
+              onClick={(event) => {
+                event.preventDefault();
+                navigate(link);
+              }}
+            >
+              {t('me_mark_open')}
+            </a>
+          </span>,
+          { variant: 'success' },
+        );
+      },
+      (error: unknown) => {
+        setSaving(false);
+        showErrorBar(
+          enqueueSnackbar,
+          t('me_mark_failed', { reason: errorReason(error) }),
+        );
+      },
+    );
+  };
+
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="outline-primary"
+        onClick={() => setOpen(true)}
+        title={t('me_mark_analyse_title')}
+        data-testid="analyse-mark-event"
+      >
+        <Bullseye className="me-1" />
+        {t('me_mark_analyse')}
+      </Button>
+      <ConfirmDialog
+        show={open}
+        danger={false}
+        title={t('me_mark_title')}
+        message={
+          <dl
+            className="mark-event-facts"
+            data-testid="analyse-mark-event-facts"
+          >
+            {deviceName && (
+              <div>
+                <dt>{t('me_col_device')}</dt>
+                <dd>
+                  <b>{deviceName}</b>
+                </dd>
+              </div>
+            )}
+            <div>
+              <dt>{t('me_mark_from')}</dt>
+              <dd>
+                <b>{formatDate(range.from)}</b>
+              </dd>
+            </div>
+            <div>
+              <dt>{t('me_mark_to')}</dt>
+              <dd>
+                <b>{formatDate(range.to)}</b>
+              </dd>
+            </div>
+            <div>
+              <dt>{t('me_col_sensors')}</dt>
+              <dd>
+                <b>{sensorOrders.join(', ')}</b>
+              </dd>
+            </div>
+            {unmapped > 0 && (
+              <div className="mark-event-note">
+                {t('me_mark_unmapped', { count: unmapped })}
+              </div>
+            )}
+            {problem && (
+              <div
+                className="mark-event-problem"
+                data-testid="analyse-mark-event-problem"
+              >
+                {t(problem, { max: MANUAL_MAX_SENSORS })}
+              </div>
+            )}
+          </dl>
+        }
+        confirmLabel={t('me_mark_confirm')}
+        cancelLabel={t('me_cancel')}
+        onConfirm={confirm}
+        onCancel={() => setOpen(false)}
+        confirming={saving}
+        confirmDisabled={problem !== null}
+        testId="analyse-mark-event-dialog"
+      />
+    </>
+  );
+};
+
+export default MarkMeasureEventButton;

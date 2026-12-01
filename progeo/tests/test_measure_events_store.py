@@ -239,7 +239,7 @@ def test_climate_and_imei_devices_are_not_pair_devices(location):
 
 def test_save_events_stores_the_detected_event(leak_device):
     stats = run_save(leak_device)
-    assert stats == {"created": 1, "updated": 0, "deleted": 0, "kept_reviewed": 0}
+    assert stats == {"created": 1, "updated": 0, "deleted": 0, "kept_reviewed": 0, "matched_manual": 0}
     event = events_of(leak_device)[0]
     assert event.predicted == "leak" and event.pair_indices == LEAK_SENSORS
     assert event.sensor_orders == [3, 4, 5]  # first_sensor_order + pair index
@@ -251,7 +251,7 @@ def test_save_events_stores_the_detected_event(leak_device):
 def test_rerun_updates_instead_of_duplicating(leak_device):
     run_save(leak_device)
     stats = run_save(leak_device)
-    assert stats == {"created": 0, "updated": 1, "deleted": 0, "kept_reviewed": 0}
+    assert stats == {"created": 0, "updated": 1, "deleted": 0, "kept_reviewed": 0, "matched_manual": 0}
     assert ProgeoMeasureEvent.objects.using(DB).filter(device=leak_device).count() == 1
     assert ProgeoMeasureEventIndex.objects.using(DB).count() == 1
 
@@ -292,7 +292,7 @@ def test_unreviewed_event_is_deleted_when_no_longer_detected(leak_device):
     event = saved_event(leak_device)
     write_series(leak_device, *series(sensors=None))
     stats = run_save(leak_device)
-    assert stats == {"created": 0, "updated": 0, "deleted": 1, "kept_reviewed": 0}
+    assert stats == {"created": 0, "updated": 0, "deleted": 1, "kept_reviewed": 0, "matched_manual": 0}
     assert not ProgeoMeasureEvent.objects.using(DB).filter(pk=event.pk).exists()
     assert not ProgeoMeasureEventIndex.objects.using(DB).exists()
 
@@ -311,7 +311,7 @@ def test_events_outside_the_period_are_left_alone(leak_device):
     event = saved_event(leak_device)
     write_series(leak_device, *series(sensors=None))
     stats = run_save(leak_device, start=datetime(2026, 1, 15), end=datetime(2026, 1, 20))
-    assert stats == {"created": 0, "updated": 0, "deleted": 0, "kept_reviewed": 0}
+    assert stats == {"created": 0, "updated": 0, "deleted": 0, "kept_reviewed": 0, "matched_manual": 0}
     assert ProgeoMeasureEvent.objects.using(DB).filter(pk=event.pk).exists()
 
 
@@ -323,7 +323,7 @@ def test_reviewed_event_just_before_the_period_is_not_detected_twice(leak_device
     save_review(DB, event, staff_a, {"leak": 100})
     write_series(leak_device, *series(sensors=[2, 3, 4], shift_hours=3))
     stats = run_save(leak_device, start=event.onset_at + timedelta(hours=1))
-    assert stats == {"created": 0, "updated": 1, "deleted": 0, "kept_reviewed": 0}
+    assert stats == {"created": 0, "updated": 1, "deleted": 0, "kept_reviewed": 0, "matched_manual": 0}
     (again,) = events_of(leak_device)
     assert again.pk == event.pk and again.onset_at == event.onset_at and again.pair_indices == event.pair_indices
 
@@ -336,7 +336,7 @@ def test_unreviewed_event_just_before_the_period_is_neither_moved_nor_deleted(le
     (again,) = events_of(leak_device)
     assert again.pk == event.pk and again.onset_at == event.onset_at  # outside the period: only scores updated
     write_series(leak_device, *series(sensors=None))
-    assert run_save(leak_device, start=start) == {"created": 0, "updated": 0, "deleted": 0, "kept_reviewed": 0}
+    assert run_save(leak_device, start=start) == {"created": 0, "updated": 0, "deleted": 0, "kept_reviewed": 0, "matched_manual": 0}
     assert events_of(leak_device) == [event]
 
 
@@ -357,7 +357,7 @@ def test_new_event_matches_old_one_only_with_enough_common_sensors(leak_device):
     event = saved_event(leak_device)
     write_series(leak_device, *series(sensors=[6, 7, 8]))  # same time, other sensors
     stats = run_save(leak_device)
-    assert stats == {"created": 1, "updated": 0, "deleted": 1, "kept_reviewed": 0}
+    assert stats == {"created": 1, "updated": 0, "deleted": 1, "kept_reviewed": 0, "matched_manual": 0}
     assert events_of(leak_device)[0].pk != event.pk
 
 

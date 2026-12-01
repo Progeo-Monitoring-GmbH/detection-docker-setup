@@ -17,6 +17,7 @@ from progeo.helper.measure_events.climate import on_grid
 from progeo.helper.measure_events.grid import anchored_medians, window_start
 from progeo.helper.measure_events.params import CLASSES, DEFAULT_PARAMS
 from progeo.helper.measure_events.store import (
+    create_manual_event,
     delete_events,
     events_db,
     load_climate,
@@ -26,7 +27,13 @@ from progeo.helper.measure_events.store import (
 )
 from progeo.helper.outdoor_climate import SOURCE as OUTDOOR_SOURCE
 from progeo.tasks import run_measure_event_scan
-from progeo.v1.models import ProgeoMeasureEvent, ProgeoMeasureEventIndex, ProgeoMeasureEventReview
+from progeo.v1.models import (
+    EventOrigin,
+    ProgeoDevice,
+    ProgeoMeasureEvent,
+    ProgeoMeasureEventIndex,
+    ProgeoMeasureEventReview,
+)
 from progeo.v1.viewsets.base_viewsets import StandardResultsSetPagination
 
 ORDERINGS = {"onset_at", "magnitude", "predicted_score", "review_count"}
@@ -95,6 +102,7 @@ def _index_row(row, user):
         "predicted_score": row.predicted_score,
         "magnitude": row.magnitude,
         "complete": row.complete,
+        "origin": row.origin,
         "review_count": row.review_count,
         # The others' ratings only after the own one, so they do not sway it.
         "mean_ratings": row.mean_ratings if mine else {},
@@ -122,7 +130,7 @@ def _is_day(value):
 
 def _filtered(request):
     """(index rows matching the list's filters, None) - ?project, ?predicted,
-    ?complete=1|0, ?mine=unreviewed (default: not rated by the user) | all,
+    ?complete=1|0, ?origin=detected|manual, ?mine=unreviewed (default: not rated by the user) | all,
     ?search (location name, device label, project id) - or (None, the 400
     response). The list, the summary and delete-matching share them."""
     params = request.query_params
@@ -135,6 +143,10 @@ def _filtered(request):
         rows = rows.filter(predicted=params["predicted"])
     if params.get("complete") in ("1", "0"):
         rows = rows.filter(complete=params["complete"] == "1")
+    if params.get("origin"):
+        if params["origin"] not in EventOrigin.values:
+            return None, RequestFailed({"reason": "origin: detected or manual expected"})
+        rows = rows.filter(origin=params["origin"])
     if params.get("mine", "unreviewed") != "all":
         rows = rows.filter(~Q(reviewer_ids__contains=[request.user.id]))
     search = (params.get("search") or "").strip()
@@ -153,6 +165,28 @@ def _seed(raw):
     if not (raw.isascii() and raw.isdigit() and len(raw) <= MAX_SEED_DIGITS):
         raise ValueError(f"seed: non-negative integer of at most {MAX_SEED_DIGITS} digits expected")
     return int(raw)
+
+
+def _naive_datetime(value, name):
+    """A naive ISO datetime of the body - ValueError: missing, not ISO, or with a time zone."""
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"{name}: ISO datetime expected")
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        raise ValueError(f"{name}: ISO datetime expected") from None
+    if parsed.tzinfo is not None:
+        raise ValueError(f"{name}: naive ISO datetime expected (no time zone)")
+    return parsed
+
+
+# Largest id / sensor number a database integer column holds.
+MAX_INT = 2**31 - 1
+
+
+def _positive_int(value):
+    """A positive JSON integer a database integer holds (bool is none)."""
+    return isinstance(value, int) and not isinstance(value, bool) and 0 < value <= MAX_INT
 
 
 def _count(value):
@@ -255,6 +289,9 @@ class MeasureEventViewSet(viewsets.ViewSet):
                                                      ?sensors=12,57 adds further sensors of the device
         POST /v1/measure-events/<index_id>/review/   {"ratings": {class: 0|25|50|75|100}, "comment"} (comment
                                                      at most 2000 characters)
+        POST /v1/measure-events/manual/              {"project_id", "device_id", "from", "to", "sensor_orders"}:
+                                                     a region marked by hand (naive ISO, 1 h - 14 days, 1-50
+                                                     sensors) -> 201 with its list row (store.create_manual_event)
         POST /v1/measure-events/scan/                superuser: {"project_id", "from"?, "to"?, "full"?} -> queued;
                                                      a day as "to" includes the whole day
         DELETE /v1/measure-events/<index_id>/        superuser: delete the event (reviews too)
@@ -379,7 +416,8 @@ class MeasureEventViewSet(viewsets.ViewSet):
         if index is None:
             return RequestFailed({"reason": "No such event"}, status=404)
         db = events_db(index.project_id)
-        event = ProgeoMeasureEvent.objects.using(db).select_related("device").filter(pk=index.event_id).first()
+        event = ProgeoMeasureEvent.objects.using(db).select_related("device", "created_by") \
+            .filter(pk=index.event_id).first()
         if event is None:
             return RequestFailed({"reason": "No such event"}, status=404)
         try:
@@ -405,6 +443,8 @@ class MeasureEventViewSet(viewsets.ViewSet):
                 "magnitude": event.magnitude,
                 "detector_version": event.detector_version,
                 "review_count": event.review_count,
+                "origin": event.origin,
+                "created_by": event.created_by.get_username() if event.created_by_id else None,
             },
             "my_review": _review_row(mine) if mine else None,
             # The others' ratings only after the own one, so they do not sway it.
@@ -441,6 +481,41 @@ class MeasureEventViewSet(viewsets.ViewSet):
         ).first() or index
         reviews = ProgeoMeasureEventReview.objects.using(db).filter(event_id=event.pk).select_related("user")
         return RequestSuccess({**_index_row(index, request.user), "reviews": [_review_row(r) for r in reviews]})
+
+    @action(detail=False, methods=["POST"], url_path="manual")
+    def manual(self, request, *args, **kwargs):
+        """A region marked by a reviewer (staff or superuser) - rated like any event afterwards."""
+        if denied := _require_reviewer(request):
+            return denied
+        if not isinstance(request.data, dict):
+            return RequestFailed({"reason": "JSON object expected"})
+        project_id, device_id = request.data.get("project_id"), request.data.get("device_id")
+        if not _positive_int(project_id):
+            return RequestFailed({"reason": "project_id: positive integer expected"})
+        if not _positive_int(device_id):
+            return RequestFailed({"reason": "device_id: positive integer expected"})
+        try:
+            start = _naive_datetime(request.data.get("from"), "from")
+            end = _naive_datetime(request.data.get("to"), "to")
+        except ValueError as exc:
+            return RequestFailed({"reason": str(exc)})
+        sensor_orders = request.data.get("sensor_orders")
+        if not isinstance(sensor_orders, list) or not all(_positive_int(order) for order in sensor_orders):
+            return RequestFailed({"reason": "sensor_orders: list of positive integers expected"})
+        db = events_db(project_id)
+        device = ProgeoDevice.objects.using(db).filter(pk=device_id, location__project_id=project_id).first()
+        if device is None:
+            return RequestFailed({"reason": "No such device in this project"}, status=404)
+        try:
+            event = create_manual_event(db, device, start, end, sensor_orders, request.user)
+        except ValueError as exc:
+            return RequestFailed({"reason": str(exc)})
+        index = ProgeoMeasureEventIndex.objects.select_related("location").filter(
+            project_id=project_id, event_id=event.pk
+        ).first()
+        if index is None:  # the device's location has no project in "default": not indexed
+            return RequestFailed({"reason": "Event saved but not indexed"}, status=409)
+        return Response({**_index_row(index, request.user), "success": True}, status=201)
 
     @action(detail=False, methods=["POST"], url_path="scan")
     def scan(self, request, *args, **kwargs):

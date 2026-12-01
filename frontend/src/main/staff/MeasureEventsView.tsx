@@ -43,6 +43,7 @@ import {
   summaryUrl,
   type DeleteResult,
   type EventClass,
+  type EventOrigin,
   type MeasureEventPage,
   type MeasureEventRow,
   type MeasureEventSummary,
@@ -112,6 +113,9 @@ const MeasureEventsView = () => {
   const project = searchParams.get('project');
   const predicted = searchParams.get('predicted');
   const mine = searchParams.get('mine') === 'all' ? 'all' : 'unreviewed';
+  const originParam = searchParams.get('origin');
+  const origin: EventOrigin | null =
+    originParam === 'manual' || originParam === 'detected' ? originParam : null;
   const completeParam = searchParams.get('complete');
   const complete =
     completeParam === '1' || completeParam === '0' ? completeParam : null;
@@ -170,7 +174,7 @@ const MeasureEventsView = () => {
   }, [searchInput, q, setSearchParams]);
 
   // The pie leaves the class filter out: it shows all classes of the other filters.
-  const otherFilters = { project, mine, complete, search: q } as const;
+  const otherFilters = { project, mine, complete, origin, search: q } as const;
   const filters = { ...otherFilters, predicted };
   const listUrl = measureEventsUrl({
     ...filters,
@@ -320,6 +324,14 @@ const MeasureEventsView = () => {
       nextOnLoad.current = true;
       void reload();
     }
+  };
+
+  // A region marked on the chart (a manual event): it opens for rating.
+  const handleMarked = (saved: MeasureEventRow) => {
+    showSuccessBar(enqueueSnackbar, t('me_mark_saved'));
+    update({ event: String(saved.id) });
+    void reload();
+    void reloadSummary();
   };
 
   // ------------------------------------------------------------------ delete (superusers)
@@ -479,8 +491,23 @@ const MeasureEventsView = () => {
         id: 'onset',
         name: t('me_col_onset'),
         selector: (row) => row.onset_at ?? '',
-        cell: (row) => <b {...ROW_CLICK}>{formatDate(row.onset_at)}</b>,
-        searchText: (row) => formatDate(row.onset_at),
+        cell: (row) => (
+          <span {...ROW_CLICK}>
+            <b {...ROW_CLICK}>{formatDate(row.onset_at)}</b>
+            {row.origin === 'manual' && (
+              <span
+                {...ROW_CLICK}
+                className="badge me-manual-badge"
+                title={t('me_manual_title')}
+                {...repeatedTestId('measure-events-manual', row.id)}
+              >
+                {t('me_manual')}
+              </span>
+            )}
+          </span>
+        ),
+        searchText: (row) =>
+          `${formatDate(row.onset_at)}${row.origin === 'manual' ? ` ${t('me_manual')}` : ''}`,
         sortable: true,
         grow: 1.3,
       },
@@ -587,6 +614,7 @@ const MeasureEventsView = () => {
     ...(project ? [t('me_chip_project', { project: projectLabel })] : []),
     ...(pieClass ? [t(`me_class_${pieClass}`)] : []),
     ...(complete ? [complete === '1' ? t('me_complete') : t('me_incomplete')] : []),
+    ...(origin ? [t(`me_origin_${origin}`)] : []),
     ...(mine === 'unreviewed' ? [t('me_mine_unreviewed')] : []),
     ...(q ? [`"${q}"`] : []),
   ];
@@ -596,6 +624,7 @@ const MeasureEventsView = () => {
       project: null,
       predicted: null,
       complete: null,
+      origin: null,
       mine: 'all',
       q: null,
       page: null,
@@ -683,6 +712,19 @@ const MeasureEventsView = () => {
           update({ complete: value === ALL ? null : value, page: null })
         }
         testId="measure-events-complete"
+      />
+      <PillSelect
+        label={t('me_filter_origin')}
+        options={[
+          { value: ALL, label: t('me_origin_any') },
+          { value: 'detected', label: t('me_origin_detected') },
+          { value: 'manual', label: t('me_origin_manual') },
+        ]}
+        value={origin ?? ALL}
+        onChange={(value) =>
+          update({ origin: value === ALL ? null : value, page: null })
+        }
+        testId="measure-events-origin"
       />
       <PillButton
         label={t('me_order_random')}
@@ -853,6 +895,7 @@ const MeasureEventsView = () => {
               key={eventId}
               id={eventId}
               onReviewed={handleReviewed}
+              onMarked={handleMarked}
             />
           </PanelCard>
         )}

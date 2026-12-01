@@ -10,6 +10,9 @@ import { median } from './chartTheme';
 
 export const MEASURE_EVENTS_URL = '/v1/measure-events/';
 
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+
 /** The classes of a rating - in the order of the keys 1-6. */
 export type EventClass = 'leak' | 'step' | 'box' | 'spike' | 'overlay' | 'none';
 export const EVENT_CLASSES: EventClass[] = [
@@ -26,6 +29,9 @@ export const RATING_LEVELS = [0, 25, 50, 75, 100] as const;
 export type RatingLevel = (typeof RATING_LEVELS)[number];
 export type Ratings = Partial<Record<EventClass, RatingLevel>>;
 
+/** Where an event comes from: a search run, or a region a reviewer marked. */
+export type EventOrigin = 'detected' | 'manual';
+
 /** A row of the list (the index of the events, one per event). */
 export type MeasureEventRow = {
   id: number;
@@ -41,6 +47,7 @@ export type MeasureEventRow = {
   predicted_score: number | null;
   magnitude: number | null;
   complete: boolean;
+  origin: EventOrigin;
   review_count: number;
   /** The mean rating per class - empty until the user rated the event. */
   mean_ratings: Ratings;
@@ -81,6 +88,9 @@ export type MeasureEventDetail = {
     magnitude: number | null;
     detector_version: string;
     review_count: number;
+    origin: EventOrigin;
+    /** Who marked a manual event (null: detected, or the user is gone). */
+    created_by: string | null;
   };
   my_review: MeasureEventReview | null;
   /** The others' reviews - empty until the user rated the event. */
@@ -126,6 +136,7 @@ export type MeasureEventFilters = {
   predicted?: string | null;
   mine?: 'unreviewed' | 'all' | null;
   complete?: '1' | '0' | null;
+  origin?: EventOrigin | null;
   search?: string | null;
 };
 
@@ -233,6 +244,137 @@ export const formatScore = (score: number) => `${Math.round(score * 100)} %`;
 /** Plotly wants the naive "YYYY-MM-DD HH:MM:SS" of the server's local times; the offset (if any) is dropped. */
 export const plotTime = (iso: string) => iso.slice(0, 19).replace('T', ' ');
 
+/** Epoch ms of a Plotly time ("YYYY-MM-DD HH:MM:SS(.fff)", naive local) or a number; NaN if unreadable. */
+export const plotMs = (value: string | number) =>
+  typeof value === 'number'
+    ? value
+    : new Date(value.trim().replace(' ', 'T')).getTime();
+
+const pad = (value: number) => String(value).padStart(2, '0');
+
+/** Epoch ms as the naive local ISO time the server takes ("YYYY-MM-DDTHH:MM:00", to the minute). */
+export const naiveIso = (ms: number) => {
+  const at = new Date(ms);
+  return (
+    `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}` +
+    `T${pad(at.getHours())}:${pad(at.getMinutes())}:00`
+  );
+};
+
+/** Epoch ms as a Plotly time (naive local). */
+export const msPlotTime = (ms: number) => naiveIso(ms).replace('T', ' ');
+
+// ------------------------------------------------------------------ manual events
+
+/** POST {project_id, device_id, from, to, sensor_orders} - a region marked by hand. */
+export const MANUAL_EVENT_URL = `${MEASURE_EVENTS_URL}manual/`;
+/** The server's limits of a marked region. */
+export const MANUAL_MIN_MS = HOUR_MS;
+export const MANUAL_MAX_MS = 14 * DAY_MS;
+export const MANUAL_MAX_SENSORS = 50;
+
+/** A time span: epoch ms. */
+export type MarkRange = { from: number; to: number };
+
+/** Why a region cannot be marked (a translation key), null when it can. */
+export const manualRegionProblem = (range: MarkRange, sensorCount: number) => {
+  const span = range.to - range.from;
+  if (!(span >= MANUAL_MIN_MS)) {
+    return 'me_mark_too_short';
+  }
+  if (span > MANUAL_MAX_MS) {
+    return 'me_mark_too_long';
+  }
+  if (sensorCount < 1) {
+    return 'me_mark_no_sensors';
+  }
+  if (sensorCount > MANUAL_MAX_SENSORS) {
+    return 'me_mark_too_many';
+  }
+  return null;
+};
+
+/** The request body of POST manual/. */
+export const manualEventBody = (
+  projectId: number,
+  deviceId: number,
+  range: MarkRange,
+  sensorOrders: number[],
+) => ({
+  project_id: projectId,
+  device_id: deviceId,
+  from: naiveIso(range.from),
+  to: naiveIso(range.to),
+  sensor_orders: sensorOrders,
+});
+
+/** The staff page with one event opened (and its project filter). */
+export const measureEventLink = (id: number, projectId: number) =>
+  `/staff/measure-events/?event=${id}&project=${projectId}`;
+
+// ------------------------------------------------------------------ the chart's view
+
+/** The chart opens zoomed to the event ("event") or shows the whole 10-day window ("full"). */
+export type ChartView = 'event' | 'full';
+
+/** At most this visible span the lines get points too (single-cell spikes). */
+export const POINTS_MAX_MS = 2 * DAY_MS;
+
+/** Whether a visible span (ms) is short enough for points on the lines. */
+export const showsPoints = (spanMs: number) => spanMs <= POINTS_MAX_MS;
+
+/**
+ * The event's zoom (epoch ms): onset - max(2 x duration, 6 h) to the end
+ * (the peak without end) + max(4 x duration, 12 h), clamped to the window
+ * `times`.
+ */
+export const eventZoom = (
+  times: string[],
+  onsetAt: string,
+  peakAt: string,
+  endAt: string | null,
+): MarkRange => {
+  const onset = plotMs(plotTime(onsetAt));
+  const last = plotMs(plotTime(endAt ?? peakAt));
+  const duration = Math.max(0, last - onset);
+  let from = onset - Math.max(2 * duration, 6 * HOUR_MS);
+  let to = last + Math.max(4 * duration, 12 * HOUR_MS);
+  if (times.length) {
+    from = Math.max(from, plotMs(plotTime(times[0])));
+    to = Math.min(to, plotMs(plotTime(times[times.length - 1])));
+  }
+  return to > from
+    ? { from, to }
+    : { from: onset - 6 * HOUR_MS, to: last + 12 * HOUR_MS };
+};
+
+/** The whole window, first to last cell (epoch ms) - null without cells. */
+export const fullWindow = (times: string[]): MarkRange | null =>
+  times.length
+    ? {
+        from: plotMs(plotTime(times[0])),
+        to: plotMs(plotTime(times[times.length - 1])),
+      }
+    : null;
+
+/** The visible span (epoch ms) of a view. */
+export const viewSpan = (
+  view: ChartView,
+  times: string[],
+  onsetAt: string,
+  peakAt: string,
+  endAt: string | null,
+): MarkRange | null =>
+  view === 'event'
+    ? eventZoom(times, onsetAt, peakAt, endAt)
+    : fullWindow(times);
+
+/** A span as a Plotly x range. */
+export const plotRange = (range: MarkRange) => [
+  msPlotTime(range.from),
+  msPlotTime(range.to),
+];
+
 /** A ratio feature for display: clamped to 0..1 (real data has values outside, e.g. -7.35). */
 export const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 
@@ -296,19 +438,28 @@ export const strongestSensor = (sensors: MeasureEventSensorSeries[]) => {
   return best;
 };
 
+/** The span's share of the visible range below which it is drawn as an outline of that width. */
+export const MIN_SPAN_SHARE = 0.01;
+/** The span's fill - light, the data below stays readable. */
+const SPAN_FILL = 'rgba(9, 75, 129, 0.05)';
+const NO_FILL = 'rgba(0, 0, 0, 0)';
+
 /**
- * The event's span (shaded, onset to end - to the window's end while it
- * runs) and its markers: onset dashed ink, peak solid blue, end dotted grey -
- * over the whole height of the plot (`yref`: "paper", or "y2 domain" for one
- * subplot).
+ * The event's span (onset to end - to the window's end while it runs) and
+ * its lines, thin so they hide no data: onset dashed ink, end dotted grey,
+ * 1 px over the whole height (`yref` "paper", or "y2 domain" for one
+ * subplot); the peak is a small triangle on the top edge
+ * (markerAnnotations). A span narrower than MIN_SPAN_SHARE of `visibleMs`
+ * (the visible range) is widened to that around its middle and drawn as an
+ * outline only - a short event stays visible without covering its spike.
  */
 export const markerShapes = (
   times: string[],
   onsetAt: string,
-  peakAt: string,
   endAt: string | null,
   xref = 'x',
   yref = 'paper',
+  visibleMs: number | null = null,
 ) => {
   const line = (at: string, color: string, dash: string) => ({
     type: 'line',
@@ -318,24 +469,62 @@ export const markerShapes = (
     x1: plotTime(at),
     y0: 0,
     y1: 1,
-    line: { color, width: 1.5, dash },
+    line: { color, width: 1, dash },
   });
   const last = times.length ? times[times.length - 1] : onsetAt;
+  const start = plotMs(plotTime(onsetAt));
+  const stop = plotMs(plotTime(endAt ?? last));
+  const minimum = visibleMs != null ? visibleMs * MIN_SPAN_SHARE : 0;
+  const middle = (start + stop) / 2;
+  const span =
+    stop - start < minimum
+      ? {
+          x0: msPlotTime(middle - minimum / 2),
+          x1: msPlotTime(middle + minimum / 2),
+          fillcolor: NO_FILL,
+          line: { width: 1, color: SEMANTIC.selection },
+        }
+      : {
+          x0: plotTime(onsetAt),
+          x1: plotTime(endAt ?? last),
+          fillcolor: SPAN_FILL,
+          line: { width: 0 },
+        };
   return [
-    {
-      type: 'rect',
-      xref,
-      yref,
-      x0: plotTime(onsetAt),
-      x1: plotTime(endAt ?? last),
-      y0: 0,
-      y1: 1,
-      fillcolor: SEMANTIC.selectionFill,
-      line: { width: 0 },
-      layer: 'below',
-    },
+    { type: 'rect', xref, yref, y0: 0, y1: 1, layer: 'below', ...span },
     line(onsetAt, INK, 'dash'),
-    line(peakAt, SEMANTIC.frame, 'solid'),
     ...(endAt ? [line(endAt, SEMANTIC.summary, 'dot')] : []),
   ];
 };
+
+/** The peak: a small blue triangle just above the plot's top edge, outside the data (`yref` as markerShapes'). */
+export const markerAnnotations = (
+  peakAt: string,
+  xref = 'x',
+  yref = 'paper',
+) => [
+  {
+    xref,
+    yref,
+    x: plotTime(peakAt),
+    y: 1,
+    yanchor: 'bottom',
+    showarrow: false,
+    text: '▼',
+    font: { size: 9, color: SEMANTIC.frame },
+  },
+];
+
+/** A region being marked: a dashed brand-blue outline over the whole height. */
+export const draftShape = (range: MarkRange, xref = 'x', yref = 'paper') => ({
+  type: 'rect',
+  xref,
+  yref,
+  x0: msPlotTime(range.from),
+  x1: msPlotTime(range.to),
+  y0: 0,
+  y1: 1,
+  fillcolor: NO_FILL,
+  line: { width: 1.5, color: SEMANTIC.selection, dash: 'dash' },
+  layer: 'above',
+});

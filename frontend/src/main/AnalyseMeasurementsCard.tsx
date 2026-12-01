@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Button, Form, Spinner } from 'react-bootstrap';
 import { ToggleOff, ToggleOn } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
@@ -45,6 +46,8 @@ type AnalyseMeasurementsCardProps = {
   offerNoiseProfiles: boolean;
   profileRange: ProfileRange | null;
   onProfileRangeChange: (range: ProfileRange | null) => void;
+  /** Staff: "mark as event" for the picked span and sensors (MarkMeasureEventButton). */
+  markAction?: ReactNode;
 };
 
 const AnalyseMeasurementsCard = ({
@@ -81,6 +84,7 @@ const AnalyseMeasurementsCard = ({
   offerNoiseProfiles,
   profileRange,
   onProfileRangeChange,
+  markAction,
 }: AnalyseMeasurementsCardProps) => {
   const { t } = useTranslation();
 
@@ -162,6 +166,7 @@ const AnalyseMeasurementsCard = ({
               )}
             </div>
           )}
+          {markAction}
           {/* Disabling is only offered for picked sensors - without this
               line nobody finds out that a click on a column (or a sensor on
               the plan) is what brings the button up. */}

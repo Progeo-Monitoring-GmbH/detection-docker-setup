@@ -524,3 +524,76 @@
     max-width: 100%;
   }
 }
+
+/* A manual event (a region marked by a reviewer): a small badge next to its onset. */
+.me-page .badge.me-manual-badge {
+  margin-left: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--progeo-blue, #094b81);
+  background: transparent;
+  border: 1px solid currentColor;
+  vertical-align: middle;
+}
+
+/* Event / whole window - a pair of pills. */
+.me-page .me-view-toggle {
+  display: inline-flex;
+  gap: 4px;
+}
+
+/* Marking: the hint above the chart, a crosshair over it. */
+.me-page .me-mark-hint {
+  font-size: 12px;
+  color: var(--bs-secondary-color);
+}
+
+.me-page .me-chart-body.me-chart-body--marking .js-plotly-plot .nsewdrag {
+  cursor: crosshair;
+}
+
+/* The marked region before it is created: from, to (bold), its sensors. */
+.me-page .me-mark-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 12px;
+  padding: 10px 12px;
+  border: 1px dashed var(--progeo-blue, #094b81);
+  border-radius: 8px;
+}
+
+.me-page .me-mark-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 0;
+}
+
+.me-page .me-mark-facts dt {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--bs-secondary-color);
+}
+
+.me-page .me-mark-facts dd {
+  margin: 0;
+}
+
+.me-page .me-mark-facts .me-mark-sensors .badge-picker {
+  width: 240px;
+}
+
+.me-page .me-mark-problem {
+  font-size: 12px;
+  color: var(--bs-danger-text-emphasis);
+}
+
+@media (max-width: 640px) {
+  .me-page .me-mark-facts .me-mark-sensors,
+  .me-page .me-mark-facts .me-mark-sensors .badge-picker {
+    flex: 1 1 100%;
+    width: auto;
+    min-width: 0;
+  }
+}

@@ -37,6 +37,8 @@ type PlotProps = {
   className?: string;
   onHover?: (event: unknown) => void;
   onClick?: (event: unknown) => void;
+  onRelayout?: (event: unknown) => void;
+  onSelected?: (event: unknown) => void;
 };
 
 const api = vi.hoisted(() => ({
@@ -133,6 +135,7 @@ const row = (changes: Partial<MeasureEventRow>): MeasureEventRow => ({
   predicted_score: null,
   magnitude: 0.4,
   complete: true,
+  origin: 'detected',
   review_count: 0,
   mean_ratings: {},
   reviewed_by_me: false,
@@ -191,6 +194,8 @@ const detail = (
     magnitude: 0.4,
     detector_version: 'v1',
     review_count: 0,
+    origin: 'detected',
+    created_by: null,
   },
   my_review: null,
   reviews: [],
@@ -945,19 +950,28 @@ describe('MeasureEventDetail', () => {
     expect(api.post).not.toHaveBeenCalled();
   });
 
-  it('draws the event span with onset, peak and end markers', async () => {
+  it('draws the event span with thin onset and end lines, the peak as a triangle on top', async () => {
     await renderWithRows([row({ id: 7 })], '?event=7');
 
-    const { shapes } = chart().layout;
+    const { shapes, annotations } = chart().layout;
     expect(shapes.map((shape: any) => shape.type)).toEqual([
       'rect',
       'line',
       'line',
-      'line',
     ]);
     expect(shapes.every((shape: any) => shape.yref === 'paper')).toBe(true);
-    expect(shapes[1].line.dash).toBe('dash');
-    expect(shapes[3].line.dash).toBe('dot');
+    expect(shapes[1].line).toMatchObject({ dash: 'dash', width: 1 });
+    expect(shapes[2].line).toMatchObject({ dash: 'dot', width: 1 });
+    // The span's fill is light - the data below stays readable.
+    expect(shapes[0].fillcolor).toBe('rgba(9, 75, 129, 0.05)');
+    expect(annotations).toEqual([
+      expect.objectContaining({
+        text: '▼',
+        x: '2026-11-20 12:00:00',
+        y: 1,
+        yanchor: 'bottom',
+      }),
+    ]);
   });
 
   it('shows the incomplete hint', async () => {
@@ -971,8 +985,8 @@ describe('MeasureEventDetail', () => {
     await render('/staff/measure-events/?event=7');
 
     expect(text()).toContain('me_incomplete_hint');
-    // span + onset + peak, no end line
-    expect(chart().layout.shapes).toHaveLength(3);
+    // span + onset, no end line (the peak is a triangle on top)
+    expect(chart().layout.shapes).toHaveLength(2);
   });
   it('chart: mean, heat strip (one row per sensor, baseline taken off) and EP/WP of the strongest sensor', async () => {
     await renderWithRows([row({ id: 7 })], '?event=7');
@@ -1354,13 +1368,12 @@ describe('MeasureEventDetail', () => {
     await render('/staff/measure-events/?event=7');
 
     expect(minis().data).toHaveLength(24);
-    expect(minis().layout.annotations).toHaveLength(12);
-    expect(minis().layout.annotations[0].text).toBe(
-      '<b>me_chart_sensor_short {"order":1}</b>',
-    );
-    expect(minis().layout.annotations[2].text).toContain(
-      'me_sensor_grid_extra',
-    );
+    // Per mini its peak triangle and its name.
+    const names = () =>
+      minis().layout.annotations.filter((note: any) => note.text !== '▼');
+    expect(minis().layout.annotations).toHaveLength(24);
+    expect(names()[0].text).toBe('<b>me_chart_sensor_short {"order":1}</b>');
+    expect(names()[2].text).toContain('me_sensor_grid_extra');
     // No zoom or drag: the page scrolls over the minis.
     expect(minis().layout.dragmode).toBe(false);
     expect(minis().layout.xaxis.fixedrange).toBe(true);
@@ -1640,3 +1653,274 @@ describe('MeasureEventsView: delete (superusers)', () => {
 });
 
 const lastSummary = () => urls().filter(isSummary).slice(-1)[0];
+
+// ---------------------------------------------------------------------------- zoom and manual marking
+
+/** The detail of a short event: 3 h from 08:30 (peak 09:30), or `hours` long. */
+const shortEvent = (hours = 3, changes: Partial<MeasureEventDetail['event']> = {}) => {
+  const d = detail();
+  const end = new Date(Date.UTC(2026, 10, 20, 8, 30) + hours * 3_600_000)
+    .toISOString()
+    .slice(0, 19);
+  return {
+    ...d,
+    event: {
+      ...d.event,
+      onset_at: '2026-11-20T08:30:00',
+      peak_at: '2026-11-20T09:30:00',
+      end_at: end,
+      ...changes,
+    },
+  };
+};
+
+const serveDetail = (make: () => MeasureEventDetail, rows = [row({ id: 7 })]) =>
+  api.get.mockImplementation((url: string) => {
+    if (singleId(url)) {
+      return make();
+    }
+    return isSummary(url) ? SUMMARY : { count: rows.length, pages: 1, elements: rows };
+  });
+
+const click = (id: string) =>
+  act(async () => {
+    byTestId(id)!.click();
+  });
+
+describe('MeasureEventsView: the chart opens on the event', () => {
+  it('a 3 h event opens zoomed (6 h before, 12 h after) with points; "whole window" shows the 10 days with lines', async () => {
+    serveDetail(() => shortEvent(3));
+    await render('/staff/measure-events/?event=7');
+
+    expect(chart().layout.xaxis.range).toEqual([
+      '2026-11-20 02:30:00',
+      '2026-11-20 23:30:00',
+    ]);
+    expect(chart().data[0].mode).toBe('lines+markers');
+    // The minis follow the view.
+    expect(minis().layout.xaxis.range).toEqual(chart().layout.xaxis.range);
+    expect(minis().data[0].mode).toBe('lines+markers');
+    // The nearest point only - no unified box over the event.
+    expect(chart().layout.hovermode).toBe('closest');
+    expect(minis().layout.hovermode).toBe('closest');
+
+    await click('measure-events-view-full');
+    expect(chart().layout.xaxis.range).toEqual([
+      '2026-11-17 00:00:00',
+      '2026-11-26 23:30:00',
+    ]);
+    expect(chart().data[0].mode).toBe('lines');
+    expect(minis().data[0].mode).toBe('lines');
+
+    await click('measure-events-view-event');
+    expect(chart().layout.xaxis.range[0]).toBe('2026-11-20 02:30:00');
+  });
+
+  it('a long event: twice / four times its duration around it, clamped to the window', async () => {
+    serveDetail(() => shortEvent(48));
+    await render('/staff/measure-events/?event=7');
+
+    // 2 x 48 h before the onset (Nov 16) is before the window: its first cell.
+    expect(chart().layout.xaxis.range).toEqual([
+      '2026-11-17 00:00:00',
+      '2026-11-26 23:30:00',
+    ]);
+    expect(chart().data[0].mode).toBe('lines');
+  });
+
+  it('points follow a Ctrl+wheel zoom: 2 days or less with points, back to the window without', async () => {
+    serveDetail(() => shortEvent(3));
+    await render('/staff/measure-events/?event=7');
+    await click('measure-events-view-full');
+    expect(chart().data[0].mode).toBe('lines');
+
+    act(() =>
+      chart().onRelayout!({
+        'xaxis.range[0]': '2026-11-20 00:00:00',
+        'xaxis.range[1]': '2026-11-21 12:00:00',
+      }),
+    );
+    expect(chart().data[0].mode).toBe('lines+markers');
+    expect(chart().data.find((trace) => trace.yaxis === 'y3').mode).toBe(
+      'lines+markers',
+    );
+    act(() => chart().onRelayout!({ 'xaxis.autorange': true }));
+    expect(chart().data[0].mode).toBe('lines');
+    // A relayout not about x changes nothing.
+    act(() => chart().onRelayout!({ 'yaxis.range[0]': 0 }));
+    expect(chart().data[0].mode).toBe('lines');
+  });
+
+  it('a short event in the whole window: an outline 1 % of the view wide instead of a fill', async () => {
+    serveDetail(() => shortEvent(1));
+    await render('/staff/measure-events/?event=7');
+    // Zoomed: 1 h of 19 h is wide enough - the light fill.
+    expect(chart().layout.shapes[0].fillcolor).toBe('rgba(9, 75, 129, 0.05)');
+
+    await click('measure-events-view-full');
+    const span = chart().layout.shapes[0];
+    expect(span.fillcolor).toBe('rgba(0, 0, 0, 0)');
+    expect(span.line.width).toBe(1);
+    // 1 % of the 239.5 h window around the event's middle (09:00).
+    const ms = (value: string) => new Date(value.replace(' ', 'T')).getTime();
+    expect((ms(span.x1) - ms(span.x0)) / 3_600_000).toBeCloseTo(2.395, 1);
+    expect((ms(span.x0) + ms(span.x1)) / 2).toBeCloseTo(
+      ms('2026-11-20 09:00:00'),
+      -5,
+    );
+  });
+});
+
+describe('MeasureEventsView: marking a region', () => {
+  const select = (from: string, to: string) =>
+    act(() => chart().onSelected!({ range: { x: [to, from], y: [0, 1] } }));
+
+  it('"mark region" selects instead of zooming; the panel shows from, to and sensors; the new event opens', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    expect(chart().layout.dragmode).toBe('zoom');
+
+    await click('measure-events-mark');
+    expect(chart().layout.dragmode).toBe('select');
+    expect(chart().layout.selectdirection).toBe('h');
+    expect(byTestId('measure-events-mark-hint')).not.toBeNull();
+    expect(byTestId('measure-events-mark-panel')).toBeNull();
+
+    // Dragged right to left: sorted.
+    select('2026-11-20 06:00:00', '2026-11-20 10:00:00');
+    expect(byTestId('measure-events-mark-hint')).toBeNull();
+    const panel = byTestId('measure-events-mark-panel')!;
+    expect(panel.querySelector('[data-testid="measure-events-mark-from"] b')).not.toBeNull();
+    expect(byTestId('measure-events-mark-to')!.querySelector('b')).not.toBeNull();
+    // The draft: a dashed outline on top.
+    const { shapes } = chart().layout;
+    const draft = shapes[shapes.length - 1];
+    expect(draft).toMatchObject({
+      type: 'rect',
+      x0: '2026-11-20 06:00:00',
+      x1: '2026-11-20 10:00:00',
+      layer: 'above',
+    });
+    expect(draft.line.dash).toBe('dash');
+    // Hover and pin keep working while marking.
+    act(() => chart().onClick!({ points: [{ curveNumber: 1, pointNumber: [0, 3] }] }));
+    expect(byTestId('measure-events-pinned')).not.toBeNull();
+
+    api.post.mockImplementation(() =>
+      row({ id: 31, event_id: 310, origin: 'manual', sensor_count: 2 }),
+    );
+    await click('measure-events-mark-confirm');
+    expect(api.post).toHaveBeenCalledWith(
+      '/v1/measure-events/manual/',
+      {
+        project_id: 4711,
+        device_id: 12,
+        from: '2026-11-20T06:00:00',
+        to: '2026-11-20T10:00:00',
+        sensor_orders: [1, 2],
+      },
+      expect.any(Function),
+      expect.any(Function),
+    );
+    expect(locationParams().get('event')).toBe('31');
+    expect(api.snackbar).toHaveBeenCalledWith('me_mark_saved', {
+      variant: 'success',
+    });
+    expect(urls()).toContain('/v1/measure-events/31/');
+  });
+
+  it('a span under 1 hour cannot be created; Esc ends marking', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    await click('measure-events-mark');
+    select('2026-11-20 06:00:00', '2026-11-20 06:30:00');
+
+    expect(byTestId('measure-events-mark-problem')!.textContent).toBe(
+      'me_mark_too_short {"max":50}',
+    );
+    expect(
+      (byTestId('measure-events-mark-confirm') as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    await press('Escape');
+    expect(byTestId('measure-events-mark-panel')).toBeNull();
+    expect(chart().layout.dragmode).toBe('zoom');
+    expect(chart().layout.shapes.slice(-1)[0].layer).not.toBe('above');
+  });
+
+  it('a selection while not marking does nothing', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    select('2026-11-20 06:00:00', '2026-11-20 10:00:00');
+    expect(byTestId('measure-events-mark-panel')).toBeNull();
+  });
+
+  it('a refused region keeps the panel and shows the reason', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    await click('measure-events-mark');
+    select('2026-11-20 06:00:00', '2026-11-20 10:00:00');
+    api.post.mockImplementation(() => ({
+      fail: { response: { data: { reason: 'no measurements in the region' } } },
+    }));
+    await click('measure-events-mark-confirm');
+
+    expect(api.snackbar).toHaveBeenCalledWith(
+      'me_mark_failed {"reason":"no measurements in the region"}',
+      { variant: 'error' },
+    );
+    expect(byTestId('measure-events-mark-panel')).not.toBeNull();
+    expect(locationParams().get('event')).toBe('7');
+  });
+});
+
+describe('MeasureEventsView: manual events', () => {
+  it('the list marks manual events with a badge', async () => {
+    api.get.mockImplementation((url: string) =>
+      isSummary(url)
+        ? SUMMARY
+        : {
+            count: 2,
+            pages: 1,
+            elements: [row({ id: 9, origin: 'manual' }), row({ id: 7 })],
+          },
+    );
+    await render();
+
+    const badges = document.body.querySelectorAll<HTMLElement>(
+      '[data-testid="measure-events-manual"]',
+    );
+    expect([...badges].map((badge) => badge.dataset.testKey)).toEqual(['9']);
+    expect(badges[0].textContent).toBe('me_manual');
+  });
+
+  it('the detail header names a manual event and who marked it', async () => {
+    serveDetail(() => {
+      const d = detail();
+      return {
+        ...d,
+        event: { ...d.event, origin: 'manual', created_by: 'ida-reviewer' },
+      };
+    });
+    await render('/staff/measure-events/?event=7');
+
+    const badge = byTestId('measure-events-detail-manual')!;
+    expect(badge.textContent).toBe('me_manual');
+    expect(badge.title).toBe('me_manual_by {"user":"ida-reviewer"}');
+  });
+
+  it('a detected event has no badge', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    expect(byTestId('measure-events-detail-manual')).toBeNull();
+    expect(byTestId('measure-events-manual')).toBeNull();
+  });
+
+  it('?origin= filters through the server and shows as an active filter', async () => {
+    api.get.mockImplementation((url: string) =>
+      isSummary(url) ? SUMMARY : { count: 0, pages: 1, elements: [] },
+    );
+    await render('/staff/measure-events/?origin=manual');
+
+    expect(lastUrl()).toContain('origin=manual');
+    expect(urls().some((url) => isSummary(url) && url.includes('origin=manual'))).toBe(true);
+    expect(byTestId('measure-events-empty')!.textContent).toContain(
+      'me_origin_manual',
+    );
+  });
+});

@@ -4,17 +4,18 @@ climate source. No network: every Open-Meteo request is answered by
 FakeOpenMeteo."""
 
 from datetime import date, datetime, timedelta
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
 import requests
 from django.test import override_settings
+from django.utils import timezone
 
 from progeo.helper import outdoor_climate
 from progeo.helper.measure_events import scan
 from progeo.helper.measure_events.store import load_climate, load_device_climate
 from progeo.helper.outdoor_climate import (
-    OPEN_METEO_ARCHIVE_URL,
     OutdoorClimateError,
     ensure_outdoor_climate,
     fetch_outdoor_climate,
@@ -22,7 +23,6 @@ from progeo.helper.outdoor_climate import (
 )
 from progeo.helper.project_db_copy import project_filters
 from progeo.helper.project_dbs import is_project_model, project_models
-from progeo.helper.weather import OPEN_METEO_FORECAST_URL
 from progeo.tests import test_measure_events_store as store_tests
 from progeo.tests.factories import make_account, make_device, make_location
 from progeo.v1.models import ProgeoDevice, ProgeoLocation, ProgeoMeasureEvent, ProgeoOutdoorClimate, ProgeoRainEvent
@@ -56,7 +56,7 @@ class FakeOpenMeteo:
         self.calls = []
 
     def days(self, url, params):
-        if url == OPEN_METEO_ARCHIVE_URL:
+        if "start_date" in params:  # the archive
             first, last = date.fromisoformat(params["start_date"]), date.fromisoformat(params["end_date"])
         else:
             first = TODAY - timedelta(days=params["past_days"])
@@ -67,13 +67,20 @@ class FakeOpenMeteo:
         self.calls.append((url, dict(params), timeout))
         hours = [datetime.combine(day, datetime.min.time()) + timedelta(hours=h)
                  for day in self.days(url, params) for h in range(24)]
-        dew = 6.0 if url == OPEN_METEO_ARCHIVE_URL else 7.0
+        dew = 6.0 if "start_date" in params else 7.0
         return FakeResponse({"hourly": {
             "time": [hour.strftime("%Y-%m-%dT%H:%M") for hour in hours],
             "temperature_2m": [10 + hour.hour / 10 for hour in hours],
             "relative_humidity_2m": [80] * len(hours),
             "dew_point_2m": [dew] * len(hours),
         }})
+
+
+@pytest.fixture(autouse=True)
+def api_key(settings):
+    """Open-Meteo is only asked with a key (the tests of the keyless case remove it)."""
+    settings.OPEN_METEO_API_KEY = "test-key"
+    settings.OPEN_METEO_BASE_URL = settings.OPEN_METEO_ARCHIVE_URL = ""
 
 
 @pytest.fixture
@@ -87,6 +94,14 @@ def open_meteo(monkeypatch):
 @pytest.fixture
 def field():
     return make_location(make_account(), project_id=PROJECT, latitude=LATITUDE, longitude=LONGITUDE)
+
+
+def age_rows(location, day, hours):
+    """The rows of `day` as stored `hours` ago."""
+    ProgeoOutdoorClimate.objects.using(DB).filter(
+        location=location, hour__gte=datetime.combine(day, datetime.min.time()),
+        hour__lt=datetime.combine(day + timedelta(days=1), datetime.min.time()),
+    ).update(created=timezone.now() - timedelta(hours=hours))
 
 
 def stored_days(location):
@@ -121,14 +136,14 @@ def test_one_row_per_location_and_hour(field):
 def test_fetch_splits_archive_and_recent_days(open_meteo):
     rows = fetch_outdoor_climate(LATITUDE, LONGITUDE, date(2026, 11, 20), date(2026, 12, 3))
     (archive, archive_params, timeout), (forecast, forecast_params, _) = open_meteo.calls
-    assert archive == OPEN_METEO_ARCHIVE_URL and forecast == OPEN_METEO_FORECAST_URL
+    assert archive == outdoor_climate.CUSTOMER_ARCHIVE_URL and forecast == outdoor_climate.CUSTOMER_FORECAST_URL
     # Days older than 5 days from the archive, the rest from the forecast's past days.
     assert (archive_params["start_date"], archive_params["end_date"]) == ("2026-11-20", "2026-11-24")
     assert forecast_params["past_days"] == 5 and forecast_params["forecast_days"] == 1
     for params in (archive_params, forecast_params):
         # Only the coordinates leave the server - and the local time zone of the stored times.
         assert set(params) - {"start_date", "end_date", "past_days", "forecast_days"} == {
-            "latitude", "longitude", "hourly", "timezone"}
+            "latitude", "longitude", "hourly", "timezone", "apikey"}
         assert params["timezone"] == "Europe/Berlin"
         assert params["hourly"] == "temperature_2m,relative_humidity_2m,dew_point_2m"
         assert (params["latitude"], params["longitude"]) == (LATITUDE, LONGITUDE)
@@ -142,7 +157,7 @@ def test_fetch_splits_archive_and_recent_days(open_meteo):
 
 def test_fetch_of_old_days_only_asks_the_archive_in_pieces(open_meteo):
     rows = fetch_outdoor_climate(LATITUDE, LONGITUDE, date(2024, 1, 1), date(2025, 3, 1))
-    assert {url for url, *_ in open_meteo.calls} == {OPEN_METEO_ARCHIVE_URL} and len(open_meteo.calls) == 2
+    assert {url for url, *_ in open_meteo.calls} == {outdoor_climate.CUSTOMER_ARCHIVE_URL} and len(open_meteo.calls) == 2
     assert open_meteo.calls[0][1]["end_date"] == "2024-12-31" and open_meteo.calls[1][1]["start_date"] == "2025-01-01"
     assert len(rows) == ((date(2025, 3, 1) - date(2024, 1, 1)).days + 1) * 24
     assert fetch_outdoor_climate(LATITUDE, LONGITUDE, date(2026, 12, 5), date(2026, 12, 9)) == []  # future only
@@ -190,9 +205,10 @@ def test_ensure_stores_the_missing_days_once(open_meteo, field):
     assert ensure_outdoor_climate(DB, field, date(2026, 1, 1), date(2026, 1, 10)) == 0  # idempotent
     assert len(open_meteo.calls) == calls  # nothing asked again
 
-    # A day with hours missing is read again - only that one.
+    # A day with hours missing is read again - only that one (once its rows are older than 6 hours).
     ProgeoOutdoorClimate.objects.using(DB).filter(location=field, hour__gte=datetime(2026, 1, 5, 6),
                                                   hour__lt=datetime(2026, 1, 5, 12)).delete()
+    age_rows(field, date(2026, 1, 5), hours=7)
     assert ensure_outdoor_climate(DB, field, datetime(2026, 1, 1, 8), datetime(2026, 1, 10, 17)) == 6
     assert (open_meteo.calls[-1][1]["start_date"], open_meteo.calls[-1][1]["end_date"]) == ("2026-01-05", "2026-01-05")
     assert ProgeoOutdoorClimate.objects.using(DB).filter(location=field).count() == 240
@@ -297,12 +313,18 @@ def test_scan_asks_open_meteo_per_run_of_close_event_days(open_meteo, field, mon
     assert asked == [("2026-01-06", "2026-01-16"), ("2026-02-05", "2026-02-15")]
 
 
-def test_dry_run_reads_the_outdoor_climate_but_stores_nothing(open_meteo, field, field_device, monkeypatch):
+def test_dry_run_never_asks_open_meteo_and_uses_the_stored_rows(open_meteo, field, field_device, monkeypatch):
     seen = spy_add_climate(monkeypatch)
     result = scan.run_scan(PROJECT, dry_run=True)
-    assert not ProgeoOutdoorClimate.objects.exists() and not ProgeoMeasureEvent.objects.exists()
-    assert result["outdoor_climate"]["rows"] == len(EVENT_DAYS) * 24 and result["outdoor_climate"]["stored"] is False
-    assert len(seen[0]["dew"]) == len(EVENT_DAYS) * 24 and set(seen[0]["dew"]) == {6.0}  # used all the same
+    assert open_meteo.calls == [] and not ProgeoOutdoorClimate.objects.exists()
+    assert not ProgeoMeasureEvent.objects.exists()
+    assert result["outdoor_climate"]["rows"] == 0 and result["outdoor_climate"]["stored"] is False
+    ProgeoOutdoorClimate.objects.using(DB).bulk_create([
+        ProgeoOutdoorClimate(location=field, hour=datetime.combine(day, datetime.min.time()) + timedelta(hours=h),
+                             temperature=5.0, humidity=90.0, dew_point=4.0)
+        for day in EVENT_DAYS for h in range(24)])
+    scan.run_scan(PROJECT, dry_run=True)
+    assert open_meteo.calls == [] and set(seen[-1]["dew"]) == {4.0}  # the stored rows are used all the same
 
 
 def test_scan_goes_on_without_outdoor_climate_when_open_meteo_fails(field, field_device, monkeypatch):
@@ -347,11 +369,46 @@ def recording(monkeypatch):
     return fake
 
 
-def test_without_a_key_the_free_endpoints_are_asked_without_one(recording):
-    fetch_outdoor_climate(LATITUDE, LONGITUDE, date(2026, 1, 1), date(2026, 1, 1))
-    fetch_outdoor_climate(LATITUDE, LONGITUDE, TODAY, TODAY)
-    assert [url for url, _ in recording.calls] == [OPEN_METEO_ARCHIVE_URL, OPEN_METEO_FORECAST_URL]
-    assert all("apikey" not in params for _, params in recording.calls)
+def test_without_a_key_nothing_is_asked_and_the_scan_still_works(settings, field, field_device, monkeypatch, caplog):
+    settings.OPEN_METEO_API_KEY = ""
+    get = Mock(side_effect=AssertionError("no request without a key"))
+    monkeypatch.setattr(outdoor_climate.requests, "get", get)
+    monkeypatch.setattr(outdoor_climate, "_disabled_logged", False)
+    with caplog.at_level("INFO"):
+        assert fetch_outdoor_climate(LATITUDE, LONGITUDE, date(2026, 1, 1), date(2026, 1, 3)) == []
+        assert ensure_outdoor_climate(DB, field, date(2026, 1, 1), date(2026, 1, 3)) == 0
+        assert missing_outdoor_climate(DB, field, date(2026, 1, 1), date(2026, 1, 3)) == []
+        result = scan.run_scan(PROJECT)
+    get.assert_not_called()
+    assert caplog.text.count("Open-Meteo disabled: no API key") == 1  # once per process
+    assert result["devices"] == 1 and result["events"]["leak"] == 1 and not ProgeoOutdoorClimate.objects.exists()
+    features = ProgeoMeasureEvent.objects.using(DB).get(device=field_device).features
+    assert features["dew_point_mean"] is None
+
+
+def test_a_complete_day_is_never_read_again(open_meteo, field):
+    ensure_outdoor_climate(DB, field, date(2026, 1, 1), date(2026, 1, 1))
+    age_rows(field, date(2026, 1, 1), hours=500)
+    open_meteo.calls.clear()
+    assert ensure_outdoor_climate(DB, field, date(2026, 1, 1), date(2026, 1, 1)) == 0
+    assert open_meteo.calls == []
+
+
+def test_a_partial_day_is_read_again_only_after_six_hours(open_meteo, field, monkeypatch):
+    assert ensure_outdoor_climate(DB, field, TODAY, TODAY) == 13
+    monkeypatch.setattr(outdoor_climate, "_today_and_now", lambda: (TODAY, datetime(2026, 11, 30, 15, 0)))
+    open_meteo.calls.clear()
+    age_rows(field, TODAY, hours=5)
+    assert ensure_outdoor_climate(DB, field, TODAY, TODAY) == 0 and open_meteo.calls == []  # too young
+    age_rows(field, TODAY, hours=7)
+    assert ensure_outdoor_climate(DB, field, TODAY, TODAY) == 3 and len(open_meteo.calls) == 1  # 13:00 .. 15:00
+
+
+def test_adjacent_missing_days_are_one_request(open_meteo, field):
+    ensure_outdoor_climate(DB, field, date(2026, 1, 1), date(2026, 1, 3))
+    open_meteo.calls.clear()
+    ensure_outdoor_climate(DB, field, date(2026, 1, 1), date(2026, 1, 9))  # 4 .. 9 missing
+    assert [(p["start_date"], p["end_date"]) for _, p, _ in open_meteo.calls] == [("2026-01-04", "2026-01-09")]
 
 
 def test_with_a_key_the_customer_endpoints_are_asked_with_it(recording):
@@ -371,10 +428,9 @@ def test_configured_endpoints_win(recording, base, archive):
     with override_settings(OPEN_METEO_API_KEY=TEST_KEY, OPEN_METEO_BASE_URL=base, OPEN_METEO_ARCHIVE_URL=archive):
         assert outdoor_climate.endpoints() == ("https://weather.progeo.com/v1/forecast",
                                                "https://weather.progeo.com/archive-api/v1/archive")
-    with override_settings(OPEN_METEO_BASE_URL=base):  # also without key, then without apikey
+    with override_settings(OPEN_METEO_API_KEY=TEST_KEY, OPEN_METEO_BASE_URL=base):
         fetch_outdoor_climate(LATITUDE, LONGITUDE, TODAY, TODAY)
     assert recording.calls[-1][0] == "https://weather.progeo.com/v1/forecast"
-    assert "apikey" not in recording.calls[-1][1]
 
 
 def test_the_key_never_shows_in_an_error(monkeypatch):

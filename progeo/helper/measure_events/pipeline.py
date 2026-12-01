@@ -20,7 +20,7 @@ from .candidates import (
 from .climate import climate_features, dew_point, on_grid
 from .diurnal import deseasonalise
 from .features import event_features
-from .grid import noise_scale, resample
+from .grid import floor_to_step, noise_scale, resample
 from .params import DEFAULT_PARAMS
 from .scoring import score
 
@@ -288,6 +288,71 @@ def detect(
     if temp is not None or dew is not None or device_climate is not None:
         _climate_into(events, raw, params, *_climate_on_grid(raw, ts, params, temp, rh, climate_ts, dew, device_climate))
     return events
+
+
+def region_event(
+    ts: np.ndarray,
+    ep: np.ndarray,
+    wp: np.ndarray,
+    start: datetime,
+    end: datetime,
+    pair_indices: list[int],
+    params: dict | None = None,
+    rain_starts: list[datetime] | None = None,
+    positions: np.ndarray | None = None,
+    temp: np.ndarray | None = None,
+    rh: np.ndarray | None = None,
+    climate_ts: np.ndarray | None = None,
+    dew: np.ndarray | None = None,
+    device_climate: tuple[np.ndarray, np.ndarray] | None = None,
+) -> DetectedEvent:
+    """The event of a region a reviewer marked by hand (store.create_manual_event): onset
+    `start`, end `end`, exactly the sensors `pair_indices` (0-based) - its features
+    (features.event_features) and scores (scoring.score) as one edge group with its onset at
+    `start` on every sensor, on D without the daily cycle like detect(). ts/ep/wp: the rows from
+    the lead before `start` (baseline, daily profile, noise) on; rows after `end` are left out,
+    so the peak and the return are searched inside the region only. No threshold, no noise
+    floor, no recruits - the reviewer chose the region; predicted is the class scoring highest,
+    complete as features.event_features has it. Features that cannot be computed are NaN
+    (daily_recurrence always: the region has no edge of its own to compare). The climate
+    arguments as in detect(). ValueError: no rows in [start, end]."""
+    params = dict(DEFAULT_PARAMS, **(params or {}))
+    step, gap = params["step_min"], params["gap_hours"]
+    ts = np.asarray(ts).astype("datetime64[us]")
+    keep = ts <= np.datetime64(end, "us")
+    ts, ep, wp = ts[keep], _as_values(ep)[keep], _as_values(wp)[keep]
+    if not (ts >= np.datetime64(start, "us")).any():
+        raise ValueError("no measurements in the region")
+    sensors = [int(s) for s in pair_indices]
+    width = max(sensors) + 1
+    if ep.shape[1] < width:  # a pair the device has but did not measure in these rows: NaN
+        ep, wp = (np.concatenate((values, np.full((len(values), width - values.shape[1]), np.nan, values.dtype)),
+                                 axis=1) for values in (ep, wp))
+    raw = resample(ts, np.abs(wp - ep), step, gap)
+    ep_grid, wp_grid = resample(ts, ep, step, gap), resample(ts, wp, step, gap)
+    grid = deseasonalise(raw, noise_scale(raw.med), params)
+    noise = noise_scale(grid.med)
+    onset = int((floor_to_step(np.datetime64(start, "m"), step) - grid.times[0]) // np.timedelta64(int(step), "m"))
+    onset = min(max(onset, 0), len(grid.times) - 1)
+    group = Group(onset, sensors, "edge", [onset] * len(sensors))
+    rain_cells = None if rain_starts is None else _rain_cells(grid.times, rain_starts, step)
+    features = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions, raw=raw)
+    scores = score(features, group.kind, params)
+    peak_at = _cell_time(grid.times, features["peak_cell"])
+    event = DetectedEvent(
+        onset_at=start,
+        peak_at=min(max(peak_at, start), end) if peak_at is not None else start,
+        end_at=end,
+        pair_indices=sensors,
+        features=features,
+        scores=scores,
+        predicted=max(scores, key=scores.get),
+        magnitude=features["rise_height_sum"],
+        complete=bool(features["complete"]),
+    )
+    if temp is not None or dew is not None or device_climate is not None:
+        _climate_into([event], raw, params, *_climate_on_grid(raw, ts, params, temp, rh, climate_ts, dew, device_climate))
+    return event
 
 
 # ---------------------------------------------------------------------------- windows

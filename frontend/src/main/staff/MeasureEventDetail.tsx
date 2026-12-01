@@ -7,6 +7,7 @@ import axiosConfig from '../../axiosConfig';
 import { useRequest } from '../../hooks/useRequest';
 import { errorReason, showErrorBar } from '../../components/ui/Snackbar.jsx';
 import { KeyChip } from '../../components/ui/KeyHints';
+import BadgePicker from '../../components/ui/kit/BadgePicker';
 import { isTypingTarget } from '../../components/ui/keys';
 import { useLatestRef } from '../../components/ui/useLatestRef';
 import { formatDate } from '../dateFormat';
@@ -16,10 +17,17 @@ import MeasureEventKpis from './MeasureEventKpis';
 import MeasureEventSensorGrid from './MeasureEventSensorGrid';
 import {
   EVENT_CLASSES,
+  MANUAL_EVENT_URL,
+  MANUAL_MAX_SENSORS,
+  manualEventBody,
+  manualRegionProblem,
   measureEventUrl,
   RATING_LEVELS,
   reviewUrl,
+  viewSpan,
+  type ChartView,
   type EventClass,
+  type MarkRange,
   type MeasureEventDetail as MeasureEventDetailData,
   type MeasureEventReview,
   type MeasureEventRow,
@@ -122,18 +130,133 @@ const ReviewRatings = ({ review }: { review: MeasureEventReview }) => {
   );
 };
 
+type MarkPanelProps = {
+  range: MarkRange;
+  sensors: number[];
+  onSensorsChange: (sensors: number[]) => void;
+  /** The device's sensors - what may be marked. */
+  available: number[];
+  saving: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+};
+
+/** The region dragged on the chart: from, to and its sensors (editable), then "create". */
+export const MarkPanel = ({
+  range,
+  sensors,
+  onSensorsChange,
+  available,
+  saving,
+  onConfirm,
+  onCancel,
+}: MarkPanelProps) => {
+  const { t } = useTranslation();
+  const problem = manualRegionProblem(range, sensors.length);
+  const toSensors = (text: string) =>
+    text
+      .split(/[,;\s]+/)
+      .map(Number)
+      .filter((order) => available.includes(order));
+  return (
+    <div className="me-mark-panel" data-testid="measure-events-mark-panel">
+      <div className="me-mark-title">
+        <b>{t('me_mark_title')}</b>
+      </div>
+      <dl className="me-mark-facts">
+        <div>
+          <dt>{t('me_mark_from')}</dt>
+          <dd data-testid="measure-events-mark-from">
+            <b>{formatDate(range.from)}</b>
+          </dd>
+        </div>
+        <div>
+          <dt>{t('me_mark_to')}</dt>
+          <dd data-testid="measure-events-mark-to">
+            <b>{formatDate(range.to)}</b>
+          </dd>
+        </div>
+        <div className="me-mark-sensors">
+          <dt>{t('me_col_sensors')}</dt>
+          <dd>
+            <BadgePicker<number>
+              selected={sensors}
+              onChange={(next) =>
+                onSensorsChange(next.slice(0, MANUAL_MAX_SENSORS))
+              }
+              keyOf={(order) => order}
+              badgeLabel={(order) => <b>{order}</b>}
+              optionLabel={(order) => t('me_chart_sensor', { order })}
+              search={(text) =>
+                available.filter(
+                  (order) =>
+                    String(order).includes(text) && !sensors.includes(order),
+                )
+              }
+              fromText={toSensors}
+              placeholder={t('me_extra_search')}
+              emptyLabel={t('me_extra_none')}
+              delay={0}
+              testId="measure-events-mark-sensors"
+            />
+          </dd>
+        </div>
+      </dl>
+      {problem && (
+        <div
+          className="me-mark-problem"
+          data-testid="measure-events-mark-problem"
+        >
+          {t(problem, { max: MANUAL_MAX_SENSORS })}
+        </div>
+      )}
+      <div className="me-actions">
+        <Button
+          variant="primary"
+          size="sm"
+          disabled={problem !== null || saving}
+          onClick={onConfirm}
+          data-testid="measure-events-mark-confirm"
+        >
+          {saving ? (
+            <Spinner size="sm" animation="border" />
+          ) : (
+            t('me_mark_confirm')
+          )}
+        </Button>
+        <Button
+          variant="outline-secondary"
+          size="sm"
+          onClick={onCancel}
+          data-testid="measure-events-mark-cancel"
+        >
+          {t('me_cancel')}
+        </Button>
+      </div>
+    </div>
+  );
+};
+
 type MeasureEventDetailProps = {
   id: number;
   onReviewed: (row: MeasureEventRow) => void;
+  /** A region marked on the chart was saved as a manual event: open it. */
+  onMarked?: (row: MeasureEventRow) => void;
 };
 
 /**
  * One event: head, feature cards, the combined chart (with further sensors
  * of the device on request), a mini chart per sensor, scores and the rating
  * form (keys 1-6, 0-4, Enter, Esc). Added and pinned sensors live here only -
- * the page keys the detail by event, so they reset with the event.
+ * the page keys the detail by event, so they reset with the event. "Mark a
+ * region": a span dragged on the chart becomes a manual event (its sensors:
+ * the event's and the added ones, editable) that opens for rating.
  */
-const MeasureEventDetail = ({ id, onReviewed }: MeasureEventDetailProps) => {
+const MeasureEventDetail = ({
+  id,
+  onReviewed,
+  onMarked,
+}: MeasureEventDetailProps) => {
   const { t } = useTranslation();
   const auth = useAuth();
   const { enqueueSnackbar } = useSnackbar();
@@ -145,6 +268,13 @@ const MeasureEventDetail = ({ id, onReviewed }: MeasureEventDetailProps) => {
   const [comment, setComment] = useState('');
   const [activeClass, setActiveClass] = useState<EventClass | null>(null);
   const [saving, setSaving] = useState(false);
+  // The chart: zoomed to the event or the whole window; marking a region.
+  const [view, setView] = useState<ChartView>('event');
+  const [marking, setMarking] = useState(false);
+  const [draft, setDraft] = useState<MarkRange | null>(null);
+  // The region's sensors - null: the event's and the added ones.
+  const [draftSensors, setDraftSensors] = useState<number[] | null>(null);
+  const [markSaving, setMarkSaving] = useState(false);
 
   const { data, loading, setData } = useRequest<MeasureEventDetailData>(
     measureEventUrl(id, extraSensors),
@@ -214,8 +344,14 @@ const MeasureEventDetail = ({ id, onReviewed }: MeasureEventDetailProps) => {
     );
   };
 
+  const stopMarking = () => {
+    setMarking(false);
+    setDraft(null);
+    setDraftSensors(null);
+  };
+
   // Keys, like the Analyse page's: one listener on the window, reading the newest state.
-  const latest = useLatestRef({ activeClass, ratings, save });
+  const latest = useLatestRef({ activeClass, ratings, save, marking });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
@@ -231,10 +367,15 @@ const MeasureEventDetail = ({ id, onReviewed }: MeasureEventDetailProps) => {
         activeClass: active,
         ratings: current,
         save: saveNow,
+        marking: markingNow,
       } = latest.current;
       if (event.key === 'Escape') {
         if (active) {
           setActiveClass(null);
+        } else if (markingNow) {
+          setMarking(false);
+          setDraft(null);
+          setDraftSensors(null);
         }
       } else if (event.key === 'Enter') {
         // Only on the page background or inside the detail: elsewhere a focused
@@ -284,6 +425,45 @@ const MeasureEventDetail = ({ id, onReviewed }: MeasureEventDetailProps) => {
     }
   };
   const scoreEntries = EVENT_CLASSES.filter((cls) => event.scores[cls] != null);
+  const manual = event.origin === 'manual';
+  const regionSensors = draftSensors ?? [
+    ...event.sensor_orders,
+    ...extraSensors.filter((order) => !event.sensor_orders.includes(order)),
+  ];
+  const visibleRange =
+    event.onset_at && event.peak_at
+      ? viewSpan(
+          view,
+          series.times,
+          event.onset_at,
+          event.peak_at,
+          event.end_at,
+        )
+      : null;
+
+  const confirmMark = () => {
+    if (!draft || markSaving) {
+      return;
+    }
+    setMarkSaving(true);
+    axiosConfig.perform_post(
+      auth,
+      MANUAL_EVENT_URL,
+      manualEventBody(index.project_id, event.device_id, draft, regionSensors),
+      (response: { data: MeasureEventRow }) => {
+        setMarkSaving(false);
+        stopMarking();
+        onMarked?.(response.data);
+      },
+      (error: unknown) => {
+        setMarkSaving(false);
+        showErrorBar(
+          enqueueSnackbar,
+          t('me_mark_failed', { reason: errorReason(error) }),
+        );
+      },
+    );
+  };
 
   return (
     <div className="me-detail" data-testid="measure-events-detail-body">
@@ -310,6 +490,19 @@ const MeasureEventDetail = ({ id, onReviewed }: MeasureEventDetailProps) => {
           <dt>{t('me_col_onset')}</dt>
           <dd>
             <b>{formatDate(event.onset_at)}</b>
+            {manual && (
+              <span
+                className="badge me-manual-badge"
+                title={
+                  event.created_by
+                    ? t('me_manual_by', { user: event.created_by })
+                    : t('me_manual_title')
+                }
+                data-testid="measure-events-detail-manual"
+              >
+                {t('me_manual')}
+              </span>
+            )}
           </dd>
         </div>
         <div>
@@ -348,7 +541,26 @@ const MeasureEventDetail = ({ id, onReviewed }: MeasureEventDetailProps) => {
             extraSensors={extraSensors}
             onExtraSensorsChange={changeExtraSensors}
             loading={loading}
+            view={view}
+            onViewChange={setView}
+            marking={marking}
+            onMarkingChange={(next) =>
+              next ? setMarking(true) : stopMarking()
+            }
+            draft={draft}
+            onMark={setDraft}
           />
+          {marking && draft && (
+            <MarkPanel
+              range={draft}
+              sensors={regionSensors}
+              onSensorsChange={setDraftSensors}
+              available={series.available_sensors}
+              saving={markSaving}
+              onConfirm={confirmMark}
+              onCancel={stopMarking}
+            />
+          )}
           <MeasureEventSensorGrid
             series={series}
             onsetAt={event.onset_at}
@@ -356,6 +568,7 @@ const MeasureEventDetail = ({ id, onReviewed }: MeasureEventDetailProps) => {
             endAt={event.end_at}
             pinned={pinned}
             onPin={setPinned}
+            visibleRange={visibleRange}
           />
         </>
       )}

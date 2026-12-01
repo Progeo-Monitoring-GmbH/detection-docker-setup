@@ -83,8 +83,9 @@ def test_list_row_format(index, staff_a):
     assert set(row) == {
         "id", "project_id", "event_id", "location_id", "location_name", "device_id", "device_label",
         "onset_at", "sensor_count", "predicted", "predicted_score", "magnitude", "complete",
-        "review_count", "mean_ratings", "reviewed_by_me",
+        "origin", "review_count", "mean_ratings", "reviewed_by_me",
     }
+    assert row["origin"] == "detected"
 
 
 def test_default_list_hides_events_i_already_reviewed(index, staff_a, staff_b):

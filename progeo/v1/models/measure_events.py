@@ -18,6 +18,15 @@ from progeo.v1.models.locations import ProgeoLocation
 CLASS_CHOICES = [(klass, klass) for klass in CLASSES]
 
 
+class EventOrigin(models.TextChoices):
+    """Where an event comes from: found by a search run, or a region a
+    reviewer marked by hand (store.create_manual_event) - a search run never
+    changes or deletes a manual one."""
+
+    DETECTED = "detected", "detected"
+    MANUAL = "manual", "manual"
+
+
 class ProgeoMeasureEventScan(models.Model):
     """One search run of the detector over a device (or a project) and period."""
 
@@ -46,7 +55,9 @@ class ProgeoMeasureEventScan(models.Model):
 
 class ProgeoMeasureEvent(models.Model):
     """A detected event. Once reviewed (review_count > 0) it is frozen: onset,
-    peak, end and sensors never change, so the ratings keep their meaning."""
+    peak, end and sensors never change, so the ratings keep their meaning.
+    A manual one (origin "manual": a region marked by a reviewer, created_by)
+    is never touched by a search run at all."""
 
     scan = models.ForeignKey(
         ProgeoMeasureEventScan, on_delete=models.SET_NULL, null=True, blank=True, related_name="events"
@@ -65,6 +76,9 @@ class ProgeoMeasureEvent(models.Model):
     magnitude = models.FloatField(default=0)
     detector_version = models.CharField(max_length=32)
     review_count = models.PositiveIntegerField(default=0)
+    origin = models.CharField(max_length=16, choices=EventOrigin.choices, default=EventOrigin.DETECTED)
+    # The reviewer who marked a manual event (users are mirrored into every project database).
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     created = models.DateTimeField(auto_now_add=True)
     updated = models.DateTimeField(auto_now=True)
 
@@ -114,6 +128,7 @@ class ProgeoMeasureEventIndex(models.Model):
     predicted_score = models.FloatField(default=0)
     magnitude = models.FloatField(default=0)
     complete = models.BooleanField(default=False)
+    origin = models.CharField(max_length=16, choices=EventOrigin.choices, default=EventOrigin.DETECTED)
     review_count = models.PositiveIntegerField(default=0)
     # Filter "not yet rated by me": ~Q(reviewer_ids__contains=[user.id]).
     reviewer_ids = ArrayField(models.IntegerField(), default=list, blank=True)
