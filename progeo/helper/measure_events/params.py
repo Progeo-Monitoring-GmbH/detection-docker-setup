@@ -15,7 +15,11 @@ CLASSES = ("leak", "step", "box", "spike", "overlay", "none", "corrupt")
 # (quality.py - frozen values, jumps to 0 / to the top and back, impossible values, identical
 # pairs on many sensors, wrong row lengths, gaps), the corrupt features and score, and corrupt
 # events from runs of flagged cells that need no edge (quality.corrupt_groups).
-DETECTOR_VERSION = "rules-6"
+# rules-7: the sensors of an event are linked by their place (link.py) - an edge group splits
+# into the parts on the same measuring line (MPLE) or near each other on the plan, recruits
+# join only when linked; the potential funnel (funnel.py) raises the leak score
+# (scoring.score); the positions are the plan's normalized ones of the location's points.
+DETECTOR_VERSION = "rules-7"
 RATING_LEVELS = (0, 25, 50, 75, 100)
 
 # rules-5: the noise floor of a device follows its pulldown (ProgeoDevice.pull_resistance). The
@@ -50,6 +54,10 @@ DEFAULT_PARAMS = {
     "k_member": 3.0,
     "min_height": 3.0,
     "group_cells": 4,
+    # rules-7 (link.py): sensors within this many sensor spacings on the plan are linked; a
+    # group covering this share of the device's placed sensors stays whole (an area rising)
+    "link_spacings": 2.5,
+    "link_whole_share": 0.5,
     "peak_days": 2,
     "complete_days": 5,
     "return_frac": 0.2,

@@ -18,6 +18,7 @@ import {
 import {
   answerPoints,
   type DmImport,
+  type MxImport,
   imageEditedMessage,
   jsonImportMessage,
   manualSensorsPayload,
@@ -90,12 +91,17 @@ export const usePlanActions = (state: LageplanWizardState) => {
     setLageplans((current) => plansWithUpload(current, plan));
     selectPlan(plan.id);
     // A smartex dm plan PDF: its "dm NNN" bands became the measure points
-    // (backend helper/dm_plan_import.py) - shown on the new plan right away.
+    // (backend helper/dm_plan_import.py); an mx-va one: its "mx NN" sensors
+    // and their fields (helper/mx_va_plan.py) - shown on the new plan right away.
     const dmImport = response?.dm_import as DmImport | undefined;
-    if (dmImport?.state === 'applied' && Array.isArray(response.points)) {
+    const mxImport = response?.mx_import as MxImport | undefined;
+    if (
+      (dmImport?.state === 'applied' || mxImport?.state === 'applied') &&
+      Array.isArray(response.points)
+    ) {
       state.showStoredPoints(response.points as MeasurePoint[]);
     }
-    toastSaved(uploadMessage(planLabel(plan), dmImport));
+    toastSaved(uploadMessage(planLabel(plan), dmImport, mxImport));
   };
 
   const handleSaveSliders = async (values: AlignmentValues) => {

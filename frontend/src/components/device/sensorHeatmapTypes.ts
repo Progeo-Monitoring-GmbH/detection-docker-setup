@@ -22,6 +22,9 @@ export type HeatLimitation = {
   points: Array<[number, number]>;
   /** Stored only when not an area. */
   kind?: HeatLimitationKind;
+  /** An mx-va measuring field (mxFields.ts): its sensors and where their
+   * boxes are (image fractions) - set by the PDF import only. */
+  sensors?: Array<{ pos: number; at?: [number, number] | null }>;
 };
 
 /** One Lageplan of a location, as ProgeoLageplanSerializer sends it. */

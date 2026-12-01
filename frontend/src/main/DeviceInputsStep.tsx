@@ -56,11 +56,11 @@ export const DeviceInputsOverview = ({
   const scale = (width - gap * Math.max(0, drafts.length - 1)) / Math.max(1, totalInputs);
   const { missing } = coverage(drafts, sensors);
 
-  let offset = 0;
+  const sizes = drafts.map((draft) => Math.max(1, draft.inputs.length) * scale);
   const devices = drafts.map((draft, index) => {
-    const size = Math.max(1, draft.inputs.length) * scale;
-    const left = offset;
-    offset += size + gap;
+    const size = sizes[index];
+    // Every device before it, each with the gap after it.
+    const left = sizes.slice(0, index).reduce((sum, before) => sum + before + gap, 0);
     return { draft, index, left, size, inputX: (position: number) => left + (position - 1) * scale };
   });
 

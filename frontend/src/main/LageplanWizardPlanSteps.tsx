@@ -10,6 +10,7 @@ import HeatLimitationStage from '../components/device/HeatLimitationStage';
 import type { HeatLimitation } from '../components/device/sensorHeatmapTypes';
 import DmTransferStep from './DmTransferStep';
 import LageplanKlemmliste from './LageplanKlemmliste';
+import MxVaRepairStep from './MxVaRepairStep';
 import { Notice, StepCard } from './LageplanWizardComponents';
 import {
   deviceLabel,
@@ -128,6 +129,31 @@ export const LageplanAutoRepairStep = ({
         Select or add a Lageplan in step 2 first.
       </Notice>
     )}
+  </StepCard>
+);
+
+/** Step 5 (optional, smartex® mx-va): its own Auto-Repair - every sensor on
+ * the measuring field read from the plan PDF. */
+export const LageplanMxVaRepairStep = ({
+  locationId,
+  plan,
+  canEdit,
+  onStored,
+}: {
+  locationId: number | null;
+  plan: WizardLageplan | null;
+  canEdit: boolean;
+  onStored: () => void;
+}) => (
+  <StepCard number={5} step="autoRepair" title="Auto-Repair mx-va (optional)">
+    <MxVaRepairStep
+      // A fresh check per location and plan.
+      key={`${locationId}-${plan?.id ?? 'none'}`}
+      locationId={locationId}
+      plan={plan}
+      canEdit={canEdit}
+      onStored={onStored}
+    />
   </StepCard>
 );
 

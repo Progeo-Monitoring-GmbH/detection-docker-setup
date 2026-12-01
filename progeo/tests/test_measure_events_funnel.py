@@ -9,7 +9,7 @@ import pytest
 
 from progeo.helper.measure_events import DEFAULT_PARAMS, detect
 from progeo.helper.measure_events.features import FEATURE_KEYS
-from progeo.helper.measure_events.funnel import FUNNEL_KEYS, funnel_features
+from progeo.helper.measure_events.funnel import FUNNEL_KEYS, funnel_features, funnel_score
 from progeo.tests import measure_events_synth as synth
 
 SIDE = 7  # a 7 x 7 grid of sensors, 3 m apart
@@ -104,3 +104,9 @@ def test_detect_finds_the_funnel_of_a_leak_on_a_grid(heights, funnel):
     assert events, "the leak is found"
     score = events[0].features["funnel_score"]
     assert (score > 0.5) is funnel, score
+
+
+def test_funnel_score_of_a_ring_far_above_its_tiny_centre_is_0_not_an_overflow():
+    # projects 5838, 5959: ring 2 ~ 1e3 times the centre's change made exp(-x) overflow - the scan stopped
+    assert funnel_score(0.2, 60.0, 0.1, -0.9) == 0.0
+    assert funnel_score(0.2, 0.1, 0.1, -0.9) > 0.5  # unchanged where nothing overflows

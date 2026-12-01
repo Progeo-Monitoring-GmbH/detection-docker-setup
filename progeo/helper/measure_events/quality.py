@@ -144,6 +144,31 @@ def _ceiling(ep, wp, params):
     return max(float(params["limit_mv"]), float(params["ceiling_frac"]) * reading)
 
 
+def _may_freeze(hours, ep, wp, min_hours):
+    """The sensors _frozen has to look at one by one - a cheap, exact pre-check (the per-sensor
+    loop took ~0.2 s per window): a run of the same pair whose time with data is `min_hours` or
+    longer spans that long at least, so it holds every row of a whole block of min_hours / 2
+    (blocks counted from the first row): a sensor with a value in every row and no block in
+    which its pair stays the same cannot have one. Sensors with gaps in their rows (a run goes
+    on across them) are always looked at, and all of them when a block holds no row (a run
+    may bridge it, sparse rows count their gaps)."""
+    sensors = ep.shape[1]
+    if not min_hours > 0 or not len(hours):
+        return list(range(sensors))
+    block = np.floor(hours / (min_hours / 2)).astype(np.int64)
+    starts = np.flatnonzero(np.diff(block, prepend=block[0] - 1))
+    if len(starts) < block[-1] - block[0] + 1:
+        return list(range(sensors))
+    out = []
+    for first in range(0, sensors, _SENSOR_CHUNK):
+        e, w = ep[:, first:first + _SENSOR_CHUNK], wp[:, first:first + _SENSOR_CHUNK]
+        full = (np.isfinite(e) & np.isfinite(w)).all(axis=0)
+        still = (np.minimum.reduceat(e, starts, axis=0) == np.maximum.reduceat(e, starts, axis=0)) \
+            & (np.minimum.reduceat(w, starts, axis=0) == np.maximum.reduceat(w, starts, axis=0))
+        out.extend(first + np.flatnonzero(~full | still.any(axis=0)))
+    return [int(s) for s in out]
+
+
 def _frozen(hours, ep, wp, cell, n_cells, floor, top, params):
     """frozen flags (n_cells x S): runs of the same raw pair (module docstring)."""
     rows, sensors = ep.shape
@@ -154,20 +179,33 @@ def _frozen(hours, ep, wp, cell, n_cells, floor, top, params):
     others = np.concatenate(([0], np.cumsum(_changed_rows(ep, wp))))
     min_hours, share = float(params["frozen_hours"]), float(params["frozen_others_share"])
     min_rate = float(params["frozen_min_change_rate"])
-    for s in range(sensors):
+
+    def time_with_data(idx):
+        """Cumulated hours of the rows idx with data: a gap in the rows (longer than 3 usual
+        intervals) does not count."""
+        dt = np.diff(hours[idx])
+        cap = max(3 * float(np.median(dt)), params["step_min"] / 60)
+        return np.concatenate(([0.0], np.cumsum(np.where(dt <= cap, dt, 0.0))))
+
+    every_row = np.arange(rows)
+    every_covered = None  # time_with_data of all rows - the same for every sensor with a value in each
+    for s in _may_freeze(hours, ep, wp, min_hours):
         e, w = ep[:, s], wp[:, s]
-        idx = np.flatnonzero(np.isfinite(e) & np.isfinite(w))
+        finite = np.isfinite(e) & np.isfinite(w)
+        full = bool(finite.all())
+        idx = every_row if full else np.flatnonzero(finite)
         if len(idx) < 2:
             continue
-        ev, wv = e[idx], w[idx]
+        ev, wv = (e, w) if full else (e[idx], w[idx])
         same = (ev[1:] == ev[:-1]) & (wv[1:] == wv[:-1])
         starts, ends = _runs(same)  # run of same flags j..k-1: rows idx[j] .. idx[k]
         if not len(starts):
             continue
-        # the run's time with data: a gap in the rows (longer than 3 usual intervals) does not count
-        dt = np.diff(hours[idx])
-        cap = max(3 * float(np.median(dt)), params["step_min"] / 60)
-        covered = np.concatenate(([0.0], np.cumsum(np.where(dt <= cap, dt, 0.0))))
+        if full:
+            every_covered = time_with_data(idx) if every_covered is None else every_covered
+            covered = every_covered
+        else:
+            covered = time_with_data(idx)
         long = (covered[ends] - covered[starts]) >= min_hours
         if not long.any():
             continue
@@ -236,6 +274,15 @@ def _glitches(values, top, params):
     return out
 
 
+def _small_integers(values) -> bool:
+    """float32 values that are all whole numbers (NaN aside) below 2**22 in size - differences
+    and sums of two of them are exact in float32."""
+    if values.dtype != np.float32:
+        return False
+    with np.errstate(invalid="ignore"):
+        return bool(not (np.abs(values) >= 2 ** 22).any() and np.array_equal(np.rint(values), values, equal_nan=True))
+
+
 def _identical(ep, wp, floor, params):
     """Row flags (N x S) of the identical pairs (module docstring); floor: per sensor (S,)."""
     rows, sensors = ep.shape
@@ -250,17 +297,28 @@ def _identical(ep, wp, floor, params):
     # other sensor its own sentinel far below any code - never equal to a code or to another one
     unique = np.iinfo(np.int64).min + np.arange(sensors, dtype=np.int64)
     positions = np.arange(sensors)
+    # the readings as stored are whole mV: then float32 holds the differences and sums exactly
+    # (as float64 would) - half the memory traffic, the threshold compared in float64 anyway
+    working = np.float32 if _small_integers(ep) and _small_integers(wp) else np.float64
     for first in range(1, rows, _ROW_CHUNK):
         stop = min(first + _ROW_CHUNK, rows)
-        e, w = ep[first:stop].astype(np.float64), wp[first:stop].astype(np.float64)
+        e, w = ep[first:stop].astype(working, copy=False), wp[first:stop].astype(working, copy=False)
         pe, pw = ep[first - 1:stop - 1], wp[first - 1:stop - 1]
-        present = np.isfinite(e) & np.isfinite(w)
         with np.errstate(invalid="ignore"):
             # only sensors leaving the noise band - |WP - EP|, before or after the jump (NaN: not loud)
             loud = np.fmax(np.abs(w - e), np.abs(pw - pe)) >= floor[None, :]
-            jumped = present & loud & ((np.abs(e - pe) + np.abs(w - pw)) >= jump)
-        if not (jumped.sum(axis=1) >= minimum).any():
+            moved = np.abs(e - pe)
+            moved += np.abs(w - pw)
+            # a pair missing now or before moved NaN: never jumped
+            jumped = loud & (moved >= jump)
+        # only a row with that many jumped pairs can hold that many equal ones (the others carry
+        # their own sentinel): the rest is not sorted
+        rows_jumped = np.flatnonzero(jumped.sum(axis=1) >= minimum)
+        if not len(rows_jumped):
             continue
+        e, w, pe, pw = e[rows_jumped], w[rows_jumped], pe[rows_jumped], pw[rows_jumped]
+        jumped = jumped[rows_jumped]
+        present = np.isfinite(e) & np.isfinite(w)
         values = np.clip(np.nan_to_num(e), 0, top - 1).astype(np.int64) * top \
             + np.clip(np.nan_to_num(w), 0, top - 1).astype(np.int64)
         code = np.where(jumped, values, unique[None, :])
@@ -281,7 +339,7 @@ def _identical(ep, wp, floor, params):
             before = before[np.isfinite(before)]
             _, counts = np.unique(before, return_counts=True)
             if not len(counts) or counts.max() < share * len(sharing):
-                out[first + r, sharing] = True
+                out[first + rows_jumped[r], sharing] = True
     return out
 
 

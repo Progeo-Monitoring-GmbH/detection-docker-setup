@@ -165,7 +165,7 @@ def test_detail_returns_window_series_and_hides_others_until_own_review(index, s
 def test_detail_marks_event_sensors_and_lists_the_device_sensors(index, staff_a):
     series = get(staff_a, f"{index.pk}/").json()["series"]
     assert [s["sensor_order"] for s in series["sensors"]] == [3, 4, 5]
-    assert all(set(s) == {"sensor_order", "role", "rise", "noise", "threshold", "d", "ep", "wp"}
+    assert all(set(s) == {"sensor_order", "name", "line", "role", "rise", "noise", "threshold", "d", "ep", "wp"}
                for s in series["sensors"])
     # The device measures 10 pairs, first_sensor_order 1: sensors 1-10 (what a marked region may take).
     assert series["available_sensors"] == list(range(1, 11))
@@ -672,6 +672,35 @@ def test_detail_says_why_each_sensor_is_in_the_event(index, staff_a):
     # (rounded to 0.001 each)
     assert founder["threshold"] >= max(P["k_noise"] * founder["noise"], P["min_height"]) - 0.01
     assert recruit["threshold"] == pytest.approx(max(P["k_member"] * recruit["noise"], P["min_height"]), abs=0.01)
+
+
+def test_detail_names_each_sensor_and_its_measuring_line(index, staff_a):
+    """rules-7: which sensors are wired together - the point named "<MPLE>-<POS>" lies on line MPLE."""
+    from progeo.tests.factories import make_measure_point
+
+    event = ProgeoMeasureEvent.objects.get(pk=index.event_id)
+    location = event.device.location
+    make_measure_point(location, 3, name="149-7")
+    make_measure_point(location, 4, name="Hauptdach")
+    sensors = get(staff_a, f"{index.pk}/").json()["series"]["sensors"]
+    assert [(s["sensor_order"], s["name"], s["line"]) for s in sensors] == [
+        (3, "149-7", 149), (4, "Hauptdach", None), (5, None, None)]
+
+
+def test_detail_maps_the_devices_measure_points_on_its_plan(index, staff_a):
+    """The minimap: every measure point of the device on its plan - a dm band from start to end;
+    no image here, so the normalized place as it is (not true to scale)."""
+    from progeo.tests.factories import make_measure_point
+
+    assert get(staff_a, f"{index.pk}/").json()["series"]["plan"] is None  # no points: no map
+    location = ProgeoMeasureEvent.objects.get(pk=index.event_id).device.location
+    make_measure_point(location, 3, nx=0.125, ny=0.25)
+    make_measure_point(location, 9, nx=0.5, ny=0.75, nx_end=0.875, ny_end=0.75)
+    plan = get(staff_a, f"{index.pk}/").json()["series"]["plan"]
+    assert plan == {"scaled": False, "meters_per_pixel": None, "points": [
+        {"sensor_order": 3, "x": 0.125, "y": 0.25, "x_end": None, "y_end": None},
+        {"sensor_order": 9, "x": 0.5, "y": 0.75, "x_end": 0.875, "y_end": 0.75},
+    ]}
 
 
 def test_detail_role_is_unknown_for_older_events(index, staff_a):

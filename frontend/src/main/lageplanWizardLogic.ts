@@ -169,9 +169,37 @@ export type DmImport = {
   length_outliers?: number[];
 };
 
-/** The toast after a plan upload - with what its dm sensors did. */
-export const uploadMessage = (label: string, dmImport?: DmImport) => {
+/** The mx-va sensors and measuring fields of an uploaded plan PDF (backend
+ * cad_import.import_mx_sensors, helper/mx_va_plan.py). */
+export type MxImport = {
+  state: 'applied' | 'skipped' | 'failed';
+  message: string;
+  sensors?: number;
+  /** Sensor numbers whose point moved onto its box / was created. */
+  moved?: number[];
+  created?: number[];
+  fields?: number;
+  /** Sensor numbers without a closed field around them. */
+  without_field?: number[];
+  /** Labels unreadable, boxes without a label, numbers read twice, ... */
+  notes?: string[];
+};
+
+/** The toast after a plan upload - with what its dm or mx-va sensors did. */
+export const uploadMessage = (label: string, dmImport?: DmImport, mxImport?: MxImport) => {
   const uploaded = `Lageplan "${label}" uploaded and selected.`;
+  if (mxImport?.state === 'applied') {
+    const placed = `${uploaded} ${mxImport.sensors ?? 0} mx-va sensor(s) placed in ${mxImport.fields ?? 0} field(s) (${mxImport.moved?.length ?? 0} moved, ${mxImport.created?.length ?? 0} new).`;
+    const missing = mxImport.without_field ?? [];
+    const notes = [
+      ...(missing.length ? [`Without a closed field: ${missing.map((number) => `mx ${String(number).padStart(2, '0')}`).join(', ')}.`] : []),
+      ...(mxImport.notes ?? []).map((note) => `${note.charAt(0).toUpperCase()}${note.slice(1)}.`),
+    ];
+    return [placed, ...notes].join(' ');
+  }
+  if (mxImport?.state === 'failed') {
+    return `${uploaded} The mx-va sensors could not be placed: ${mxImport.message}`;
+  }
   if (dmImport?.state === 'applied') {
     const placed = `${uploaded} ${dmImport.sensors ?? 0} dm sensor(s) placed on their bands (${dmImport.moved ?? 0} moved, ${dmImport.created ?? 0} new).`;
     const odd = dmImport.length_outliers ?? [];

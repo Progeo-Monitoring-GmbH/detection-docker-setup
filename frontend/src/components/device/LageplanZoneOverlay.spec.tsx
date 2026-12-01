@@ -168,6 +168,26 @@ describe('LageplanZoneOverlay segments', () => {
     expect(container.textContent).toContain('Hauptdach');
   });
 
+  it('draws a measuring field read from the plan as its own outline (mx-va)', () => {
+    const shape: Array<[number, number]> = [[0.1, 0.1], [0.5, 0.1], [0.5, 0.4], [0.1, 0.4]];
+    const inField = (pos: number, x: number, value: number) => ({
+      ...point(pos, x, 0.25, `mx 0${pos}`, value),
+      group: 'field-a',
+      groupLabel: 'mx 01, mx 02',
+      shape,
+    });
+    render(null, 'segments', [inField(1, 0.2, 12), inField(2, 0.4, 150)]);
+    const segments = container.querySelectorAll('[data-testid="zone-segment"]');
+    expect(segments).toHaveLength(1);
+    expect(segments[0].getAttribute('data-field')).toBe('true');
+    const outline = segments[0].querySelector('path')!;
+    // The field's corners on the (1 x 1, no image yet) plan - not the hull around its sensors.
+    expect(outline.getAttribute('d')).toBe('M 0.1 0.1 L 0.5 0.1 L 0.5 0.4 L 0.1 0.4 Z');
+    // mx 02 is over its threshold: the field is red-rimmed.
+    expect(outline.getAttribute('stroke')).toBe('#dc2626');
+    expect(container.textContent).toContain('mx 01, mx 02');
+  });
+
   it('shows the zone tooltip when hovering a segment', () => {
     render(null, 'segments');
     hover(container.querySelectorAll('[data-testid="zone-segment"]')[1].querySelector('path')!);

@@ -145,6 +145,17 @@
   background: var(--bs-body-bg);
 }
 
+/* The duration: the most telling of the features - first, twice as wide, larger. */
+.me-page .me-kpi.me-kpi--hero {
+  grid-column: span 2;
+  border-color: var(--bs-primary-border-subtle);
+  background: var(--bs-primary-bg-subtle);
+}
+
+.me-page .me-kpi--hero .me-kpi-value {
+  font-size: 28px;
+}
+
 .me-page .me-kpi-label,
 .me-page .me-kpi-sub {
   font-size: 12px;
@@ -613,4 +624,133 @@
     width: auto;
     min-width: 0;
   }
+}
+
+/* The minimap (MeasureEventMinimap): the event on the plan, true to scale. */
+.me-page .me-minimap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 10px;
+  background: var(--bs-body-bg);
+}
+
+.me-page .me-minimap-head,
+.me-page .me-minimap-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: var(--bs-secondary-color);
+}
+
+.me-page .me-minimap-title {
+  font-weight: 600;
+  color: var(--bs-body-color);
+}
+
+.me-page .me-minimap-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.me-page .me-minimap-key {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-left: 8px;
+  border-radius: 50%;
+}
+
+.me-page .me-minimap-key--founder {
+  background: var(--bs-primary);
+}
+
+.me-page .me-minimap-key--recruit {
+  border: 2px solid var(--bs-primary);
+}
+
+.me-page .me-minimap-key--other {
+  background: var(--bs-secondary-bg);
+  border: 1px solid var(--bs-gray-500);
+}
+
+.me-page .me-minimap-svg {
+  width: 100%;
+  height: 220px;
+}
+
+.me-page .me-minimap-sensor circle {
+  stroke-width: 1px;
+}
+
+.me-page .me-minimap-sensor line {
+  stroke-width: 3px;
+  stroke-linecap: round;
+}
+
+.me-page .me-minimap-sensor--other circle {
+  fill: var(--bs-gray-400);
+  stroke: none;
+}
+
+.me-page .me-minimap-sensor--other line {
+  stroke: var(--bs-gray-400);
+}
+
+.me-page .me-minimap-sensor--founder,
+.me-page .me-minimap-sensor--recruit {
+  cursor: pointer;
+}
+
+.me-page .me-minimap-sensor--founder circle {
+  fill: var(--bs-primary);
+  stroke: var(--bs-body-bg);
+}
+
+.me-page .me-minimap-sensor--recruit circle {
+  fill: var(--bs-body-bg);
+  stroke: var(--bs-primary);
+  stroke-width: 2px;
+}
+
+.me-page .me-minimap-sensor--founder line,
+.me-page .me-minimap-sensor--recruit line {
+  stroke: var(--bs-primary);
+  stroke-width: 5px;
+}
+
+.me-page .me-minimap-sensor--recruit line {
+  stroke-dasharray: 4 3;
+}
+
+/* Picked for rating: a dark frame around it. */
+.me-page .me-minimap-sensor.is-picked circle {
+  stroke: var(--bs-emphasis-color);
+  stroke-width: 3px;
+}
+
+.me-page .me-minimap-sensor.is-picked line {
+  stroke: var(--bs-emphasis-color);
+}
+
+.me-page .me-minimap-sensor:focus-visible {
+  outline: none;
+}
+
+.me-page .me-minimap-sensor:focus-visible circle,
+.me-page .me-minimap-sensor:focus-visible line {
+  stroke: var(--bs-focus-ring-color, var(--bs-primary));
+  stroke-width: 4px;
+}
+
+.me-page .me-minimap-scale line {
+  stroke: var(--bs-body-color);
+  stroke-width: 3px;
 }

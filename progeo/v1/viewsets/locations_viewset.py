@@ -2929,7 +2929,10 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
     @action(detail=True, url_path="request-measurement/devices", methods=["GET"])
     def request_measurement_devices(self, request, pk=None, *args, **kwargs):
         """The devices of this location that can be asked for a fresh reading
-        ("Messung anfordern") - only those with a chip_id identify a controller."""
+        ("Messung anfordern") - only those with a chip_id identify a controller.
+        kind: leak or climate (helper/device_kinds.py) - the status tab asks the devices of its kind."""
+        from progeo.helper.device_kinds import kind_of_type
+
         location, account = self._find_location(request, pk=pk)
         if not location:
             return RequestFailed({"reason": "Location not found"})
@@ -2943,6 +2946,7 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
                     "display_name": device.display_name,
                     # The full name for the picker: name · model · hash.
                     "label": device_overview.device_label(device),
+                    "kind": kind_of_type(device.type),
                     "chip_id": device.chip_id,
                     "device_ip": device.device_ip,
                 }
@@ -2955,7 +2959,8 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
     @action(detail=True, url_path="request-measurement", methods=["POST"])
     def request_measurement(self, request, pk=None, *args, **kwargs):
         """Ask one device (`device` id) - or, without it, every requestable
-        device - of this location for a fresh, on-demand reading (the Status
+        device of `kind` (leak / climate: the Status tab's shown one; none:
+        all) - of this location for a fresh, on-demand reading (the Status
         tab's "Messung anfordern" button). Only devices with a chip_id are
         requested, and only reachable ones (a known device_ip).
 
@@ -2965,12 +2970,17 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         reading shows up on Status once `evaluate_measurements` (celery beat)
         picks it up, same as any regularly scheduled measurement.
         """
+        from progeo.helper.device_kinds import kind_q, parse_kind
         from progeo.tasks import request_device_measurement
 
         location, account = self._find_location(request, pk=pk)
         if not location:
             return RequestFailed({"reason": "Location not found"})
 
+        try:
+            kind = parse_kind(request.data.get("kind"))
+        except ValueError:
+            return RequestFailed({"reason": "kind must be leak or climate"})
         devices = ProgeoDevice.objects.using(location_db(location, account)).filter(location=location).order_by("id")
         device_id = request.data.get("device")
         if device_id not in (None, ""):
@@ -2985,8 +2995,8 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
                 return RequestFailed({"reason": "Device has no chip_id"})
             candidates = [device]
         else:
-            # Backward compatibility: all requestable devices of the location.
-            candidates = [device for device in devices if (device.chip_id or "").strip()]
+            # Every requestable device of the kind (no kind: of the location).
+            candidates = [device for device in devices.filter(kind_q(kind)) if (device.chip_id or "").strip()]
         if not candidates:
             return RequestFailed({"reason": "No device with a chip_id for this location"})
 

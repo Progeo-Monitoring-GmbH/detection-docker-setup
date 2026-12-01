@@ -236,6 +236,21 @@ describe('messages', () => {
     );
   });
 
+  it('tells what a plan upload did with its mx-va sensors and fields', () => {
+    expect(
+      uploadMessage('DA', undefined, {
+        state: 'applied', message: '', sensors: 55, moved: [1, 2], created: [3], fields: 54,
+        without_field: [7], notes: ['1 sensor label(s) unreadable - those sensors are not placed'],
+      }),
+    ).toBe(
+      'Lageplan "DA" uploaded and selected. 55 mx-va sensor(s) placed in 54 field(s) (2 moved, 1 new). '
+        + 'Without a closed field: mx 07. 1 sensor label(s) unreadable - those sensors are not placed.',
+    );
+    expect(uploadMessage('DA', undefined, { state: 'failed', message: 'Boom' })).toBe(
+      'Lageplan "DA" uploaded and selected. The mx-va sensors could not be placed: Boom',
+    );
+  });
+
   it('names the stored scale', () => {
     expect(scaleSavedMessage(0.0123456)).toBe(
       'Scale saved (0.01235 m per pixel).',

@@ -306,7 +306,7 @@ const ZeitreihePanel = ({
     ],
     // colorOf and primaryId follow shownIds.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [t, shownIds.join(','), readingUnit],
+    [t, shownKey, readingUnit],
   );
 
   const tableHint: Record<TableKind, string> = {

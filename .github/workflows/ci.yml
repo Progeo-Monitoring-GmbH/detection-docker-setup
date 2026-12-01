@@ -158,11 +158,33 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.txt
 
-      # Retries: a flaky Ubuntu mirror should not fail the tests.
+      # The downloaded .deb files are cached: a slow Ubuntu mirror (2026-12-01:
+      # 72 MB at 100 kB/s, 12 minutes) then costs only the first run after the
+      # cache key changes. Renewed monthly - apt fetches only packages updated
+      # since, the older ones come from the cache.
+      - name: Month of the system package cache
+        id: apt-month
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache system packages
+        uses: actions/cache@v6
+        with:
+          path: ~/apt-archives
+          key: apt-ubuntu-24.04-ffmpeg-gnupg-tesseract-${{ steps.apt-month.outputs.month }}
+          restore-keys: apt-ubuntu-24.04-ffmpeg-gnupg-tesseract-
+
+      # Retries: a flaky Ubuntu mirror should not fail the tests. The archives
+      # live in the cached directory (downloaded as root - the _apt sandbox user
+      # cannot write to the runner's home), handed back to the runner user so
+      # the cache can pack them.
       - name: System packages (ffmpeg for the video export, gpg for the backup bundles, tesseract for the plan OCR)
         run: |
+          mkdir -p ~/apt-archives/partial
           sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg gnupg tesseract-ocr tesseract-ocr-deu
+          sudo apt-get -o Acquire::Retries=3 -o APT::Sandbox::User=root -o Dir::Cache::Archives="$HOME/apt-archives" \
+            install -y --no-install-recommends ffmpeg gnupg tesseract-ocr tesseract-ocr-deu
+          sudo rm -f ~/apt-archives/lock
+          sudo chown -R "$(id -u):$(id -g)" ~/apt-archives
 
       # Without requirements-cad-test.txt (no 3.15 wheels): the CAD reader
       # tests skip here and run in cad-reader-tests.

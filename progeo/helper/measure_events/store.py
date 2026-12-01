@@ -7,6 +7,7 @@ lives in "default". There is no transaction across the two: the project rows
 are written first (atomic on `db`), the index after - rebuild_index (command
 rebuild_measure_event_index) repairs any drift."""
 
+import io
 import math
 from collections import Counter
 from collections.abc import Iterable
@@ -14,8 +15,8 @@ from datetime import datetime, timedelta
 
 import numpy as np
 from django.contrib.auth.models import User
-from django.db import DEFAULT_DB_ALIAS, router, transaction
-from django.db.models import Exists, F, OuterRef, Q, Value
+from django.db import DEFAULT_DB_ALIAS, connections, router, transaction
+from django.db.models import DateTimeField, Exists, F, Func, OuterRef, Q, Value
 from django.utils import timezone
 
 from progeo.helper import readiness_qa
@@ -129,36 +130,219 @@ def load_device_series(db: str, device, start: datetime | None, end: datetime | 
     arrays, LOAD_CHUNK_ROWS rows at a time from a server-side cursor - no
     Python list per row is kept (EP/WP are integers: float32 holds them
     exactly). A long history is read in windows by the scan
-    (pipeline.scan_windows), not at once."""
+    (pipeline.scan_windows), not at once - with SeriesWindows, which reads
+    each row once."""
     rows = _measurements(db, device, start, end, include_archived, lead_days)
-    capacity = rows.count()  # rows arriving meanwhile: the arrays grow
-    width = int(device.sensor_count or 0)
+    return _trimmed(*_read_rows(rows, int(device.sensor_count or 0)))
+
+
+def _read_rows(rows, width: int):
+    """(times, ep, wp, lengths) of the measurements `rows` with EP and WP, by
+    (last_fetched, pk): ep/wp at least `width` wide (wider for a longer row),
+    NaN-padded; lengths: the longer of a row's two lists."""
+    values = rows.values_list("last_fetched", "eigenpotenzial", "wirkpotenzial").order_by("last_fetched", "pk")
+    return _collect(((_naive(at), ep, wp) for at, ep, wp in values.iterator(chunk_size=LOAD_CHUNK_ROWS)),
+                    rows.count(), width)
+
+
+def _collect(values, capacity: int, width: int):
+    """_read_rows of the (naive time, EP list, WP list) `values` - about `capacity` of them (more:
+    the arrays grow); rows without EP or WP are skipped."""
     times = np.empty(capacity, dtype="datetime64[us]")
+    lengths = np.zeros(capacity, dtype=np.int64)
     ep_array = np.full((capacity, width), np.nan, dtype=np.float32)
     wp_array = np.full((capacity, width), np.nan, dtype=np.float32)
-    filled = longest = 0
-    values = rows.values_list("last_fetched", "eigenpotenzial", "wirkpotenzial").order_by("last_fetched", "pk")
-    for at, ep, wp in values.iterator(chunk_size=LOAD_CHUNK_ROWS):
+    filled = 0
+    for at, ep, wp in values:
         if not ep or not wp:
             continue
         if filled == len(times):  # more rows than counted
             grow = max(LOAD_CHUNK_ROWS, len(times) // 4)
             times = np.concatenate((times, np.empty(grow, dtype=times.dtype)))
+            lengths = np.concatenate((lengths, np.zeros(grow, dtype=lengths.dtype)))
             ep_array = np.concatenate((ep_array, np.full((grow, width), np.nan, dtype=np.float32)))
             wp_array = np.concatenate((wp_array, np.full((grow, width), np.nan, dtype=np.float32)))
-        if max(len(ep), len(wp)) > width:
-            width = max(len(ep), len(wp))
+        length = max(len(ep), len(wp))
+        if length > width:
+            width = length
             ep_array, wp_array = _widened(ep_array, width), _widened(wp_array, width)
-        longest = max(longest, len(ep), len(wp))
-        times[filled] = _naive(at)
+        times[filled] = at
+        lengths[filled] = length
         ep_array[filled, :len(ep)] = ep
         wp_array[filled, :len(wp)] = wp
         filled += 1
     if filled < len(times):  # rows without EP/WP skipped
-        times, ep_array, wp_array = times[:filled].copy(), ep_array[:filled].copy(), wp_array[:filled].copy()
-    if longest < width:  # sensor_count above what was measured: as wide as the widest row, like before
-        ep_array, wp_array = ep_array[:, :longest].copy(), wp_array[:, :longest].copy()
-    return times, ep_array, wp_array
+        times, lengths = times[:filled], lengths[:filled]
+        ep_array, wp_array = ep_array[:filled], wp_array[:filled]
+    return times, ep_array, wp_array, lengths
+
+
+# COPY ... (FORMAT binary): the file's signature; its timestamps count microseconds from 2000.
+_COPY_SIGNATURE = b"PGCOPY\n\xff\r\n\x00"
+_COPY_EPOCH = np.datetime64("2000-01-01T00:00:00", "us")
+
+
+def _copy_rows(rows, width: int):
+    """_read_rows by COPY (...) TO STDOUT (FORMAT binary) - the same arrays, read faster and
+    mostly without the GIL (the scan reads the next window in a thread): Postgres sends the
+    int4 arrays as stored instead of formatting them as text, psycopg2 builds no Python list
+    per row, numpy takes the big-endian values as they come (_parse_copy). The times are
+    converted to the current time zone by Postgres (timezone()) - the naive datetimes the ORM
+    gives with USE_TZ = False. None: the driver has no copy_expert (not psycopg2) - the caller
+    reads the ORM way.
+
+    Raw SQL against the ORM rule, deliberately: COPY has no ORM form. The SELECT inside is the
+    ORM's, its parameters quoted by the driver (mogrify) - nothing else is spliced in."""
+    zone = timezone.get_current_timezone_name()
+    query = rows.filter(eigenpotenzial__len__gt=0, wirkpotenzial__len__gt=0) \
+        .annotate(local_time=Func(Value(zone), F("last_fetched"), function="timezone", output_field=DateTimeField())) \
+        .order_by("last_fetched", "pk").values_list("local_time", "eigenpotenzial", "wirkpotenzial")
+    sql, params = query.query.sql_with_params()
+    with connections[rows.db].cursor() as cursor:
+        driver = getattr(cursor, "cursor", None)
+        if not hasattr(driver, "copy_expert") or not hasattr(driver, "mogrify"):
+            return None
+        buffer = io.BytesIO()
+        driver.copy_expert(b"COPY (" + driver.mogrify(sql, params) + b") TO STDOUT (FORMAT binary)", buffer)
+    return _parse_copy(buffer.getbuffer(), width)
+
+
+def _int_array(blob) -> list:
+    """A binary one-dimensional int4[] as a list - None for NULL elements."""
+    ndim, has_null = np.frombuffer(blob, dtype=">i4", count=2)
+    if ndim == 0:
+        return []
+    if not has_null:  # (length, value) pairs after the 20-byte header
+        return np.frombuffer(blob, dtype=">i4", offset=20)[1::2].tolist()
+    count = int(np.frombuffer(blob, dtype=">i4", count=1, offset=12)[0])
+    out, pos = [], 20
+    for _ in range(count):
+        length = int.from_bytes(blob[pos:pos + 4], "big", signed=True)
+        pos += 4
+        if length < 0:
+            out.append(None)
+            continue
+        out.append(int.from_bytes(blob[pos:pos + length], "big", signed=True))
+        pos += length
+    return out
+
+
+def _parse_copy(data, width: int):
+    """(times, ep, wp, lengths) of a binary COPY of (timestamp, int4[], int4[]) rows: all rows of
+    the first one's layout (the usual case: the same number of pairs, no NULL) taken apart at
+    once (_uniform_copy); anything else row by row (_int_array, _collect)."""
+    data = memoryview(data)
+    if bytes(data[:11]) != _COPY_SIGNATURE:
+        raise ValueError("not a binary COPY")
+    body = np.frombuffer(data, dtype=np.uint8, offset=19 + int.from_bytes(data[15:19], "big"))
+    uniform = _uniform_copy(body)
+    if uniform is not None:
+        times, ep, wp = uniform
+        length = max(ep.shape[1], wp.shape[1])
+        size = max(width, length)
+        return times, _widened(ep, size), _widened(wp, size), np.full(len(times), length, dtype=np.int64)
+
+    def rows():
+        pos = 0
+        while True:
+            fields = int.from_bytes(body[pos:pos + 2].tobytes(), "big", signed=True)
+            pos += 2
+            if fields < 0:
+                return
+            values = []
+            for _ in range(fields):
+                length = int.from_bytes(body[pos:pos + 4].tobytes(), "big", signed=True)
+                pos += 4
+                values.append(None if length < 0 else body[pos:pos + length].tobytes())
+                pos += max(length, 0)
+            at = _COPY_EPOCH + np.frombuffer(values[0], dtype=">i8")[0].astype("timedelta64[us]")
+            yield at, *(None if value is None else _int_array(value) for value in values[1:])
+
+    return _collect(rows(), 0, width)
+
+
+def _uniform_copy(body):
+    """(times, ep, wp) of a binary COPY body (after the header) if every row has the layout of
+    the first - 3 fields, an 8-byte time, two one-dimensional int4 arrays of fixed lengths
+    without NULL - checked field by field in every row; None otherwise."""
+    if len(body) < 22:
+        return None
+
+    def number(offset, size):
+        return int.from_bytes(body[offset:offset + size].tobytes(), "big", signed=True)
+
+    if number(0, 2) != 3 or number(2, 4) != 8:
+        return None
+    ep_size = number(14, 4)
+    wp_size = number(18 + ep_size, 4) if ep_size >= 20 and len(body) >= 22 + ep_size else -1
+    row = 22 + ep_size + wp_size
+    if wp_size < 20 or (len(body) - 2) % row or body[-2:].tobytes() != b"\xff\xff":
+        return None
+    table = body[:len(body) - 2].reshape(-1, row)
+
+    def column(offset, size, dtype):
+        return np.ascontiguousarray(table[:, offset:offset + size]).view(dtype)
+
+    if not ((column(0, 2, ">i2") == 3).all() and (column(2, 4, ">i4") == 8).all()
+            and (column(14, 4, ">i4") == ep_size).all() and (column(18 + ep_size, 4, ">i4") == wp_size).all()):
+        return None
+    arrays = []
+    for offset, size in ((18, ep_size), (22 + ep_size, wp_size)):
+        if (size - 20) % 8:
+            return None
+        values = column(offset, size, ">i4")  # ndim, has NULL, type, count, lower bound, (4, value) ...
+        if not ((values[:, 0] == 1).all() and (values[:, 1] == 0).all()
+                and (values[:, 3] == (size - 20) // 8).all() and (values[:, 5::2] == 4).all()):
+            return None
+        arrays.append(values[:, 6::2].astype(np.float32))
+    times = _COPY_EPOCH + column(6, 8, ">i8")[:, 0].astype("timedelta64[us]")
+    return times, arrays[0], arrays[1]
+
+
+def _trimmed(times, ep, wp, lengths):
+    """(ts, ep, wp) as load_device_series returns them: as wide as the widest row (sensor_count
+    above what was measured is cut, like before), contiguous copies."""
+    longest = int(lengths.max()) if len(lengths) else 0
+    return times.copy(), ep[:, :longest].copy(), wp[:, :longest].copy()
+
+
+class SeriesWindows:
+    """load_device_series(db, device, start, end, include_archived, lead_days=0) for the
+    windows of a scan (pipeline.scan_windows), one after the other - the same arrays, but each
+    row read once: consecutive windows overlap (lead and post days, about 45 of 76 days), the
+    rows of the overlap are kept from the window before and only the rows after its end read.
+    Holds one window's rows (and hands out copies: a caller changing them cannot spoil the next
+    window) - the memory stays bounded by a window, about twice the arrays of one. Windows
+    going back, or not overlapping, are read anew."""
+
+    def __init__(self, db: str, device, include_archived: bool = False):
+        self.db, self.device, self.include_archived = db, device, include_archived
+        self.rows = None  # (times, ep, wp, lengths) of [self.start, self.end]
+        self.start = self.end = None
+
+    def load(self, start: datetime, end: datetime) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        width = int(self.device.sensor_count or 0)
+        if self.rows is None or not self.start <= start <= self.end or end < self.end:
+            rows = self._read(_measurements(self.db, self.device, start, end, self.include_archived, 0), width)
+        else:
+            times, ep, wp, lengths = self.rows
+            keep = int(np.searchsorted(times, np.datetime64(start, "us"), side="left"))
+            later = _measurements(self.db, self.device, None, end, self.include_archived) \
+                .filter(last_fetched__gt=self.end)
+            new_times, new_ep, new_wp, new_lengths = self._read(later, width)
+            width = max(ep.shape[1], new_ep.shape[1])
+            rows = (np.concatenate((times[keep:], new_times)),
+                    np.concatenate((_widened(ep[keep:], width), _widened(new_ep, width))),
+                    np.concatenate((_widened(wp[keep:], width), _widened(new_wp, width))),
+                    np.concatenate((lengths[keep:], new_lengths)))
+        self.rows, self.start, self.end = rows, start, end
+        return _trimmed(*rows)
+
+    @staticmethod
+    def _read(rows, width):
+        """A window's rows are bounded (a month and its lead and post days): one binary COPY."""
+        copied = _copy_rows(rows, width)
+        return _read_rows(rows, width) if copied is None else copied
 
 
 def data_span(db: str, device, start: datetime | None, end: datetime | None,

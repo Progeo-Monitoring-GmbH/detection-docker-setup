@@ -22,7 +22,8 @@ Hand-made areas are never touched: a plan's areas are only (re)detected
 while it has none, or while every area it has is one of ours (named
 "Auto <n>" / "Auto <n> (sensors)" by plan_detect) - those follow a moved
 alignment. Deleting every area by hand therefore lets the next placement
-or alignment detect them again.
+or alignment detect them again. The measuring fields of an mx-va plan
+(helper/mx_va_plan.py, named "mx NN") count as hand-made: they stay.
 """
 import os
 import re
@@ -103,9 +104,19 @@ def auto_heat_limitations(plan, db_name: str, *, dry: bool = False) -> AutoHeatR
     note = f"{len(areas)} area(s), {detection.clustered} of {detection.sensors} sensor(s) clustered"
     if dry:
         return AutoHeatResult("would_store", areas=areas, note=note)
-    plan.heat_limitations = areas
-    # save(): post_save drops the cached location answers.
-    plan.save(using=db_name, update_fields=["heat_limitations"])
+    with transaction.atomic(using=db_name):
+        # Areas stored while detecting (an mx-va plan's fields, mx_va_plan.import_fields,
+        # or areas drawn meanwhile) stay - checked again under the row lock.
+        current = (type(plan).objects.using(db_name).select_for_update().filter(pk=plan.pk)
+                   .values_list("heat_limitations", flat=True).first())
+        if current is None:  # the column is never null: the plan is gone
+            return AutoHeatResult("error", note="the plan was deleted meanwhile")
+        if not replaceable(current):
+            plan.heat_limitations = current
+            return AutoHeatResult("kept", note=f"{len(current)} area(s) stored meanwhile")
+        plan.heat_limitations = areas
+        # save(): post_save drops the cached location answers.
+        plan.save(using=db_name, update_fields=["heat_limitations"])
     ilog(f"auto heat limitations: plan {plan.pk} in {db_name} - {note}", tag="[LAGEPLAN]")
     return AutoHeatResult("stored", areas=areas, note=note)
 

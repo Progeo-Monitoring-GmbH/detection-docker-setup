@@ -215,6 +215,15 @@ describe('zonePointsOf', () => {
     expect(zonePointsOf({ points, lines: null, heatmap, frameIndex: null, threshold: 100 })[0].value).toBe(7);
   });
 
+  it('makes the sensors of an mx-va measuring field one segment drawn as the field', () => {
+    const field = { id: 'f1', name: 'mx 01, mx 02', points: [[0, 0], [1, 0], [1, 1]] as Array<[number, number]>, sensors: [1, 2] };
+    const zones = zonePointsOf({ points, lines: null, fields: [field], heatmap, frameIndex: 1, threshold: 100 });
+    expect(zones.map((zone) => [zone.group, zone.groupLabel, zone.shape])).toEqual([
+      ['field-f1', 'mx 01, mx 02', field.points],
+      ['field-f1', 'mx 01, mx 02', field.points],
+    ]);
+  });
+
   it('passes disabled on to the plan overlay', () => {
     const zones = zonePointsOf({
       points: [point(1, { disabled: true }), point(2)], lines: null, heatmap, frameIndex: 1, threshold: 100,

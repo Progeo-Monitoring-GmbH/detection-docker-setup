@@ -449,6 +449,39 @@ describe('MeasureEventsView', () => {
     expect(location).toContain('q=halle');
   });
 
+  it('a project number typed in searches all projects: it replaces the project filter of the link', async () => {
+    await render('/staff/measure-events/?project=4161');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const input = byTestId('measure-events-server-search') as HTMLInputElement;
+    const setValue = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!;
+
+    await act(async () => {
+      setValue.call(input, '2449');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    expect(lastUrl()).toContain('search=2449');
+    expect(lastUrl()).not.toContain('project=');
+    expect(locationParams().get('q')).toBe('2449');
+    expect(locationParams().has('project')).toBe(false);
+    expect(byTestId('measure-events-project-chip')).toBeNull();
+
+    // A name stays within the project of the link.
+    await act(async () => {
+      setValue.call(input, 'halle');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    expect(locationParams().get('q')).toBe('halle');
+  });
+
   it('shows the project filter of the link as a chip; removing it drops ?project', async () => {
     await render('/staff/measure-events/?project=5968&page=2');
 
@@ -1111,6 +1144,9 @@ describe('MeasureEventDetail', () => {
     await render('/staff/measure-events/?event=7');
 
     expect(text()).toContain('me_incomplete_hint');
+    // Still running: at least the span seen so far, no end.
+    expect(kpi('duration')).toContain('≥');
+    expect(kpi('duration')).toContain('me_kpi_duration_running');
     // span + onset, no end line (the peak is a triangle on top)
     expect(
       chart().layout.shapes.filter((shape: any) => shape.yref === 'paper'),
@@ -1147,20 +1183,63 @@ describe('MeasureEventDetail', () => {
   it('feature cards read a leak: even decay, soft edge, only WP, 11 % left', async () => {
     await renderWithRows([row({ id: 7 })], '?event=7');
 
-    expect(
-      document.body.querySelectorAll('[data-testid="measure-events-kpi"]'),
-    ).toHaveLength(10);
-    expect(kpi('decay')).toContain('me_kpi_decay_even');
-    expect(kpi('decay')).toContain('me_kpi_leak_typical');
-    expect(kpi('edge')).toContain('me_kpi_edge_soft');
-    expect(kpi('jump')).toContain('me_kpi_jump_wp');
+    const cards = document.body.querySelectorAll<HTMLElement>(
+      '[data-testid="measure-events-kpi"]',
+    );
+    expect(cards).toHaveLength(8);
+    // The duration first and large: onset 08:30 to end 06:00 the next day, the peak 3.5 h in.
+    expect(cards[0].dataset.testKey).toBe('duration');
+    expect(cards[0].className).toContain('me-kpi--hero');
+    expect(kpi('duration')).toContain('22 h');
+    expect(kpi('duration')).not.toContain('≥');
+    expect(kpi('duration')).toContain('me_kpi_duration_peak {"time":"4 h"}');
+    expect(kpi('duration')).not.toContain('me_kpi_duration_running');
+    expect(kpi('rise')).toContain('me_kpi_jump_wp');
     expect(kpi('retain')).toContain('11 %');
+    expect(kpi('retain')).toContain('me_kpi_edge_named {"edge":"me_kpi_edge_soft"}');
     expect(kpi('retain')).toContain('me_kpi_retain_fades');
+    // No funnel features (a detector before rules-7) and no measuring lines: not judged.
+    expect(kpi('funnel')).toContain('me_kpi_funnel_unknown');
+    expect(kpi('sensors')).not.toContain('me_kpi_lines');
     expect(kpi('context')).toContain('me_kpi_no_rain');
     // No corrupt features (a detector before rules-6): not checked.
     expect(kpi('quality')).toContain('me_kpi_quality_unknown');
     expect(byTestId('measure-events-features')).toBeNull();
     expect(byTestId('measure-events-mode')).toBeNull();
+  });
+
+  it('the potential funnel and the measuring lines of the sensors', async () => {
+    api.get.mockImplementation((url: string) => {
+      if (singleId(url)) {
+        const d = detail();
+        return {
+          ...d,
+          event: {
+            ...d.event,
+            features: {
+              ...LEAK_FEATURES,
+              funnel_score: 0.83,
+              funnel_ring1: 0.42,
+              funnel_outer: 0.03,
+            },
+          },
+          series: {
+            ...d.series,
+            sensors: [
+              sensorSeries(1, { name: '149-7', line: 149 }),
+              sensorSeries(2, { name: '149-8', line: 149 }),
+            ],
+          },
+        };
+      }
+      return { elements: [row({ id: 7 })] };
+    });
+    await render('/staff/measure-events/?event=7');
+
+    expect(kpi('funnel')).toContain('me_kpi_funnel_funnel');
+    expect(kpi('funnel')).toContain('me_kpi_funnel_sub {"near":"42 %","far":"3 %"}');
+    expect(kpi('funnel')).toContain('me_kpi_leak_typical');
+    expect(kpi('sensors')).toContain('me_kpi_lines {"count":1,"lines":"149"}');
   });
 
   it('without climate data: no dew-point pane, the day/night card says so', async () => {
@@ -1337,7 +1416,13 @@ describe('MeasureEventDetail', () => {
           ...d,
           event: {
             ...d.event,
-            features: { ...LEAK_FEATURES, retain_5d: -7.35, decay_r2: 1.4 },
+            features: {
+              ...LEAK_FEATURES,
+              retain_5d: -7.35,
+              funnel_score: 0.2,
+              funnel_ring1: 1.7,
+              funnel_outer: -0.2,
+            },
           },
         };
       }
@@ -1347,7 +1432,7 @@ describe('MeasureEventDetail', () => {
 
     expect(kpi('retain')).toContain('0 %');
     expect(kpi('retain')).not.toContain('-');
-    expect(kpi('decay')).toContain('"fit":"100 %"');
+    expect(kpi('funnel')).toContain('me_kpi_funnel_sub {"near":"100 %","far":"0 %"}');
   });
 
   it('the rise carries its own sign', async () => {
@@ -1516,6 +1601,67 @@ describe('MeasureEventDetail', () => {
       minis().layout.shapes.filter((shape: any) => shape.xref === 'x3 domain' && shape.type === 'rect'
         && shape.line.width === 2),
     ).toHaveLength(1);
+  });
+
+  it('minimap: the event on the plan in colour, the others grey, a click picks a sensor', async () => {
+    api.get.mockImplementation((url: string) => {
+      if (singleId(url)) {
+        const d = detail();
+        return {
+          ...d,
+          series: {
+            ...d.series,
+            sensors: [
+              sensorSeries(1, { role: 'founder', name: '149-1' }),
+              sensorSeries(2, { role: 'recruit' }),
+            ],
+            plan: {
+              scaled: true,
+              meters_per_pixel: 0.05,
+              points: [
+                { sensor_order: 1, x: 100, y: 100, x_end: null, y_end: null },
+                { sensor_order: 2, x: 160, y: 100, x_end: null, y_end: null },
+                // A dm band of another sensor: a grey line.
+                { sensor_order: 5, x: 100, y: 300, x_end: 500, y_end: 300 },
+              ],
+            },
+          },
+        };
+      }
+      return { elements: [row({ id: 7 })] };
+    });
+    await render('/staff/measure-events/?event=7');
+
+    const sensor = (order: number) =>
+      document.body.querySelector<SVGGElement>(
+        `[data-testid="measure-events-minimap-sensor"][data-test-key="${order}"]`,
+      )!;
+    expect(sensor(1).getAttribute('class')).toContain('me-minimap-sensor--founder');
+    expect(sensor(1).textContent).toContain('149-1');
+    expect(sensor(2).getAttribute('class')).toContain('me-minimap-sensor--recruit');
+    expect(sensor(5).getAttribute('class')).toContain('me-minimap-sensor--other');
+    expect(sensor(5).querySelector('line')).not.toBeNull();
+    expect(sensor(5).getAttribute('role')).toBeNull();
+    // The strongest sensor (2) is picked first - framed.
+    expect(sensor(2).getAttribute('class')).toContain('is-picked');
+    // True to scale: 400 px wide (+ room) at 0.05 m/px - about 21 m, a bar of 5 m.
+    const svg = byTestId('measure-events-minimap')!.querySelector('svg')!;
+    expect(svg.getAttribute('preserveAspectRatio')).toBe('xMidYMid meet');
+    expect(byTestId('measure-events-minimap-scale-label')!.textContent).toBe(
+      'me_minimap_scale {"meters":5}',
+    );
+
+    act(() => {
+      sensor(1).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(sensor(1).getAttribute('class')).toContain('is-picked');
+    expect(sensor(2).getAttribute('class')).not.toContain('is-picked');
+    expect(rateTarget()).toContain('"sensors":"1"');
+  });
+
+  it('no minimap without measure points', async () => {
+    await renderWithRows([row({ id: 7 })], '?event=7');
+    expect(byTestId('measure-events-minimap')).toBeNull();
   });
 
   it('a click selects a row, Ctrl+click adds another; both are outlined and rated at once', async () => {

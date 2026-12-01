@@ -99,21 +99,23 @@ def test_scan_reads_month_by_month_and_finds_what_the_whole_series_gives(long_de
     """Chunked (each month read from the database with its lead and post days) == unchunked
     (the whole series in memory, detect_windowed) == one detect() over all of it here."""
     reads = []
-    real = scan.load_device_series
+    real = store.SeriesWindows.load
 
-    def spy(db, device, start, end, **kwargs):
-        loaded = real(db, device, start, end, **kwargs)
-        reads.append((start, end, len(loaded[0]), kwargs.get("lead_days")))
+    def spy(self, start, end):
+        loaded = real(self, start, end)
+        plain = load_device_series(DB, self.device, start, end, lead_days=0)  # what each window needs
+        reads.append((start, len(loaded[0]), all(np.array_equal(a, b, equal_nan=True)
+                                                 for a, b in zip(loaded, plain, strict=True))))
         return loaded
 
-    monkeypatch.setattr(scan, "load_device_series", spy)
+    monkeypatch.setattr(store.SeriesWindows, "load", spy)
     events = {}
     scan.run_scan(PROJECT, dry_run=True, progress=found(events))
     chunked = events[long_device.pk]
-    ts, ep, wp = real(DB, long_device, None, None)
+    ts, ep, wp = load_device_series(DB, long_device, None, None)
     # January, February, March - each from a month (chunk_lead_days) before
     assert [start for start, *_ in reads] == [datetime(2025, 12, 1), datetime(2026, 1, 1), datetime(2026, 1, 29)]
-    assert all(lead == 0 for *_, lead in reads) and max(rows for _, _, rows, _ in reads) < len(ts)
+    assert all(same for *_, same in reads) and max(rows for _, rows, _ in reads) < len(ts)
     assert len(chunked) == 4
     assert summary(chunked) == summary(detect_windowed(ts, ep, wp)) == summary(detect(ts, ep, wp))
 

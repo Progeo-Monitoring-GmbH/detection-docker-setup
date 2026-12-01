@@ -102,7 +102,7 @@ def test_synth_helpers_shape_events():
 
 def test_constants_and_defaults():
     assert CLASSES == ("leak", "step", "box", "spike", "overlay", "none", "corrupt")
-    assert DETECTOR_VERSION == "rules-6"
+    assert DETECTOR_VERSION == "rules-7"
     assert RATING_LEVELS == (0, 25, 50, 75, 100)
     assert DEFAULT_PARAMS["step_min"] == 30 and DEFAULT_PARAMS["window_after_cells"] == 336
 

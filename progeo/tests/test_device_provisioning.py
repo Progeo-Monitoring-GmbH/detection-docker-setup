@@ -409,6 +409,35 @@ def test_request_measurement_devices_and_the_request_need_a_chip_id(staff_client
     assert dispatched == [chipped.pk, chipped.pk]
 
 
+def test_request_measurement_asks_the_devices_of_the_shown_tab(staff_client, location, monkeypatch):
+    """The status page's tabs "Leckage" / "Klima" pick the devices: `kind` asks every requestable
+    device of that kind - no device picker any more."""
+    from types import SimpleNamespace
+
+    from progeo.v1.models import ProgeoDevice
+
+    dispatched = []
+    monkeypatch.setattr("progeo.tasks.request_device_measurement",
+                        SimpleNamespace(delay=lambda device_id, db_name: dispatched.append(device_id)
+                                        or SimpleNamespace(id=f"task-{device_id}")))
+    leak_a = f.make_device(location, raw_hash=f"{location.project_id}-21", chip_id="chip-21", device_ip="10.0.0.21",
+                           type=ProgeoDevice.DeviceType.NODE)
+    leak_b = f.make_device(location, raw_hash=f"{location.project_id}-22", chip_id="chip-22", device_ip="10.0.0.22")
+    climate = f.make_device(location, raw_hash=f"{location.project_id}-23", chip_id="chip-23",
+                            device_ip="10.0.0.23", type=ProgeoDevice.DeviceType.SMARTEX_IO)
+
+    devices = staff_client.get(f"/v1/location/{location.pk}/request-measurement/devices/").json()["devices"]
+    assert [(row["id"], row["kind"]) for row in devices] == [(leak_a.pk, "leak"), (leak_b.pk, "leak"),
+                                                            (climate.pk, "climate")]
+
+    url = f"/v1/location/{location.pk}/request-measurement/"
+    assert staff_client.post(url, {"kind": "leak"}, format="json").json()["device_ids"] == [leak_a.pk, leak_b.pk]
+    assert staff_client.post(url, {"kind": "climate"}, format="json").json()["device_ids"] == [climate.pk]
+    wrong = staff_client.post(url, {"kind": "water"}, format="json")
+    assert wrong.status_code == 400 and wrong.json()["reason"] == "kind must be leak or climate"
+    assert dispatched == [leak_a.pk, leak_b.pk, climate.pk]
+
+
 def test_users_need_the_permission_and_only_get_their_locations(api_client, location):
     from progeo.v1.viewsets.staff_admin_viewset import _permission_objects
 

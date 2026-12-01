@@ -331,7 +331,7 @@ def _finish(job: dict, status: str, *, result=None, error=None) -> None:
 def _is_points_output(line: str) -> bool:
     """The points (Klemmliste, dm sensors) JSON on stdout - big, it comes with the result instead."""
     text = line.strip()
-    return text.startswith(("[{", '{"rows"', '{"dm_bands"')) or text == "[]"
+    return text.startswith(("[{", '{"rows"', '{"dm_bands"', '{"mx_markers"')) or text == "[]"
 
 
 def import_dm_sensors(job: dict, location, lageplan, dm: dict) -> dict:
@@ -383,6 +383,52 @@ def import_dm_sensors(job: dict, location, lageplan, dm: dict) -> dict:
     return {"state": "applied", "message": message, "notes": notes, **placed,
             # Most off first - the wizard names them for a check (E + drag fixes an end).
             "length_outliers": [row["pos"] for row in outliers]}
+
+
+def import_mx_sensors(job: dict, location, lageplan, read: dict) -> dict:
+    """The mx-va sensors and their fields a plan PDF's render read
+    (cad_reader.read_pdf_mx_fields) placed on its new Lageplan - for a smartex
+    mx-va location only (helper/mx_va_plan.py). Never raises: the Lageplan
+    stands either way. Returns the result's "mx_import": {state: "applied" |
+    "skipped" | "failed", message, notes, sensors, moved, created, fields,
+    without_field}."""
+    from progeo.helper import mx_va_plan
+    from progeo.helper.plan_meters import image_size
+
+    markers = read.get("mx_markers") or []
+    notes = []
+    if read.get("mx_unread"):
+        notes.append(f"{len(read['mx_unread'])} sensor label(s) unreadable - those sensors are not placed")
+    if read.get("mx_without_label"):
+        notes.append(f"{len(read['mx_without_label'])} sensor box(es) without an \"mx\" label")
+    if read.get("mx_duplicates"):
+        notes.append("read twice (the first counts): "
+                     + ", ".join(mx_va_plan.sensor_name(number) for number in read["mx_duplicates"][:20]))
+    if read.get("mx_outside"):
+        notes.append(f"{len(read['mx_outside'])} sensor(s) outside the plan: {', '.join(read['mx_outside'][:20])}")
+    for note in notes:
+        _append_log(job, f"mx-va sensors: {note}")
+    if not mx_va_plan.wants_mx_import(location):
+        _append_log(job, f"{len(markers)} mx-va sensor(s) read - not placed: the location is no smartex mx-va project")
+        return {"state": "skipped", "message": "The location is no smartex mx-va project", "sensors": len(markers)}
+    if not markers:
+        return {"state": "skipped", "message": "No readable mx-va sensors found on the plan", "notes": notes,
+                "sensors": 0}
+    size = image_size(lageplan)
+    if not size:
+        return {"state": "failed", "message": "The rendered plan image could not be read", "sensors": len(markers)}
+    try:
+        placed = mx_va_plan.import_fields(location, job["db_name"], lageplan, read, size)
+    except Exception as exc:  # noqa: BLE001 - the Lageplan stands, the wizard can place the points by hand
+        elog(f"CAD import {job['job_id']}: placing the mx-va sensors failed", exc, tag="[CAD-IMPORT]")
+        _append_log(job, f"mx-va sensors could not be placed: {type(exc).__name__}: {exc}")
+        return {"state": "failed", "message": f"{type(exc).__name__}: {exc}", "sensors": len(markers)}
+    message = (f"{placed['sensors']} mx-va sensor(s) placed on the plan: {len(placed['moved'])} measure point(s) "
+               f"moved, {len(placed['created'])} created; {placed['fields']} field(s) stored")
+    if placed["without_field"]:
+        message += f"; without a closed field: {_number_ranges(placed['without_field'])}"
+    _append_log(job, message)
+    return {"state": "applied", "message": message, "notes": notes, **placed}
 
 
 def extract_json_object(output: str):
@@ -489,12 +535,18 @@ def run_job(job_id: str) -> None:
             lageplan = save_lageplan_upload(location, png_bytes, name, db=job["db_name"])
             _append_log(job, f"Stored Lageplan #{lageplan.pk}")
             result = lageplan_answer(lageplan)
-            # A dm plan: its sensors ("dm NNN" + band) become the measure points.
-            dm = extract_json_object(outcome["stdout"])
-            if dm and "dm_bands" in dm:
-                result["dm_import"] = import_dm_sensors(job, location, lageplan, dm)
-                if result["dm_import"]["state"] == "applied":
-                    result["points"] = _location_points(location, job["db_name"])
+            # A dm plan: its sensors ("dm NNN" + band) become the measure points;
+            # an mx-va plan: its sensors ("mx NN" boxes) and their fields.
+            sensors = extract_json_object(outcome["stdout"]) or {}
+            if "dm_bands" in sensors:
+                result["dm_import"] = import_dm_sensors(job, location, lageplan, sensors)
+            if "mx_markers" in sensors:
+                result["mx_import"] = import_mx_sensors(job, location, lageplan, sensors)
+                if result["mx_import"]["state"] == "applied":
+                    # The plan as stored now - with its fields.
+                    result["lageplan"] = lageplan_answer(lageplan)["lageplan"]
+            if any(result.get(key, {}).get("state") == "applied" for key in ("dm_import", "mx_import")):
+                result["points"] = _location_points(location, job["db_name"])
             _finish(job, "done", result=result)
             return
         try:

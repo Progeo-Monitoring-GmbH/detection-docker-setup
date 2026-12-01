@@ -355,7 +355,7 @@ describe('LocationStatusView', () => {
     );
   });
 
-  it('offers the measurement request with a device choice - the admin links are in the portal header', async () => {
+  it('offers the measurement request for the devices of the shown tab, no device picker - the admin links are in the portal header', async () => {
     hooks.staff = true;
     hooks.permissions = new Set([
       ...STATUS_PERMS,
@@ -363,32 +363,45 @@ describe('LocationStatusView', () => {
       'module_locations_django_delete',
     ]);
     api.devices = [
-      { id: 7, display_name: 'Dach', chip_id: 'c7', device_ip: '10.0.0.7' },
-      { id: 8, display_name: null, label: 'Keller · smartex dm · 8', chip_id: 'c8', device_ip: '10.0.0.8' },
-      { id: 9, display_name: 'stumm', chip_id: null, device_ip: '10.0.0.9' },
+      { id: 7, display_name: 'Dach', kind: 'leak', chip_id: 'c7', device_ip: '10.0.0.7' },
+      { id: 8, display_name: null, label: 'Keller · smartex dm · 8', kind: 'leak', chip_id: 'c8', device_ip: '10.0.0.8' },
+      { id: 9, display_name: 'stumm', kind: 'leak', chip_id: null, device_ip: '10.0.0.9' },
+      { id: 10, display_name: 'Raumklima', kind: 'climate', chip_id: 'c10', device_ip: '10.0.0.10' },
     ];
-    await render();
+    await render('/location/4/status', { location: location({ device_kinds: ['leak', 'climate'] }) });
 
     expect(byTestId('status-header')).not.toBeNull();
     // Moved to the portal header (LocationAdminActions).
     expect(byTestId('status-django-edit')).toBeNull();
     expect(byTestId('status-django-delete')).toBeNull();
-    const select = byTestId('status-request-device') as HTMLSelectElement;
-    expect([...select.options].map((option) => option.textContent)).toEqual([
-      'Dach',
-      'Keller · smartex dm · 8',
-    ]);
+    // The tabs pick the devices - no dropdown; the tooltip names those asked.
+    expect(byTestId('status-request-device')).toBeNull();
+    const button = () => byTestId('status-request-measurement') as HTMLButtonElement;
+    expect(button().title).toBe('Dach, Keller · smartex dm · 8');
     expect(byTestId('stub-suspicion-switch')).not.toBeNull();
 
     await act(async () => {
-      select.value = '8';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
+      button().click();
     });
-    await act(async () => {
-      byTestId('status-request-measurement')?.click();
-    });
-    expect(api.post).toHaveBeenCalledWith('/v1/location/4/request-measurement/', { device: 8 });
+    expect(api.post).toHaveBeenCalledWith('/v1/location/4/request-measurement/', { kind: 'leak' });
     expect(hooks.snackbar.enqueueSnackbar).toHaveBeenCalled();
+
+    await act(async () => {
+      byTestId('status-tabs-tab-climate')?.click();
+    });
+    expect(button().title).toBe('Raumklima');
+    await act(async () => {
+      button().click();
+    });
+    expect(api.post).toHaveBeenLastCalledWith('/v1/location/4/request-measurement/', { kind: 'climate' });
+  });
+
+  it('no request button while the shown tab has no device to ask', async () => {
+    hooks.permissions = new Set(STATUS_PERMS);
+    api.devices = [{ id: 10, display_name: 'Raumklima', kind: 'climate', chip_id: 'c10', device_ip: '10.0.0.10' }];
+    await render('/location/4/status', { location: location({ device_kinds: ['leak', 'climate'] }) });
+
+    expect(byTestId('status-request-measurement')).toBeNull();
   });
 
   it('offers no request or admin links to the demo user', async () => {
@@ -521,7 +534,8 @@ describe('LocationStatusView - leak and climate in one object', () => {
     expect(api.get.mock.calls.some(([url]) => String(url).includes('/heatmap/'))).toBe(false);
 
     await act(async () => {
-      (panels.climate?.onReady as () => void)();
+      expect(panels.climate).not.toBeNull();
+      (panels.climate!.onReady as () => void)();
     });
     expect(byTestId('status-tabs-panel-leak')?.hidden).toBe(true);
     expect(api.get.mock.calls.some(([url]) => String(url).includes('/heatmap/?'))).toBe(true);

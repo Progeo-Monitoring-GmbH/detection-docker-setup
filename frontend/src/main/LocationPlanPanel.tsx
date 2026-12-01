@@ -11,6 +11,7 @@ import FrameSlider, {
   type AlarmSpan,
 } from '../components/device/FrameSlider';
 import LageplanZoneOverlay from '../components/device/LageplanZoneOverlay';
+import { mxFieldsOf } from '../components/device/mxFields';
 import SensorHeatmap2D from '../components/device/SensorHeatmap2D';
 import SensorListTable from '../components/device/SensorListTable';
 import SensorStatusTiles from '../components/device/SensorStatusTiles';
@@ -260,16 +261,25 @@ const LocationPlanPanel = ({
         : [],
     [t, viewPoints, visualization],
   );
+  // smartex® mx-va: the measuring fields read from the plan PDF are the segments.
+  const fields = useMemo(
+    () =>
+      visualization === 'segments'
+        ? mxFieldsOf(shownPlan?.heat_limitations)
+        : null,
+    [shownPlan, visualization],
+  );
   const zonePoints = useMemo(
     () =>
       zonePointsOf({
         points: viewPoints,
         lines: visualization === 'lines' ? sensorLines : null,
+        fields,
         heatmap,
         frameIndex,
         threshold,
       }),
-    [frameIndex, heatmap, sensorLines, threshold, viewPoints, visualization],
+    [fields, frameIndex, heatmap, sensorLines, threshold, viewPoints, visualization],
   );
   // Once per loaded heatmap - moving the slider then only looks values up.
   const sensorStats = useMemo(() => sensorStatsOf(heatmap), [heatmap]);

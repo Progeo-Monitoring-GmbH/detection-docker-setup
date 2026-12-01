@@ -812,39 +812,6 @@ const LocationsOverview = () => {
     }
   };
 
-  /**
-   * The fast part: the locations (/min - no state, no alarms). Over the
-   * shown rows, which keep their details until the background refresh
-   * (loadChunk) replaces them; the "only connected" switch and the search
-   * filter here, they never reload.
-   */
-  const fetchLocations = () => {
-    void axiosConfig.perform_get(
-      auth,
-      '/v1/location/min/',
-      (response) => {
-        const next = (response?.data || []) as LocationRow[];
-        // A new list: what was queued for the old one is dropped.
-        preload.reset();
-        errorShown.current = false;
-        setFailedDetails(new Set());
-        setFailedAlarms(new Set());
-        setRefreshed(new Set());
-        setRows((shown) => refreshRows(shown, next));
-        listLoadedRef.current = true;
-        setListLoaded(true);
-        setLoading(false);
-        // State and alarms in the background - the rows on screen move ahead.
-        preload.enqueue(next.map((row) => row.id));
-        forwardSingle(next);
-      },
-      (error) => {
-        showRequestError(enqueueSnackbar, t('locations_error_load'), error);
-        setLoading(false);
-      },
-    );
-  };
-
   const showLoadError = (message: string, error: unknown) => {
     if (!errorShown.current) {
       errorShown.current = true;
@@ -860,8 +827,7 @@ const LocationsOverview = () => {
    * measurement) and alarm summary - /min stays light, the rest follows in
    * the background (useChunkedPreload), the rows on screen first.
    */
-  const loadChunk = (ids: number[], generation: number) => {
-    const current = () => generation === preload.generation();
+  const loadChunk = (ids: number[], _generation: number, current: () => boolean) => {
     const details = new Promise<void>((resolve) => {
       void axiosConfig.perform_get(
         auth,
@@ -916,6 +882,39 @@ const LocationsOverview = () => {
     return Promise.all([details, alarms]).then(() => undefined);
   };
   const preload = useChunkedPreload(loadChunk);
+
+  /**
+   * The fast part: the locations (/min - no state, no alarms). Over the
+   * shown rows, which keep their details until the background refresh
+   * (loadChunk) replaces them; the "only connected" switch and the search
+   * filter here, they never reload.
+   */
+  const fetchLocations = () => {
+    void axiosConfig.perform_get(
+      auth,
+      '/v1/location/min/',
+      (response) => {
+        const next = (response?.data || []) as LocationRow[];
+        // A new list: what was queued for the old one is dropped.
+        preload.reset();
+        errorShown.current = false;
+        setFailedDetails(new Set());
+        setFailedAlarms(new Set());
+        setRefreshed(new Set());
+        setRows((shown) => refreshRows(shown, next));
+        listLoadedRef.current = true;
+        setListLoaded(true);
+        setLoading(false);
+        // State and alarms in the background - the rows on screen move ahead.
+        preload.enqueue(next.map((row) => row.id));
+        forwardSingle(next);
+      },
+      (error) => {
+        showRequestError(enqueueSnackbar, t('locations_error_load'), error);
+        setLoading(false);
+      },
+    );
+  };
 
   // Once per user: the cached list at once (when there is one), the fresh
   // one in parallel - whichever comes first is shown, the cache never

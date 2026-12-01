@@ -1,0 +1,253 @@
+"""The fast paths of the measure_events scan give the very numbers of the plain ones: the
+vectorised cell statistics and sliding medians (sorting networks), the lazily computed EP/WP
+grids, the pre-checks of the corrupt-data flags, the binary COPY reading the windows of a
+scan, and the pipeline the scan runs its windows through."""
+
+import itertools
+import threading
+import warnings
+from datetime import datetime, timedelta
+
+import numpy as np
+import pytest
+from numpy.lib.stride_tricks import sliding_window_view
+
+from progeo.helper.measure_events import quality, scan, store
+from progeo.helper.measure_events.candidates import window_nanmedian
+from progeo.helper.measure_events.grid import NETWORK_MAX, LazyGrid, _network, resample
+from progeo.helper.measure_events.params import DEFAULT_PARAMS
+from progeo.helper.measure_events.pipeline import scan_windows
+from progeo.tests.factories import make_account, make_device, make_location
+from progeo.v1.models import ProgeoMeasurement
+
+DB = "default"
+PROJECT = 990612
+
+
+def noisy(rows, sensors, dtype, seed, nan_share=0.1):
+    rng = np.random.default_rng(seed)
+    values = rng.normal(50, 20, (rows, sensors)).astype(dtype)
+    values[rng.random(values.shape) < nan_share] = np.nan
+    values[rows // 3:rows // 3 + 30, 0] = np.nan  # a sensor without data for a while
+    return values
+
+
+# ---------------------------------------------------------------------------- medians
+
+@pytest.mark.parametrize("lanes", range(1, NETWORK_MAX + 1))
+def test_sorting_networks_sort_every_input(lanes):
+    # 0-1 principle: a comparator network sorting every 0/1 input sorts every input
+    values = np.array(list(itertools.product((0, 1), repeat=lanes)), dtype=np.int8).T.copy()
+    for i, j in _network(lanes):
+        low = np.minimum(values[i], values[j])
+        values[j] = np.maximum(values[i], values[j])
+        values[i] = low
+    assert (np.diff(values, axis=0) >= 0).all()
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_resample_gives_nanmedian_min_max_of_every_cell(dtype):
+    rng = np.random.default_rng(3)
+    sizes = rng.integers(1, 2 * NETWORK_MAX, 400)  # also cells with more rows than a network sorts
+    minutes = np.concatenate([cell * 30 + np.sort(rng.choice(30, size, replace=size > 30))
+                              for cell, size in enumerate(sizes)])
+    ts = np.datetime64("2026-03-01T00:00", "m") + minutes.astype("timedelta64[m]")
+    values = noisy(len(ts), 7, dtype, seed=4)
+    values[:sizes[0], 1] = np.nan  # a cell without any value of a sensor
+    grid = resample(ts, values, 30, 24)
+    cell = (minutes // 30)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        for c in range(len(sizes)):
+            rows = values[cell == c]
+            expected = [np.nanmedian(rows, axis=0), np.nanmin(rows, axis=0), np.nanmax(rows, axis=0)]
+            for got, want in zip((grid.med[c], grid.lo[c], grid.hi[c]), expected, strict=True):
+                assert np.array_equal(got, want.astype(np.float32), equal_nan=True)
+
+
+@pytest.mark.parametrize("width", [1, 2, 6, 13, 15, NETWORK_MAX + 1])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_window_nanmedian_is_the_nanmedian_of_every_window(width, dtype):
+    values = noisy(300, 5, dtype, seed=width)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        expected = np.nanmedian(sliding_window_view(values, width, axis=0), axis=-1).astype(np.float32)
+    assert np.array_equal(window_nanmedian(values, width), expected, equal_nan=True)
+
+
+def test_lazy_grid_computes_the_cells_asked_for_as_resample_does():
+    rng = np.random.default_rng(5)
+    minutes = np.sort(rng.choice(30 * 500, 3000, replace=False))
+    ts = np.datetime64("2026-03-01T00:00", "m") + minutes.astype("timedelta64[m]")
+    values = noisy(len(ts), 6, np.float32, seed=6)
+    plain, lazy = resample(ts, values, 30, 24), LazyGrid(ts, values, 30, 24)
+    assert np.array_equal(lazy.times, plain.times) and np.array_equal(lazy.valid, plain.valid)
+    assert np.array_equal(lazy.gap_before, plain.gap_before)
+    assert np.array_equal(lazy.med[100:250], plain.med[100:250], equal_nan=True)
+    assert lazy.hi[7, 3] == plain.hi[7, 3] and lazy.lo[-1, 2] == plain.lo[-1, 2]
+    assert not lazy._done[300:400].any()  # not asked for: not computed
+    for name in ("med", "lo", "hi"):
+        assert np.array_equal(np.asarray(getattr(lazy, name)), getattr(plain, name), equal_nan=True)
+
+
+# ---------------------------------------------------------------------------- corrupt-data flags
+
+def stuck_series(gap=False):
+    """5-min rows of 6 sensors moving every row; sensor 2 stuck high for 30 h, sensor 4 for 10 h."""
+    rng = np.random.default_rng(8)
+    rows = 12 * 24 * 6
+    minutes = np.arange(rows) * 5
+    if gap:  # 14 h without any row
+        minutes[rows // 2:] += 14 * 60
+    ts = np.datetime64("2026-03-01T00:00", "m") + minutes.astype("timedelta64[m]")
+    ep = rng.integers(0, 40, (rows, 6)).astype(np.float32)
+    wp = ep + rng.integers(30, 90, (rows, 6)).astype(np.float32)
+    ep[600:600 + 12 * 30, 2], wp[600:600 + 12 * 30, 2] = 20, 300
+    ep[1200:1200 + 12 * 10, 4], wp[1200:1200 + 12 * 10, 4] = 20, 300
+    return ts, ep, wp
+
+
+@pytest.mark.parametrize("gap", [False, True])
+def test_frozen_flags_unchanged_by_the_pre_check(monkeypatch, gap):
+    ts, ep, wp = stuck_series(gap)
+    hours = (ts - ts[0]) / np.timedelta64(1, "h")
+    candidates = quality._may_freeze(hours, ep, wp, DEFAULT_PARAMS["frozen_hours"])
+    assert 2 in candidates and (sorted(candidates) == list(range(6)) if gap else 4 not in candidates)
+    args = (ts, ep, wp, ts[0], len(ts), DEFAULT_PARAMS, np.full(6, 25.0), 6)
+    flags = quality.raw_quality(*args).flags["frozen"]
+    monkeypatch.setattr(quality, "_may_freeze", lambda hours, ep, wp, min_hours: list(range(ep.shape[1])))
+    assert flags[:, 2].any() and np.array_equal(flags, quality.raw_quality(*args).flags["frozen"])
+
+
+def test_identical_flags_the_same_in_float32_and_float64():
+    rng = np.random.default_rng(9)
+    ep = rng.integers(0, 400, (3000, 12)).astype(np.float32)
+    wp = (ep + rng.integers(0, 300, ep.shape)).astype(np.float32)
+    ep[rng.random(ep.shape) < 0.02] = np.nan
+    for row in (500, 1700, 2900):  # one pair copied onto most sensors
+        ep[row, 1:10], wp[row, 1:10] = 500, 900
+    floor = rng.uniform(10, 30, 12)
+    assert quality._small_integers(ep) and not quality._small_integers(ep.astype(np.float64))
+    fast = quality._identical(ep, wp, floor, DEFAULT_PARAMS)
+    assert fast[[500, 1700, 2900]].any(axis=1).all()
+    assert np.array_equal(fast, quality._identical(ep.astype(np.float64), wp.astype(np.float64), floor,
+                                                   DEFAULT_PARAMS))
+
+
+# ---------------------------------------------------------------------------- reading the windows
+
+@pytest.fixture
+def location():
+    return make_location(make_account(), project_id=PROJECT)
+
+
+def write_rows(device, rows):
+    ProgeoMeasurement.objects.using(DB).bulk_create([
+        ProgeoMeasurement(device=device, raw_data={}, last_fetched=at, eigenpotenzial=ep, wirkpotenzial=wp)
+        for at, ep, wp in rows
+    ], batch_size=2000)
+
+
+def three_months(irregular):
+    """Hourly rows from August to October (across the end of summer time); irregular: also
+    shorter and longer rows, NULL elements and rows without values."""
+    rng = np.random.default_rng(10)
+    rows, at = [], datetime(2026, 8, 1)
+    while at < datetime(2026, 10, 31):
+        ep = [int(v) for v in rng.integers(0, 200, 4)]
+        wp = [int(v) + 50 for v in ep]
+        rows.append((at, ep, wp))
+        at += timedelta(hours=1)
+    if irregular:
+        rows[100] = (rows[100][0], rows[100][1][:2], rows[100][2][:3])
+        rows[900] = (rows[900][0], rows[900][1] + [7], rows[900][2] + [70])
+        rows[1500] = (rows[1500][0], [1, None, 3, 4], [None, 60, 61, 62])
+        rows[1600] = (rows[1600][0], [], [])
+        rows[1700] = (rows[1700][0], None, [5, 5, 5, 5])
+    return rows
+
+
+@pytest.mark.parametrize("irregular", [False, True])
+def test_series_windows_read_what_load_device_series_reads(location, irregular, monkeypatch):
+    device = make_device(location, sensor_count=4)
+    write_rows(device, three_months(irregular))
+    copied = []
+    original = store._copy_rows
+    monkeypatch.setattr(store, "_copy_rows", lambda *args: copied.append(1) or original(*args))
+    series = store.SeriesWindows(DB, device)
+    first, last = store.data_span(DB, device, None, None)
+    windows = scan_windows(first, last)
+    assert len(windows) == 3
+    for window in windows:
+        got = series.load(window.load_from, window.load_to)
+        want = store.load_device_series(DB, device, window.load_from, window.load_to, lead_days=0)
+        for a, b in zip(got, want, strict=True):
+            assert a.dtype == b.dtype and a.shape == b.shape and np.array_equal(a, b, equal_nan=True)
+    assert len(copied) == 3  # one COPY per window: the first whole, then the rows after the window before
+
+
+def test_series_windows_read_the_orm_way_without_copy(location, monkeypatch):
+    device = make_device(location, sensor_count=4)
+    write_rows(device, three_months(True))
+    monkeypatch.setattr(store, "_copy_rows", lambda rows, width: None)  # e.g. another driver
+    window = scan_windows(datetime(2026, 9, 1), datetime(2026, 9, 2))[0]
+    got = store.SeriesWindows(DB, device).load(window.load_from, window.load_to)
+    want = store.load_device_series(DB, device, window.load_from, window.load_to, lead_days=0)
+    assert all(np.array_equal(a, b, equal_nan=True) for a, b in zip(got, want, strict=True))
+
+
+# ---------------------------------------------------------------------------- the pipeline
+
+class _Connection:
+    in_atomic_block = False
+
+
+class _Connections:
+    """Stand-in for django.db.connections outside a transaction: records the threads closing."""
+
+    def __init__(self):
+        self.closed = set()
+
+    def __getitem__(self, alias):
+        return _Connection()
+
+    def close_all(self):
+        self.closed.add(threading.get_ident())
+
+
+def test_pipelined_runs_the_stages_in_worker_threads_in_order(monkeypatch):
+    connections = _Connections()
+    monkeypatch.setattr(scan, "connections", connections)
+    seen = []
+
+    def read(window):
+        seen.append(("read", window, threading.get_ident()))
+        return window * 10
+
+    def prepare(value):
+        seen.append(("prepare", value, threading.get_ident()))
+        return value + 1
+
+    results = list(scan._pipelined("db", range(6), (read, prepare)))
+    assert results == [(n, n * 10 + 1) for n in range(6)]
+    main = threading.get_ident()
+    assert [w for step, w, _ in seen if step == "read"] == list(range(6))
+    assert all(thread != main for _, _, thread in seen)
+    assert len({thread for step, _, thread in seen if step == "read"}) == 1  # one thread per stage
+    assert len(connections.closed) == 2  # each worker closed its connections
+
+
+def test_pipelined_passes_a_stage_error_on(monkeypatch):
+    connections = _Connections()
+    monkeypatch.setattr(scan, "connections", connections)
+
+    def read(window):
+        if window == 2:
+            raise RuntimeError("database gone")
+        return window
+
+    out = []
+    with pytest.raises(RuntimeError, match="database gone"):
+        for _window, value in scan._pipelined("db", range(5), (read, lambda value: value)):
+            out.append(value)
+    assert out == [0, 1] and len(connections.closed) == 2

@@ -67,6 +67,26 @@ def test_hand_made_areas_are_kept(plan):
     assert _reload(plan).heat_limitations == [HAND_MADE]
 
 
+def test_areas_stored_while_detecting_are_kept(plan, monkeypatch):
+    """An mx-va plan's fields (mx_va_plan.import_fields) stored while the
+    upload's run still detects - the run doesn't overwrite them."""
+    from progeo.helper import plan_detect
+
+    field = {"id": "f1", "name": "mx 01", "points": [[0, 0], [1, 0], [1, 1]]}
+    detect = plan_detect.detect_heat_limitations
+
+    def detect_meanwhile(*args, **kwargs):
+        ProgeoLageplan.objects.using(f.DB).filter(pk=plan.pk).update(heat_limitations=[field])
+        return detect(*args, **kwargs)
+
+    monkeypatch.setattr(plan_detect, "detect_heat_limitations", detect_meanwhile)
+
+    result = auto_heat_limits.auto_heat_limitations(plan, f.DB)
+
+    assert result.status == "kept"
+    assert _reload(plan).heat_limitations == [field]
+
+
 def test_automatic_areas_are_detected_again(plan):
     plan.heat_limitations = [{**HAND_MADE, "name": "Auto 1"}]
     plan.save(using=f.DB, update_fields=["heat_limitations"])

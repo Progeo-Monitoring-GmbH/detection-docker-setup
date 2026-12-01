@@ -34,6 +34,10 @@ A PDF export of a plan becomes a Lageplan image instead:
 renders the first page with drawings on the plan's layers (PDF_PLAN_LAYERS,
 exported from CAD as PDF layers), cropped to them - without frame, title
 block and legend; a PDF without those layers as its whole first page.
+On the way it reads the sensors drawn on the page and prints them as one
+JSON object on stdout: smartex dm bands ("dm NNN", read_pdf_dm_bands) and
+smartex mx-va sensors with their measuring fields ("mx NN" crossed boxes in
+green outlines, read_pdf_mx_fields - keys "mx_...").
 
 A Klemmliste PDF gives the sensor name per measuring position (klemmliste.py):
 
@@ -44,6 +48,7 @@ prints {"rows": [{"sensor", "mux", "pin", "position", "page"}], "warnings",
 """
 import argparse
 import io
+import itertools
 import json
 import math
 import os
@@ -86,6 +91,64 @@ PDF_JOIN_GAP = 2.0
 # PDF_LENGTH_TOLERANCE shorter or longer than their median is named.
 PDF_NEIGHBOUR_SPAN = 2.5
 PDF_LENGTH_TOLERANCE = 0.15
+
+# smartex mx-va (read_pdf_mx_fields): every sensor ("Anschlussset") is a blue
+# crossed box labelled "mx NN" on MX_MARKER_LAYER, lying inside its
+# measuring field - a green outline on MX_FIELD_LAYER. Without those layers
+# the colours decide (RGB 0..1).
+MX_MARKER_LAYER = "DKS_MX_Anschlusset"
+MX_FIELD_LAYER = "DKS_Messegmente"
+MX_LABEL_RE = re.compile(r"^\s*mx\s*0*(\d+)\s*$", re.IGNORECASE)
+MX_BLUE_MIN = 0.7          # blue at least, red at most MX_OTHER_MAX
+MX_GREEN_MIN = 0.6         # green at least, red and blue at most MX_OTHER_MAX
+MX_OTHER_MAX = 0.4
+# Strokes closer than this (pt) touch - corners of a box, a glyph's strokes.
+MX_TOUCH = 0.05
+# A box: its two diagonals equally long and crossing in their middles, within
+# this share of their length.
+MX_BOX_TOLERANCE = 0.05
+# Label strokes this many box diagonals apart (along the text) are one label;
+# a label belongs to the closest box within MX_LABEL_REACH box diagonals.
+MX_LABEL_GAP = 0.5
+MX_LABEL_REACH = 3.0
+# A glyph matches its template within MX_GLYPH_MAX text heights (mean stroke
+# distance both ways), MX_GLYPH_MARGIN better than the next best.
+MX_GLYPH_MAX = 0.12
+MX_GLYPH_MARGIN = 0.008
+MX_GLYPH_STEP = 0.04
+# The single stroke CAD font of the "mx NN" labels when the export draws text
+# as lines (no PDF text): per glyph its strokes [x1, y1, x2, y2] in text
+# heights from its left edge and the baseline (y up) - taken from a real mx-va
+# plan (Hospitalquartier, all 55 labels read).
+MX_GLYPHS = {
+    "0": [[0.17, 0.0, 0.0, 0.17], [0.0, 0.17, 0.0, 0.84], [0.0, 0.84, 0.17, 1.0], [0.17, 1.0, 0.33, 1.0],
+          [0.33, 0.0, 0.17, 0.0], [0.33, 1.0, 0.5, 0.84], [0.5, 0.17, 0.33, 0.0], [0.5, 0.84, 0.5, 0.17]],
+    "1": [[0.0, 0.84, 0.17, 1.0], [0.0, 0.0, 0.34, 0.0], [0.17, 1.0, 0.17, 0.0]],
+    "2": [[0.0, 0.83, 0.16, 1.0], [0.16, 0.5, 0.0, 0.33], [0.0, 0.33, 0.0, 0.0], [0.0, 0.0, 0.66, 0.0],
+          [0.16, 1.0, 0.49, 1.0], [0.49, 0.5, 0.16, 0.5], [0.49, 1.0, 0.66, 0.83], [0.66, 0.66, 0.49, 0.5],
+          [0.66, 0.83, 0.66, 0.66]],
+    "3": [[0.0, 0.83, 0.16, 1.0], [0.16, 0.0, 0.0, 0.17], [0.16, 1.0, 0.5, 1.0], [0.5, 0.0, 0.16, 0.0],
+          [0.5, 0.5, 0.33, 0.5], [0.5, 1.0, 0.66, 0.83], [0.66, 0.66, 0.5, 0.5], [0.5, 0.5, 0.66, 0.33],
+          [0.66, 0.17, 0.5, 0.0], [0.66, 0.83, 0.66, 0.66], [0.66, 0.33, 0.66, 0.17]],
+    "4": [[0.67, 0.33, 0.0, 0.33], [0.0, 0.33, 0.5, 1.0], [0.5, 1.0, 0.5, 0.0]],
+    "5": [[0.0, 0.17, 0.17, 0.0], [0.5, 0.67, 0.0, 0.67], [0.0, 0.67, 0.0, 1.0], [0.0, 1.0, 0.67, 1.0],
+          [0.17, 0.0, 0.5, 0.0], [0.5, 0.0, 0.67, 0.17], [0.67, 0.5, 0.5, 0.67], [0.67, 0.17, 0.67, 0.5]],
+    "6": [[0.0, 0.5, 0.5, 0.5], [0.16, 0.0, 0.0, 0.16], [0.0, 0.16, 0.0, 0.66], [0.0, 0.66, 0.33, 1.0],
+          [0.5, 0.0, 0.16, 0.0], [0.33, 1.0, 0.5, 1.0], [0.5, 0.5, 0.66, 0.33], [0.66, 0.16, 0.5, 0.0],
+          [0.66, 0.33, 0.66, 0.16]],
+    "7": [[0.0, 1.0, 0.67, 1.0], [0.67, 1.0, 0.17, 0.0]],
+    "8": [[0.17, 0.0, 0.0, 0.17], [0.0, 0.17, 0.0, 0.33], [0.0, 0.33, 0.17, 0.5], [0.17, 1.0, 0.0, 0.83],
+          [0.0, 0.83, 0.0, 0.67], [0.0, 0.67, 0.17, 0.5], [0.5, 0.0, 0.17, 0.0], [0.17, 0.5, 0.5, 0.5],
+          [0.5, 1.0, 0.17, 1.0], [0.5, 0.5, 0.67, 0.33], [0.67, 0.17, 0.5, 0.0], [0.5, 0.5, 0.67, 0.67],
+          [0.67, 0.83, 0.5, 1.0], [0.67, 0.33, 0.67, 0.17], [0.67, 0.67, 0.67, 0.83]],
+    "9": [[0.17, 1.0, 0.0, 0.84], [0.0, 0.84, 0.0, 0.67], [0.0, 0.67, 0.17, 0.49], [0.17, 0.0, 0.35, 0.0],
+          [0.51, 1.0, 0.17, 1.0], [0.17, 0.49, 0.68, 0.49], [0.35, 0.0, 0.68, 0.33], [0.68, 0.84, 0.51, 1.0],
+          [0.68, 0.33, 0.68, 0.84]],
+    "m": [[0.0, 0.0, 0.0, 0.66], [0.0, 0.5, 0.17, 0.66], [0.17, 0.66, 0.33, 0.5], [0.33, 0.5, 0.33, 0.33],
+          [0.33, 0.5, 0.5, 0.66], [0.5, 0.66, 0.67, 0.5], [0.67, 0.5, 0.67, 0.0]],
+    "x": [[0.0, 0.0, 0.67, 0.66], [0.0, 0.66, 0.67, 0.0]],
+}
+_MX_TEXT_RE = re.compile(r"mx(\d{1,3})")
 
 _DWG_TYPES = "INSERT LWPOLYLINE POLYLINE_2D POLYLINE_3D LINE MTEXT TEXT"
 _DXF_TYPES = ["INSERT", "LWPOLYLINE", "POLYLINE", "LINE", "MTEXT", "TEXT"]
@@ -472,6 +535,14 @@ def _pdf_dm_labels(page) -> list[tuple[int, tuple[float, float], str]]:
     """The "dm NNN" texts of a PDF page - also rotated ones: (NNN, centre in
     unrotated page coordinates, text). "dm" and its number may be one word or
     two following each other on a text line."""
+    return _pdf_word_labels(page, "dm", DM_LABEL_RE)
+
+
+def _pdf_word_labels(page, prefix: str, pattern: re.Pattern) -> list[tuple[int, tuple[float, float], str]]:
+    """The "<prefix> NNN" texts of a PDF page (`pattern` reads NNN) - also
+    rotated ones: (NNN, centre in unrotated page coordinates, text). The
+    prefix and its number may be one word or two following each other on a
+    text line."""
     lines: dict[tuple[int, int], list] = {}
     for word in page.get_text("words"):
         lines.setdefault((word[5], word[6]), []).append(word)
@@ -482,9 +553,9 @@ def _pdf_dm_labels(page) -> list[tuple[int, tuple[float, float], str]]:
         while index < len(words):
             word = words[index]
             parts = [word]
-            match = DM_LABEL_RE.match(word[4])
-            if not match and word[4].lower() == "dm" and index + 1 < len(words):
-                match = DM_LABEL_RE.match(f"dm {words[index + 1][4]}")
+            match = pattern.match(word[4])
+            if not match and word[4].lower() == prefix and index + 1 < len(words):
+                match = pattern.match(f"{prefix} {words[index + 1][4]}")
                 if match:
                     parts.append(words[index + 1])
             if match:
@@ -619,16 +690,347 @@ def read_pdf_dm_bands(page, clip) -> dict | None:
     }
 
 
+# -- smartex mx-va -------------------------------------------------------------------
+
+def _is_mx_blue(color) -> bool:
+    return bool(color) and len(color) >= 3 and color[2] >= MX_BLUE_MIN and color[0] <= MX_OTHER_MAX
+
+
+def _is_mx_green(color) -> bool:
+    return (bool(color) and len(color) >= 3 and color[1] >= MX_GREEN_MIN
+            and color[0] <= MX_OTHER_MAX and color[2] <= MX_OTHER_MAX)
+
+
+def _drawing_segments(drawing) -> list:
+    """The straight pieces of a PDF drawing, ((x, y), (x, y)) in unrotated page
+    coordinates - rectangles and quads by their sides, a curve from its start
+    to its end."""
+    segments = []
+    for item in drawing["items"]:
+        if item[0] == "l":
+            corners = [item[1], item[2]]
+        elif item[0] == "c":
+            corners = [item[1], item[-1]]
+        elif item[0] == "re":
+            corners = [item[1].tl, item[1].tr, item[1].br, item[1].bl, item[1].tl]
+        elif item[0] == "qu":
+            corners = [item[1].ul, item[1].ur, item[1].lr, item[1].ll, item[1].ul]
+        else:
+            continue
+        segments += [((a.x, a.y), (b.x, b.y)) for a, b in itertools.pairwise(corners) if (a.x, a.y) != (b.x, b.y)]
+    return segments
+
+
+def _mx_layer_segments(drawings, layer: str, colour) -> list:
+    """The segments of the drawings on `layer` - a page without that layer:
+    of the drawings whose stroke passes `colour`."""
+    chosen = [drawing for drawing in drawings if (drawing.get("layer") or "").startswith(layer)]
+    if not chosen:
+        chosen = [drawing for drawing in drawings if colour(drawing.get("color"))]
+    return [segment for drawing in chosen for segment in _drawing_segments(drawing)]
+
+
+def _crossing(a, b) -> bool:
+    """Whether segments a and b cross (not just touch)."""
+    def side(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    return (side(b[0], b[1], a[0]) * side(b[0], b[1], a[1]) < 0
+            and side(a[0], a[1], b[0]) * side(a[0], a[1], b[1]) < 0)
+
+
+def _touching_groups(segments: list) -> list[list[int]]:
+    """Indexes of the segments, grouped by touching: ends within MX_TOUCH or crossing."""
+    parent = list(range(len(segments)))
+
+    def root(index):
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    # Each segment in every cell its reach (MX_TOUCH around it) covers -
+    # segments that may touch share a cell.
+    cell = 10.0
+    buckets: dict[tuple[int, int], list[int]] = {}
+    for index, (a, b) in enumerate(segments):
+        for bx in range(int((min(a[0], b[0]) - MX_TOUCH) // cell), int((max(a[0], b[0]) + MX_TOUCH) // cell) + 1):
+            for by in range(int((min(a[1], b[1]) - MX_TOUCH) // cell), int((max(a[1], b[1]) + MX_TOUCH) // cell) + 1):
+                buckets.setdefault((bx, by), []).append(index)
+    for members in buckets.values():
+        for position, i in enumerate(members):
+            for j in members[position + 1:]:
+                if root(i) == root(j):
+                    continue
+                if (min(math.dist(p, q) for p in segments[i] for q in segments[j]) <= MX_TOUCH
+                        or _crossing(segments[i], segments[j])):
+                    parent[root(j)] = root(i)
+    groups: dict[int, list[int]] = {}
+    for index in range(len(segments)):
+        groups.setdefault(root(index), []).append(index)
+    return list(groups.values())
+
+
+def _mx_box(members: list) -> dict | None:
+    """The crossed box among touching segments: two diagonals as long as each
+    other, crossing in their middles, every other stroke within their reach.
+    {centre, diagonal, angle (degrees, the long side's reading direction)}."""
+    ends = [point for segment in members for point in segment]
+    for position, a in enumerate(members):
+        length = math.dist(*a)
+        if not length:
+            continue
+        middle = ((a[0][0] + a[1][0]) / 2, (a[0][1] + a[1][1]) / 2)
+        for b in members[position + 1:]:
+            if abs(math.dist(*b) - length) > MX_BOX_TOLERANCE * length:
+                continue
+            if math.dist(middle, ((b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2)) > MX_BOX_TOLERANCE * length:
+                continue
+            if not _crossing(a, b):
+                continue
+            if any(math.dist(point, middle) > length / 2 * (1 + MX_BOX_TOLERANCE) + MX_TOUCH for point in ends):
+                continue
+            # Each corner of one diagonal is joined to both of the other's: the longer side reads along.
+            sides = [(b[0][0] - a[0][0], b[0][1] - a[0][1]), (b[1][0] - a[0][0], b[1][1] - a[0][1])]
+            dx, dy = max(sides, key=lambda side: math.hypot(*side))
+            # Text reads left to right, a vertical one upwards (PDF y runs down).
+            if dx < -1e-6 or (abs(dx) <= 1e-6 and dy > 0):
+                dx, dy = -dx, -dy
+            return {"centre": middle, "diagonal": length, "angle": round(math.degrees(math.atan2(dy, dx)))}
+    return None
+
+
+def _mx_samples(strokes) -> list:
+    points = []
+    for x1, y1, x2, y2 in strokes:
+        count = max(1, int(math.dist((x1, y1), (x2, y2)) / MX_GLYPH_STEP))
+        points += [(x1 + (x2 - x1) * i / count, y1 + (y2 - y1) * i / count) for i in range(count + 1)]
+    return points
+
+
+_MX_TEMPLATE_SAMPLES: dict = {}
+
+
+def _mx_one_way(points, strokes) -> float:
+    return sum(min(_segment_distance(point, (x1, y1), (x2, y2)) for x1, y1, x2, y2 in strokes)
+               for point in points) / len(points)
+
+
+def _mx_glyph(strokes) -> str:
+    """The template character of a glyph (strokes in text heights, see
+    MX_GLYPHS) - "?" when none fits well and clearly."""
+    if not _MX_TEMPLATE_SAMPLES:
+        _MX_TEMPLATE_SAMPLES.update({char: _mx_samples(template) for char, template in MX_GLYPHS.items()})
+    samples = _mx_samples(strokes)
+    ranked = sorted(
+        (max(_mx_one_way(samples, template), _mx_one_way(_MX_TEMPLATE_SAMPLES[char], strokes)), char)
+        for char, template in MX_GLYPHS.items()
+    )
+    best, second = ranked[0], ranked[1]
+    return best[1] if best[0] <= MX_GLYPH_MAX and second[0] - best[0] >= MX_GLYPH_MARGIN else "?"
+
+
+def _mx_read_strokes(strokes: list) -> list[tuple[str, tuple[float, float]]]:
+    """The "mx NN" labels in one line of stroked text: strokes ((u, v), (u,
+    v)) in the text's frame (u along it, v down). Glyphs are the strokes
+    overlapping along u; each is matched against MX_GLYPHS. Returns [(NN or
+    None for a label that can't be read, centre (u, v))]."""
+    top = min(min(a[1], b[1]) for a, b in strokes)
+    base = max(max(a[1], b[1]) for a, b in strokes)
+    height = base - top
+    if height <= 0:
+        return []
+    glyphs: list[list] = []
+    right = None
+    for a, b in sorted(strokes, key=lambda stroke: min(stroke[0][0], stroke[1][0])):
+        if right is not None and min(a[0], b[0]) <= right + 0.05 * height:
+            glyphs[-1].append((a, b))
+            right = max(right, a[0], b[0])
+        else:
+            glyphs.append([(a, b)])
+            right = max(a[0], b[0])
+    text = ""
+    for glyph in glyphs:
+        left = min(min(a[0], b[0]) for a, b in glyph)
+        text += _mx_glyph([((a[0] - left) / height, (base - a[1]) / height, (b[0] - left) / height,
+                            (base - b[1]) / height) for a, b in glyph])
+
+    def centre(first, last):
+        span = [point for glyph in glyphs[first:last] for stroke in glyph for point in stroke]
+        return ((min(p[0] for p in span) + max(p[0] for p in span)) / 2,
+                (min(p[1] for p in span) + max(p[1] for p in span)) / 2)
+
+    labels = [(int(match.group(1)), centre(match.start(), match.end())) for match in _MX_TEXT_RE.finditer(text)]
+    return labels or [(None, centre(0, len(glyphs)))]
+
+
+def _mx_stroke_labels(ink: list, boxes: list[dict]) -> list[tuple[int | None, tuple[float, float]]]:
+    """The "mx NN" labels the export drew as lines: the strokes that aren't a
+    box, turned into the reading direction of their closest box, grouped into
+    lines of text (MX_LABEL_GAP) and read glyph by glyph. [(NN or None,
+    centre in page coordinates)]."""
+    if not ink:
+        return []
+    gap = MX_LABEL_GAP * sorted(box["diagonal"] for box in boxes)[len(boxes) // 2]
+    by_angle: dict[int, list] = {}
+    for stroke in ink:
+        middle = ((stroke[0][0] + stroke[1][0]) / 2, (stroke[0][1] + stroke[1][1]) / 2)
+        closest = min(boxes, key=lambda box: math.dist(box["centre"], middle))
+        by_angle.setdefault(closest["angle"], []).append(stroke)
+    return [label for angle, strokes in by_angle.items() for label in _mx_labels_at(strokes, angle, gap)]
+
+
+def _mx_labels_at(strokes: list, angle: int, gap: float) -> list[tuple[int | None, tuple[float, float]]]:
+    """The labels among `strokes` written at `angle` (degrees): turned into
+    the text's frame (u along it, v down), grouped into lines of text - an
+    overlap across, at most `gap` along - and read (_mx_read_strokes)."""
+    cos, sin = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    turned = [((a[0] * cos + a[1] * sin, -a[0] * sin + a[1] * cos), (b[0] * cos + b[1] * sin, -b[0] * sin + b[1] * cos))
+              for a, b in strokes]
+    boxes_of = [(min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1])) for a, b in turned]
+    parent = list(range(len(turned)))
+
+    def root(index):
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    # Each stroke in every cell its reach (gap along, MX_TOUCH across) covers -
+    # strokes that may join share a cell.
+    buckets: dict[tuple[int, int], list[int]] = {}
+    for index, (u0, v0, u1, v1) in enumerate(boxes_of):
+        for bu in range(int((u0 - gap) // gap), int((u1 + gap) // gap) + 1):
+            for bv in range(int((v0 - MX_TOUCH) // gap), int((v1 + MX_TOUCH) // gap) + 1):
+                buckets.setdefault((bu, bv), []).append(index)
+    for members in buckets.values():
+        for position, i in enumerate(members):
+            for j in members[position + 1:]:
+                a, b = boxes_of[i], boxes_of[j]
+                # One line of text: overlapping across it, a small gap along it.
+                if (root(i) != root(j) and max(a[1], b[1]) <= min(a[3], b[3]) + MX_TOUCH
+                        and max(a[0], b[0]) - min(a[2], b[2]) <= gap):
+                    parent[root(j)] = root(i)
+    lines: dict[int, list] = {}
+    for index, stroke in enumerate(turned):
+        lines.setdefault(root(index), []).append(stroke)
+    # The centres back in page coordinates.
+    return [(number, (u * cos - v * sin, u * sin + v * cos))
+            for line in lines.values() for number, (u, v) in _mx_read_strokes(line)]
+
+
+def read_pdf_mx_fields(page, clip) -> dict | None:
+    """The smartex mx-va sensors of a plan PDF page and their measuring fields.
+
+    A sensor is a crossed box (MX_MARKER_LAYER, else blue strokes) - its
+    position the box's middle - labelled "mx NN" next to it: PDF text, or
+    the label drawn as lines in the CAD's single stroke font (read by
+    MX_GLYPHS). Every label goes to the closest box (closest pairs first).
+    The fields are the green outlines (MX_FIELD_LAYER, else green strokes),
+    handed on as plain segments - the backend finds the field around each
+    sensor (helper/mx_va_plan.py). Positions are fractions of the image
+    render_pdf_plan writes for `clip` (0..1, x right, y down).
+
+    {"mx_markers": [{"pos", "x", "y"}] by NN, "mx_fields": [[x1, y1, x2,
+    y2], ...], "mx_boxes", "mx_labels" (counts), "mx_method" ("text" |
+    "strokes"), "mx_unread" (labels that couldn't be read), "mx_without_label"
+    (boxes, [x, y]), "mx_duplicates" (NN read twice - the first counts),
+    "mx_outside" ("mx NN" off the rendered plan)} - None without crossed
+    boxes, or with neither the marker layer nor a readable label (no mx-va plan)."""
+    import pymupdf
+
+    drawings = page.get_drawings()
+    has_layer = any((drawing.get("layer") or "").startswith(MX_MARKER_LAYER) for drawing in drawings)
+    blue = _mx_layer_segments(drawings, MX_MARKER_LAYER, _is_mx_blue)
+    boxes, in_boxes = [], set()
+    for group in _touching_groups(blue):
+        box = _mx_box([blue[index] for index in group]) if len(group) >= 6 else None
+        if box:
+            boxes.append(box)
+            in_boxes.update(group)
+    if not boxes:
+        return None
+    words = _pdf_word_labels(page, "mx", MX_LABEL_RE)
+    if words:
+        method, labels = "text", [(number, centre) for number, centre, _text in words]
+    else:
+        method = "strokes"
+        labels = _mx_stroke_labels([segment for index, segment in enumerate(blue) if index not in in_boxes], boxes)
+    if not has_layer and not any(number is not None for number, _centre in labels):
+        return None
+
+    matrix = page.rotation_matrix
+
+    def fraction(point):
+        turned = pymupdf.Point(point) * matrix
+        return round((turned.x - clip.x0) / clip.width, 6), round((turned.y - clip.y0) / clip.height, 6)
+
+    reach = MX_LABEL_REACH * sorted(box["diagonal"] for box in boxes)[len(boxes) // 2]
+    pairs = sorted(
+        (math.dist(centre, box["centre"]), label_index, box_index)
+        for label_index, (_number, centre) in enumerate(labels)
+        for box_index, box in enumerate(boxes)
+        if math.dist(centre, box["centre"]) <= reach
+    )
+    label_of: dict[int, int] = {}
+    taken = set()
+    for _distance, label_index, box_index in pairs:
+        if label_index in taken or box_index in label_of:
+            continue
+        label_of[box_index] = label_index
+        taken.add(label_index)
+
+    markers, duplicates, outside, unread, without_label = {}, [], [], [], []
+    for box_index, box in enumerate(boxes):
+        x, y = fraction(box["centre"])
+        if box_index not in label_of:
+            without_label.append([x, y])
+            continue
+        number = labels[label_of[box_index]][0]
+        if number is None:
+            unread.append([x, y])
+        elif number in markers:
+            duplicates.append(number)
+        elif not (0 <= x <= 1 and 0 <= y <= 1):
+            outside.append(f"mx {number:02d}")
+        else:
+            markers[number] = {"pos": number, "x": x, "y": y}
+    fields = []
+    for a, b in _mx_layer_segments(drawings, MX_FIELD_LAYER, _is_mx_green):
+        (x1, y1), (x2, y2) = fraction(a), fraction(b)
+        fields.append([round(x1, 5), round(y1, 5), round(x2, 5), round(y2, 5)])
+    return {
+        "mx_markers": [markers[number] for number in sorted(markers)],
+        "mx_fields": fields,
+        "mx_boxes": len(boxes),
+        "mx_labels": sum(1 for number, _centre in labels if number is not None),
+        "mx_method": method,
+        "mx_unread": unread,
+        "mx_without_label": without_label,
+        "mx_duplicates": sorted(set(duplicates)),
+        "mx_outside": outside,
+    }
+
+
 def render_pdf_plan(path: str, png_out: str, max_pixels: int = PDF_MAX_PIXELS, log=None) -> str:
     """Renders a plan PDF as Lageplan PNG to png_out (see the module docstring);
     returns what was rendered. Raises CadReadError with a message for the user."""
-    description, _dm = render_pdf_plan_with_dm(path, png_out, max_pixels, log)
+    description, _sensors = render_pdf_plan_with_sensors(path, png_out, max_pixels, log)
     return description
 
 
 def render_pdf_plan_with_dm(path: str, png_out: str, max_pixels: int = PDF_MAX_PIXELS, log=None):
     """render_pdf_plan, and the dm sensors of the rendered page
     (read_pdf_dm_bands, None on a plan without dm labels): (description, dm)."""
+    description, sensors = render_pdf_plan_with_sensors(path, png_out, max_pixels, log)
+    dm = {key: value for key, value in (sensors or {}).items() if not key.startswith("mx_")}
+    return description, dm or None
+
+
+def render_pdf_plan_with_sensors(path: str, png_out: str, max_pixels: int = PDF_MAX_PIXELS, log=None):
+    """render_pdf_plan, and the sensors read on the rendered page: the dm
+    bands (read_pdf_dm_bands) and the mx-va sensors with their fields
+    (read_pdf_mx_fields, its keys start with "mx_") in one dict - None on a
+    plan with neither: (description, sensors)."""
     import pymupdf
 
     log = log or (lambda _text: None)
@@ -686,7 +1088,22 @@ def render_pdf_plan_with_dm(path: str, png_out: str, max_pixels: int = PDF_MAX_P
                 log("dm sensors unlike their neighbours in length: " + ", ".join(
                     f"dm {row['pos']:03d} ({row['length']:.0f} instead of ~{row['expected']:.0f})"
                     for row in dm["length_outliers"][:20]))
-        return f"{what}: {pixmap.width} x {pixmap.height} px", dm
+        try:
+            mx = read_pdf_mx_fields(page, clip)
+        except Exception as exc:  # noqa: BLE001 - the Lageplan stands without its mx-va sensors
+            log(f"Warning: the mx-va sensors could not be read ({type(exc).__name__}: {exc})")
+            mx = None
+        if mx is not None:
+            log(f"mx-va sensors: {mx['mx_boxes']} sensor boxes, {mx['mx_labels']} labels read "
+                f"({mx['mx_method']}), {len(mx['mx_fields'])} field lines")
+            if mx["mx_unread"] or mx["mx_without_label"]:
+                log(f"mx-va sensors: {len(mx['mx_unread'])} label(s) unreadable, "
+                    f"{len(mx['mx_without_label'])} box(es) without a label")
+            if mx["mx_duplicates"]:
+                log("mx-va sensors read twice (the first counts): "
+                    + ", ".join(f"mx {number:02d}" for number in mx["mx_duplicates"]))
+        sensors = {**(dm or {}), **(mx or {})}
+        return f"{what}: {pixmap.width} x {pixmap.height} px", sensors or None
 
 
 # -- command line ------------------------------------------------------------------
@@ -776,14 +1193,14 @@ def main() -> int:
             parser.error("a PDF needs --png-out")
         try:
             with heartbeat("rendering the plan"):
-                description, dm = render_pdf_plan_with_dm(args.input, args.png_out, log=log)
+                description, sensors = render_pdf_plan_with_sensors(args.input, args.png_out, log=log)
         except CadReadError as exc:
             log(str(exc))
             return 2
-        if dm is not None:
-            # A dm plan: its sensors as one JSON object on stdout (the backend
-            # places them on the new Lageplan of a smartex dm location).
-            print(json.dumps(dm), flush=True)
+        if sensors is not None:
+            # A dm or mx-va plan: its sensors as one JSON object on stdout (the
+            # backend places them on the new Lageplan of a smartex dm / mx-va location).
+            print(json.dumps(sensors), flush=True)
         log(f"Done: Lageplan from {description}")
         return 0
     try:

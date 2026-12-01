@@ -1,6 +1,7 @@
 """Rule scores: one value 0..1 per class from the event features - the formulas of detector
 "rules-1", since rules-4 leak, step and overlay damped by daily_score (an event coming back
-every day is no leak), since rules-6 the class "corrupt" (corrupt_score) damping all others."""
+every day is no leak), since rules-6 the class "corrupt" (corrupt_score) damping all others, since
+rules-7 the potential funnel (funnel.py) raising leak."""
 
 import math
 
@@ -75,7 +76,10 @@ def score(features: dict, kind: str, params: dict | None = None) -> dict[str, fl
     swing ends as "none" (none = 1 - the largest other score). Box and spike stay: a box
     switched on at the same hour every day is still a box (a disturbance, no leak). rules-6:
     all classes but none are multiplied by 1 - corrupt_score - an edge made of corrupt data
-    is none of them; corrupt itself takes part in none's max."""
+    is none of them; corrupt itself takes part in none's max. rules-7: a potential funnel - the
+    neighbours rising less with the distance, nothing far away (funnel_score f) - is a hint at a
+    leak: leak * (1 + f * (1 - leak)), never above 1; a point or an area (f ~ 0) and an event
+    without positions (f NaN) keep the leak of rules-6."""
     spike = 1.0 if kind == "spike" else _sig(4 * (2.5 - _num(features["duration_cells"])))
     r5 = _retain(features)
     fall_sharpness = _num(features.get("fall_sharpness"))
@@ -87,6 +91,9 @@ def score(features: dict, kind: str, params: dict | None = None) -> dict[str, fl
     step = _sig(8 * (r5 - 0.6)) * (1 - spike)
     box = _sig(6 * (fall_sharpness - 0.5)) * returned * (1 - spike)
     overlay = _sig(8 * (0.5 - r5)) * _sig(5 * (decay_r2 - 0.3)) * _sig(10 * (roughness - 0.15)) * (1 - spike)
+    funnel = _num(features.get("funnel_score"))
+    if not math.isnan(funnel):
+        leak *= 1 + min(max(funnel, 0.0), 1.0) * (1 - leak)
     if not features.get("complete"):
         leak, step, box, overlay = (min(v, 0.5) for v in (leak, step, box, overlay))
     if kind != "spike":

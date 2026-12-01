@@ -11,7 +11,9 @@ import {
   markerShapes,
   plotRange,
   plotTime,
+  escapeHtml,
   roleMark,
+  sensorTitle,
   showsPoints,
   type MarkRange,
   type MeasureEventDetail,
@@ -194,7 +196,10 @@ const MeasureEventSensorGrid = ({
       // check mark once rated - the selected ones in the marker blue.
       annotations: sensors.flatMap((sensor, index) => {
         const suffix = axisSuffix(index);
-        const name = t('me_chart_sensor_short', { order: sensor.sensor_order });
+        const name = sensorTitle(
+          t('me_chart_sensor_short', { order: sensor.sensor_order }),
+          sensor.name,
+        );
         const done = rated.includes(sensor.sensor_order) ? ' ✓' : '';
         return [
           ...markerAnnotations(peakAt, `x${suffix}`, `y${suffix} domain`),
@@ -206,7 +211,7 @@ const MeasureEventSensorGrid = ({
             xanchor: 'left',
             yanchor: 'bottom',
             showarrow: false,
-            text: `<b>${name}${roleMark(sensor.role)}${done}</b>`,
+            text: `<b>${escapeHtml(name)}${roleMark(sensor.role)}${done}</b>`,
             ...(sensor.role
               ? { hovertext: t(`me_role_${sensor.role}`) }
               : {}),

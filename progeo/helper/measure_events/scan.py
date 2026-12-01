@@ -6,10 +6,15 @@ Load (rules-4):
 - Memory: a device's history is read and detected month by month
   (pipeline.scan_windows: each month with its lead and post days; an event
   seen from both sides of a boundary is kept once, pipeline.dedupe), the
-  rows of a window as float32 arrays (store.load_device_series) - the peak
-  memory no longer grows with the length of the history. The windows are
+  rows of a window as float32 arrays (store.SeriesWindows: the rows the
+  windows share are read once, by binary COPY) - the peak memory no longer
+  grows with the length of the history. The windows are
   calendar months whatever the scan's start: a month gives the same events
   in an incremental scan as in a full one.
+- Speed: the windows go through a pipeline (_pipelined) - one thread reads
+  the rows, one prepares them (the D grid and the corrupt-data flags,
+  pipeline.prepare), this one detects; so a scan uses up to three threads
+  (about two cores' worth: the database waits and numpy releases the GIL).
 - Incremental: without a start a device is scanned from the end of the last
   successful scan that covered it (stats "device_to"), minus chunk_post_days
   - the events of those last days are judged again with the data come since.
@@ -27,12 +32,16 @@ Load (rules-4):
   `-Q measure_events -c 1`), so a scan never competes with the measurement
   intake - no beat entry is set up for it."""
 
+import re
 import time
-from collections.abc import Callable
+from collections import deque
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 import numpy as np
-from django.db import DEFAULT_DB_ALIAS
+from django.db import DEFAULT_DB_ALIAS, connections
 from django.db.models import Q
 from django.utils import timezone
 
@@ -46,15 +55,15 @@ from progeo.helper.project_dbs import release_connection
 from progeo.v1.models import ProgeoDevice, ProgeoLocation, ProgeoMeasureEventScan, ProgeoMeasurePoint, ProgeoRainEvent
 
 from .params import CLASSES, DEFAULT_PARAMS, DETECTOR_VERSION, floor_for_pulldown
-from .pipeline import add_climate, dedupe, detect, join_corrupt, scan_windows
+from .pipeline import add_climate, dedupe, detect, join_corrupt, prepare, scan_windows
 from .store import (
     TAG,
+    SeriesWindows,
     data_span,
     events_db,
     is_pair_device,
     load_climate,
     load_device_climate,
-    load_device_series,
     save_events,
 )
 
@@ -104,19 +113,131 @@ def noise_floor_of(device, params: dict) -> float:
                               float(params["noise_floor_min"]))
 
 
-def positions_of(db: str, device, sensors: int) -> np.ndarray:
-    """x/y of the device's measure points in pair-index order (sensors x 2),
-    NaN where a pair has no sensor or its sensor no point."""
+# A point the Auto-Repair placed on a measuring line is named "<MPLE>-<POS>" (auto_repair.mark_name).
+MPLE_NAME = re.compile(r"^\s*(\d+)-(\d+)\s*$")
+
+
+def line_of(name: str | None) -> int | None:
+    """The measuring line (MPLE) of a point named "<MPLE>-<POS>" - else None."""
+    match = MPLE_NAME.match(name or "")
+    return int(match.group(1)) if match else None
+
+
+def _device_points(db: str, device) -> dict:
+    """{sensor_order: (own, plan id, nx, ny, nx_end, ny_end, name)} of the device's measure
+    points - the location's points, the device's own (device set) before those of no device
+    (most points: the location's only device), the first of a number."""
     points = {}
-    for order, x, y in ProgeoMeasurePoint.objects.using(db).filter(device_id=device.pk) \
-            .order_by("pk").values_list("sensor_order", "x", "y"):
-        points.setdefault(order, (x, y))
+    if not device.location_id:
+        return points
+    for point in (ProgeoMeasurePoint.objects.using(db)
+                  .filter(Q(device_id=device.pk) | Q(device_id__isnull=True), location_id=device.location_id)
+                  .order_by("pk").only("device_id", "lageplan_id", "sensor_order", "nx", "ny", "nx_end", "ny_end",
+                                       "name")):
+        own = point.device_id == device.pk
+        known = points.get(point.sensor_order)
+        if known is not None and (known[0] or not own):
+            continue
+        points[point.sensor_order] = (own, point.lageplan_id, point.nx, point.ny, point.nx_end, point.ny_end,
+                                      point.name)
+    return points
+
+
+def point_names_of(db: str, device) -> dict[int, str]:
+    """{sensor_order: name} of the device's named measure points (_device_points)."""
+    return {order: point[6] for order, point in _device_points(db, device).items() if point[6]}
+
+
+@dataclass
+class PlanPoint:
+    x: float
+    y: float
+    # A dm band's end (None: a point sensor).
+    x_end: float | None
+    y_end: float | None
+    name: str | None
+
+    @property
+    def middle(self) -> tuple[float, float]:
+        if self.x_end is None or self.y_end is None:
+            return self.x, self.y
+        return (self.x + self.x_end) / 2, (self.y + self.y_end) / 2
+
+
+@dataclass
+class PlanLayout:
+    """The device's measure points on one plan - the one holding most of them (another plan's
+    coordinates don't compare). x/y are image pixels (the plan's alignment, plan_meters.plan_pixel:
+    true to scale), or nx/ny as they are when the image is unknown (scaled False: the plan's
+    aspect may be off). meters_per_pixel: the plan's calibration (None: not calibrated)."""
+    points: dict  # sensor_order -> PlanPoint
+    names: dict  # sensor_order -> name, every plan
+    scaled: bool
+    meters_per_pixel: float | None
+
+
+def plan_layout(db: str, device) -> PlanLayout:
+    """The device's measure points (_device_points) on its plan - PlanLayout."""
+    from progeo.helper.cad_import import main_lageplan
+    from progeo.helper.plan_meters import image_size, is_calibrated, plan_pixel
+    from progeo.v1.models import ProgeoLageplan
+
+    raw = _device_points(db, device)
+    names = {order: point[6] for order, point in raw.items() if point[6]}
+    if not raw:
+        return PlanLayout({}, names, False, None)
+    main = None
+    if any(point[1] is None for point in raw.values()):
+        main = main_lageplan(device.location, db)
+    plan_of = {order: point[1] if point[1] is not None else (main.pk if main else None)
+               for order, point in raw.items()}
+    counts = {}
+    for plan_id in plan_of.values():
+        counts[plan_id] = counts.get(plan_id, 0) + 1
+    chosen = max(counts, key=lambda plan_id: (counts[plan_id], plan_id is not None, plan_id or 0))
+    plan = ProgeoLageplan.objects.using(db).filter(pk=chosen).first() if chosen is not None else None
+    size = image_size(plan) if plan is not None else None
+
+    def place(nx, ny):
+        return plan_pixel(nx, ny, plan, *size) if size else (nx, ny)
+
+    points = {}
+    for order, (_, _, nx, ny, nx_end, ny_end, name) in raw.items():
+        if plan_of[order] != chosen or nx is None or ny is None:
+            continue
+        x, y = place(nx, ny)
+        x_end = y_end = None
+        if nx_end is not None and ny_end is not None:
+            x_end, y_end = place(nx_end, ny_end)
+        points[order] = PlanPoint(float(x), float(y), x_end, y_end, name)
+    calibrated = size is not None and is_calibrated(plan)
+    return PlanLayout(points, names, size is not None, float(plan.meters_per_pixel) if calibrated else None)
+
+
+def layout_of(db: str, device, sensors: int) -> tuple[np.ndarray, np.ndarray]:
+    """(positions, lines) of the device's sensors in pair-index order. positions (sensors x 2):
+    the point's place on its plan (plan_layout; a dm band: its middle), NaN where a pair has no
+    sensor or its sensor no point there. lines: the measuring line (MPLE) of the point's name,
+    -1 where unknown."""
     positions = np.full((sensors, 2), np.nan)
+    lines = np.full(sensors, -1, dtype=np.int64)
+    layout = plan_layout(db, device)
+    if not layout.names and not layout.points:
+        return positions, lines
     for index in range(sensors):
-        point = points.get(device.sensor_order_of(index))
+        order = device.sensor_order_of(index)
+        line = line_of(layout.names.get(order))
+        if line is not None:
+            lines[index] = line
+        point = layout.points.get(order)
         if point is not None:
-            positions[index] = point
-    return positions
+            positions[index] = point.middle
+    return positions, lines
+
+
+def positions_of(db: str, device, sensors: int) -> np.ndarray:
+    """The positions of layout_of."""
+    return layout_of(db, device, sensors)[0]
 
 
 def event_days(events, params: dict) -> set[date]:
@@ -213,6 +334,66 @@ def incremental_start(db: str, project_id: int, device, params: dict | None = No
     return None
 
 
+@dataclass
+class WindowInput:
+    """A window's rows (store.SeriesWindows) and what detect() computes from them first
+    (pipeline.prepare: the D grid and the corrupt-data flags; None without rows)."""
+
+    ts: np.ndarray
+    ep: np.ndarray
+    wp: np.ndarray
+    grid: object = None
+    quality: object = None
+
+
+def _pipelined(db: str, windows: list, stages: tuple) -> Iterator[tuple]:
+    """(window, result) of each of `windows`, result = the `stages` applied in turn (the first
+    gets the window, each next the result before) - a pipeline: every stage runs in a worker
+    thread of its own on the next windows while the caller detects on the current one (scan:
+    reading the rows | preparing them, pipeline.prepare | detecting). Postgres sends the rows
+    meanwhile and numpy mostly works without the GIL - reading and preparing were 2/3 of a
+    scan. Each stage keeps the order of the windows, at most len(stages) windows are ahead of
+    the caller (memory). The workers' connections are closed at the end. In this thread one
+    after the other with a single window, or inside a transaction (the tests: their rows exist
+    only in its connection, as project_dbs.map_databases)."""
+    windows = list(windows)
+    if len(windows) < 2 or connections[db].in_atomic_block:
+        for window in windows:
+            result = window
+            for stage in stages:
+                result = stage(result)
+            yield window, result
+        return
+    pools = [ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"measure-events-{number}")
+             for number in range(len(stages))]
+
+    def submit(window):
+        """The futures of the window's stages - the last one's holds the result."""
+        futures = [pools[0].submit(stages[0], window)]
+        for pool, stage in zip(pools[1:], stages[1:], strict=True):
+            futures.append(pool.submit(lambda before, stage=stage: stage(before.result()), futures[-1]))
+        return futures
+
+    pending = deque()
+    try:
+        for window in windows[:len(stages)]:
+            pending.append(submit(window))
+        for number, window in enumerate(windows):
+            ready = pending.popleft()[-1].result()
+            if number + len(stages) < len(windows):
+                pending.append(submit(windows[number + len(stages)]))
+            yield window, ready
+            del ready
+    finally:
+        # an error or the caller stopping: what has not started yet is dropped, what runs is waited for
+        for futures in pending:
+            for future in reversed(futures):
+                future.cancel()
+        for pool in pools:
+            pool.submit(connections.close_all).result()  # the worker thread's connections only
+            pool.shutdown()
+
+
 def scan_device(db: str, device, start: datetime | None, end: datetime | None, params: dict,
                 include_archived: bool, outdoor: OutdoorClimate):
     """(events, span) of one device in [start, end] (None: open): detected
@@ -224,20 +405,31 @@ def scan_device(db: str, device, start: datetime | None, end: datetime | None, p
     if first is None:
         return [], None
     rain = rain_starts_of(db, device)
-    positions = None  # read once per device (wider if a later window measures more pairs)
+    floor = noise_floor_of(device, params)
+    positions = lines = None  # read once per device (wider if a later window measures more pairs)
     events = []
-    for window in scan_windows(first, last, params):
-        ts, ep, wp = load_device_series(db, device, window.load_from, window.load_to,
-                                        include_archived=include_archived, lead_days=0)
+    series = SeriesWindows(db, device, include_archived)  # the windows overlap: each row read once
+
+    def read(window):
+        return WindowInput(*series.load(window.load_from, window.load_to))
+
+    def prepared(rows):
+        if len(rows.ts):
+            rows.grid, rows.quality = prepare(rows.ts, rows.ep, rows.wp, params, floor, device.sensor_count)
+        return rows
+
+    for window, rows in _pipelined(db, scan_windows(first, last, params), (read, prepared)):
+        ts, ep, wp = rows.ts, rows.ep, rows.wp
         if not len(ts):
             continue
         if positions is None or len(positions) < ep.shape[1]:
-            positions = positions_of(db, device, max(ep.shape[1], int(device.sensor_count or 0)))
+            positions, lines = layout_of(db, device, max(ep.shape[1], int(device.sensor_count or 0)))
         # rules-6: a corrupt stretch going on at the core's start (or the period's) starts there -
         # each window reports its part, join_corrupt joins them
         clip = window.core_from if start is None else max(window.core_from, start)
         found = detect(ts, ep, wp, params=params, rain_starts=rain, positions=positions[:ep.shape[1]],
-                       noise_floor=noise_floor_of(device, params), pairs=device.sensor_count, clip_from=clip)
+                       noise_floor=floor, pairs=device.sensor_count, clip_from=clip,
+                       lines=lines[:ep.shape[1]], grid=rows.grid, quality=rows.quality)
         # Events just across the core's edges too: dedupe keeps one of those seen by both windows.
         found = [event for event in found
                  if window.holds(event.onset_at, params) and _in_period(event.onset_at, start, end)]
@@ -249,9 +441,9 @@ def scan_device(db: str, device, start: datetime | None, end: datetime | None, p
             device_ts, _, _, device_dew = load_device_climate(db, device, window.load_from, window.load_to,
                                                               include_archived=include_archived)
             add_climate(found, ts, ep, wp, params, temp=temp, rh=rh, climate_ts=climate_ts, dew=dew,
-                        device_climate=(device_ts, device_dew))
+                        device_climate=(device_ts, device_dew), grid=rows.grid)
         events += found
-        del ts, ep, wp  # before the next window is read
+        del rows, ts, ep, wp  # before the window after the next is read
     events.sort(key=lambda event: (event.onset_at, event.pair_indices))
     return events, {"from": first, "to": last}
 

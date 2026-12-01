@@ -17,6 +17,7 @@ from progeo.helper.measure_events.climate import on_grid
 from progeo.helper.measure_events.grid import anchored_medians, window_start
 from progeo.helper.measure_events.params import CLASSES, DEFAULT_PARAMS
 from progeo.helper.measure_events.pipeline import sensor_evidence
+from progeo.helper.measure_events.scan import line_of, plan_layout
 from progeo.helper.measure_events.store import (
     FOUNDERS_KEY,
     MAX_REVIEW_SENSORS,
@@ -248,6 +249,27 @@ def _listed(array):
     return [None if np.isnan(v) else round(float(v), 3) for v in array]
 
 
+def _coordinate(value):
+    return None if value is None else round(float(value), 4)
+
+
+def _plan_map(layout):
+    """The device's measure points on its plan (scan.plan_layout) for the minimap - None without
+    any: {"scaled": x/y are image pixels of the plan, true to scale (False: normalized, the
+    plan's aspect unknown), "meters_per_pixel": the plan's calibration or None, "points":
+    [{"sensor_order", "x", "y", "x_end", "y_end"}] - x_end/y_end the end of a dm band, else None;
+    y grows downwards (image)}."""
+    if not layout.points:
+        return None
+    return {
+        "scaled": layout.scaled,
+        "meters_per_pixel": layout.meters_per_pixel,
+        "points": [{"sensor_order": order, "x": _coordinate(point.x), "y": _coordinate(point.y),
+                    "x_end": _coordinate(point.x_end), "y_end": _coordinate(point.y_end)}
+                   for order, point in sorted(layout.points.items())],
+    }
+
+
 def _series(db, event):
     """The 30-min window of the export: onset-3d .. onset+7d, 480 cells (cell
     144 = onset) - the event's sensors, each with its role ("founder": its own
@@ -261,7 +283,10 @@ def _series(db, event):
     values filling the half-hour cells (climate.on_grid, like the detector);
     device_dew_point: the dew point of the device's own sensor
     (store.load_device_climate); None where missing or implausible.
-    climate_source: "open-meteo" when the window holds outdoor values, else None."""
+    climate_source: "open-meteo" when the window holds outdoor values, else None.
+    Each sensor's name is its measure point's (None: unnamed), line the measuring line (MPLE)
+    of a name "<MPLE>-<POS>" (None: not on one) - which sensors are wired together.
+    plan: the device's measure points on its plan for the minimap (_plan_map) - None without any."""
     step = DEFAULT_PARAMS["step_min"]
     cells = DEFAULT_PARAMS["window_before_cells"] + DEFAULT_PARAMS["window_after_cells"]
     # The cells of the export (window.event_window): anchored at the onset, not at the series' start.
@@ -295,6 +320,8 @@ def _series(db, event):
     # By pair: the pairs never move, the sensor numbers may (a merge).
     founders = (event.features or {}).get(FOUNDERS_KEY)
     evidence = _evidence(ts, ep, wp, event)
+    layout = plan_layout(db, event.device)
+    names = layout.names
     sensors = []
     for order, pair, why in zip(event.sensor_orders, event.pair_indices, evidence, strict=False):
         known = pair < d_grid.shape[1]
@@ -302,6 +329,8 @@ def _series(db, event):
         threshold = {"founder": why["founder_threshold"], "recruit": why["recruit_threshold"]}.get(role)
         sensors.append({
             "sensor_order": order,
+            "name": names.get(order),
+            "line": line_of(names.get(order)),
             "role": role,
             "rise": _number(why["rise"]),
             "noise": _number(why["noise"]),
@@ -319,7 +348,8 @@ def _series(db, event):
     return {"times": times, "sensors": sensors, "mean": _listed(mean), "available_sensors": sorted(available),
             **{name: _listed(values) for name, values in outdoor.items()},
             "device_dew_point": _listed(on_grid(device_ts, device_dew, start64, cells, step)),
-            "climate_source": OUTDOOR_SOURCE if has_outdoor else None}
+            "climate_source": OUTDOOR_SOURCE if has_outdoor else None,
+            "plan": _plan_map(layout)}
 
 
 class MeasureEventViewSet(viewsets.ViewSet):

@@ -150,6 +150,9 @@ const MeasureEventsView = () => {
     );
 
   // The search reaches the URL (and so the server) 300 ms after the last key.
+  // A number is looked for in all projects: it replaces the project filter of
+  // a link (/staff/measure-events/?project=4161 from a location), else "2449"
+  // would find nothing outside project 4161.
   const [searchInput, setSearchInput] = useState(q);
   useEffect(() => {
     if (searchInput === q) {
@@ -159,10 +162,14 @@ const MeasureEventsView = () => {
       setSearchParams(
         (previous) => {
           const next = new URLSearchParams(previous);
-          if (searchInput.trim()) {
-            next.set('q', searchInput.trim());
+          const term = searchInput.trim();
+          if (term) {
+            next.set('q', term);
           } else {
             next.delete('q');
+          }
+          if (/^\d+$/.test(term) && next.get('project') !== term) {
+            next.delete('project');
           }
           next.delete('page');
           return next;

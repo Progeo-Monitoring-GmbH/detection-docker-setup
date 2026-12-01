@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
-from .grid import Grid
+from .grid import NETWORK_MAX, Grid, lane_median
 
 _SENSOR_CHUNK = 64  # bounds the memory of the sorted sliding windows
 
@@ -34,15 +34,26 @@ class Group:
 
 
 def window_nanmedian(values, width):
-    """nanmedian of values[i:i + width] along axis 0 for every i -> (K - width + 1, S)."""
+    """nanmedian of values[i:i + width] along axis 0 for every i -> (K - width + 1, S), float32.
+    Up to NETWORK_MAX wide by a sorting network over the shifted rows (grid.lane_median), wider
+    by sorting the windows - the same numbers."""
     rows, sensors = values.shape
     if rows < width:
         return np.empty((0, sensors), dtype=np.float32)
     out = np.empty((rows - width + 1, sensors), dtype=np.float32)
     for start in range(0, sensors, _SENSOR_CHUNK):
-        windows = sliding_window_view(values[:, start:start + _SENSOR_CHUNK], width, axis=0)
+        part = values[:, start:start + _SENSOR_CHUNK]
+        missing = np.isnan(part)
+        # values per window: from the cumulated count of missing ones
+        gaps = np.concatenate((np.zeros((1, part.shape[1]), np.int64), np.cumsum(missing, axis=0)))
+        count = width - (gaps[width:] - gaps[:-width])
+        if width <= NETWORK_MAX and np.issubdtype(part.dtype, np.floating):
+            filled = np.where(missing, part.dtype.type(np.inf), part)
+            out[:, start:start + _SENSOR_CHUNK] = lane_median(
+                [filled[k:k + rows - width + 1].copy() for k in range(width)], count)
+            continue
+        windows = sliding_window_view(part, width, axis=0)
         ordered = np.sort(windows, axis=-1)  # NaN sorts last
-        count = width - np.isnan(windows).sum(axis=-1)
         low = np.maximum((count - 1) // 2, 0)[..., None]
         high = np.minimum(count // 2, width - 1)[..., None]
         med = (np.take_along_axis(ordered, low, -1) + np.take_along_axis(ordered, high, -1))[..., 0] / 2

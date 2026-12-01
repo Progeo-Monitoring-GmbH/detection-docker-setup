@@ -6,6 +6,7 @@
 import type { AlarmSpan } from '../components/device/FrameSlider';
 import { historyWindow, type HeatmapWindow } from '../components/device/heatmapSteps';
 import type { LageplanZonePoint } from '../components/device/LageplanZoneOverlay';
+import { fieldBySensor, type MxField } from '../components/device/mxFields';
 import type { SensorListRow } from '../components/device/SensorListTable';
 import type {
   SensorHeatmapLageplanData,
@@ -305,12 +306,14 @@ export const firstDetectedOf = (cluster: VerdachtsstelleCluster): string | null 
 /**
  * Points of LageplanZoneOverlay - sensor_points already carry the same
  * normalized x/y the heatmap markers use. With `lines`, the sensors of one
- * grid row are joined into one line; the value is the one of the shown frame,
- * else the newest.
+ * grid row are joined into one line; with `fields` (smartex® mx-va), the
+ * sensors of one measuring field are one segment drawn as the field. The
+ * value is the one of the shown frame, else the newest.
  */
 export const zonePointsOf = ({
   points,
   lines,
+  fields = null,
   heatmap,
   frameIndex,
   threshold,
@@ -318,6 +321,8 @@ export const zonePointsOf = ({
   points: SensorHeatmapPoint[];
   /** Sensor lines; null when the plan doesn't join sensors into lines. */
   lines: SensorLine[] | null;
+  /** The shown plan's mx-va measuring fields (mxFieldsOf). */
+  fields?: MxField[] | null;
   heatmap: SensorHeatmapResponse | null;
   frameIndex: number | null;
   threshold: number | null;
@@ -325,24 +330,30 @@ export const zonePointsOf = ({
   const lineOf = new Map(
     (lines ?? []).flatMap((line) => line.points.map((point) => [point.pos, line] as const)),
   );
-  return points.map((point) => ({
-    pos: point.pos,
-    x: point.x,
-    y: point.y,
-    name: point.name ?? null,
-    ...(lines
-      ? {
-          // A dm sensor with its band line is a line of its own.
-          group: hasBand(point) ? bandKey(point) : point.grid_y != null ? `row-${point.grid_y}` : null,
-          groupLabel: lineOf.get(point.pos)?.label ?? null,
-          end: hasBand(point) ? ([point.x_end, point.y_end] as [number, number]) : null,
-        }
-      : {}),
-    value: frameValue(heatmap, frameIndex, point.pos) ?? point.last_value ?? null,
-    threshold: point.threshold ?? threshold,
-    ...(point.disabled ? { disabled: true } : {}),
-    meters: measurePointMeters(point),
-  }));
+  const fieldOf = fieldBySensor(lines ? [] : (fields ?? []));
+  return points.map((point) => {
+    const field = fieldOf.get(point.pos);
+    return {
+      pos: point.pos,
+      x: point.x,
+      y: point.y,
+      name: point.name ?? null,
+      ...(lines
+        ? {
+            // A dm sensor with its band line is a line of its own.
+            group: hasBand(point) ? bandKey(point) : point.grid_y != null ? `row-${point.grid_y}` : null,
+            groupLabel: lineOf.get(point.pos)?.label ?? null,
+            end: hasBand(point) ? ([point.x_end, point.y_end] as [number, number]) : null,
+          }
+        : {}),
+      // An mx-va sensor in a measuring field: the field is its segment.
+      ...(field ? { group: `field-${field.id}`, groupLabel: field.name, shape: field.points } : {}),
+      value: frameValue(heatmap, frameIndex, point.pos) ?? point.last_value ?? null,
+      threshold: point.threshold ?? threshold,
+      ...(point.disabled ? { disabled: true } : {}),
+      meters: measurePointMeters(point),
+    };
+  });
 };
 
 /** Per sensor of the heatmap: its newest and its highest value. */

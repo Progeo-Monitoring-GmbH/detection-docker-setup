@@ -14,6 +14,7 @@ import { formatDate } from '../dateFormat';
 import { repeatedTestId } from '../../testIds';
 import MeasureEventChart from './MeasureEventChart';
 import MeasureEventKpis from './MeasureEventKpis';
+import MeasureEventMinimap from './MeasureEventMinimap';
 import MeasureEventSensorGrid from './MeasureEventSensorGrid';
 import {
   EVENT_CLASSES,
@@ -30,6 +31,7 @@ import {
   reviewOfSensor,
   reviewUrl,
   SENSOR_DISPLAY_CAP,
+  sensorLines,
   stepSensor,
   strongestSensor,
   toggleSensor,
@@ -712,6 +714,17 @@ const MeasureEventDetail = ({
         sensorCount={event.sensor_orders.length}
         complete={complete}
         detectorVersion={event.detector_version}
+        onsetAt={event.onset_at}
+        peakAt={event.peak_at}
+        endAt={event.end_at}
+        lines={sensorLines(series.sensors)}
+      />
+
+      <MeasureEventMinimap
+        plan={series.plan}
+        sensors={series.sensors}
+        selected={selection.sensors}
+        onSelect={select}
       />
 
       {event.onset_at && event.peak_at && (

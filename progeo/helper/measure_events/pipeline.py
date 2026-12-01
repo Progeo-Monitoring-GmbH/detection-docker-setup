@@ -22,7 +22,8 @@ from .climate import climate_features, dew_point, on_grid
 from .diurnal import deseasonalise
 from .features import event_features
 from .funnel import FUNNEL_KEYS
-from .grid import floor_to_step, noise_scale, resample
+from .grid import LazyGrid, floor_to_step, noise_scale, resample
+from .link import Linkage
 from .params import DEFAULT_PARAMS
 from .quality import Quality, corrupt_groups, quality_features, raw_quality, rise_cover
 from .scoring import score
@@ -189,8 +190,25 @@ def _as_values(values):
     return values if values.dtype == np.float32 else values.astype(np.float64)
 
 
-def _d_grid(ts, ep, wp, params):
+def d_grid(ts, ep, wp, params: dict | None = None):
+    """The grid of D = |WP - EP| as detect() and add_climate() compute it - computed once by a
+    caller passing it to both (scan.scan_device)."""
+    params = dict(DEFAULT_PARAMS, **(params or {}))
     return resample(ts, np.abs(_as_values(wp) - _as_values(ep)), params["step_min"], params["gap_hours"])
+
+
+def prepare(ts, ep, wp, params: dict | None = None, noise_floor: float | np.ndarray | None = None,
+            pairs: int | None = None) -> tuple:
+    """(grid, quality) of the rows as detect() computes them with these arguments - d_grid and
+    the corrupt-data flags (quality.raw_quality), about half of detect()'s time. A caller may
+    compute them ahead (the scan: in the thread reading the next window) and pass both."""
+    params = dict(DEFAULT_PARAMS, **(params or {}))
+    if noise_floor is not None:
+        params["noise_floor"] = noise_floor
+    grid = d_grid(ts, ep, wp, params)
+    floor = np.broadcast_to(np.asarray(params["noise_floor"], dtype=np.float64), (grid.med.shape[1],))
+    return grid, _quality_of(ts, _as_values(ep), _as_values(wp), grid, params, floor, pairs)
+
 
 
 def _climate_on_grid(grid, ts, params, temp, rh, climate_ts, dew, device_climate):
@@ -232,13 +250,15 @@ def add_climate(
     climate_ts: np.ndarray | None = None,
     dew: np.ndarray | None = None,
     device_climate: tuple[np.ndarray, np.ndarray] | None = None,
+    grid=None,
 ) -> list[DetectedEvent]:
     """Set the climate features of `events` (found by detect() on the same ts/ep/wp) in place,
     from the climate arguments of detect() - the same values detect() would have given them
-    with those arguments. The scores do not use them. Returns `events`."""
+    with those arguments. The scores do not use them. grid: d_grid(ts, ep, wp, params) if the
+    caller has it. Returns `events`."""
     params = dict(DEFAULT_PARAMS, **(params or {}))
     if events:
-        grid = _d_grid(ts, ep, wp, params)
+        grid = d_grid(ts, ep, wp, params) if grid is None else grid
         _climate_into(events, grid, params,
                       *_climate_on_grid(grid, ts, params, temp, rh, climate_ts, dew, device_climate))
     return events
@@ -260,6 +280,8 @@ def detect(
     quality: Quality | None = None,
     pairs: int | None = None,
     clip_from: datetime | None = None,
+    lines: np.ndarray | None = None,
+    grid=None,
 ) -> list[DetectedEvent]:
     """Events of one device. ts: N timestamps, ep/wp: N x S raw values (without disturbance profile).
 
@@ -308,15 +330,22 @@ def detect(
     whole). Runs of flagged cells that no event accounts for become corrupt events of their own
     (quality.corrupt_groups, _corrupt_events); clip_from: such runs going on at that time start
     there (the scan window's core, scan_windows - join_corrupt joins the parts).
+
+    rules-7: lines - the measuring line (MPLE) of every pair, -1 where unknown. An edge group
+    splits into the parts linked by their place - the same line, or near each other on the plan
+    (link.py) - and recruits join only when linked; feature lines_n: the lines the event covers.
+
+    grid: d_grid(ts, ep, wp, params) if the caller has it already (it passes it to add_climate
+    too). The EP and WP grids are computed only at the cells the features look at (LazyGrid).
     """
     params = dict(DEFAULT_PARAMS, **(params or {}))
     if noise_floor is not None:
         params["noise_floor"] = noise_floor
     step, gap = params["step_min"], params["gap_hours"]
     ep, wp = _as_values(ep), _as_values(wp)
-    raw = resample(ts, np.abs(wp - ep), step, gap)
+    raw = resample(ts, np.abs(wp - ep), step, gap) if grid is None else grid
     floor = np.broadcast_to(np.asarray(params["noise_floor"], dtype=np.float64), (raw.med.shape[1],))
-    ep_grid, wp_grid = resample(ts, ep, step, gap), resample(ts, wp, step, gap)
+    ep_grid, wp_grid = LazyGrid(ts, ep, step, gap), LazyGrid(ts, wp, step, gap)
     if quality is None:
         quality = _quality_of(ts, ep, wp, raw, params, floor, pairs)
     grid = deseasonalise(raw, noise_scale(raw.med), params)
@@ -325,6 +354,11 @@ def detect(
     edges = [edge for edge in find_edges(grid, noise, params, steps) if edge.direction > 0]
     spikes = find_spikes(grid, noise, params)
     groups = group_edges(edges, params) + group_edges(spikes, params, kind="spike")
+    linkage = Linkage.of(positions, lines, params, grid.med.shape[1])
+    if linkage is not None:
+        # rules-7: rising at the same time is not enough - an edge group splits into its linked parts
+        groups = [part for group in groups
+                  for part in (linkage.split(group, params) if group.kind == "edge" else [group])]
     rain_cells = None if rain_starts is None else _rain_cells(grid.times, rain_starts, step)
 
     events = []
@@ -383,6 +417,9 @@ def detect(
             cells = dict(zip(group.sensors, group.cells, strict=True))
             # the sensors split off as corrupt never come back as recruits
             kept = {s for s in group.sensors if s not in corrupt}
+            if linkage is not None:  # rules-7: a recruit joins only when linked to the event
+                kept &= set(founders) | set(linkage.joining(founders, [s for s in group.sensors
+                                                                       if s not in founders]))
             if not disturbance:  # a recruit joins a leak, step or overlay only above the floor too
                 joined = [s for s in group.sensors if s not in founders]
                 kept &= set(founders) | set(_reaching(raw, group, joined, [cells[s] for s in joined], features,
@@ -395,6 +432,7 @@ def detect(
                 features.update({key: widened[key] for key in SCOPE_KEYS})
         if max(scores, key=scores.get) == "spike" and len(founders) < params["spike_min_sensors"]:
             continue  # recruits do not count: a spike needs that many founders
+        features["lines_n"] = linkage.lines_of(group.sensors) if linkage is not None else float("nan")
         onset_at = _cell_time(grid.times, group.onset)
         events.append(DetectedEvent(
             onset_at=onset_at,
@@ -437,7 +475,7 @@ def sensor_evidence(ts, ep, wp, onset_at, pair_indices, params: dict | None = No
     empty = {"rise": nan, "noise": nan, "founder_threshold": nan, "recruit_threshold": nan}
     if len(ts) == 0:
         return [dict(empty) for _ in pair_indices]
-    raw = _d_grid(ts, ep, wp, p)
+    raw = d_grid(ts, ep, wp, p)
     grid = deseasonalise(raw, noise_scale(raw.med), p)
     noise = noise_scale(grid.med)
     cell = int((floor_to_step(onset_at, step) - grid.times[0]) // np.timedelta64(step, "m"))

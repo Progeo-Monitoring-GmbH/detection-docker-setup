@@ -190,7 +190,7 @@ describe('LocationPlanPanel - every plan view as the heatmap', () => {
 
     expect(views.overlay).toMatchObject({ mode: 'points', selectedPosition: 1, highlightedPosition: 2, onPointClick: onSensorSelect });
     // Only the points of the shown plan.
-    expect((views.overlay?.suspicions as Array<{ id: string }>).map((marker) => marker.id)).toEqual(['s1']);
+    expect((views.overlay!.suspicions as Array<{ id: string }>).map((marker) => marker.id)).toEqual(['s1']);
   });
 
   // Detected in the first frame only (frames at 100 s and 200 s).
@@ -199,8 +199,8 @@ describe('LocationPlanPanel - every plan view as the heatmap', () => {
   it('shows a Verdachtsstelle only on the frames it was detected in - with the heat', () => {
     render('heatmap', heatmapOf(true), false, { suspicions: [MARKER, EARLY] });
     expect(views.heatmap?.heat).toBe(true);
-    act(() => (views.heatmap?.onTimestampChange as (index: number) => void)(1));
-    expect((views.heatmap?.suspicions as Array<{ id: string }>).map((marker) => marker.id)).toEqual(['s1']);
+    act(() => (views.heatmap!.onTimestampChange as (index: number) => void)(1));
+    expect((views.heatmap!.suspicions as Array<{ id: string }>).map((marker) => marker.id)).toEqual(['s1']);
   });
 
   it('shows every Verdachtsstelle of the plan and no heat without module_heatmap_advanced', () => {
@@ -208,9 +208,9 @@ describe('LocationPlanPanel - every plan view as the heatmap', () => {
       suspicions: [MARKER, EARLY, { ...MARKER, id: 'other-plan', lageplan: 9 }],
       advancedHeat: false,
     });
-    act(() => (views.heatmap?.onTimestampChange as (index: number) => void)(1));
+    act(() => (views.heatmap!.onTimestampChange as (index: number) => void)(1));
     expect(views.heatmap?.heat).toBe(false);
-    expect((views.heatmap?.suspicions as Array<{ id: string }>).map((marker) => marker.id)).toEqual(['s1', 'early']);
+    expect((views.heatmap!.suspicions as Array<{ id: string }>).map((marker) => marker.id)).toEqual(['s1', 'early']);
   });
 
   it('leaves the frame slider out of the overlay views without module_heatmap_advanced', () => {

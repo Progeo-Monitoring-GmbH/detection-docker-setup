@@ -7,6 +7,7 @@ import type { VerdachtsstelleCluster } from './locationStatusData';
 import {
   anlageColor,
   deviceLabelOf,
+  devicesOfKind,
   heatmapStepOf,
   kpiSummaryOf,
   liveMeasurementToast,
@@ -219,5 +220,15 @@ describe('liveMeasurementToast', () => {
     expect(liveMeasurementToast({ count: null, alarm: true }).variant).toBe(
       'warning',
     );
+  });
+});
+
+describe('devicesOfKind', () => {
+  it('the devices of a status tab - a device without kind (older server) is leak', () => {
+    const leak = device({ id: 1, kind: 'leak' });
+    const old = device({ id: 2 });
+    const climate = device({ id: 3, kind: 'climate' });
+    expect(devicesOfKind([leak, old, climate], 'leak')).toEqual([leak, old]);
+    expect(devicesOfKind([leak, old, climate], 'climate')).toEqual([climate]);
   });
 });

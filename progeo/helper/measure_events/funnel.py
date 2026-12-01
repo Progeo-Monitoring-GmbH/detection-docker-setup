@@ -49,7 +49,10 @@ CENTROID_SPACINGS = 1.5
 
 
 def _sig(x):
-    return 1.0 / (1.0 + math.exp(-x))
+    try:
+        return 1.0 / (1.0 + math.exp(-x))
+    except OverflowError:  # x below about -709 (a ring share huge against a tiny centre): the limit
+        return 0.0
 
 
 def _ranks(values):

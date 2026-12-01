@@ -82,6 +82,10 @@ export type SensorRole = 'founder' | 'recruit';
 
 export type MeasureEventSensorSeries = {
   sensor_order: number;
+  /** Its measure point's name (null: unnamed) - "149-7": position 7 on measuring line 149. */
+  name?: string | null;
+  /** The measuring line (MPLE) of such a name: the sensors on one line are wired together. */
+  line?: number | null;
   /** null: not known (an older search run, a region marked by hand). */
   role?: SensorRole | null;
   /** Its rise at the onset, its noise and the threshold of its role - as the detector sees them. */
@@ -91,6 +95,24 @@ export type MeasureEventSensorSeries = {
   d: (number | null)[];
   ep: (number | null)[];
   wp: (number | null)[];
+};
+
+/** A measure point on the plan: x/y (y downwards), a dm band to x_end/y_end. */
+export type MeasureEventPlanPoint = {
+  sensor_order: number;
+  x: number;
+  y: number;
+  x_end: number | null;
+  y_end: number | null;
+};
+
+/** The device's measure points on its plan (the one holding most of them). */
+export type MeasureEventPlan = {
+  /** x/y are image pixels, true to scale - false: normalized, the plan's aspect unknown. */
+  scaled: boolean;
+  /** The plan's calibration (a scale bar) - null: not calibrated. */
+  meters_per_pixel: number | null;
+  points: MeasureEventPlanPoint[];
 };
 
 /** GET /v1/measure-events/<id>/ */
@@ -142,6 +164,8 @@ export type MeasureEventDetail = {
     device_dew_point?: (number | null)[];
     /** "open-meteo" when the window holds outdoor values, else null. */
     climate_source?: string | null;
+    /** The device's measure points on its plan (the minimap) - null without any. */
+    plan?: MeasureEventPlan | null;
   };
 };
 
@@ -592,6 +616,20 @@ export const orderedSensors = (sensors: MeasureEventSensorSeries[]) =>
 /** The short mark of a role in a row label: founder ●, recruit ○, none without one. */
 export const roleMark = (role: SensorRole | null | undefined) =>
   role === 'founder' ? ' ●' : role === 'recruit' ? ' ○' : '';
+
+/** A sensor's title: "S3", with its measure point's name "S3 · 149-7". */
+export const sensorTitle = (short: string, name: string | null | undefined) =>
+  name && name.trim() && name.trim() !== short ? `${short} · ${name.trim()}` : short;
+
+/** Text for Plotly's HTML-like labels: < > & as entities. */
+export const escapeHtml = (text: string) =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** The measuring lines (MPLE) the sensors lie on, each once, sorted. */
+export const sensorLines = (sensors: { line?: number | null }[]) =>
+  [...new Set(sensors.map((sensor) => sensor.line).filter((line): line is number => line != null))].sort(
+    (a, b) => a - b,
+  );
 
 /** My review covering a sensor: its own one, else a whole-event review from before (sensor null). */
 export const reviewOfSensor = (

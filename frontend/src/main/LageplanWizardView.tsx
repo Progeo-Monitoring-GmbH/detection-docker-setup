@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useAuth } from '../../hooks/CoreAuthProvider';
 import usePermissions from '../../hooks/usePermissions';
 import { staffFlags } from './access';
-import { planVisualization } from './projectType';
+import { isSmartexMxVaProject, planVisualization } from './projectType';
 import '../components/ui/kit/kit.css';
 import './LageplanWizard.css';
 import {
@@ -22,6 +22,7 @@ import {
   LageplanAutoRepairStep,
   LageplanDmTransferStep,
   LageplanHeatLimitsStep,
+  LageplanMxVaRepairStep,
   LageplanKlemmlisteStep,
 } from './LageplanWizardPlanSteps';
 import {
@@ -84,6 +85,7 @@ const LageplanWizardView = () => {
   const points = usePointActions(state, derived);
   const hasPlanImage = Boolean(sourceMeta?.imageUrl);
   const lineSensors = planVisualization(selectedLocation?.project_type) === 'lines';
+  const mxVa = isSmartexMxVaProject(selectedLocation?.project_type);
   // Auto-Repair under review: the canvas shows the points on their new marks.
   const [autoRepairPoints, setAutoRepairPoints] = useState<MeasurePoint[] | null>(null);
 
@@ -192,8 +194,16 @@ const LageplanWizardView = () => {
           placement={points.canvasPlacement}
         />
         {/* Step 5 by product: the Auto-Repair for point sensors, the
-            dm-Transfer for smartex dm (its sensors are bands, step 5 finds their ends). */}
-        {lineSensors ? (
+            dm-Transfer for smartex dm (its sensors are bands, step 5 finds their ends),
+            the mx-va Auto-Repair (its sensors in the measuring fields of the plan PDF). */}
+        {mxVa ? (
+          <LageplanMxVaRepairStep
+            locationId={selectedLocationId}
+            plan={selectedPlan}
+            canEdit={canEditDevices}
+            onStored={state.reload}
+          />
+        ) : lineSensors ? (
           <LageplanDmTransferStep
             locationId={selectedLocationId}
             planId={selectedPlanId}

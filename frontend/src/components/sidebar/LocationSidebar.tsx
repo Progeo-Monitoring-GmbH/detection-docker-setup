@@ -18,6 +18,7 @@ import {
   GraphUp,
   Hdd,
   Layers,
+  LightningCharge,
   ListCheck,
   People,
   Rulers,
@@ -300,7 +301,8 @@ const LocationSidebar = ({
       // The detected disturbance / leak events, rated by staff.
       key: 'measure_events',
       label: t('sidebar_measure_events'),
-      icon: Activity,
+      // Potential events - not the Activity of the usage sessions below.
+      icon: LightningCharge,
       to: '/staff/measure-events/',
       visible: can(routeRule('/staff/measure-events/')),
     },

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HeatLimitationBar, useHeatLimitationEditor, type HeatLimitationEditor } from './HeatLimitationEditor';
@@ -39,12 +39,15 @@ const WORLD = { width: 100, height: 100 };
 
 let root: Root;
 let container: HTMLDivElement;
-let editor: HeatLimitationEditor;
+// The editor of the last render - handed out by the harness after each render.
+const latest: { editor: HeatLimitationEditor | null } = { editor: null };
 
-const Harness = () => {
-  editor = useHeatLimitationEditor({ plans: PLANS, plan: PLAN, editable: true });
-  return <HeatLimitationBar editor={editor} testId="hl" />;
+const Harness = ({ onEditor }: { onEditor: (editor: HeatLimitationEditor) => void }) => {
+  const current = useHeatLimitationEditor({ plans: PLANS, plan: PLAN, editable: true });
+  useEffect(() => onEditor(current));
+  return <HeatLimitationBar editor={current} testId="hl" />;
 };
+const editor = () => latest.editor!;
 
 const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const click = (id: string) => act(() => byTestId(id)?.click());
@@ -54,7 +57,15 @@ beforeEach(() => {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
-  act(() => root.render(<Harness />));
+  act(() =>
+    root.render(
+      <Harness
+        onEditor={(current) => {
+          latest.editor = current;
+        }}
+      />,
+    ),
+  );
 });
 
 afterEach(() => {
@@ -78,9 +89,9 @@ describe('HeatLimitationBar', () => {
 
   it('cuts a rectangle out and stores it as a cut-out', () => {
     click('hl-cutout');
-    expect(editor.draft?.kind).toBe('cutout');
-    act(() => editor.setRectangle([0.6, 0.2], [0.3, 0.4]));
-    expect(editor.draft?.points).toEqual([[0.3, 0.2], [0.6, 0.2], [0.6, 0.4], [0.3, 0.4]]);
+    expect(editor().draft?.kind).toBe('cutout');
+    act(() => editor().setRectangle([0.6, 0.2], [0.3, 0.4]));
+    expect(editor().draft?.points).toEqual([[0.3, 0.2], [0.6, 0.2], [0.6, 0.4], [0.3, 0.4]]);
     expect(byTestId('hl-hint')?.textContent).toContain('heat_limit_hint_rect');
 
     click('hl-confirm');
@@ -93,9 +104,9 @@ describe('HeatLimitationBar', () => {
 
   it('stores a hard border from two points - an area needs three', () => {
     click('hl-barrier');
-    act(() => editor.addPoint([0.5, 0.1], WORLD));
+    act(() => editor().addPoint([0.5, 0.1], WORLD));
     expect((byTestId('hl-confirm') as HTMLButtonElement).disabled).toBe(true);
-    act(() => editor.addPoint([0.5, 0.9], WORLD));
+    act(() => editor().addPoint([0.5, 0.9], WORLD));
     expect((byTestId('hl-confirm') as HTMLButtonElement).disabled).toBe(false);
     expect(byTestId('hl-hint')?.textContent).not.toContain('heat_limit_hint_rect');
 
@@ -105,15 +116,15 @@ describe('HeatLimitationBar', () => {
   });
 
   it('puts a point of an edited hard border on its line, never on a closing edge', () => {
-    act(() => editor.edit(STORED[3]));
-    act(() => editor.addPoint([0.45, 0.5], WORLD));
+    act(() => editor().edit(STORED[3]));
+    act(() => editor().addPoint([0.45, 0.5], WORLD));
 
-    expect(editor.draft?.points).toEqual([[0.45, 0], [0.45, 0.5], [0.45, 1]]);
+    expect(editor().draft?.points).toEqual([[0.45, 0], [0.45, 0.5], [0.45, 1]]);
   });
 
   it('copies limitations with their kind', async () => {
     await act(async () => {
-      await editor.copyAreas([STORED[1]]);
+      await editor().copyAreas([STORED[1]]);
     });
 
     expect(api.posts[0].data).toMatchObject({ kind: 'cutout', points: STORED[1].points });

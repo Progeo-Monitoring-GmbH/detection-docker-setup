@@ -56,6 +56,10 @@ export type LageplanZonePoint = {
   /** smartex® dm: the end of the sensor's band line (normalized like x/y) -
    * the sensor is drawn as that line from x/y. */
   end?: [number, number] | null;
+  /** segments: the sensor's measuring field (smartex® mx-va, mxFields.ts) -
+   * fractions of the plan image (y down), not moved by the alignment. Its
+   * segment is drawn as this outline instead of the area around its sensors. */
+  shape?: Array<[number, number]> | null;
 };
 
 /** The Lageplan's alignment of its measure points (set in the Lageplan
@@ -72,7 +76,8 @@ export type PlanPointAlignment = {
  * - lines: the points of a group, in sensor order, joined by a line (one
  *   physical run of sensors) - smartex® dm.
  * - segments: one filled area per group around its sensors - smartex® mx-va,
- *   mx-al.
+ *   mx-al; a group whose points carry a `shape` (an mx-va measuring field
+ *   read from the plan PDF) is drawn as that outline.
  * - points: every sensor a dot with its name - smartex® vt.
  */
 export type LageplanOverlayMode = 'lines' | 'segments' | 'points';
@@ -570,6 +575,29 @@ const LageplanZoneOverlay = ({
         )}
         {mode === 'segments' &&
           groups.map((group) => {
+            const shape = group.points.find((point) => point.shape?.length)?.shape;
+            if (shape) {
+              // A measuring field read from the plan (mx-va): its own outline.
+              const outline = `M ${shape.map((corner) => fractionToView(corner).join(' ')).join(' L ')} Z`;
+              return (
+                <g
+                  key={group.key}
+                  opacity={SEGMENT_OPACITY}
+                  data-testid={zoneId('segment')}
+                  data-test-key={group.key}
+                  data-field="true"
+                  {...groupHover(group)}
+                >
+                  <path
+                    d={outline}
+                    fill={group.color}
+                    stroke={group.isOver ? OVER_THRESHOLD_COLOR : group.color}
+                    strokeWidth={(group.isOver ? 0.008 : 0.003) * unit}
+                    strokeLinejoin="round"
+                  />
+                </g>
+              );
+            }
             const hull = convexHull(group.points.map(toView));
             const path = `M ${hull.map(([x, y]) => `${x} ${y}`).join(' L ')} Z`;
             const width = 2 * segmentPad;

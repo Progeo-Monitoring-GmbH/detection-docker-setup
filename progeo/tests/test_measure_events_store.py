@@ -698,8 +698,9 @@ def test_failed_scan_is_marked_failed(monkeypatch, leak_device):
 
 
 def test_run_scan_hands_rain_and_positions_to_the_detector(monkeypatch, leak_device, location):
-    make_measure_point(location, sensor_order=3, x=1.5, y=2.5, device=leak_device)  # pair index 2
-    make_measure_point(location, sensor_order=5, x=9.0, y=9.0)  # no device: not this one's
+    # rules-7: the normalized place on the plan (no image here: nx/ny as they are), the
+    # measuring line from the name "<MPLE>-<POS>"
+    make_measure_point(location, sensor_order=3, nx=0.15, ny=0.25, device=leak_device, name="149-7")  # pair 2
     ProgeoRainEvent.objects.using(DB).create(location=location, start=datetime(2026, 1, 5, 6), end=datetime(2026, 1, 5, 9),
                                              amount=4.0)
     seen = {}
@@ -713,8 +714,9 @@ def test_run_scan_hands_rain_and_positions_to_the_detector(monkeypatch, leak_dev
     assert seen["rain_starts"] == [datetime(2026, 1, 5, 6)]
     assert seen["params"]["step_min"] == 30
     positions = seen["positions"]
-    assert positions.shape == (seen["sensors"], 2) and positions[2].tolist() == [1.5, 2.5]
+    assert positions.shape == (seen["sensors"], 2) and positions[2].tolist() == [0.15, 0.25]
     assert np.isnan(positions[[0, 1, 3, 4]]).all()
+    assert seen["lines"].tolist() == [-1, -1, 149] + [-1] * (seen["sensors"] - 3)
     # rules-4: no climate for the detection - it is added afterwards, around the events (pipeline.add_climate)
     assert not {"temp", "rh", "climate_ts", "dew", "device_climate"} & set(seen)
 

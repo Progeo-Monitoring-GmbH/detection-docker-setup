@@ -33,6 +33,13 @@ const PROJECT_TYPE_SMARTEX_IO = 10;
 export const isSmartexIoProject = (value: number | null | undefined): boolean =>
   value === PROJECT_TYPE_SMARTEX_IO;
 
+// smartex mx-va: sensors in measuring fields read from the plan PDF - its own
+// Auto-Repair (MxVaRepairStep, backend helper/mx_va_plan.py).
+const PROJECT_TYPE_SMARTEX_MX_VA = 8;
+
+export const isSmartexMxVaProject = (value: number | null | undefined): boolean =>
+  value === PROJECT_TYPE_SMARTEX_MX_VA;
+
 const LEAK_ONLY: readonly DeviceKind[] = ['leak'];
 const CLIMATE_ONLY: readonly DeviceKind[] = ['climate'];
 

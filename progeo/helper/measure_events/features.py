@@ -18,6 +18,8 @@ FEATURE_KEYS = (
     "ep_share", "rain_48h", "gap_before", "saturated", "spatial_spread",
     "post_days", "complete", "return_h", "daily_amplitude", "daily_recurrence", *CLIMATE_KEYS,
     *QUALITY_KEYS, *FUNNEL_KEYS,
+    # rules-7: the measuring lines (MPLE) the event's sensors lie on - set by pipeline.detect (link.py).
+    "lines_n",
 )
 
 DECAY_DAYS = 5  # fall/decay are evaluated up to end_cell or peak + 5 days
@@ -294,4 +296,5 @@ def event_features(
         around = grid.med[max(peak - 1, 0):min(peak + 2, n_cells)]
         delta = (np.nanmedian(around, axis=0) - base) if len(around) else np.full(n_all, np.nan)
     out.update(funnel_features(delta, positions, sensors))
+    out["lines_n"] = nan  # the lines are known to detect only (link.py)
     return out

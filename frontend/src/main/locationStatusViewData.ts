@@ -14,6 +14,7 @@ import {
 import { isTimeRange, type StatusRange, TIME_RANGE_DAYS } from './timeRanges';
 import type { LiveMeasurements } from './useLocationLiveRevision';
 import { readingRatio } from '../components/device/readingUnit';
+import type { DeviceKind } from './locationTypes';
 
 /**
  * The status page's (LocationStatusView.tsx) own calculations - its range,
@@ -79,6 +80,8 @@ export type RequestableDevice = {
   display_name: string | null;
   /** The full name: custom name · model · hash (device_overview.device_label). */
   label?: string | null;
+  /** Its tab on the status page - missing (an older server): leak. */
+  kind?: DeviceKind;
   chip_id: string | null;
   device_ip: string | null;
 };
@@ -92,7 +95,13 @@ export const requestableDevicesOf = (
     (device) => Boolean(device.chip_id) && Boolean(device.device_ip),
   );
 
-/** The name a device is offered under in the request's dropdown. */
+/** The devices of the status tab of `kind` - those its request asks. */
+export const devicesOfKind = (
+  devices: readonly RequestableDevice[],
+  kind: DeviceKind,
+): RequestableDevice[] => devices.filter((device) => (device.kind ?? 'leak') === kind);
+
+/** The name a device is listed under (the request button's tooltip). */
 export const deviceLabelOf = (device: RequestableDevice) =>
   device.label || device.display_name || device.chip_id || `#${device.id}`;
 

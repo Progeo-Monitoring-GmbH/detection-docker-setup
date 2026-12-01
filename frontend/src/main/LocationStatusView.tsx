@@ -69,6 +69,7 @@ const LocationStatusView = ({
     <div className="status-view" data-testid="page-location-status">
       <LocationStatusHeader
         locationId={locationId}
+        kind={tab}
         canRequestMeasurement={hasLeak && !readOnlyDemo}
       />
 

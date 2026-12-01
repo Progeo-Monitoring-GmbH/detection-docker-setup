@@ -59,10 +59,12 @@ export class PreloadQueue {
  * The hook: `load(ids)` loads one chunk (resolving when done, also on an
  * error). Returns `enqueue(ids, front)` and `reset()` - the latter drops
  * everything queued; chunks still in flight of the old list are told by
- * their `generation` (the second argument of `load`) and should be ignored.
+ * their `generation` (the second argument of `load`) and should be ignored:
+ * `isCurrent()` (the third) says whether that generation still holds, so
+ * `load` needs no access to the hook's result.
  */
 export const useChunkedPreload = (
-  load: (ids: number[], generation: number) => Promise<void>,
+  load: (ids: number[], generation: number, isCurrent: () => boolean) => Promise<void>,
   { chunk = PRELOAD_CHUNK, concurrency = PRELOAD_CONCURRENCY } = {},
 ) => {
   const loadRef = useLatestRef(load);
@@ -78,7 +80,7 @@ export const useChunkedPreload = (
         const ids = queue.take(chunk);
         const started = generation;
         inFlight += 1;
-        void loadRef.current(ids, started).finally(() => {
+        void loadRef.current(ids, started, () => started === generation).finally(() => {
           if (started !== generation) {
             return;
           }

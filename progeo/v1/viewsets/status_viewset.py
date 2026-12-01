@@ -1359,6 +1359,35 @@ class StatusViewSet(ProgeoModalViewSet):
 
     @calc_runtime
     @require_module_permissions("module_devices_enabled", "module_devices_edit")
+    @action(detail=False, url_path="measure_points/mx_va/repair", methods=["POST"])
+    def mx_va_repair(self, request, *args, **kwargs):
+        """The mx-va Auto-Repair (step 5 of the Lageplan wizard,
+        helper/mx_va_plan.py): POST {location_id (project id), lageplan_id,
+        apply (default false)} checks every sensor of the plan's measuring
+        fields (read from its PDF) against its field - with `apply` a point
+        off its field goes back onto its box (else a free spot of the field),
+        a missing one is created. {lageplan_id, fields, sensors, ok, moved,
+        created (lists of sensor numbers), applied, points (with `apply`: the
+        location's points)}."""
+        location, db_name, lageplan, _path, error = self._dm_transfer_plan(request)
+        if error:
+            return error
+        from progeo.helper import mx_va_plan
+
+        apply = str(request.data.get("apply", "")).lower() in ("1", "true", "yes")
+        try:
+            result = mx_va_plan.repair(location, db_name, lageplan, apply=apply)
+        except ValueError as exc:
+            return RequestFailed({"reason": str(exc)})
+        if apply:
+            result["points"] = ProgeoMeasurePointSerializer(
+                ProgeoMeasurePoint.objects.using(db_name).filter(location=location).order_by("sensor_order", "id"),
+                many=True,
+            ).data
+        return RequestSuccess({"lageplan_id": lageplan.pk, **result})
+
+    @calc_runtime
+    @require_module_permissions("module_devices_enabled", "module_devices_edit")
     @action(detail=False, url_path="measure_points/dm_transfer/apply", methods=["POST"])
     def dm_transfer_apply(self, request, *args, **kwargs):
         """Stores the bands of dm-Transfer: POST {location_id (project id),
