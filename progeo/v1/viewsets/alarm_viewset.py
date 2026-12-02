@@ -56,6 +56,20 @@ def visible_alarms(queryset, user):
     return queryset.filter(measurement__archived=False)
 
 
+def active_in_window_q(cutoff):
+    """The alarms active at some point since `cutoff`: still open, triggered
+    since, or resolved since - an alarm triggered before the window and
+    prolonged into it (open for weeks, resolved yesterday) counts too, it was
+    a suspected leak during the window (project 4161: the Terrace's alarms
+    of 11/10, active until 11/30, were missing from a 7-day range)."""
+    return (
+        Q(normalized_at__isnull=True)
+        | Q(triggered_at__gte=cutoff)
+        | Q(normalized_at__gte=cutoff)
+        | Q(triggered_at__isnull=True, last_fetched__gte=cutoff)
+    )
+
+
 class AlarmViewSet(ProgeoModalViewSet):
     serializer_class = ProgeoAlarmSerializer
     authentication_classes = [JWTAuthentication, ExpiringTokenAuthentication, SessionAuthentication]
@@ -177,15 +191,11 @@ class AlarmViewSet(ProgeoModalViewSet):
             rows = (
                 ProgeoAlarm.objects.using(db_name)
                 .filter(measurement__device__location_id__in=groups[db_name])
-                .filter(
-                    # Still-active alarms count regardless of age - otherwise an
-                    # alarm that's never been acknowledged silently drops out of
-                    # the summary (and the row's yellow marker) once it's older
-                    # than the window, even though it's still unresolved.
-                    Q(normalized_at__isnull=True)
-                    | Q(triggered_at__gte=cutoff)
-                    | Q(triggered_at__isnull=True, last_fetched__gte=cutoff)
-                )
+                # Still-active alarms count regardless of age - otherwise an
+                # alarm that's never been acknowledged silently drops out of
+                # the summary (and the row's yellow marker) once it's older
+                # than the window, even though it's still unresolved.
+                .filter(active_in_window_q(cutoff))
             )
             if not show_archived:
                 rows = rows.filter(measurement__archived=False)
@@ -308,8 +318,9 @@ class AlarmViewSet(ProgeoModalViewSet):
         Also returns the `top_sensors` most frequently responsible for an
         alarm in the same window, for the "top 5" chart.
 
-        Uses the same time-window filter as location_summary: still-active
-        alarms always count, others only within `days`. Required `location`;
+        Uses the same time-window filter as location_summary
+        (active_in_window_q): still-active alarms always count, others when
+        they were active within `days`. Required `location`;
         optional `days` (default DEFAULT_ALARM_DAYS).
         Returns {"clusters": [...], "top_sensors": [...]}, clusters sorted
         most urgent (neu) first, then highest reading first.
@@ -357,11 +368,7 @@ class AlarmViewSet(ProgeoModalViewSet):
             visible_alarms(ProgeoAlarm.objects.using(db), request.user)
             .filter(location_q(request.user, account, "measurement__device__location__"))
             .filter(measurement__device__location_id=location_id)
-            .filter(
-                Q(normalized_at__isnull=True)
-                | Q(triggered_at__gte=cutoff)
-                | Q(triggered_at__isnull=True, last_fetched__gte=cutoff)
-            )
+            .filter(active_in_window_q(cutoff))
             .select_related("measurement__device", "evaluated_by")
             .order_by("triggered_at", "id")
         )

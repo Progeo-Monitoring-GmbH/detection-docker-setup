@@ -2846,9 +2846,17 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
             archived = params.get("archived", True)
             archived = archived if isinstance(archived, bool) else str(archived).lower() in ("1", "true", "yes", "on")
             changed = queryset.exclude(archived=archived).update(archived=archived)
+            split = 0
+            if changed:
+                # An alarm running from the test phase into the real data is
+                # split there - archived, the real part would be hidden too.
+                from progeo.helper.alarm_archive_split import split_alarms_at_archive
+
+                devices = set(queryset.order_by().values_list("device_id", flat=True).distinct())
+                split = split_alarms_at_archive(db_name, devices, since=time_from, until=time_to)
             ilog(
                 f"{request.user} {'archived' if archived else 'unarchived'} {changed} measurement(s) of location "
-                f"{location.id} ({time_from} - {time_to}, device {device_id or 'all'})"
+                f"{location.id} ({time_from} - {time_to}, device {device_id or 'all'}), {split} alarm(s) split off"
             )
         counts = queryset.aggregate(total=Count("pk"), archived=Count("pk", filter=Q(archived=True)))
         return RequestSuccess({"changed": changed, "total": counts["total"], "archived": counts["archived"]})

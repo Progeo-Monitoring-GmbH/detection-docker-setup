@@ -67,15 +67,17 @@ class Command(BaseCommand):
         )
 
         # Group by device (alarms with a missing device land in their own group and
-        # are only merged when their windows overlap by timestamp).
+        # are only merged when their windows overlap by timestamp) - and by
+        # archived or not: an alarm never spans both (helper/alarm_archive_split.py).
         groups: dict = {}
         for alarm in alarms:
             device_id = alarm.measurement.device_id if alarm.measurement_id else None
-            groups.setdefault(device_id, []).append(alarm)
+            archived = bool(alarm.measurement.archived) if alarm.measurement_id else False
+            groups.setdefault((device_id, archived), []).append(alarm)
 
         merged = 0
         deleted = 0
-        for device_id, rows in groups.items():
+        for (device_id, _archived), rows in groups.items():
             # Sort by effective start time so overlaps can be merged in one pass;
             # alarms without any time first. No datetime stand-in: naive (USE_TZ
             # off) and aware times don't compare.

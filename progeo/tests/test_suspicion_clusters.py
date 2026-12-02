@@ -175,6 +175,22 @@ def test_api_window_decides_which_alarms_count(api_client, peel_world):
     assert sorted(point["sensor_ids"] for point in long["points"]) == [[recent], [old]]
 
 
+def test_api_an_alarm_triggered_before_the_window_but_active_in_it_counts(api_client, peel_world):
+    """Project 4161: an alarm triggered 20 days ago and prolonged until
+    yesterday was a suspected leak during the last 7 days - it dropped out
+    because only its trigger time was compared with the window."""
+    _account, location, device, member = peel_world
+    sensor = _sensor_at(0.1, 0.1)
+    f.make_alarm(device, sensor_id=sensor, value=300, triggered_ago=timedelta(days=20),
+                 normalized_ago=timedelta(days=1))
+    api_client.force_authenticate(user=member)
+
+    week = _computed(api_client, location, days=7)
+
+    assert [point["sensor_ids"] for point in week["points"]] == [[sensor]]
+    assert week["points"][0]["active"] is False
+
+
 def test_api_skips_disabled_sensors(api_client, peel_world):
     _account, location, device, member = peel_world
     f.make_measure_point(location, 500, nx=0.5, ny=0.5, x=0.5, y=0.5, disabled=True)

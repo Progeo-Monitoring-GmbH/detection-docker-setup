@@ -333,6 +333,11 @@ def create_progeo_alarm_safe(measurement: ProgeoMeasurement, sensor_id: int | No
 		# (re-evaluation of an older measurement after check_existing_alarms
 		# normalized the alarm must not spawn a second, overlapping alarm).
 		existing_alarms = find_overlapping_alarms(device, triggered_at, db_name) if overlapping is None else overlapping
+		# Never across archived and real measurements: real data after an
+		# archived test phase starts an alarm of its own (alarm_archive_split).
+		from progeo.helper.alarm_archive_split import same_archive_state
+
+		existing_alarms = [alarm for alarm in existing_alarms if same_archive_state(alarm, measurement)]
 		if len(existing_alarms) > 0:
 			# `last_updated` is not set for every measurement; fall back to
 			# `last_fetched` so the still-active alarm is always prolonged to a real time.

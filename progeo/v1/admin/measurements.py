@@ -57,12 +57,25 @@ class ProgeoMeasurementAdmin(DeviceColumnMixin, MultiDBModelAdmin):
     @admin.action(description="Archive the selected measurements (only staff see them)")
     def archive_measurements(self, request, queryset):
         count = queryset.update(archived=True)
-        self.message_user(request, f"{count} measurement(s) archived.")
+        split = self._split_alarms(request, queryset)
+        self.message_user(request, f"{count} measurement(s) archived, {split} alarm(s) split off.")
 
     @admin.action(description="Unarchive the selected measurements")
     def unarchive_measurements(self, request, queryset):
         count = queryset.update(archived=False)
-        self.message_user(request, f"{count} measurement(s) unarchived.")
+        split = self._split_alarms(request, queryset)
+        self.message_user(request, f"{count} measurement(s) unarchived, {split} alarm(s) split off.")
+
+    def _split_alarms(self, request, queryset):
+        """An alarm never spans archived and real measurements
+        (helper/alarm_archive_split.py) - split those of the selection's devices."""
+        from django.db.models import Max, Min
+
+        from progeo.helper.alarm_archive_split import split_alarms_at_archive
+
+        span = queryset.aggregate(since=Min("last_fetched"), until=Max("last_fetched"))
+        devices = set(queryset.order_by().values_list("device_id", flat=True).distinct())
+        return split_alarms_at_archive(self._db(request), devices, since=span["since"], until=span["until"])
 
     @admin.display(description="Sensors")
     def sensors(self, obj):

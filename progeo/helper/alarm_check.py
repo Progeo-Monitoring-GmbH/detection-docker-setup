@@ -120,6 +120,18 @@ def check_existing_alarms_db(db: str, silence_hours: int = 24) -> tuple[int, int
         still_exceeding = len(over_threshold) > 0
         silent = latest_at < silence_cutoff
 
+        from progeo.helper.alarm_archive_split import same_archive_state
+
+        if not same_archive_state(alarm, latest):
+            # The device's data changed between archived and real: the alarm
+            # ends with its own data - the evaluation starts a new one for the
+            # other (alarm_archive_split).
+            alarm.normalized_at = alarm.still_active_at or alarm.triggered_at or latest_at
+            if alarm.status == ProgeoAlarm.Status.NEU:
+                alarm.status = ProgeoAlarm.Status.GELOEST
+            normalized_alarms.append(alarm)
+            continue
+
         if alarm.triggered_at is None:
             # Backfill the trigger time for alarms that were created without
             # one (fall back to the measurement's own timestamps).
