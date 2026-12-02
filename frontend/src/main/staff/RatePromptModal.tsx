@@ -29,17 +29,18 @@ const RatePromptRating = lazy(() => import('./RatePromptRating'));
 
 type Stage = 'ask' | 'rate' | 'done';
 
-export const RatePromptModal = () => {
+/**
+ * The events to rate, once a staff login marked the prompt and the server has
+ * some - and where the prompt stands (stage, position, how many were rated).
+ */
+const useRatePrompt = () => {
   const auth = useAuth();
-  const { t } = useTranslation();
-  const navigate = useNavigate();
+  const latestAuth = useLatestRef(auth);
+  const { consent } = useConsent();
   const [events, setEvents] = useState<MeasureEventRow[]>([]);
   const [stage, setStage] = useState<Stage | null>(null);
   const [position, setPosition] = useState(0);
   const [rated, setRated] = useState(0);
-  const body = useRef<HTMLDivElement>(null);
-  const latestAuth = useLatestRef(auth);
-  const { consent } = useConsent();
   // A staff login, once the cookie choice is made (the app is locked until then).
   const staff = Boolean(auth.token) && auth.canViewAsUser && consent !== null;
   const userId = (auth.user as { user_id?: number } | null)?.user_id ?? null;
@@ -68,13 +69,6 @@ export const RatePromptModal = () => {
     );
   }, [staff, userId, latestAuth]);
 
-  // The keys of the rating (digits, Enter, N) work right away: focus inside the scope.
-  useEffect(() => {
-    if (stage === 'rate') {
-      body.current?.focus();
-    }
-  }, [stage, position]);
-
   const close = () => setStage(null);
   const advance = (ratedThis: boolean) => {
     const count = rated + (ratedThis ? 1 : 0);
@@ -86,6 +80,161 @@ export const RatePromptModal = () => {
     }
   };
   const stop = () => (rated ? setStage('done') : close());
+  const start = () => setStage('rate');
+
+  return { events, stage, position, rated, start, advance, stop, close };
+};
+
+/** "Rate now" or "Later": how many events, what the levels mean. */
+const AskStage = ({
+  count,
+  onLater,
+  onStart,
+}: {
+  count: number;
+  onLater: () => void;
+  onStart: () => void;
+}) => {
+  const { t } = useTranslation();
+  return (
+    <>
+      <Modal.Body data-testid="me-prompt-ask">
+        <p>
+          {t('me_prompt_text_before')} <b>{t('me_prompt_count', { count })}</b>{' '}
+          {t('me_prompt_text_after')}
+        </p>
+        <ul className="me-prompt-guide">
+          <li>
+            <b>{t('me_level_definite')}</b> – {t('me_prompt_guide_definite')}
+          </li>
+          <li>
+            <b>{t('me_level_excluded')}</b> – {t('me_prompt_guide_excluded')}
+          </li>
+          <li>
+            <b>25–75 %</b> – {t('me_prompt_guide_between')}
+          </li>
+        </ul>
+      </Modal.Body>
+      <Modal.Footer>
+        <Button
+          variant="outline-secondary"
+          onClick={onLater}
+          data-testid="me-prompt-later"
+        >
+          {t('me_prompt_later')}
+        </Button>
+        <Button
+          variant="primary"
+          onClick={onStart}
+          data-testid="me-prompt-start"
+        >
+          {t('me_prompt_start')}
+        </Button>
+      </Modal.Footer>
+    </>
+  );
+};
+
+/** The rating of one event; "Stop" ends the prompt, "Skip" goes on to the next one. */
+const RateStage = ({
+  id,
+  onAdvance,
+  onStop,
+}: {
+  id: number;
+  onAdvance: (ratedThis: boolean) => void;
+  onStop: () => void;
+}) => {
+  const { t } = useTranslation();
+  const body = useRef<HTMLDivElement>(null);
+
+  // The keys of the rating (digits, Enter, N) work right away: focus inside the scope.
+  useEffect(() => {
+    body.current?.focus();
+  }, [id]);
+
+  return (
+    <>
+      <Modal.Body>
+        <div
+          ref={body}
+          tabIndex={-1}
+          className="me-keys-scope me-prompt-body"
+          data-testid="me-prompt-rating"
+        >
+          <Suspense fallback={<Spinner size="sm" />}>
+            <RatePromptRating
+              id={id}
+              onDone={() => onAdvance(true)}
+              onSkip={() => onAdvance(false)}
+            />
+          </Suspense>
+        </div>
+      </Modal.Body>
+      <Modal.Footer>
+        <Button
+          variant="outline-secondary"
+          onClick={onStop}
+          data-testid="me-prompt-stop"
+        >
+          {t('me_prompt_stop')}
+        </Button>
+        <Button
+          variant="outline-primary"
+          onClick={() => onAdvance(false)}
+          data-testid="me-prompt-skip"
+        >
+          {t('me_prompt_skip')}
+        </Button>
+      </Modal.Footer>
+    </>
+  );
+};
+
+/** The thanks: "More" goes on in /staff/measure-events/. */
+const DoneStage = ({
+  rated,
+  onClose,
+}: {
+  rated: number;
+  onClose: () => void;
+}) => {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  return (
+    <>
+      <Modal.Body data-testid="me-prompt-done">
+        {t('me_prompt_thanks_before')}{' '}
+        <b>{t('me_prompt_count', { count: rated })}</b>{' '}
+        {t('me_prompt_thanks_after')}
+      </Modal.Body>
+      <Modal.Footer>
+        <Button
+          variant="outline-secondary"
+          onClick={() => {
+            onClose();
+            navigate('/staff/measure-events/');
+          }}
+          data-testid="me-prompt-more"
+        >
+          {t('me_prompt_more')}
+        </Button>
+        <Button
+          variant="primary"
+          onClick={onClose}
+          data-testid="me-prompt-close"
+        >
+          {t('me_prompt_close')}
+        </Button>
+      </Modal.Footer>
+    </>
+  );
+};
+
+export const RatePromptModal = () => {
+  const { t } = useTranslation();
+  const prompt = useRatePrompt();
+  const { events, stage, position, close, stop } = prompt;
 
   if (stage === null) {
     return null;
@@ -113,109 +262,20 @@ export const RatePromptModal = () => {
         </Modal.Title>
       </Modal.Header>
       {stage === 'ask' && (
-        <>
-          <Modal.Body data-testid="me-prompt-ask">
-            <p>
-              {t('me_prompt_text_before')}{' '}
-              <b>{t('me_prompt_count', { count: events.length })}</b>{' '}
-              {t('me_prompt_text_after')}
-            </p>
-            <ul className="me-prompt-guide">
-              <li>
-                <b>{t('me_level_definite')}</b> –{' '}
-                {t('me_prompt_guide_definite')}
-              </li>
-              <li>
-                <b>{t('me_level_excluded')}</b> –{' '}
-                {t('me_prompt_guide_excluded')}
-              </li>
-              <li>
-                <b>25–75 %</b> – {t('me_prompt_guide_between')}
-              </li>
-            </ul>
-          </Modal.Body>
-          <Modal.Footer>
-            <Button
-              variant="outline-secondary"
-              onClick={close}
-              data-testid="me-prompt-later"
-            >
-              {t('me_prompt_later')}
-            </Button>
-            <Button
-              variant="primary"
-              onClick={() => setStage('rate')}
-              data-testid="me-prompt-start"
-            >
-              {t('me_prompt_start')}
-            </Button>
-          </Modal.Footer>
-        </>
+        <AskStage
+          count={events.length}
+          onLater={close}
+          onStart={prompt.start}
+        />
       )}
       {rating && (
-        <>
-          <Modal.Body>
-            <div
-              ref={body}
-              tabIndex={-1}
-              className="me-keys-scope me-prompt-body"
-              data-testid="me-prompt-rating"
-            >
-              <Suspense fallback={<Spinner size="sm" />}>
-                <RatePromptRating
-                  id={events[position].id}
-                  onDone={() => advance(true)}
-                  onSkip={() => advance(false)}
-                />
-              </Suspense>
-            </div>
-          </Modal.Body>
-          <Modal.Footer>
-            <Button
-              variant="outline-secondary"
-              onClick={stop}
-              data-testid="me-prompt-stop"
-            >
-              {t('me_prompt_stop')}
-            </Button>
-            <Button
-              variant="outline-primary"
-              onClick={() => advance(false)}
-              data-testid="me-prompt-skip"
-            >
-              {t('me_prompt_skip')}
-            </Button>
-          </Modal.Footer>
-        </>
+        <RateStage
+          id={events[position].id}
+          onAdvance={prompt.advance}
+          onStop={stop}
+        />
       )}
-      {stage === 'done' && (
-        <>
-          <Modal.Body data-testid="me-prompt-done">
-            {t('me_prompt_thanks_before')}{' '}
-            <b>{t('me_prompt_count', { count: rated })}</b>{' '}
-            {t('me_prompt_thanks_after')}
-          </Modal.Body>
-          <Modal.Footer>
-            <Button
-              variant="outline-secondary"
-              onClick={() => {
-                close();
-                navigate('/staff/measure-events/');
-              }}
-              data-testid="me-prompt-more"
-            >
-              {t('me_prompt_more')}
-            </Button>
-            <Button
-              variant="primary"
-              onClick={close}
-              data-testid="me-prompt-close"
-            >
-              {t('me_prompt_close')}
-            </Button>
-          </Modal.Footer>
-        </>
-      )}
+      {stage === 'done' && <DoneStage rated={prompt.rated} onClose={close} />}
     </Modal>
   );
 };

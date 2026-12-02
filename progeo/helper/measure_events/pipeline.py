@@ -266,6 +266,187 @@ def add_climate(
     return events
 
 
+def _top(scores):
+    """The class scoring highest (the first of equal ones)."""
+    return max(scores, key=scores.get)
+
+
+def _subgroup(group, sensors):
+    """`group` reduced to `sensors` (a non-empty part of its sensors), each with its own onset cell."""
+    cells = dict(zip(group.sensors, group.cells, strict=True))
+    return Group(min(cells[s] for s in sensors), sensors, group.kind, [cells[s] for s in sensors])
+
+
+def _clip_cell(times, clip_from, step):
+    """The cell of `clip_from` on the grid `times` (0: none, or before the first cell)."""
+    if clip_from is None or not len(times):
+        return 0
+    return max(int((floor_to_step(np.datetime64(clip_from, "m"), step) - times[0])
+                   // np.timedelta64(int(step), "m")), 0)
+
+
+@dataclass
+class _Scene:
+    """What detect() measures every group of one device against: the grids, the noise, the
+    candidates and the place linkage - shared by all groups of the call."""
+
+    grid: object  # D without the daily cycle (deseasonalise)
+    raw: object  # D as measured
+    ep_grid: LazyGrid
+    wp_grid: LazyGrid
+    noise: np.ndarray
+    params: dict
+    rain_cells: np.ndarray | None
+    positions: np.ndarray | None
+    quality: Quality | None
+    floor: np.ndarray
+    steps: object  # candidates.edge_steps, for recruit_members
+    linkage: Linkage | None
+    recurring: dict  # kind -> (candidates, EdgeTable) for daily_recurrence
+    memo: dict = field(default_factory=dict)  # what consecutive calls of the same onset share (event_features)
+
+    def features(self, group):
+        return event_features(self.grid, self.ep_grid, self.wp_grid, group, self.noise, self.params,
+                              self.rain_cells, self.positions, raw=self.raw, quality=self.quality, memo=self.memo)
+
+    def recurrence(self, group):
+        candidates, table = self.recurring[group.kind]
+        return daily_recurrence(group, candidates, self.params, table)
+
+    def reaching(self, group, sensors, cells, features):
+        return _reaching(self.raw, group, sensors, cells, features, self.floor, self.params)
+
+    def too_few_spikes(self, kind, founders):
+        return kind == "spike" and len(founders) < self.params["spike_min_sensors"]
+
+
+def _founded(scene, group):
+    """(group, features, corrupt) of an edge or spike group high enough to be an event - its
+    founders made of corrupt data split off (corrupt: those sensors, [] when none); None:
+    dropped."""
+    params = scene.params
+    if scene.too_few_spikes(group.kind, group.sensors):
+        return None  # a spike on one or two sensors only: not kept (rules-5)
+    features = scene.features(group)
+    if not _high_enough(features, params, group.kind):
+        return None  # tiny against the baseline (or the daily swing): ratio features would be meaningless
+    corrupt = _split_corrupt(group, features, scene.quality, params)
+    if corrupt:
+        # rules-6: founders made of corrupt data leave the event, the rest is scored anew
+        group = _subgroup(group, [s for s in group.sensors if s not in corrupt])
+        if scene.too_few_spikes(group.kind, group.sensors):
+            return None
+        features = scene.features(group)
+        if not _high_enough(features, params, group.kind):
+            return None  # the corrupt sensors carried it
+    return group, features, corrupt
+
+
+def _trimmed_to_floor(scene, group, above):
+    """(group, features, scores) of a leak, step or overlay without its sensors below the floor,
+    scored anew - None unless that still is a leak, step or overlay (it may confirm one of those
+    classes, never create it)."""
+    trimmed = _subgroup(group, above)
+    features = scene.features(trimmed)
+    if not _high_enough(features, scene.params, trimmed.kind):
+        return None
+    features["daily_recurrence"] = scene.recurrence(trimmed)
+    scores = score(features, trimmed.kind, scene.params)
+    return (trimmed, features, scores) if _top(scores) in EVENT_CLASSES else None
+
+
+@dataclass
+class _Judged:
+    """A group past the noise floor (_judged): its class decided, `disturbance` when it can be no
+    leak, step or overlay."""
+
+    group: Group
+    features: dict
+    scores: dict
+    disturbance: bool
+
+
+def _judged(scene, group, features):
+    """rules-5: the class is decided on ALL founders first, the noise floor only then. None:
+    dropped (noise, and no disturbance either)."""
+    scores = score(features, group.kind, scene.params)
+    above = scene.reaching(group, group.sensors, group.cells, features)
+    if not above and _top(scores) in EVENT_CLASSES:
+        return None  # a leak, step or overlay entirely below the floor: noise, and no disturbance either
+    background = len(group.sensors) - len(above) > scene.params["floor_max_below_share"] * len(group.sensors)
+    disturbance = _top(scores) not in EVENT_CLASSES or background
+    if not disturbance and len(above) < len(group.sensors):
+        # a leak, step or overlay: its sensors below the floor are left out and the rest scored anew
+        trimmed = _trimmed_to_floor(scene, group, above)
+        if trimmed is not None:
+            group, features, scores = trimmed
+        else:
+            disturbance = True  # the survivors alone are no leak: the whole group as a disturbance
+    if disturbance:
+        if _top(scores) in EVENT_CLASSES:
+            scores = _no_event_class(scores)  # mostly in the background noise: never leak/step/overlay
+        if _top(scores) == "none" and not above:
+            return None  # nothing but background noise
+    return _Judged(group, features, scores, disturbance)
+
+
+def _recruit(scene, judged, founders, corrupt):
+    """Moderately rising sensors join only now and widen the event's scope (SCOPE_KEYS of
+    judged.features); the shape features (and so the scores) stay those of the founding
+    sensors - low-SNR members would blur them. Changes judged.group in place."""
+    group, features = judged.group, judged.features
+    if group.kind != "edge":
+        return
+    if len(recruit_members(scene.grid, scene.noise, [group], scene.params, scene.steps)[0].sensors) <= len(founders):
+        return  # no sensor rising with it
+    cells = dict(zip(group.sensors, group.cells, strict=True))
+    # the sensors split off as corrupt never come back as recruits
+    kept = {s for s in group.sensors if s not in corrupt}
+    if scene.linkage is not None:  # rules-7: a recruit joins only when linked to the event
+        kept &= set(founders) | set(scene.linkage.joining(founders, [s for s in group.sensors
+                                                                     if s not in founders]))
+    if not judged.disturbance:  # a recruit joins a leak, step or overlay only above the floor too
+        joined = [s for s in group.sensors if s not in founders]
+        kept &= set(founders) | set(scene.reaching(group, joined, [cells[s] for s in joined], features))
+    group.sensors = [s for s in group.sensors if s in kept]
+    group.cells = [cells[s] for s in group.sensors]
+    if len(group.sensors) > len(founders):
+        widened = scene.features(group)
+        features.update({key: widened[key] for key in SCOPE_KEYS})
+
+
+def _group_event(scene, group):
+    """The event of one edge or spike group of detect() - None: dropped."""
+    founded = _founded(scene, group)
+    if founded is None:
+        return None
+    group, features, corrupt = founded
+    features["daily_recurrence"] = scene.recurrence(group)
+    judged = _judged(scene, group, features)
+    if judged is None:
+        return None
+    founders = list(judged.group.sensors)
+    _recruit(scene, judged, founders, corrupt)
+    group, features, scores = judged.group, judged.features, judged.scores
+    if _top(scores) == "spike" and len(founders) < scene.params["spike_min_sensors"]:
+        return None  # recruits do not count: a spike needs that many founders
+    linkage = scene.linkage
+    features["lines_n"] = linkage.lines_of(group.sensors) if linkage is not None else float("nan")
+    onset_at = _cell_time(scene.grid.times, group.onset)
+    return DetectedEvent(
+        onset_at=onset_at,
+        peak_at=_cell_time(scene.grid.times, features["peak_cell"]) or onset_at,
+        end_at=_cell_time(scene.grid.times, features["end_cell"]),
+        pair_indices=[int(s) for s in group.sensors],
+        features=features,
+        scores=scores,
+        predicted=_top(scores),
+        magnitude=features["rise_height_sum"],
+        complete=bool(features["complete"]),
+        founder_pairs=[int(s) for s in founders],
+    )
+
+
 def detect(
     ts: np.ndarray,
     ep: np.ndarray,
@@ -363,99 +544,19 @@ def detect(
                   for part in (linkage.split(group, params) if group.kind == "edge" else [group])]
     rain_cells = None if rain_starts is None else _rain_cells(grid.times, rain_starts, step)
 
+    scene = _Scene(
+        grid=grid, raw=raw, ep_grid=ep_grid, wp_grid=wp_grid, noise=noise, params=params,
+        rain_cells=rain_cells, positions=positions, quality=quality, floor=floor, steps=steps, linkage=linkage,
+        # daily_recurrence's candidates of each kind
+        recurring={"edge": (edges, EdgeTable.of(edges)), "spike": (spikes, EdgeTable.of(spikes))},
+    )
     events = []
-    memo = {}  # what consecutive calls of the same onset share (features.event_features)
-    tables = {"edge": EdgeTable.of(edges), "spike": EdgeTable.of(spikes)}  # daily_recurrence's
     for group in groups:
-        if group.kind == "spike" and len(group.sensors) < params["spike_min_sensors"]:
-            continue  # a spike on one or two sensors only: not kept (rules-5)
-        features = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions, raw=raw,
-                                  quality=quality, memo=memo)
-        if not _high_enough(features, params, group.kind):
-            continue  # tiny against the baseline (or the daily swing): ratio features would be meaningless
-        recurring = spikes if group.kind == "spike" else edges
-        recurring_table = tables[group.kind]
-        corrupt = _split_corrupt(group, features, quality, params)
-        if corrupt:
-            # rules-6: founders made of corrupt data leave the event, the rest is scored anew
-            cells = dict(zip(group.sensors, group.cells, strict=True))
-            rest = [s for s in group.sensors if s not in corrupt]
-            group = Group(min(cells[s] for s in rest), rest, group.kind, [cells[s] for s in rest])
-            if group.kind == "spike" and len(rest) < params["spike_min_sensors"]:
-                continue
-            features = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions,
-                                      raw=raw, quality=quality, memo=memo)
-            if not _high_enough(features, params, group.kind):
-                continue  # the corrupt sensors carried it
-        features["daily_recurrence"] = daily_recurrence(group, recurring, params, recurring_table)
-        # rules-5: the class is decided on ALL founders first, the noise floor only then.
-        scores = score(features, group.kind, params)
-        above = _reaching(raw, group, group.sensors, group.cells, features, floor, params)
-        if not above and max(scores, key=scores.get) in EVENT_CLASSES:
-            continue  # a leak, step or overlay entirely below the floor: noise, and no disturbance either
-        background =len(group.sensors) - len(above) > params["floor_max_below_share"] * len(group.sensors)
-        disturbance = max(scores, key=scores.get) not in EVENT_CLASSES or background
-        if not disturbance and len(above) < len(group.sensors):
-            # a leak, step or overlay: its sensors below the floor are left out and the rest scored
-            # anew - which may confirm one of those classes, never create it
-            cells = dict(zip(group.sensors, group.cells, strict=True))
-            trimmed = Group(min(cells[s] for s in above), above, group.kind, [cells[s] for s in above])
-            trimmed_features = event_features(grid, ep_grid, wp_grid, trimmed, noise, params, rain_cells,
-                                              positions, raw=raw, quality=quality, memo=memo)
-            trimmed_scores = None
-            if _high_enough(trimmed_features, params, trimmed.kind):
-                trimmed_features["daily_recurrence"] = daily_recurrence(trimmed, recurring, params, recurring_table)
-                trimmed_scores = score(trimmed_features, trimmed.kind, params)
-            if trimmed_scores is not None and max(trimmed_scores, key=trimmed_scores.get) in EVENT_CLASSES:
-                group, features, scores = trimmed, trimmed_features, trimmed_scores
-            else:
-                disturbance = True  # the survivors alone are no leak: the whole group as a disturbance
-        if disturbance:
-            if max(scores, key=scores.get) in EVENT_CLASSES:
-                scores = _no_event_class(scores)  # mostly in the background noise: never leak/step/overlay
-            if max(scores, key=scores.get) == "none" and not above:
-                continue  # nothing but background noise
-        # Moderately rising sensors join only now and widen the event's scope; the shape features
-        # (and so the scores) stay those of the founding sensors - low-SNR members would blur them.
-        founders = list(group.sensors)
-        if group.kind == "edge" and len(recruit_members(grid, noise, [group], params, steps)[0].sensors) > len(founders):
-            cells = dict(zip(group.sensors, group.cells, strict=True))
-            # the sensors split off as corrupt never come back as recruits
-            kept = {s for s in group.sensors if s not in corrupt}
-            if linkage is not None:  # rules-7: a recruit joins only when linked to the event
-                kept &= set(founders) | set(linkage.joining(founders, [s for s in group.sensors
-                                                                       if s not in founders]))
-            if not disturbance:  # a recruit joins a leak, step or overlay only above the floor too
-                joined = [s for s in group.sensors if s not in founders]
-                kept &= set(founders) | set(_reaching(raw, group, joined, [cells[s] for s in joined], features,
-                                                      floor, params))
-            group.sensors = [s for s in group.sensors if s in kept]
-            group.cells = [cells[s] for s in group.sensors]
-            if len(group.sensors) > len(founders):
-                widened = event_features(grid, ep_grid, wp_grid, group, noise, params, rain_cells, positions, raw=raw,
-                                         quality=quality, memo=memo)
-                features.update({key: widened[key] for key in SCOPE_KEYS})
-        if max(scores, key=scores.get) == "spike" and len(founders) < params["spike_min_sensors"]:
-            continue  # recruits do not count: a spike needs that many founders
-        features["lines_n"] = linkage.lines_of(group.sensors) if linkage is not None else float("nan")
-        onset_at = _cell_time(grid.times, group.onset)
-        events.append(DetectedEvent(
-            onset_at=onset_at,
-            peak_at=_cell_time(grid.times, features["peak_cell"]) or onset_at,
-            end_at=_cell_time(grid.times, features["end_cell"]),
-            pair_indices=[int(s) for s in group.sensors],
-            features=features,
-            scores=scores,
-            predicted=max(scores, key=scores.get),
-            magnitude=features["rise_height_sum"],
-            complete=bool(features["complete"]),
-            founder_pairs=[int(s) for s in founders],
-        ))
+        event = _group_event(scene, group)
+        if event is not None:
+            events.append(event)
     if quality is not None:
-        clip = 0
-        if clip_from is not None and len(grid.times):
-            clip = max(int((floor_to_step(np.datetime64(clip_from, "m"), step) - grid.times[0])
-                           // np.timedelta64(int(step), "m")), 0)
+        clip = _clip_cell(grid.times, clip_from, step)
         events += _corrupt_events(grid, ep_grid, wp_grid, raw, quality, noise, params, rain_cells, positions,
                                   events, clip)
     events.sort(key=lambda event: (event.onset_at, event.pair_indices))

@@ -6,20 +6,14 @@ import { SURFACE } from '../../styles/chartTheme';
 import { baseLayout, plotConfig } from './chartTheme';
 import {
   CLASS_COLORS,
-  EVENT_CLASSES,
   type EventClass,
   type MeasureEventSummary,
 } from './measureEvents';
+import { clickedClass, pieSlices } from './measureEventsPieData';
 
 const PIE_HEIGHT = 240;
 /** A pie needs neither the mode bar nor a wheel zoom: the page scrolls over it. */
 const PIE_CONFIG = { ...plotConfig, scrollZoom: false };
-
-/** The slices: the classes with events, in the fixed class order (never by size). */
-const pieSlices =(summary: MeasureEventSummary | null) =>
-  EVENT_CLASSES.map((cls) => ({ cls, count: summary?.by_class[cls] ?? 0 })).filter(
-    (slice) => slice.count > 0,
-  );
 
 type MeasureEventsPieProps = {
   summary: MeasureEventSummary | null;
@@ -109,12 +103,8 @@ const MeasureEventsPie = ({
           config={PIE_CONFIG}
           useResizeHandler
           onClick={(event) => {
-            const point = event.points?.[0] as
-              | { customdata?: unknown; pointNumber?: number }
-              | undefined;
-            const cls = (point?.customdata ??
-              slices[point?.pointNumber ?? -1]?.cls) as EventClass | undefined;
-            if (cls && EVENT_CLASSES.includes(cls)) {
+            const cls = clickedClass(event.points, slices);
+            if (cls) {
               onSelect(cls === selected ? null : cls);
             }
           }}

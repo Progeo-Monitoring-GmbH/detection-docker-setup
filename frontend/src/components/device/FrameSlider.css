@@ -1,6 +1,11 @@
 /* The frame slider (FrameSlider.tsx). Positions and widths of the bands
    and marks stay inline (computed from the timestamps). */
 .frame-slider {
+  /* The thumb: everything under the track (axis, lanes, bands) is inset by
+     half of it - the thumb's centre travels that far inside the input. */
+  --thumb: 32px;
+  --thumb-half: calc(var(--thumb) / 2);
+  --track-height: 12px;
   min-width: 200px;
 }
 
@@ -24,6 +29,31 @@
 
 .frame-slider__time-date {
   font-size: 1.1rem;
+}
+
+/* "27/53" and the date keep their width while the frame changes (digits of
+   one width; the date's cell sized by its invisible other weekdays) - the
+   row around them must not shift or re-wrap on every frame. */
+.frame-slider__position,
+.frame-slider__time-date {
+  font-variant-numeric: tabular-nums;
+}
+
+.frame-slider__position {
+  text-align: right;
+}
+
+.frame-slider__time-date {
+  display: inline-grid;
+  justify-items: end;
+}
+
+.frame-slider__time-date > span {
+  grid-area: 1 / 1;
+}
+
+.frame-slider__time-sizer {
+  visibility: hidden;
 }
 
 /* Phones: one row - the play button as its icon, the time smaller with the
@@ -52,16 +82,18 @@
   }
 }
 
-/* The time axis under the track, inset like the thumb's travel. */
+/* The time axis right under the track, inset like the thumb's travel. */
 .frame-slider__axis {
-  margin: -4px 0.5rem 0;
+  margin: 0 var(--thumb-half);
 }
 
-/* The frame slider: a darker, thicker track than Bootstrap's, the played
-   part (up to the thumb's centre, which travels 0.5 rem inside the input)
-   filled in brand blue, and a blue thumb with a white rim. */
+/* The frame slider: a thick track, the played part (up to the thumb's
+   centre) filled in brand blue, and a large blue thumb with a white ring -
+   clearly heavier than the lanes below. */
 .frame-slider__input {
-  --fill: calc(0.5rem + (100% - 1rem) * var(--fill-ratio, 0));
+  --fill: calc(
+    var(--thumb-half) + (100% - var(--thumb)) * var(--fill-ratio, 0)
+  );
   --track: linear-gradient(
     to right,
     var(--progeo-blue) var(--fill),
@@ -69,41 +101,53 @@
   );
 }
 
-.frame-slider__input::-webkit-slider-runnable-track {
-  height: 6px;
-  border-radius: 3px;
+/* Raised over Bootstrap's .form-range (height 1.5rem): room for the thumb. */
+.form-range.frame-slider__input {
+  height: calc(var(--thumb) + 4px);
+}
+
+/* Track and thumb: `.form-range.` raises them over Bootstrap's
+   `.form-range::-webkit-slider-thumb` etc. (same weight, loaded later). */
+.form-range.frame-slider__input::-webkit-slider-runnable-track {
+  height: var(--track-height);
+  border-radius: calc(var(--track-height) / 2);
   background: var(--track);
 }
 
-.frame-slider__input::-moz-range-track {
-  height: 6px;
-  border-radius: 3px;
+.form-range.frame-slider__input::-moz-range-track {
+  height: var(--track-height);
+  border-radius: calc(var(--track-height) / 2);
   background: var(--track);
 }
 
-.frame-slider__input::-webkit-slider-thumb {
-  width: 1rem;
-  height: 1rem;
-  margin-top: -5px;
+.form-range.frame-slider__input::-webkit-slider-thumb {
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: calc((var(--track-height) - var(--thumb)) / 2);
   background: var(--progeo-blue);
-  border: 2px solid var(--progeo-white);
-  box-shadow: 0 1px 4px rgba(11, 54, 89, 0.45);
+  border: 4px solid var(--progeo-white);
+  box-shadow:
+    0 0 0 1px var(--progeo-blue),
+    0 2px 8px rgba(11, 54, 89, 0.45);
 }
 
-.frame-slider__input::-moz-range-thumb {
-  width: 1rem;
-  height: 1rem;
+/* Firefox sizes the thumb without its border. */
+.form-range.frame-slider__input::-moz-range-thumb {
+  width: calc(var(--thumb) - 8px);
+  height: calc(var(--thumb) - 8px);
   background: var(--progeo-blue);
-  border: 2px solid var(--progeo-white);
-  box-shadow: 0 1px 4px rgba(11, 54, 89, 0.45);
+  border: 4px solid var(--progeo-white);
+  box-shadow:
+    0 0 0 1px var(--progeo-blue),
+    0 2px 8px rgba(11, 54, 89, 0.45);
 }
 
 /* Separate rules: a browser drops a whole rule with another engine's pseudo-element. */
-.frame-slider__input:disabled::-webkit-slider-thumb {
+.form-range.frame-slider__input:disabled::-webkit-slider-thumb {
   background: var(--progeo-warm-gray-4);
 }
 
-.frame-slider__input:disabled::-moz-range-thumb {
+.form-range.frame-slider__input:disabled::-moz-range-thumb {
   background: var(--progeo-warm-gray-4);
 }
 
@@ -111,14 +155,14 @@
    band over the track, in the thumb's travel like the alarm marks. */
 .frame-slider__visible-layer {
   position: absolute;
-  inset: 0 0.5rem;
+  inset: 0 var(--thumb-half);
   pointer-events: none;
 }
 
 .frame-slider__visible {
   position: absolute;
-  top: 2px;
-  bottom: 2px;
+  top: 4px;
+  bottom: 4px;
   background: rgba(9, 75, 129, 0.14);
   border: 1px solid rgba(9, 75, 129, 0.35);
   border-radius: 4px;
@@ -135,16 +179,49 @@
   z-index: 1;
 }
 
-/* The Verdachtsstellen: a thin lane each, right below the track - in the
-   thumb's travel (inset by half a thumb, 0.5 rem). Each mark is a button a
-   lane's pitch tall (easy to hover), its bar drawn by ::after. */
+/* The lanes' own box under the time axis: tinted (the offline gray still
+   shows through), so the rounded lane bars never read as part of the track.
+   A dashed line marks the frame's position through it. */
+.frame-slider__lanes-box {
+  position: relative;
+  z-index: 1;
+  margin-top: 4px;
+  padding: 8px 0;
+  border-radius: 10px;
+  /* A blue tint: visible on white and on the panels' warm gray alike. */
+  background: color-mix(in srgb, var(--progeo-blue) 6%, transparent);
+}
+
+.frame-slider__lanes-box:empty {
+  display: none;
+}
+
+.frame-slider__lanes-box::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--thumb-half) + (100% - var(--thumb)) * var(--fill-ratio, 0));
+  z-index: 2;
+  border-left: 2px dashed var(--progeo-blue);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* The Verdachtsstellen / measure events: a lane each - in the thumb's
+   travel (inset by half a thumb). Each mark is a button a lane's pitch tall
+   (easy to hover), its rounded bar drawn by ::after. */
 .frame-slider__lanes {
-  --lane-gap: 3px;
-  --lane-pitch: calc(var(--lane-height, 4px) + var(--lane-gap));
+  --lane-gap: 4px;
+  --lane-pitch: calc(var(--lane-height, 8px) + var(--lane-gap));
   position: relative;
   z-index: 1;
   height: calc(var(--lane-count, 1) * var(--lane-pitch));
-  margin: 2px 0.5rem 4px;
+  margin: 0 var(--thumb-half);
+}
+
+.frame-slider__lanes + .frame-slider__lanes {
+  margin-top: 6px;
 }
 
 .frame-slider__lane {
@@ -162,7 +239,7 @@
   content: '';
   position: absolute;
   inset: calc(var(--lane-gap) / 2) 0;
-  border-radius: 2px;
+  border-radius: calc(var(--lane-height, 8px) / 2);
   background: var(--lane-color);
   transition:
     opacity 120ms,
@@ -175,6 +252,17 @@
 
 .frame-slider__lane--geloest {
   --lane-color: #8b8383;
+}
+
+/* Solved: hatched, so it differs from an open one by more than its gray
+   (the legend's swatch alike - raised over .frame-slider__lane-swatch). */
+.frame-slider__lane--geloest::after,
+.frame-slider__lane-swatch.frame-slider__lane-swatch--geloest {
+  background: repeating-linear-gradient(
+    -45deg,
+    #8b8383 0 3px,
+    rgba(139, 131, 131, 0.45) 3px 6px
+  );
 }
 
 /* Hovered here, or its marker / panel entry: a dark border; the others step
@@ -199,7 +287,21 @@
     0 0 0 3px var(--progeo-blue, #094b81);
 }
 
-/* What the lanes mean, in the top row: "Verdachtsstellen ● neu ● gelöst". */
+/* The legends, at the slider's bottom - in the thumb's travel like the
+   lanes above them. */
+.frame-slider__legends {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+  margin: 6px var(--thumb-half) 0;
+}
+
+.frame-slider__legends:empty {
+  display: none;
+}
+
+/* What the lanes mean: "Verdachtsstellen ● neu ● gelöst". */
 .frame-slider__lane-legend {
   display: inline-flex;
   flex-wrap: wrap;
@@ -213,19 +315,45 @@
   gap: 4px;
 }
 
+/* The measure events' legend entries are switches (show / hide): plain text
+   until hovered; a hidden one is struck through and faded. */
+.frame-slider__legend-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  margin: 0 -6px;
+  border: none;
+  border-radius: var(--progeo-radius-pill);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.frame-slider__legend-toggle:hover {
+  background: color-mix(in srgb, var(--progeo-blue) 8%, transparent);
+}
+
+.frame-slider__legend-toggle:focus-visible {
+  outline: 2px solid var(--progeo-blue);
+  outline-offset: 1px;
+}
+
+.frame-slider__legend-toggle.is-off {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+
 .frame-slider__lane-swatch {
   width: 14px;
-  height: 4px;
-  border-radius: 2px;
+  height: 6px;
+  border-radius: 3px;
   background: #dc2626;
 }
 
 .frame-slider__lane-swatch--quittiert {
   background: #eb633b;
-}
-
-.frame-slider__lane-swatch--geloest {
-  background: #8b8383;
 }
 
 /* The lane's tooltip: the app's alarm tooltip card (AlarmTooltip.css),
@@ -249,8 +377,8 @@
    grips resize it; a drag on the empty strip draws a new one. */
 .frame-slider__selection-shade {
   position: absolute;
-  top: 2px;
-  bottom: 2px;
+  top: 4px;
+  bottom: 4px;
   background: rgba(235, 99, 59, 0.16);
   border-left: 2px solid rgba(235, 99, 59, 0.7);
   border-right: 2px solid rgba(235, 99, 59, 0.7);
@@ -260,7 +388,7 @@
   position: relative;
   z-index: 1;
   height: 12px;
-  margin: 0 0.5rem 4px;
+  margin: 2px var(--thumb-half) 4px;
   border-radius: 6px;
   background: var(--progeo-track-soft);
   cursor: crosshair;
@@ -310,8 +438,8 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 0.5rem;
-  right: 0.5rem;
+  left: var(--thumb-half);
+  right: var(--thumb-half);
   z-index: 0;
   pointer-events: none;
 }

@@ -37,7 +37,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 import numpy as np
@@ -141,11 +141,6 @@ def _device_points(db: str, device) -> dict:
         points[point.sensor_order] = (own, point.lageplan_id, point.nx, point.ny, point.nx_end, point.ny_end,
                                       point.name)
     return points
-
-
-def point_names_of(db: str, device) -> dict[int, str]:
-    """{sensor_order: name} of the device's named measure points (_device_points)."""
-    return {order: point[6] for order, point in _device_points(db, device).items() if point[6]}
 
 
 @dataclass
@@ -481,66 +476,32 @@ def run_scan(project_id: int, device_id: int | None = None, start: datetime | No
     try:
         devices = project_devices(db, project_id, device_id)
         if not dry_run:
-            if user is not None:
-                from progeo.helper.project_db_signals import ensure_users_in
-
-                # A user created moments ago is not mirrored into the project database yet.
-                ensure_users_in(db, [user.pk])
-            scan = ProgeoMeasureEventScan.objects.using(db).create(
-                project_id=project_id, device_id=device_id, period_from=start, period_to=end,
-                detector_version=DETECTOR_VERSION, params=params, status=ProgeoMeasureEventScan.Status.RUNNING,
-                created_by_id=getattr(user, "pk", None),
-            )
-        counts = dict.fromkeys(CLASSES, 0)
-        saved = dict.fromkeys(SAVE_STATS, 0)
-        scanned = skipped = 0
-        span = {"from": None, "to": None}
-        device_from, device_to, incremental = {}, {}, {}
+            scan = _create_scan(db, project_id, device_id, start, end, params, user)
+        tally = _ScanTally()
         outdoor = OutdoorClimate(db, dry_run)
         pair_devices = [device for device in devices if is_pair_device(device)]
-        skipped += len(devices) - len(pair_devices)
+        tally.skipped += len(devices) - len(pair_devices)
         for number, device in enumerate(pair_devices):
             if pause and number:
                 time.sleep(pause)
             device_start = start
             if start is None and not full:
                 device_start = incremental_start(db, project_id, device, params)
-                incremental[device.pk] = device_start
+                tally.incremental[device.pk] = device_start
             detected, device_span = scan_device(db, device, device_start, end, params, include_archived, outdoor)
             if device_span is None:
-                skipped += 1
+                tally.skipped += 1
                 continue
-            _widen(span, device_span["from"], device_span["to"])
-            device_from[str(device.pk)] = _iso(device_start)  # None: from the device's first data on
-            device_to[str(device.pk)] = _iso(device_span["to"])
-            in_period = [event for event in detected if _in_period(event.onset_at, device_start, end)]
-            for event in in_period:
-                counts[event.predicted] += 1
-            scanned += 1
+            in_period = tally.add_device(device, detected, device_span, device_start, end)
             if progress is not None:
                 progress(device, in_period, device_span)
             if scan is not None:
-                for key, value in save_events(db, scan, device, detected, device_start, end).items():
-                    saved[key] += value
+                tally.add_saved(save_events(db, scan, device, detected, device_start, end))
 
-        result = {"scan_id": scan.pk if scan else None, "devices": scanned, "skipped": skipped,
-                  "events": counts, "seconds": round(time.monotonic() - began, 1), "span": span,
-                  "outdoor_climate": outdoor.stats(), "incremental": incremental}
+        result = tally.result(scan, round(time.monotonic() - began, 1), outdoor.stats())
         if scan is not None:
-            if start is None:
-                scan.period_from = span["from"]
-            if end is None:
-                scan.period_to = span["to"]
-            scan.status = ProgeoMeasureEventScan.Status.DONE
-            scan.stats = {**{key: value for key, value in result.items() if key not in ("scan_id", "span", "incremental")},
-                          "span": {"from": _iso(span["from"]), "to": _iso(span["to"])}, "saved": saved,
-                          "device_from": device_from, "device_to": device_to,
-                          # without --from/--to the coverage is gapless: the next incremental scan goes on here
-                          "chain": start is None and end is None,
-                          "incremental": {str(pk): _iso(value) for pk, value in incremental.items()}}
-            scan.finished_at = timezone.now()
-            scan.save(update_fields=["status", "stats", "finished_at", "period_from", "period_to"])
-        ilog(f"project {project_id}: {scanned} devices, {sum(counts.values())} events"
+            _finish_scan(scan, result, tally, start, end)
+        ilog(f"project {project_id}: {tally.scanned} devices, {sum(tally.counts.values())} events"
              f"{' (dry run)' if dry_run else ''} in {result['seconds']}s", tag=TAG)
         return result
     except BaseException:  # also Ctrl+C: the scan is marked failed, then re-raised
@@ -551,3 +512,70 @@ def run_scan(project_id: int, device_id: int | None = None, start: datetime | No
         raise
     finally:
         release_connection(db)
+
+
+def _create_scan(db, project_id, device_id, start, end, params, user):
+    """The scan row of run_scan, running."""
+    if user is not None:
+        from progeo.helper.project_db_signals import ensure_users_in
+
+        # A user created moments ago is not mirrored into the project database yet.
+        ensure_users_in(db, [user.pk])
+    return ProgeoMeasureEventScan.objects.using(db).create(
+        project_id=project_id, device_id=device_id, period_from=start, period_to=end,
+        detector_version=DETECTOR_VERSION, params=params, status=ProgeoMeasureEventScan.Status.RUNNING,
+        created_by_id=getattr(user, "pk", None),
+    )
+
+
+@dataclass
+class _ScanTally:
+    """What run_scan counts over the devices."""
+
+    counts: dict = field(default_factory=lambda: dict.fromkeys(CLASSES, 0))  # events in the period per class
+    saved: dict = field(default_factory=lambda: dict.fromkeys(SAVE_STATS, 0))  # save_events' stats summed
+    scanned: int = 0
+    skipped: int = 0
+    span: dict = field(default_factory=lambda: {"from": None, "to": None})
+    device_from: dict = field(default_factory=dict)  # str(device pk) -> iso start (None: its first data)
+    device_to: dict = field(default_factory=dict)  # str(device pk) -> iso end of the data read
+    incremental: dict = field(default_factory=dict)  # device pk -> incremental start
+
+    def add_device(self, device, detected, device_span, device_start, end):
+        """Count a scanned device; returns its `detected` events with onset in the period."""
+        _widen(self.span, device_span["from"], device_span["to"])
+        self.device_from[str(device.pk)] = _iso(device_start)  # None: from the device's first data on
+        self.device_to[str(device.pk)] = _iso(device_span["to"])
+        in_period = [event for event in detected if _in_period(event.onset_at, device_start, end)]
+        for event in in_period:
+            self.counts[event.predicted] += 1
+        self.scanned += 1
+        return in_period
+
+    def add_saved(self, stats):
+        for key, value in stats.items():
+            self.saved[key] += value
+
+    def result(self, scan, seconds, outdoor_stats):
+        """run_scan's result."""
+        return {"scan_id": scan.pk if scan else None, "devices": self.scanned, "skipped": self.skipped,
+                "events": self.counts, "seconds": seconds, "span": self.span,
+                "outdoor_climate": outdoor_stats, "incremental": self.incremental}
+
+
+def _finish_scan(scan, result, tally, start, end):
+    """The scan row done: its period (the overall span where open) and stats."""
+    span, incremental = tally.span, tally.incremental
+    if start is None:
+        scan.period_from = span["from"]
+    if end is None:
+        scan.period_to = span["to"]
+    scan.status = ProgeoMeasureEventScan.Status.DONE
+    scan.stats = {**{key: value for key, value in result.items() if key not in ("scan_id", "span", "incremental")},
+                  "span": {"from": _iso(span["from"]), "to": _iso(span["to"])}, "saved": tally.saved,
+                  "device_from": tally.device_from, "device_to": tally.device_to,
+                  # without --from/--to the coverage is gapless: the next incremental scan goes on here
+                  "chain": start is None and end is None,
+                  "incremental": {str(pk): _iso(value) for pk, value in incremental.items()}}
+    scan.finished_at = timezone.now()
+    scan.save(update_fields=["status", "stats", "finished_at", "period_from", "period_to"])

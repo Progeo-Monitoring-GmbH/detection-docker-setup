@@ -567,44 +567,10 @@ def save_events(db: str, scan, device, detected: list[DetectedEvent], start: dat
     detections that landed on a manual event}."""
     params = dict(DEFAULT_PARAMS, **(scan.params or {}))
     version = scan.detector_version or DETECTOR_VERSION
-
-    new = []  # (pair indices, period, (event, sensor orders))
-    for event in detected:
-        if not _in_period(event.onset_at, start, end):
-            continue  # in the baseline lead before `start`
-        pairs, orders = [], []
-        for index in event.pair_indices:
-            order = device.sensor_order_of(index, event.onset_at)
-            if order is not None:
-                pairs.append(int(index))
-                orders.append(int(order))
-        if pairs:
-            # Which of them founded the event (the rest were recruited) - shown to the reviewer.
-            founders = set(getattr(event, "founder_pairs", None) or ())
-            if founders:  # unknown (none given): no key, rather than every sensor a recruit
-                event.features = {**event.features, FOUNDERS_KEY: [pair for pair in pairs if pair in founders]}
-            onset_at = event.onset_at
-            if event.predicted == CORRUPT:  # may continue a corrupt event ending just before
-                onset_at -= _corrupt_reach(params)
-            new.append((pairs, _period(onset_at, event.end_at), (event, orders)))
+    new = _new_entries(device, detected, start, end, params)
 
     with transaction.atomic(using=db):
-        # A detected event shortly before the period may be re-detected inside it;
-        # a manual region counts wherever it overlaps the period.
-        old = ProgeoMeasureEvent.objects.using(db).filter(device_id=device.pk)
-        if start is not None:
-            # (An empty Q() would swallow the other side of the "|" - so only with a start.)
-            old = old.filter(Q(onset_at__gte=start - OPEN_END) | Q(origin=EventOrigin.MANUAL, end_at__gte=start)
-                             | Q(origin=EventOrigin.DETECTED, predicted=CORRUPT,
-                                 end_at__gte=start - _corrupt_reach(params)))
-        if end is not None:
-            old = old.filter(onset_at__lte=end)
-        # Locked: a review arriving meanwhile (save_review locks the event too)
-        # waits, so a just reviewed event is never deleted or moved. By pk, so
-        # two scans of the device lock in the same order (no deadlock).
-        old = list(old.select_for_update().order_by("pk").annotate(
-            has_review=Exists(ProgeoMeasureEventReview.objects.using(db).filter(event_id=OuterRef("pk")))
-        ))
+        old = _old_events(db, device, start, end, params)
         matches = _matches(new, old, params["match_overlap"])
         matched_new = {i for i, _ in matches}
         matched_old = {event.pk for _, event in matches}
@@ -613,49 +579,121 @@ def save_events(db: str, scan, device, detected: list[DetectedEvent], start: dat
         matched_new |= inside
         now = timezone.now()
 
-        frozen, unfrozen, manual = [], [], []
-        for i, event in matches:
-            pairs, _, (found, orders) = new[i]
-            if _is_manual(event):
-                manual.append(event)  # the reviewer's region, features and scores stay
-                continue
-            was_corrupt = event.predicted == CORRUPT
-            _fill(event, found, scan, version, now)
-            reviewed = event.review_count > 0 or event.has_review
-            if not reviewed and was_corrupt and _extend(event, found, pairs, orders, params):
-                unfrozen.append(event)
-            elif reviewed or not _in_period(event.onset_at, start, end):
-                frozen.append(event)
-            else:
-                event.onset_at, event.peak_at, event.end_at = found.onset_at, found.peak_at, found.end_at
-                event.pair_indices, event.sensor_orders = pairs, orders
-                unfrozen.append(event)
+        frozen, unfrozen, manual = _update_matched(matches, new, scan, version, now, start, end, params)
         ProgeoMeasureEvent.objects.using(db).bulk_update(frozen, FROZEN_FIELDS, batch_size=500)
         ProgeoMeasureEvent.objects.using(db).bulk_update(unfrozen, ALL_FIELDS, batch_size=500)
 
-        created = []
-        for i, (pairs, _, (found, orders)) in enumerate(new):
-            if i in matched_new:
-                continue
-            event = ProgeoMeasureEvent(device_id=device.pk, onset_at=found.onset_at, peak_at=found.peak_at,
-                                       end_at=found.end_at, pair_indices=pairs, sensor_orders=orders)
-            created.append(_fill(event, found, scan, version, now))
+        created = [_fill(_new_event(device, pairs, found, orders), found, scan, version, now)
+                   for i, (pairs, _, (found, orders)) in enumerate(new) if i not in matched_new]
         created = ProgeoMeasureEvent.objects.using(db).bulk_create(created, batch_size=500)
 
         unmatched = [event for event in old if event.pk not in matched_old and not _is_manual(event)
                      and _in_period(event.onset_at, start, end)]
-        deleted = [event.pk for event in unmatched if not (event.review_count > 0 or event.has_review)]
+        deleted = [event.pk for event in unmatched if not _reviewed(event)]
         ProgeoMeasureEvent.objects.using(db).filter(pk__in=deleted).delete()
 
     stats = {"created": len(created), "updated": len(matches) - len(manual), "deleted": len(deleted),
              "kept_reviewed": len(unmatched) - len(deleted), "matched_manual": len(manual) + len(inside)}
+    _update_index(db, device, deleted, [*created, *frozen, *unfrozen])
+    return stats
+
+
+def _mapped_pairs(device, event):
+    """(pair indices, sensor orders) of the pairs of `event` with a sensor at its onset."""
+    pairs, orders = [], []
+    for index in event.pair_indices:
+        order = device.sensor_order_of(index, event.onset_at)
+        if order is not None:
+            pairs.append(int(index))
+            orders.append(int(order))
+    return pairs, orders
+
+
+def _new_entries(device, detected, start, end, params):
+    """save_events' detections: [(pair indices, period, (event, sensor orders))] of those with
+    onset in [start, end] and at least one pair with a sensor - their founders noted in the
+    features (FOUNDERS_KEY)."""
+    new = []
+    for event in detected:
+        if not _in_period(event.onset_at, start, end):
+            continue  # in the baseline lead before `start`
+        pairs, orders = _mapped_pairs(device, event)
+        if not pairs:
+            continue
+        # Which of them founded the event (the rest were recruited) - shown to the reviewer.
+        founders = set(getattr(event, "founder_pairs", None) or ())
+        if founders:  # unknown (none given): no key, rather than every sensor a recruit
+            event.features = {**event.features, FOUNDERS_KEY: [pair for pair in pairs if pair in founders]}
+        onset_at = event.onset_at
+        if event.predicted == CORRUPT:  # may continue a corrupt event ending just before
+            onset_at -= _corrupt_reach(params)
+        new.append((pairs, _period(onset_at, event.end_at), (event, orders)))
+    return new
+
+
+def _old_events(db, device, start, end, params):
+    """The device's saved events save_events matches its detections against - locked."""
+    # A detected event shortly before the period may be re-detected inside it;
+    # a manual region counts wherever it overlaps the period.
+    old = ProgeoMeasureEvent.objects.using(db).filter(device_id=device.pk)
+    if start is not None:
+        # (An empty Q() would swallow the other side of the "|" - so only with a start.)
+        old = old.filter(Q(onset_at__gte=start - OPEN_END) | Q(origin=EventOrigin.MANUAL, end_at__gte=start)
+                         | Q(origin=EventOrigin.DETECTED, predicted=CORRUPT,
+                             end_at__gte=start - _corrupt_reach(params)))
+    if end is not None:
+        old = old.filter(onset_at__lte=end)
+    # Locked: a review arriving meanwhile (save_review locks the event too)
+    # waits, so a just reviewed event is never deleted or moved. By pk, so
+    # two scans of the device lock in the same order (no deadlock).
+    return list(old.select_for_update().order_by("pk").annotate(
+        has_review=Exists(ProgeoMeasureEventReview.objects.using(db).filter(event_id=OuterRef("pk")))
+    ))
+
+
+def _reviewed(event) -> bool:
+    return event.review_count > 0 or event.has_review
+
+
+def _update_matched(matches, new, scan, version, now, start, end, params):
+    """(frozen, unfrozen, manual) of the saved events `matches` pairs with a detection: a manual
+    one stays as the reviewer set it; a reviewed one, or one before `start`, takes the scores
+    only (frozen); a corrupt one the detection continues is extended (_extend); any other
+    follows the detection (unfrozen). Changed in place, not saved."""
+    frozen, unfrozen, manual = [], [], []
+    for i, event in matches:
+        pairs, _, (found, orders) = new[i]
+        if _is_manual(event):
+            manual.append(event)  # the reviewer's region, features and scores stay
+            continue
+        was_corrupt = event.predicted == CORRUPT
+        _fill(event, found, scan, version, now)
+        reviewed = _reviewed(event)
+        if not reviewed and was_corrupt and _extend(event, found, pairs, orders, params):
+            unfrozen.append(event)
+        elif reviewed or not _in_period(event.onset_at, start, end):
+            frozen.append(event)
+        else:
+            event.onset_at, event.peak_at, event.end_at = found.onset_at, found.peak_at, found.end_at
+            event.pair_indices, event.sensor_orders = pairs, orders
+            unfrozen.append(event)
+    return frozen, unfrozen, manual
+
+
+def _new_event(device, pairs, found, orders):
+    """An unsaved event of `device` where the detection `found` lies."""
+    return ProgeoMeasureEvent(device_id=device.pk, onset_at=found.onset_at, peak_at=found.peak_at,
+                              end_at=found.end_at, pair_indices=pairs, sensor_orders=orders)
+
+
+def _update_index(db, device, deleted, saved):
+    """The search index after save_events: `deleted` pks out, `saved` events in."""
     project_id = _project_id_of(db, device)
     if project_id is None:
         wlog(f"device {device.pk}: no project id, events not indexed", tag=TAG)
     else:
         drop_index(project_id, deleted)
-        sync_index(db, project_id, [*created, *frozen, *unfrozen])
-    return stats
+        sync_index(db, project_id, saved)
 
 
 def _fill(event, found, scan, version, now):
@@ -715,6 +753,40 @@ def _int_list(values, name, minimum):
     return values
 
 
+def _manual_region(start, end):
+    """(start, end) of a manual event, naive - ValueError: years outside MANUAL_FIRST_YEAR ..
+    MANUAL_LAST_YEAR, not start < end, shorter than MANUAL_MIN_SPAN or longer than MANUAL_MAX_SPAN."""
+    start, end = _naive(start), _naive(end)
+    if not (start.year >= MANUAL_FIRST_YEAR and end.year <= MANUAL_LAST_YEAR):
+        raise ValueError(f"from/to: years {MANUAL_FIRST_YEAR} to {MANUAL_LAST_YEAR} expected")
+    if not start < end:
+        raise ValueError("from must lie before to")
+    if end - start < MANUAL_MIN_SPAN:
+        raise ValueError("region: at least 1 hour expected")
+    if end - start > MANUAL_MAX_SPAN:
+        raise ValueError("region: at most 14 days expected")
+    return start, end
+
+
+def _manual_sensors(sensor_orders, pair_indices):
+    """(sensor orders, pair indices) of a manual event without repeats, the one not given None -
+    ValueError: not exactly one of them given, or invalid (_int_list)."""
+    if (sensor_orders is None) == (pair_indices is None):
+        raise ValueError("either sensor_orders or pair_indices expected")
+    if sensor_orders is not None:
+        return _int_list(sensor_orders, "sensor_orders", 1), None
+    return None, _int_list(pair_indices, "pair_indices", 0)
+
+
+def _measured(ep, wp, inside, pairs) -> bool:
+    """Whether any of `pairs` has a value (|WP - EP| finite) in the rows `inside`."""
+    known = [pair for pair in pairs if pair < ep.shape[1]]
+    if not known:
+        return False
+    with np.errstate(invalid="ignore"):
+        return bool(np.isfinite(np.abs(wp[inside][:, known] - ep[inside][:, known])).any())
+
+
 # Odd data the numpy helpers may stumble over (a region of one row, all-NaN sensors).
 REGION_ERRORS = (ValueError, IndexError, ZeroDivisionError, FloatingPointError, np.linalg.LinAlgError)
 
@@ -738,21 +810,8 @@ def create_manual_event(db: str, device, start: datetime, end: datetime, sensor_
 
     from .scan import positions_of, rain_starts_of  # scan imports this module
 
-    start, end = _naive(start), _naive(end)
-    if not (start.year >= MANUAL_FIRST_YEAR and end.year <= MANUAL_LAST_YEAR):
-        raise ValueError(f"from/to: years {MANUAL_FIRST_YEAR} to {MANUAL_LAST_YEAR} expected")
-    if not start < end:
-        raise ValueError("from must lie before to")
-    if end - start < MANUAL_MIN_SPAN:
-        raise ValueError("region: at least 1 hour expected")
-    if end - start > MANUAL_MAX_SPAN:
-        raise ValueError("region: at most 14 days expected")
-    if (sensor_orders is None) == (pair_indices is None):
-        raise ValueError("either sensor_orders or pair_indices expected")
-    if sensor_orders is not None:
-        orders = _int_list(sensor_orders, "sensor_orders", 1)
-    else:
-        pair_indices = _int_list(pair_indices, "pair_indices", 0)
+    start, end = _manual_region(start, end)
+    orders, pair_indices = _manual_sensors(sensor_orders, pair_indices)
     if not is_pair_device(device):
         raise ValueError("device: measures no EP/WP pairs")
     project_id = _project_id_of(db, device)
@@ -765,14 +824,11 @@ def create_manual_event(db: str, device, start: datetime, end: datetime, sensor_
     inside = ts >= np.datetime64(start, "us")
     if not inside.any():
         raise ValueError("no measurements in the region")
-    if sensor_orders is not None:
+    if orders is not None:
         pairs = _sensor_pairs(device, start, orders, ep.shape[1])
     else:
         pairs, orders = pair_indices, _pair_sensors(device, start, pair_indices, ep.shape[1])
-    known = [pair for pair in pairs if pair < ep.shape[1]]
-    with np.errstate(invalid="ignore"):
-        measured = np.isfinite(np.abs(wp[inside][:, known] - ep[inside][:, known])).any() if known else False
-    if not measured:
+    if not _measured(ep, wp, inside, pairs):
         raise ValueError("no measurements of these sensors in the region")
     climate_ts, temp, rh, dew = load_climate(db, device, start, end)
     device_ts, _, _, device_dew = load_device_climate(db, device, start, end)

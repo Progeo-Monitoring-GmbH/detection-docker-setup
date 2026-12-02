@@ -4,14 +4,17 @@
  * and the lanes' tooltips.
  */
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
+import { Eye, EyeSlash } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
 import { formatDuration } from '../../main/alarmUtils';
 import { formatDate } from '../../main/dateFormat';
 import { TooltipRow } from '../ui/CursorTooltip';
 import StateBadge from '../ui/kit/StateBadge';
 import { childTestId } from '../../testIds';
+import type { useHiddenEvents } from './useHiddenEvents';
 import {
   bandStyle,
+  isEventHidden,
   LANE_COLORS,
   laneHeight,
   markStyle,
@@ -35,11 +38,13 @@ const lanesStyle = (count: number) =>
 export const SliderLegends = ({
   marks,
   events,
+  hiddenEvents,
   offlineLabel,
   testId,
 }: {
   marks: Marks;
   events?: EventLanes | null;
+  hiddenEvents: HiddenEventsSwitch;
   offlineLabel?: string;
   testId: string;
 }) => {
@@ -65,24 +70,7 @@ export const SliderLegends = ({
         </span>
       )}
       {marks.eventKinds.length > 0 && (
-        // The events' classes and their colours.
-        <span
-          className="frame-slider__lane-legend small text-muted"
-          data-testid={childTestId(testId, 'event-legend')}
-        >
-          {events?.title}
-          {marks.eventKinds.map((kind) => (
-            <span key={kind.key} className="frame-slider__lane-legend-item">
-              <span
-                className="frame-slider__lane-swatch"
-                // The class's colour - the only inline value.
-                style={{ background: kind.color }}
-                aria-hidden="true"
-              />
-              {kind.label}
-            </span>
-          ))}
-        </span>
+        <EventLegend marks={marks} title={events?.title} hiddenEvents={hiddenEvents} testId={testId} />
       )}
       {marks.offlineAt.length > 0 && offlineLabel && (
         <span
@@ -94,6 +82,64 @@ export const SliderLegends = ({
         </span>
       )}
     </>
+  );
+};
+
+type HiddenEventsSwitch = ReturnType<typeof useHiddenEvents>;
+
+/** The measure events' legend - its entries are switches: the title shows or
+ * hides all events, a class shows or hides its own (they take room in the
+ * slider). A hidden one stays listed, struck through. */
+const EventLegend = ({
+  marks,
+  title,
+  hiddenEvents,
+  testId,
+}: {
+  marks: Marks;
+  title?: string;
+  hiddenEvents: HiddenEventsSwitch;
+  testId: string;
+}) => {
+  const { t } = useTranslation();
+  const { hidden, toggleAll, toggleKind } = hiddenEvents;
+  return (
+    <span className="frame-slider__lane-legend small text-muted" data-testid={childTestId(testId, 'event-legend')}>
+      <button
+        type="button"
+        className={`frame-slider__legend-toggle${hidden.all ? ' is-off' : ''}`}
+        aria-pressed={!hidden.all}
+        title={t('frame_slider_events_toggle')}
+        data-testid={childTestId(testId, 'events-toggle')}
+        onClick={toggleAll}
+      >
+        {hidden.all ? <EyeSlash aria-hidden="true" /> : <Eye aria-hidden="true" />}
+        {title}
+      </button>
+      {marks.eventKinds.map((kind) => {
+        const off = isEventHidden(hidden, kind.key);
+        return (
+          <button
+            key={kind.key}
+            type="button"
+            className={`frame-slider__lane-legend-item frame-slider__legend-toggle${off ? ' is-off' : ''}`}
+            aria-pressed={!off}
+            title={t('frame_slider_event_kind_toggle', { kind: kind.label })}
+            data-testid={childTestId(testId, 'event-kind-toggle')}
+            data-test-key={kind.key}
+            onClick={() => toggleKind(kind.key)}
+          >
+            <span
+              className="frame-slider__lane-swatch"
+              // The class's colour - the only inline value.
+              style={{ background: kind.color }}
+              aria-hidden="true"
+            />
+            {kind.label}
+          </button>
+        );
+      })}
+    </span>
   );
 };
 

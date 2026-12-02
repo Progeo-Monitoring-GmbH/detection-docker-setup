@@ -609,10 +609,22 @@ const runJob = async (browser, job, index) => {
             },
           }),
         );
-        // TRANSITIONS_OFF, before the app's first render.
+        // TRANSITIONS_OFF, before the app's first render. An init script runs
+        // before <html> exists (documentElement null - it threw "Cannot read
+        // properties of null (reading 'appendChild')" on every page and the
+        // style never applied): add it as soon as the element is there.
         const style = document.createElement('style');
         style.textContent = css;
-        document.documentElement.appendChild(style);
+        if (document.documentElement) {
+          document.documentElement.appendChild(style);
+        } else {
+          new MutationObserver((_, observer) => {
+            if (document.documentElement) {
+              observer.disconnect();
+              document.documentElement.appendChild(style);
+            }
+          }).observe(document, { childList: true });
+        }
       },
       {
         token: route.public ? null : tokenOf(persona),

@@ -7,55 +7,23 @@ import {
   type MeasureEventPlanPoint,
   type MeasureEventSensorSeries,
 } from './measureEvents';
+import {
+  drawOrder,
+  minimapKind,
+  minimapScale,
+  minimapView,
+  offPlanCount,
+  PAD,
+  type MinimapKind,
+  type MinimapView,
+} from './measureEventMinimapGeometry';
 
-/** Room around the points, as a share of the larger side. */
-const PAD = 0.06;
+// The geometry lives next door; its specs import it from here.
+export { minimapView, scaleBarMeters } from './measureEventMinimapGeometry';
+
 /** Point radii as a share of the larger side - the map scales, they with it. */
 const DOT = 0.012;
 const EVENT_DOT = 0.022;
-/** The scale bar: about this share of the map's width, in a round length. */
-const BAR_SHARE = 0.25;
-const BAR_STEPS = [1, 2, 5];
-
-type MinimapView = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  /** The larger side without the room around - the unit of the radii. */
-  span: number;
-};
-
-/** The view box around every point and band end, the same scale both ways (the SVG keeps its aspect). */
-export const minimapView = (points: MeasureEventPlanPoint[]): MinimapView => {
-  const xs = points.flatMap((p) => (p.x_end == null ? [p.x] : [p.x, p.x_end]));
-  const ys = points.flatMap((p) => (p.y_end == null ? [p.y] : [p.y, p.y_end]));
-  const minX = Math.min(...xs);
-  const minY = Math.min(...ys);
-  const width = Math.max(...xs) - minX;
-  const height = Math.max(...ys) - minY;
-  // A single point (or a row): a square around it, never a box of no size.
-  const span = Math.max(width, height) || 1;
-  const pad = span * PAD;
-  return {
-    x: minX - pad - (span - width) * (width ? 0 : 0.5),
-    y: minY - pad - (span - height) * (height ? 0 : 0.5),
-    width: (width || span) + 2 * pad,
-    height: (height || span) + 2 * pad,
-    span,
-  };
-};
-
-/** A round length (1, 2, 5 x 10^n m) of about BAR_SHARE of `widthMeters`. */
-export const scaleBarMeters = (widthMeters: number) => {
-  const target = widthMeters * BAR_SHARE;
-  if (!(target > 0)) {
-    return null;
-  }
-  const power = 10 ** Math.floor(Math.log10(target));
-  const step = [...BAR_STEPS].reverse().find((s) => s * power <= target) ?? 1;
-  return step * power;
-};
 
 type Props = {
   plan: MeasureEventPlan | null | undefined;
@@ -76,43 +44,22 @@ type Props = {
  */
 const MeasureEventMinimap = ({ plan, sensors, selected, onSelect }: Props) => {
   const { t } = useTranslation();
-  if (!plan || !plan.points.length) {
+  if (!plan?.points.length) {
     return null;
   }
   const view = minimapView(plan.points);
-  const roles = new Map(sensors.map((sensor) => [sensor.sensor_order, sensor.role]));
-  const names = new Map(sensors.map((sensor) => [sensor.sensor_order, sensor.name]));
-  const inEvent = (order: number) => roles.has(order);
-  // Grey below, the event on top, the picked ones last.
-  const ordered = [...plan.points].sort(
-    (a, b) =>
-      Number(inEvent(a.sensor_order)) - Number(inEvent(b.sensor_order)) ||
-      Number(selected.includes(a.sensor_order)) - Number(selected.includes(b.sensor_order)),
+  const roles = new Map(
+    sensors.map((sensor) => [sensor.sensor_order, sensor.role]),
   );
-  const placed = sensors.filter((sensor) =>
-    plan.points.some((point) => point.sensor_order === sensor.sensor_order),
-  ).length;
-  const meters =
-    plan.scaled && plan.meters_per_pixel ? view.width * plan.meters_per_pixel : null;
-  const bar = meters == null ? null : scaleBarMeters(meters);
-  const barUnits = bar == null || !plan.meters_per_pixel ? 0 : bar / plan.meters_per_pixel;
-
-  const pick = (order: number, event: MouseEvent | KeyboardEvent) =>
-    onSelect(order, event.ctrlKey || event.metaKey);
+  const names = new Map(
+    sensors.map((sensor) => [sensor.sensor_order, sensor.name]),
+  );
+  const inEvent = (order: number) => roles.has(order);
+  const scale = minimapScale(plan, view.width);
 
   return (
     <div className="me-minimap" data-testid="measure-events-minimap">
-      <div className="me-minimap-head">
-        <span className="me-minimap-title">{t('me_minimap_title')}</span>
-        <span className="me-minimap-legend">
-          <span className="me-minimap-key me-minimap-key--founder" />
-          {t('me_role_founder')}
-          <span className="me-minimap-key me-minimap-key--recruit" />
-          {t('me_role_recruit')}
-          <span className="me-minimap-key me-minimap-key--other" />
-          {t('me_minimap_other')}
-        </span>
-      </div>
+      <MinimapHead />
       <svg
         className="me-minimap-svg"
         viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`}
@@ -120,81 +67,145 @@ const MeasureEventMinimap = ({ plan, sensors, selected, onSelect }: Props) => {
         role="img"
         aria-label={t('me_minimap_title')}
       >
-        {ordered.map((point) => {
+        {drawOrder(plan.points, inEvent, selected).map((point) => {
           const order = point.sensor_order;
-          const role = roles.get(order);
-          const event = inEvent(order);
-          const kind = !event ? 'other' : role === 'recruit' ? 'recruit' : 'founder';
-          const picked = selected.includes(order);
-          const className = `me-minimap-sensor me-minimap-sensor--${kind}${picked ? ' is-picked' : ''}`;
-          const title = sensorTitle(t('me_chart_sensor_short', { order }), names.get(order));
-          const interactive = event
-            ? {
-                role: 'button',
-                tabIndex: 0,
-                onClick: (e: MouseEvent) => pick(order, e),
-                onKeyDown: (e: KeyboardEvent) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    pick(order, e);
-                  }
-                },
-              }
-            : {};
           return (
-            <g
+            <MinimapSensor
               key={order}
-              className={className}
-              {...repeatedTestId('measure-events-minimap-sensor', order)}
-              {...interactive}
-            >
-              <title>{title}</title>
-              {point.x_end != null && point.y_end != null ? (
-                <line
-                  x1={point.x}
-                  y1={point.y}
-                  x2={point.x_end}
-                  y2={point.y_end}
-                  vectorEffect="non-scaling-stroke"
-                />
-              ) : (
-                <circle
-                  cx={point.x}
-                  cy={point.y}
-                  r={view.span * (event ? EVENT_DOT : DOT)}
-                  vectorEffect="non-scaling-stroke"
-                />
+              point={point}
+              span={view.span}
+              kind={minimapKind(inEvent(order), roles.get(order))}
+              picked={selected.includes(order)}
+              title={sensorTitle(
+                t('me_chart_sensor_short', { order }),
+                names.get(order),
               )}
-            </g>
+              onSelect={onSelect}
+            />
           );
         })}
-        {bar != null && barUnits > 0 && (
-          <g className="me-minimap-scale" data-testid="measure-events-minimap-scale">
-            <line
-              x1={view.x + view.width * PAD}
-              x2={view.x + view.width * PAD + barUnits}
-              y1={view.y + view.height * (1 - PAD / 2)}
-              y2={view.y + view.height * (1 - PAD / 2)}
-              vectorEffect="non-scaling-stroke"
-            />
-          </g>
+        {scale.bar != null && scale.units > 0 && (
+          <ScaleBar view={view} units={scale.units} />
         )}
       </svg>
       <div className="me-minimap-foot">
-        {bar != null && (
+        {scale.bar != null && (
           <span data-testid="measure-events-minimap-scale-label">
-            {t('me_minimap_scale', { meters: bar })}
+            {t('me_minimap_scale', { meters: scale.bar })}
           </span>
         )}
         {!plan.scaled && <span>{t('me_minimap_unscaled')}</span>}
-        {placed < sensors.length && (
-          <span>
-            {t('me_minimap_off_plan', { count: sensors.length - placed })}
-          </span>
-        )}
+        <OffPlanNote count={offPlanCount(sensors, plan.points)} />
       </div>
     </div>
   );
+};
+
+/** The title and the legend: founder, recruit, other. */
+const MinimapHead = () => {
+  const { t } = useTranslation();
+  return (
+    <div className="me-minimap-head">
+      <span className="me-minimap-title">{t('me_minimap_title')}</span>
+      <span className="me-minimap-legend">
+        <span className="me-minimap-key me-minimap-key--founder" />
+        {t('me_role_founder')}
+        <span className="me-minimap-key me-minimap-key--recruit" />
+        {t('me_role_recruit')}
+        <span className="me-minimap-key me-minimap-key--other" />
+        {t('me_minimap_other')}
+      </span>
+    </div>
+  );
+};
+
+type MinimapSensorProps = {
+  point: MeasureEventPlanPoint;
+  /** The view's unit of the radii. */
+  span: number;
+  kind: MinimapKind;
+  picked: boolean;
+  title: string;
+  onSelect: (sensor: number, toggle: boolean) => void;
+};
+
+/** One measure point (a dm band: its line); an event sensor is a button picking it. */
+const MinimapSensor = ({
+  point,
+  span,
+  kind,
+  picked,
+  title,
+  onSelect,
+}: MinimapSensorProps) => {
+  const order = point.sensor_order;
+  const inEvent = kind !== 'other';
+  const pick = (event: MouseEvent | KeyboardEvent) =>
+    onSelect(order, event.ctrlKey || event.metaKey);
+  const interactive = inEvent
+    ? {
+        role: 'button',
+        tabIndex: 0,
+        onClick: (e: MouseEvent) => pick(e),
+        onKeyDown: (e: KeyboardEvent) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            pick(e);
+          }
+        },
+      }
+    : {};
+  return (
+    <g
+      className={`me-minimap-sensor me-minimap-sensor--${kind}${picked ? ' is-picked' : ''}`}
+      {...repeatedTestId('measure-events-minimap-sensor', order)}
+      {...interactive}
+    >
+      <title>{title}</title>
+      {point.x_end != null && point.y_end != null ? (
+        <line
+          x1={point.x}
+          y1={point.y}
+          x2={point.x_end}
+          y2={point.y_end}
+          vectorEffect="non-scaling-stroke"
+        />
+      ) : (
+        <circle
+          cx={point.x}
+          cy={point.y}
+          r={span * (inEvent ? EVENT_DOT : DOT)}
+          vectorEffect="non-scaling-stroke"
+        />
+      )}
+    </g>
+  );
+};
+
+/** The scale bar in the lower left corner, `units` long (plan units). */
+const ScaleBar = ({ view, units }: { view: MinimapView; units: number }) => {
+  const x = view.x + view.width * PAD;
+  const y = view.y + view.height * (1 - PAD / 2);
+  return (
+    <g className="me-minimap-scale" data-testid="measure-events-minimap-scale">
+      <line
+        x1={x}
+        x2={x + units}
+        y1={y}
+        y2={y}
+        vectorEffect="non-scaling-stroke"
+      />
+    </g>
+  );
+};
+
+/** The event's sensors without a measure point on the plan - nothing when all are placed. */
+const OffPlanNote = ({ count }: { count: number }) => {
+  const { t } = useTranslation();
+  if (count <= 0) {
+    return null;
+  }
+  return <span>{t('me_minimap_off_plan', { count })}</span>;
 };
 
 export default MeasureEventMinimap;

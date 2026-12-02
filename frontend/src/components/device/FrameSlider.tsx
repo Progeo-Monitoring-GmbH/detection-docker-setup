@@ -10,6 +10,7 @@ import { bandStyle, frameAt, markStyle, sliderMarks, type AlarmSpan, type EventL
 import { AlarmLanes, EventLaneRow, HoveredLaneTooltip, SelectionStrip, SliderLegends } from './FrameSliderParts';
 import { useFramePlayback } from './useFramePlayback';
 import { useSelectionDrag } from './useSelectionDrag';
+import { useHiddenEvents } from './useHiddenEvents';
 import './FrameSlider.css';
 
 // The slider's arithmetic and types, used by its users too.
@@ -109,7 +110,8 @@ const FrameSlider = (props: FrameSliderProps) => {
     playKey,
     rootRef,
   });
-  const marks = sliderMarks(props);
+  const hiddenEvents = useHiddenEvents();
+  const marks = sliderMarks({ ...props, hiddenEvents: hiddenEvents.hidden });
   const hover = useLaneHover(props.highlightedAlarm, props.onAlarmHover);
   const selection = useSelectionDrag({
     timestamps,
@@ -126,20 +128,27 @@ const FrameSlider = (props: FrameSliderProps) => {
         <PlayButton playing={playing} onToggle={toggle} canPlay={canPlay} playKey={playKey} testId={testId} />
         <label
           htmlFor={props.id}
-          className="form-label small text-muted mb-0"
+          className="form-label small text-muted mb-0 frame-slider__position"
+          // As wide as "count/count": the toolbar after it never moves while
+          // the frame changes (the only inline value: the digits).
+          style={{ minWidth: `${String(count).length * 2 + 1}ch` }}
           data-testid={childTestId(testId, 'position')}
         >
           {positionText(index, count)}
         </label>
         {props.toolbar}
         <FrameTime timestamps={timestamps} index={index} testId={testId} />
-        <SliderLegends marks={marks} events={props.events} offlineLabel={props.offlineLabel} testId={testId} />
         {props.end}
       </div>
-      {/* The slider's body: the track, below it a thin lane per
-          Verdachtsstelle (hovering one tells it, a click jumps to its
-          start), the selection strip and the time labels. */}
-      <div className="frame-slider__body">
+      {/* The slider's body: the track, the selection strip, the time labels
+          and below them, in a box of their own, a thin lane per
+          Verdachtsstelle / measure event (hovering one tells it, a click
+          jumps to its start). --fill-ratio: the played part of the track and
+          the position line through the lanes (FrameSlider.css). */}
+      <div
+        className="frame-slider__body"
+        style={{ '--fill-ratio': count > 1 ? index / (count - 1) : 0 } as CSSProperties}
+      >
         <OfflineLayer offlineAt={marks.offlineAt} testId={testId} />
         <div className="frame-slider__layer">
           <input
@@ -150,8 +159,6 @@ const FrameSlider = (props: FrameSliderProps) => {
             max={Math.max(count - 1, 0)}
             step={1}
             value={index}
-            // The played part of the track (FrameSlider.css).
-            style={{ '--fill-ratio': count > 1 ? index / (count - 1) : 0 } as CSSProperties}
             onChange={(event) => onChange(Number(event.target.value))}
             disabled={disabled}
             data-testid={childTestId(testId, 'input')}
@@ -159,20 +166,6 @@ const FrameSlider = (props: FrameSliderProps) => {
           <TrackBand at={marks.visibleAt} className="frame-slider__visible" testId={childTestId(testId, 'visible-range')} />
           <TrackBand at={selection.selectionAt} className="frame-slider__selection-shade" />
         </div>
-        <AlarmLanes
-          marks={marks}
-          highlighted={hover.highlighted}
-          onHover={hover.hoverAlarm}
-          onJump={jump}
-          testId={testId}
-        />
-        <EventLaneRow
-          marks={marks}
-          hovered={hover.hoveredEvent}
-          onHover={hover.setHoveredEvent}
-          onJump={jump}
-          testId={testId}
-        />
         {props.onSelectionChange && count > 1 && (
           <SelectionStrip
             drag={selection}
@@ -182,10 +175,38 @@ const FrameSlider = (props: FrameSliderProps) => {
           />
         )}
         <SliderAxis timestamps={timestamps} timeAt={timeAt} testId={testId} />
+        {/* Empty (no lanes): hidden by CSS. */}
+        <div className="frame-slider__lanes-box">
+          <AlarmLanes
+            marks={marks}
+            highlighted={hover.highlighted}
+            onHover={hover.hoverAlarm}
+            onJump={jump}
+            testId={testId}
+          />
+          <EventLaneRow
+            marks={marks}
+            hovered={hover.hoveredEvent}
+            onHover={hover.setHoveredEvent}
+            onJump={jump}
+            testId={testId}
+          />
+        </div>
         <HoveredLaneTooltip
           marks={marks}
           hoveredAlarm={hover.hoveredAlarm}
           hoveredEvent={hover.hoveredEvent}
+          testId={testId}
+        />
+      </div>
+      {/* At the very bottom: what the lanes and bands mean (the measure
+          events' entries are switches). Empty: hidden by CSS. */}
+      <div className="frame-slider__legends">
+        <SliderLegends
+          marks={marks}
+          events={props.events}
+          hiddenEvents={hiddenEvents}
+          offlineLabel={props.offlineLabel}
           testId={testId}
         />
       </div>
@@ -228,6 +249,10 @@ const PlayButton = ({
   );
 };
 
+const DAY_MS = 86_400_000;
+/** One date per weekday (FrameTimeText's width). */
+const WEEK_DAYS = [1, 2, 3, 4, 5, 6];
+
 /** The frame's time, large - readable at a glance while it plays. */
 const FrameTime = ({ timestamps, index, testId }: { timestamps: number[]; index: number; testId: string }) =>
   timestamps.length > 0 ? <FrameTimeText ms={timestamps[index] * 1000} testId={testId} /> : null;
@@ -238,7 +263,17 @@ const FrameTimeText = ({ ms, testId }: { ms: number; testId: string }) => (
     data-testid={childTestId(testId, 'time')}
   >
     <span className="frame-slider__time-clock fw-semibold">{formatDate(ms, 'time')}</span>
-    <span className="frame-slider__time-date text-muted">{formatDate(ms, 'weekdayDate')}</span>
+    <span className="frame-slider__time-date text-muted">
+      <span>{formatDate(ms, 'weekdayDate')}</span>
+      {/* Invisible, in the same grid cell: the date on each weekday - the
+          cell is as wide as the widest of the language, so nothing beside it
+          moves when the weekday changes. */}
+      {WEEK_DAYS.map((day) => (
+        <span key={day} className="frame-slider__time-sizer" aria-hidden="true">
+          {formatDate(ms + day * DAY_MS, 'weekdayDate')}
+        </span>
+      ))}
+    </span>
   </div>
 );
 
@@ -268,7 +303,7 @@ const SliderAxis = ({
   testId: string;
 }) =>
   timestamps.length > 1 ? (
-    // The thumb's centre travels half a thumb (1 rem) inside the input.
+    // The thumb's centre travels half a thumb (--thumb-half) inside the input.
     <div className="frame-slider__layer frame-slider__axis">
       <TimeAxis
         from={timestamps[0] * 1000}

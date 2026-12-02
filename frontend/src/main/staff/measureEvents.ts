@@ -78,7 +78,7 @@ export type MeasureEventReview = {
 };
 
 /** Why a sensor is in the event: it founded it (its own edge or spike) or was recruited (rising with them). */
-export type SensorRole = 'founder' | 'recruit';
+type SensorRole = 'founder' | 'recruit';
 
 export type MeasureEventSensorSeries = {
   sensor_order: number;
@@ -179,7 +179,7 @@ export type MeasureEventFeatures = Record<
   number | boolean | null | undefined
 >;
 
-export type MeasureEventFilters = {
+type MeasureEventFilters = {
   project?: string | number | null;
   predicted?: string | null;
   mine?: 'unreviewed' | 'all' | null;
@@ -325,7 +325,7 @@ export const pressedDigit = (event: Pick<KeyboardEvent, 'key' | 'code'>) => {
 };
 
 /** A class's rated sensors (GET training/): "Definitiv" = every reviewer 100, "Ausgeschlossen" = every one 0. */
-export type TrainingClass = {
+type TrainingClass = {
   sensors: number;
   definite: number;
   excluded: number;
@@ -369,15 +369,15 @@ export const naiveIso = (ms: number) => {
 };
 
 /** Epoch ms as a Plotly time (naive local). */
-export const msPlotTime = (ms: number) => naiveIso(ms).replace('T', ' ');
+const msPlotTime = (ms: number) => naiveIso(ms).replace('T', ' ');
 
 // ------------------------------------------------------------------ manual events
 
 /** POST {project_id, device_id, from, to, sensor_orders} - a region marked by hand. */
 export const MANUAL_EVENT_URL = `${MEASURE_EVENTS_URL}manual/`;
 /** The server's limits of a marked region. */
-export const MANUAL_MIN_MS = HOUR_MS;
-export const MANUAL_MAX_MS = 14 * DAY_MS;
+const MANUAL_MIN_MS = HOUR_MS;
+const MANUAL_MAX_MS = 14 * DAY_MS;
 export const MANUAL_MAX_SENSORS = 50;
 
 /** A time span: epoch ms. */
@@ -426,7 +426,7 @@ export const measureEventLink = (id: number, projectId: number) =>
 export type ChartView = 'event' | 'full';
 
 /** At most this visible span the lines get points too (single-cell spikes). */
-export const POINTS_MAX_MS = 2 * DAY_MS;
+const POINTS_MAX_MS = 2 * DAY_MS;
 
 /** Whether a visible span (ms) is short enough for points on the lines. */
 export const showsPoints = (spanMs: number) => spanMs <= POINTS_MAX_MS;
@@ -436,7 +436,7 @@ export const showsPoints = (spanMs: number) => spanMs <= POINTS_MAX_MS;
  * (the peak without end) + max(4 x duration, 12 h), clamped to the window
  * `times`.
  */
-export const eventZoom = (
+const eventZoom = (
   times: string[],
   onsetAt: string,
   peakAt: string,
@@ -544,7 +544,7 @@ export const strongestSensor = (sensors: MeasureEventSensorSeries[]) => {
 };
 
 /** The span's share of the visible range below which it is drawn as an outline of that width. */
-export const MIN_SPAN_SHARE = 0.01;
+const MIN_SPAN_SHARE = 0.01;
 /** The span's fill - light, the data below stays readable. */
 const SPAN_FILL = SEMANTIC.eventSpanFill;
 const NO_FILL = SEMANTIC.noFill;

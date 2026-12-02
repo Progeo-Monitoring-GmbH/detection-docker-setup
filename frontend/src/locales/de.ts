@@ -1757,6 +1757,8 @@ const de: Record<keyof typeof en, string> = {
   frame_slider_lane_sensors: 'Sensoren',
   frame_slider_lane_peak: 'Spitze',
   frame_slider_event_hint: 'Klick: zum Beginn springen · Strg+Klick: Ereignis öffnen',
+  frame_slider_events_toggle: 'Alle Messereignisse ein- oder ausblenden',
+  frame_slider_event_kind_toggle: '„{{kind}}“ ein- oder ausblenden',
   analyse_events_title: 'Messereignisse',
   analyse_events_title_truncated: 'Messereignisse (die ersten {{count}})',
   status_suspicion_span: 'Verdachtsstelle {{letter}}',

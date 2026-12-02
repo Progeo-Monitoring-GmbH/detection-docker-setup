@@ -688,6 +688,11 @@ export const mockAnswer = (
     .map(Number);
   const path = pathname.replace(/\/+$/, '/');
 
+  // Staff on the Analyse page: the measure events in the slider's period (none here).
+  if (path.endsWith('/measure-events/timeline/')) {
+    return { project_id: 4700, truncated: false, events: [] };
+  }
+
   // -- dialogs' data (before the general answers below) ----------------------------
   if (/\/location\/\d+\/access\/$/.test(path)) {
     return locationAccess();

@@ -6,6 +6,14 @@
 import type { CSSProperties } from 'react';
 import type { AlarmState } from '../ui/kit/StateBadge';
 
+/** Measure events hidden in the slider: `all`, or these classes (kept while `all` is on). */
+export type HiddenEvents = { all: boolean; kinds: readonly string[] };
+
+export const NONE_HIDDEN: HiddenEvents = { all: false, kinds: [] };
+
+/** Whether an event of `kind` is hidden. */
+export const isEventHidden = (hidden: HiddenEvents, kind: string) => hidden.all || hidden.kinds.includes(kind);
+
 export type TimeSpan = { from: number; to: number };
 
 /** A Verdachtsstelle's period (ms); `to` is now while it is still active. */
@@ -176,11 +184,13 @@ export const framePosition = (timestamps: number[], ms: number) => {
 /** Narrowest mark (px): an alarm within one frame stays visible. */
 const MIN_ALARM_WIDTH = 4;
 /** A lane's bar (px) - thinner with many lanes. */
-export const laneHeight = (count: number) => (count > 8 ? 3 : 4);
+export const laneHeight = (count: number) =>
+  count > 8 ? 4 : count > 4 ? 6 : 8;
 
 /** The lane's tooltip above its mark's centre (0..1 of the track) - kept inside the slider at the edges. */
 export const tooltipPlace = (center: number): CSSProperties => ({
-  left: `calc(0.5rem + (100% - 1rem) * ${center})`,
+  // In the thumb's travel (FrameSlider.css: --thumb, --thumb-half).
+  left: `calc(var(--thumb-half) + (100% - var(--thumb)) * ${center})`,
   transform:
     center < 0.15
       ? 'translateX(-8px)'
@@ -258,17 +268,21 @@ export const sliderMarks = ({
   timestamps,
   alarms = [],
   events = null,
+  hiddenEvents = NONE_HIDDEN,
   offlineSpans = [],
   visibleRange = null,
 }: {
   timestamps: number[];
   alarms?: AlarmSpan[];
   events?: EventLanes | null;
+  /** Events left out of the lanes (all, or classes) - the legend still lists their classes. */
+  hiddenEvents?: HiddenEvents;
   offlineSpans?: readonly TimeSpan[];
   visibleRange?: TimeSpan | null;
 }) => {
   const marks = placed(timestamps, alarms).map(({ span, at }) => ({ alarm: span, at }));
-  const eventMarks = placed(timestamps, events?.spans ?? []).map(({ span, at }) => ({ event: span, at }));
+  const allEventMarks = placed(timestamps, events?.spans ?? []).map(({ span, at }) => ({ event: span, at }));
+  const eventMarks = allEventMarks.filter(({ event }) => !isEventHidden(hiddenEvents, event.kind));
   const kinds = events?.kinds ?? [];
   return {
     marks,
@@ -280,7 +294,7 @@ export const sliderMarks = ({
     eventMarks,
     eventLanes: alarmLanes(eventMarks.map(({ event, at }) => ({ key: event.key, ...at }))),
     eventColors: new Map(kinds.map((kind) => [kind.key, kind.color])),
-    eventKinds: kinds.filter((kind) => eventMarks.some(({ event }) => event.kind === kind.key)),
+    eventKinds: kinds.filter((kind) => allEventMarks.some(({ event }) => event.kind === kind.key)),
     offlineAt: placed(timestamps, offlineSpans).map(({ span, at }) => ({ key: `${span.from}-${span.to}`, at })),
     visibleAt: visibleRange ? alarmPosition(timestamps, { key: 'visible', label: '', ...visibleRange }) : null,
   };

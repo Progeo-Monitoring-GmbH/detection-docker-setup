@@ -76,7 +76,9 @@ export const eventLanesOf = (
   timeline: MeasureEventTimeline | null,
   deviceNames: ReadonlyMap<number, string>,
 ): EventLanes | null => {
-  if (!timeline?.events.length) {
+  // An answer without `events` (an error body, an older server) must not
+  // take the whole Analyse page down: no lanes then.
+  if (!timeline?.events?.length) {
     return null;
   }
   const spans = timeline.events.flatMap((event) => {

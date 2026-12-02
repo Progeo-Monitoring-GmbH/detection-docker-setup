@@ -53,6 +53,8 @@ afterEach(() => {
   container.remove();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  // The hidden measure events are remembered there (useHiddenEvents).
+  localStorage.clear();
 });
 
 describe('FrameSlider animation', () => {
@@ -460,6 +462,36 @@ describe('FrameSlider measure events', () => {
     expect(tooltip.textContent).toContain('1h');
     act(() => eventLanes()[0].blur());
     expect(container.querySelector('[data-testid="frame-slider-event-tooltip"]')).toBeNull();
+  });
+
+  it('hides a class from its legend entry and shows it again - the entry stays', () => {
+    renderEvents([event(2, 3), event(1, 4, 'box')]);
+    const toggle = (kind: string) =>
+      container.querySelector<HTMLButtonElement>(`[data-testid="frame-slider-event-kind-toggle"][data-test-key="${kind}"]`)!;
+    act(() => toggle('leak').click());
+    expect(eventLanes().map((lane) => lane.dataset.testKey)).toEqual(['e1']);
+    expect(toggle('leak').getAttribute('aria-pressed')).toBe('false');
+    expect(container.querySelector('[data-testid="frame-slider-event-legend"]')!.textContent).toBe('Measure eventsLeakBox');
+    act(() => toggle('leak').click());
+    expect(eventLanes().map((lane) => lane.dataset.testKey)).toEqual(['e2', 'e1']);
+  });
+
+  it('hides all events from the legend title, and remembers it in this browser', () => {
+    renderEvents([event(2, 3), event(1, 4, 'box')]);
+    const all = () => container.querySelector<HTMLButtonElement>('[data-testid="frame-slider-events-toggle"]')!;
+    act(() => all().click());
+    expect(container.querySelector('[data-testid="frame-slider-events"]')).toBeNull();
+    expect(all().getAttribute('aria-pressed')).toBe('false');
+    // A new slider (another page, a reload) starts with them hidden.
+    act(() => root.unmount());
+    root = createRoot(container);
+    renderEvents([event(2, 3), event(1, 4, 'box')]);
+    expect(eventLanes()).toHaveLength(0);
+    // Showing one class while all are hidden: that one (and the others not hidden one by one).
+    act(() =>
+      container.querySelector<HTMLButtonElement>('[data-testid="frame-slider-event-kind-toggle"][data-test-key="box"]')!.click(),
+    );
+    expect(eventLanes().map((lane) => lane.dataset.testKey)).toEqual(['e2', 'e1']);
   });
 
   it('has no event lanes or legend without events', () => {

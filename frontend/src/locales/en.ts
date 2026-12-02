@@ -1697,6 +1697,8 @@ const en = {
   frame_slider_lane_sensors: 'Sensors',
   frame_slider_lane_peak: 'Peak',
   frame_slider_event_hint: 'Click: jump to its start · Ctrl+click: open the event',
+  frame_slider_events_toggle: 'Show or hide all measure events',
+  frame_slider_event_kind_toggle: 'Show or hide "{{kind}}"',
   analyse_events_title: 'Measure events',
   analyse_events_title_truncated: 'Measure events (the first {{count}})',
   status_suspicion_span: 'Suspected leak {{letter}}',
