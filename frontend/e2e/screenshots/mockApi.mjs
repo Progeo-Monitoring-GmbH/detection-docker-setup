@@ -25,6 +25,10 @@ export const PERSONAS = {
       'module_notifications_edit',
       'module_notifications_add',
       'module_profile_mail_edit',
+      // New users get both (DEFAULT_USER_PERMISSIONS): the Zeitreihe tab and
+      // the Verdachtsstellen panel beside the plan.
+      'module_status_timeseries_enabled',
+      'module_status_sus_leaks_enabled',
     ],
   },
   staff: {

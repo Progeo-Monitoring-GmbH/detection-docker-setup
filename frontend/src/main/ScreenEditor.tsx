@@ -279,7 +279,7 @@ const ScreenEditor = ({
   onClose: () => void;
   onNotes: NotesUpdate;
 }) => {
-  const src = useScreenshotSrc(cache, run, image.file, true);
+  const { src, failed } = useScreenshotSrc(cache, run, image.file, true);
   const [imageElement, setImageElement] = useState<HTMLDivElement | null>(null);
   const { maxPartHeight, partHeight, setPartHeight } = usePartHeight(image);
   const form = useNoteForm(run, image, notes, onNotes);
@@ -324,6 +324,7 @@ const ScreenEditor = ({
           )}
           <StitchedScreenshot
             src={src}
+            failed={failed}
             image={image}
             partHeight={partHeight}
             notes={notes}

@@ -157,6 +157,9 @@ const Gallery = ({
             notes={notes.get(image.file) ?? []}
             cache={cache}
             activePart={index === cursor.cursorIndex ? cursor.cursorPart : null}
+            // The cursor's screenshot and its neighbours - the opened one is
+            // the cursor's, so the editor's next one is loaded already too.
+            preload={Math.abs(index - cursor.cursorIndex) <= 1}
             reviewed={reviewedMarks.get(image.file) ?? null}
             onOpen={() => cursor.openAt(index)}
             onSelectPart={(part) => cursor.selectPart(index, part)}

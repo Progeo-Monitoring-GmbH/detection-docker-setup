@@ -96,6 +96,16 @@ export default ({ mode }) => {
         // (504 "outdated optimize dep" - the e2e screenshots' device, checklist
         // and site-plan pages failed to load).
         'react-bootstrap-typeahead',
+        // The same for the plots: only lazy pages import them (the status
+        // page's heatmap) - re-bundled mid-session, LocationStatusTab failed
+        // to load. The parts of the slim bundle (src/plotly.ts) one by one.
+        'react-plotly.js',
+        'plotly.js/lib/core',
+        'plotly.js/lib/bar',
+        'plotly.js/lib/heatmap',
+        'plotly.js/lib/pie',
+        'plotly.js/lib/scatter',
+        'plotly.js/lib/scattergl',
       ], // Add frequently used deps
     },
     define: {

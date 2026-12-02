@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSnackbar } from 'notistack';
 import { useAuth } from '../../hooks/CoreAuthProvider';
@@ -16,6 +16,7 @@ import {
 /**
  * The screenshot as an object URL (it needs the login's header) - fetched
  * once per run and file while `enabled`, kept in `cache` for the page's life.
+ * `failed`: the request went wrong (tried again when the card comes back).
  */
 export const useScreenshotSrc = (
   cache: Map<string, string>,
@@ -25,9 +26,10 @@ export const useScreenshotSrc = (
 ) => {
   const auth = useAuth();
   const key = `${run}/${file}`;
-  const [loaded, setLoaded] = useState<{ key: string; src: string } | null>(
-    null,
-  );
+  const [loaded, setLoaded] = useState<{
+    key: string;
+    src: string | null;
+  } | null>(null);
   const cached = cache.get(key) ?? null;
   useEffect(() => {
     if (!enabled || cached) {
@@ -44,7 +46,11 @@ export const useScreenshotSrc = (
           setLoaded({ key, src });
         }
       },
-      () => undefined,
+      () => {
+        if (alive) {
+          setLoaded({ key, src: null });
+        }
+      },
       { responseType: 'blob' },
     );
     return () => {
@@ -53,10 +59,42 @@ export const useScreenshotSrc = (
     // Once per image - `auth` changes with the path.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, key, cached]);
-  return cached ?? (loaded?.key === key ? loaded.src : null);
+  const settled = loaded?.key === key ? loaded : null;
+  return {
+    src: cached ?? settled?.src ?? null,
+    failed: !cached && settled !== null && settled.src === null,
+  };
 };
 
-export type NotesUpdate = (update: (notes: ScreenNote[]) => ScreenNote[]) => void;
+/**
+ * Whether the element has come near the window (a screen above or below) -
+ * once true it stays (its screenshot is loaded then). Without an
+ * IntersectionObserver (jsdom): at once.
+ */
+export const useNearViewport = (ref: RefObject<HTMLElement | null>) => {
+  const [near, setNear] = useState(
+    () => typeof IntersectionObserver === 'undefined',
+  );
+  useEffect(() => {
+    const element = ref.current;
+    if (near || !element) {
+      return undefined;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setNear(true);
+        }
+      },
+      { rootMargin: '100% 0px' },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [near, ref]);
+  return near;
+};
+
+export type NotesUpdate =(update: (notes: ScreenNote[]) => ScreenNote[]) => void;
 type NotePayload = Partial<
   Pick<ScreenNote, 'image' | 'kind' | 'action' | 'comment' | 'geometry' | 'scope' | 'done'>
 >;

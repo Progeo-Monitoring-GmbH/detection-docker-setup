@@ -1210,6 +1210,7 @@ const en = {
     'Comment {{number}} ("{{comment}}") on the screen {{screen}} is deleted together with its arrow or area and is no longer part of the export. This cannot be undone.',
   screens_delete_failed: 'The run could not be deleted',
   screens_empty_filter: 'No screenshots match the filters.',
+  screens_image_failed: 'The screenshot could not be loaded.',
   screens_part: 'Part {{number}}',
   screens_tools: 'Drawing tools',
   screens_language_all: 'All languages',

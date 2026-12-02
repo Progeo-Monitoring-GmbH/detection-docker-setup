@@ -24,6 +24,25 @@
   overflow: hidden;
 }
 
+/* The placeholder while the screenshot loads: a spinner on the empty part. */
+.stitched-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--progeo-blue);
+}
+
+/* It could not be loaded: the message instead of the spinner. */
+.stitched-loading.stitched-loading--failed {
+  padding: 0 12px;
+  color: var(--bs-danger);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+
 .stitched--drawing .stitched-slice {
   cursor: crosshair;
   touch-action: none;

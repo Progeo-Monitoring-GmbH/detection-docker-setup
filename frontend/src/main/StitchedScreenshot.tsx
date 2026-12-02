@@ -3,6 +3,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
+import { Spinner } from 'react-bootstrap';
 import { useTranslation } from 'react-i18next';
 import {
   sliceHeightOf,
@@ -19,6 +20,8 @@ import './StitchedScreenshot.css';
 type StitchedScreenshotProps = {
   /** The image (an object URL); null while it loads. */
   src: string | null;
+  /** The image could not be loaded - a message instead of the spinner. */
+  failed?: boolean;
   image: ScreenImage;
   /** Screen height of a full part (px) - the parts scale to it. */
   partHeight: number;
@@ -40,6 +43,7 @@ type StitchedScreenshotProps = {
 const StitchedPart = ({
   slice,
   src,
+  failed,
   image,
   scale,
   active,
@@ -48,6 +52,7 @@ const StitchedPart = ({
 }: {
   slice: Slice;
   src: string | null;
+  failed: boolean;
   image: ScreenImage;
   scale: number;
   active: boolean;
@@ -73,6 +78,18 @@ const StitchedPart = ({
         }}
         onPointerDown={onPointerDown}
       >
+        {!src && (
+          <div
+            className={`stitched-loading${failed ? ' stitched-loading--failed' : ''}`}
+            data-testid={failed ? 'stitched-failed' : 'stitched-loading'}
+          >
+            {failed ? (
+              t('screens_image_failed')
+            ) : (
+              <Spinner animation="border" size="sm" />
+            )}
+          </div>
+        )}
         <svg
           className="stitched-overlay"
           viewBox={`0 ${slice.top} ${image.width} ${slice.height}`}
@@ -102,6 +119,7 @@ const StitchedPart = ({
  */
 const StitchedScreenshot = ({
   src,
+  failed = false,
   image,
   partHeight,
   notes = [],
@@ -138,6 +156,7 @@ const StitchedScreenshot = ({
           key={slice.index}
           slice={slice}
           src={src}
+          failed={failed}
           image={image}
           scale={scale}
           active={slice.index === activePart}

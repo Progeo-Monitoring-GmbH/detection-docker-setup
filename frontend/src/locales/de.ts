@@ -1260,6 +1260,7 @@ const de: Record<keyof typeof en, string> = {
     'Kommentar {{number}} ("{{comment}}") zum Screen {{screen}} wird samt Pfeil bzw. Bereich gelöscht und ist nicht mehr Teil des Exports. Das kann nicht rückgängig gemacht werden.',
   screens_delete_failed: 'Der Lauf konnte nicht gelöscht werden',
   screens_empty_filter: 'Keine Screenshots passen zu den Filtern.',
+  screens_image_failed: 'Screenshot konnte nicht geladen werden.',
   screens_part: 'Teil {{number}}',
   screens_tools: 'Zeichenwerkzeuge',
   screens_language_all: 'Alle Sprachen',

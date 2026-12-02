@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { ChatLeftText, CheckCircle, CheckCircleFill } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
 import PillButton from '../components/ui/kit/PillButton';
@@ -5,7 +6,7 @@ import { formatDate } from './dateFormat';
 import StitchedScreenshot from './StitchedScreenshot';
 import ScreenLocation from './ScreenLocation';
 import { ImageBadges } from './ScreenReviewParts';
-import { useScreenshotSrc } from './screenReviewHooks';
+import { useNearViewport, useScreenshotSrc } from './screenReviewHooks';
 import type { ReviewedMark, ScreenImage, ScreenNote } from './screenReview';
 
 /** Part height of the gallery's previews (px on screen). */
@@ -20,6 +21,7 @@ const ScreenCard = ({
   notes,
   cache,
   activePart,
+  preload,
   reviewed,
   onOpen,
   onSelectPart,
@@ -30,16 +32,27 @@ const ScreenCard = ({
   notes: ScreenNote[];
   cache: Map<string, string>;
   activePart: number | null;
+  /** Load the screenshot even off screen (at / next to the cursor). */
+  preload: boolean;
   reviewed: ReviewedMark | null;
   onOpen: () => void;
   onSelectPart: (part: number) => void;
   onToggleReviewed: () => void;
 }) => {
   const { t } = useTranslation();
-  // Every screenshot of the filter loads right away - moving on is instant.
-  const src = useScreenshotSrc(cache, run, image.file, true);
+  // Loaded once near the window - or at / next to the cursor (`preload`), so
+  // the next screenshot is there before the keys or the editor's pager get to it.
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const near = useNearViewport(cardRef);
+  const { src, failed } = useScreenshotSrc(
+    cache,
+    run,
+    image.file,
+    near || preload,
+  );
   return (
     <div
+      ref={cardRef}
       className={`screen-card${activePart != null ? ' screen-card--active' : ''}${reviewed ? ' screen-card--reviewed' : ''}`}
       data-testid="screen-card"
       data-test-key={image.file}
@@ -95,6 +108,7 @@ const ScreenCard = ({
       >
         <StitchedScreenshot
           src={src}
+          failed={failed}
           image={image}
           partHeight={PREVIEW_PART_HEIGHT}
           notes={notes}
