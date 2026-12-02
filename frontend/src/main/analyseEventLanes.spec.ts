@@ -52,7 +52,7 @@ describe('eventLanesOf', () => {
     expect(eventLanesOf(t, timeline([]), new Map())).toBeNull();
   });
 
-  it('spans an event from its onset to its end, named by class and score, opened on the staff page', () => {
+  it('spans an event from its onset to its end, named by class and score, opened by its index id', () => {
     const lanes = eventLanesOf(t, timeline([event()]), new Map([[3, 'smartex mx 3']]))!;
     expect(lanes.title).toBe('analyse_events_title');
     const [span] = lanes.spans;
@@ -62,7 +62,7 @@ describe('eventLanesOf', () => {
       to: ms('2026-01-08T06:00:00'),
       label: 'me_class_leak · 82 %',
       kind: 'leak',
-      href: '/staff/measure-events/?event=41&project=12',
+      openId: 41,
     });
     // One device: not named.
     expect(span.details).toEqual([
@@ -86,7 +86,7 @@ describe('eventLanesOf', () => {
     expect(span.to).toBe(ms('2026-01-08T02:00:00'));
     expect(span.label).toBe('me_class_none · me_manual');
     expect(span.kind).toBe('none');
-    expect(span.href).toBeNull();
+    expect(span.openId).toBeNull();
     expect(span.details![0]).toEqual({ label: 'me_col_device', value: 'smartex mx 3' });
     expect(lanes.title).toBe('analyse_events_title_truncated:1');
   });

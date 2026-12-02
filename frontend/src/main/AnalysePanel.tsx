@@ -14,6 +14,7 @@ import type { ProfileRange } from './NoiseProfilePanel';
 import { TIME_RANGE_DAYS, type TimeRange } from './timeRanges';
 import useAnalyseArchive from './useAnalyseArchive';
 import useAnalyseCompare from './useAnalyseCompare';
+import { useAnalyseEventModal } from './useAnalyseEventModal';
 import { SENSOR_HISTORY_DAYS } from './useAnalyseLoads';
 import {
   analysePanelOffers,
@@ -130,6 +131,7 @@ const AnalysePanel = ({
     data,
   });
   const { frameTime, setFrameTime, frameSeconds } = frames;
+  const eventModal = useAnalyseEventModal(eventLanes);
 
   const comparison = useAnalyseCompare({
     ...data.loadOptions,
@@ -242,7 +244,7 @@ const AnalysePanel = ({
         frameSeconds={frameSeconds}
         frameIndex={frames.frameIndex}
         onTimeChange={setFrameTime}
-        events={eventLanes}
+        events={eventModal.events}
         chartZoom={chartZoom}
         {...frameNoiseProps(offerNoiseProfiles, badge, profileRange, setProfileRange)}
         keyHints={pageKeyHintsOf(t, {
@@ -317,6 +319,7 @@ const AnalysePanel = ({
           onNoiseChanged={invalidateHeatmap}
         />
       )}
+      {eventModal.modal}
     </div>
   );
 };

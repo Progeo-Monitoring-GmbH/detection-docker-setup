@@ -189,6 +189,7 @@ const FrameSlider = (props: FrameSliderProps) => {
             hovered={hover.hoveredEvent}
             onHover={hover.setHoveredEvent}
             onJump={jump}
+            onOpen={props.events?.onOpen}
             testId={testId}
           />
         </div>

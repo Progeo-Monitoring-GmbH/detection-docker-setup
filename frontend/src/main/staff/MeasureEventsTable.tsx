@@ -12,6 +12,7 @@ import SearchableDataTable, {
 } from '../../components/ui/kit/SearchableDataTable';
 import { formatDate } from '../dateFormat';
 import { repeatedTestId } from '../../testIds';
+import { EventClassTerm } from './EventClassHelp';
 import {
   DEFAULT_PAGE_SIZE,
   formatScore,
@@ -64,7 +65,11 @@ const PredictedCell = ({ row }: CellProps) => {
   }
   return (
     <span {...ROW_CLICK} className={`me-class me-class--${row.predicted}`}>
-      <b {...ROW_CLICK}>{t(`me_class_${row.predicted}`)}</b>
+      <b {...ROW_CLICK}>
+        <EventClassTerm cls={row.predicted} attributes={ROW_CLICK}>
+          {t(`me_class_${row.predicted}`)}
+        </EventClassTerm>
+      </b>
       {row.predicted_score != null && (
         <b {...ROW_CLICK} className="me-score">
           {formatScore(row.predicted_score)}
@@ -100,7 +105,9 @@ const ReviewsCell = ({ row }: CellProps) => {
       {strongest && (
         <span {...ROW_CLICK} className="me-strongest">
           {' '}
-          {t(`me_class_${strongest.cls}`)}{' '}
+          <EventClassTerm cls={strongest.cls} attributes={ROW_CLICK}>
+            {t(`me_class_${strongest.cls}`)}
+          </EventClassTerm>{' '}
           <b {...ROW_CLICK}>{Math.round(strongest.level)}</b>
         </span>
       )}

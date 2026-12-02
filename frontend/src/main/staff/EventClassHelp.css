@@ -1,0 +1,136 @@
+/* The measure-event classes explained (EventClassHelp.tsx): a popover per
+   class with a picture-book example plot, and the overview of all classes.
+   Classes on Bootstrap's popover are doubled (.popover.x) to beat its rules. */
+
+.popover.me-class-help-popover {
+  max-width: 280px;
+}
+
+.popover.me-class-guide-popover {
+  max-width: min(800px, 94vw);
+}
+
+.me-class-help {
+  --me-example-far: #8b8383;
+  min-width: 0;
+}
+
+.me-class-help-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  font-size: 13.5px;
+  color: var(--progeo-blue);
+}
+
+.me-class-help-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.me-class-help-text {
+  margin: 4px 0 6px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.me-example {
+  margin: 0;
+  padding: 6px 6px 4px;
+  border-radius: 8px;
+  /* White: the popover itself is warm gray (Bootstrap's $body-bg). */
+  border: 1px solid var(--progeo-warm-gray-2, #dcd7d8);
+  background: var(--progeo-white, #ffffff);
+}
+
+.me-example-plot {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.me-example-axis {
+  stroke: var(--progeo-warm-gray-3, #cac4c4);
+  stroke-width: 1;
+}
+
+.me-example-day {
+  stroke: var(--progeo-warm-gray-3, #cac4c4);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
+.me-example-caption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin-top: 2px;
+  font-size: 11px;
+  color: #6c757d;
+}
+
+.me-example-caption > span:first-child {
+  margin-right: auto;
+}
+
+.me-example-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.me-example-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+.me-example-swatch--neighbor {
+  opacity: 0.45;
+}
+
+.me-example-swatch--far {
+  background: repeating-linear-gradient(to right, #8b8383 0 4px, transparent 4px 7px);
+}
+
+/* A class's name with an explanation: dotted underline, help cursor. */
+.me-class-term {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+
+.me-class-term:focus-visible {
+  outline: 2px solid var(--progeo-blue);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* "Classes explained": a quiet text button. */
+.me-class-guide-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border: 1px solid var(--progeo-warm-gray-3, #cac4c4);
+  border-radius: var(--progeo-radius-pill, 999px);
+  background: transparent;
+  color: var(--progeo-blue);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.me-class-guide-button:hover {
+  background: color-mix(in srgb, var(--progeo-blue) 7%, transparent);
+}
+
+.me-class-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: 14px 18px;
+}

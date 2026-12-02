@@ -4,6 +4,7 @@ import { KeyChip } from '../../components/ui/KeyHints';
 import BadgePicker from '../../components/ui/kit/BadgePicker';
 import { formatDate } from '../dateFormat';
 import { repeatedTestId } from '../../testIds';
+import { EventClassTerm, EventClassTip } from './EventClassHelp';
 import {
   EVENT_CLASSES,
   levelWordKey,
@@ -53,16 +54,19 @@ export const RatingGrid = ({
             className={`me-rating-row me-class--${cls}${active ? ' me-rating-row--active' : ''}`}
             {...repeatedTestId('measure-events-rating-row', cls)}
           >
-            <button
-              type="button"
-              className="me-rating-name"
-              aria-pressed={active}
-              onClick={() => onActiveClassChange(active ? null : cls)}
-              {...repeatedTestId('measure-events-class', cls)}
-            >
-              <KeyChip>{String(index + 1)}</KeyChip>
-              <b>{t(`me_class_${cls}`)}</b>
-            </button>
+            {/* Hovered or focused: what the class means, with an example. */}
+            <EventClassTip cls={cls}>
+              <button
+                type="button"
+                className="me-rating-name"
+                aria-pressed={active}
+                onClick={() => onActiveClassChange(active ? null : cls)}
+                {...repeatedTestId('measure-events-class', cls)}
+              >
+                <KeyChip>{String(index + 1)}</KeyChip>
+                <b>{t(`me_class_${cls}`)}</b>
+              </button>
+            </EventClassTip>
             <span className="me-rating-levels">
               {RATING_LEVELS.map((level, levelIndex) => (
                 <button
@@ -300,7 +304,9 @@ export const EventScores = ({
           <div className="me-scores-title">{t('me_scores')}</div>
           {entries.map((cls) => (
             <div key={cls} className={`me-score-row me-class--${cls}`}>
-              <span className="me-score-name">{t(`me_class_${cls}`)}</span>
+              <span className="me-score-name">
+                <EventClassTerm cls={cls}>{t(`me_class_${cls}`)}</EventClassTerm>
+              </span>
               <span className="me-score-bar">
                 <span
                   className="me-score-fill"

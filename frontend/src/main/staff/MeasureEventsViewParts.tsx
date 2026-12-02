@@ -10,6 +10,7 @@ import BoldTrans from '../../components/ui/kit/BoldTrans';
 import ConfirmDialog from '../../components/ui/kit/ConfirmDialog';
 import PillButton from '../../components/ui/kit/PillButton';
 import PillSelect from '../../components/ui/kit/PillSelect';
+import { EventClassGuide } from './EventClassHelp';
 import { EVENT_CLASSES, newSeed } from './measureEvents';
 import {
   ALL,
@@ -105,6 +106,8 @@ const FilterSelects = ({
         }
         testId="measure-events-predicted"
       />
+      {/* What a "Kasten", a "Sprung" ... is: every class with an example. */}
+      <EventClassGuide testId="measure-events-class-guide" />
       <PillSelect
         label={t('me_filter_mine')}
         options={[

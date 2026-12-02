@@ -1756,7 +1756,7 @@ const de: Record<keyof typeof en, string> = {
   frame_slider_lane_duration: 'Dauer',
   frame_slider_lane_sensors: 'Sensoren',
   frame_slider_lane_peak: 'Spitze',
-  frame_slider_event_hint: 'Klick: zum Beginn springen · Strg+Klick: Ereignis öffnen',
+  frame_slider_event_hint: 'Klick: zum Beginn springen · Strg+Klick: Ereignis im Fenster zeigen',
   frame_slider_events_toggle: 'Alle Messereignisse ein- oder ausblenden',
   frame_slider_event_kind_toggle: '„{{kind}}“ ein- oder ausblenden',
   analyse_events_title: 'Messereignisse',
@@ -2454,6 +2454,26 @@ const de: Record<keyof typeof en, string> = {
   me_class_overlay: 'Überlagerung',
   me_class_none: 'Nichts',
   me_class_corrupt: 'Daten beschädigt',
+  // The classes explained (EventClassHelp; docs/measure_events_rating_guide.md).
+  me_class_help_leak:
+    'Rascher Anstieg, dann langsames, exponentiell wirkendes Abklingen über Tage. Die Nachbarsensoren steigen weniger stark mit (Potentialtrichter), weiter entfernte gar nicht.',
+  me_class_help_step: 'Sprung auf ein neues Niveau, das bleibt.',
+  me_class_help_box:
+    'Sprung hoch und nach Stunden wieder herunter – oft zur selben Uhrzeit (Tagesgang).',
+  me_class_help_spike: 'Einzelne Messwerte schießen hoch und sind sofort wieder zurück.',
+  me_class_help_overlay:
+    'Eine ganze Fläche hebt sich gleichmäßig – nahe und entfernte Sensoren gemeinsam (Regen, Versorgung).',
+  me_class_help_none: 'Kein Ereignis: Rauschen oder der normale Tagesgang.',
+  me_class_help_corrupt:
+    'Fehlerhafte Daten: eingefrorene Werte, Sprünge auf 0 oder an den Anschlag, unmögliche Werte, gleiche Werte auf vielen Sensoren.',
+  me_example_time: 'Zeit →',
+  me_example_sensor: 'Sensor',
+  me_example_neighbor: 'Nachbar',
+  me_example_far: 'weiter weg',
+  me_class_guide: 'Klassen erklärt',
+  me_class_guide_title: 'Die Klassen der Messereignisse – je ein Beispiel',
+  me_event_modal_title: 'Messereignis',
+  me_event_modal_page: 'Auf der Seite der Messereignisse öffnen',
   me_uncalibrated: 'ungeeicht',
   me_uncalibrated_hint: 'Die Punktzahl ist noch nicht an Bewertungen geeicht – sie ist keine Wahrscheinlichkeit.',
   me_complete: 'Vollständig',

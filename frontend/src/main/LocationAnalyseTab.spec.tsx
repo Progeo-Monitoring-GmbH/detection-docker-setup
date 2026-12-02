@@ -233,9 +233,11 @@ describe('LocationAnalyseTab', () => {
     await idle();
     const timeline = urls().find((url) => url.includes('/measure-events/timeline/'))!;
     expect(new URLSearchParams(timeline.split('?')[1]).get('location')).toBe('5');
-    const events = props.frames.events as { spans: { key: string; href: string }[] };
+    const events = props.frames.events as { spans: { key: string; openId: number }[]; onOpen?: unknown };
     expect(events.spans.map((span) => span.key)).toEqual(['event-7']);
-    expect(events.spans[0].href).toBe('/staff/measure-events/?event=41&project=7001');
+    expect(events.spans[0].openId).toBe(41);
+    // Ctrl/⌘ + click shows it in the page's modal.
+    expect(typeof events.onOpen).toBe('function');
   });
 
   it('lets the heat of a smartex® dm object only glow along its bands - a field for the others', () => {

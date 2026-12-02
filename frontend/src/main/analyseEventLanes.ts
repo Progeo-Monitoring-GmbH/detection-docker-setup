@@ -1,8 +1,8 @@
 /**
  * Staff on the Analyse page: the measure events of the location in the
  * frame slider's period (GET /v1/measure-events/timeline/) as the slider's
- * event lanes - coloured by their class, Ctrl/⌘ + click opens one on the
- * measure events page.
+ * event lanes - coloured by their class, Ctrl/⌘ + click shows one in a
+ * modal (its index id: `openId`).
  */
 
 import type { TFunction } from 'i18next';
@@ -14,7 +14,6 @@ import {
   type EventOrigin,
   formatScore,
   MEASURE_EVENTS_URL,
-  measureEventLink,
   naiveIso,
   plotMs,
   plotTime,
@@ -113,10 +112,8 @@ export const eventLanesOf = (
           },
           { label: t('me_col_reviews'), value: String(event.review_count) },
         ],
-        href:
-          event.id != null
-            ? measureEventLink(event.id, timeline.project_id)
-            : null,
+        // Ctrl/⌘ + click shows it in a modal (AnalysePanel) - only once indexed.
+        openId: event.id,
       },
     ];
   });

@@ -340,6 +340,11 @@
   outline-offset: 1px;
 }
 
+/* A class's explanation (EventLanes kinds' `help`), above its legend entry. */
+.popover.frame-slider__help-popover {
+  max-width: 280px;
+}
+
 .frame-slider__legend-toggle.is-off {
   opacity: 0.5;
   text-decoration: line-through;

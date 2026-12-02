@@ -1,0 +1,8 @@
+/* A measure event in a modal (MeasureEventModal): up to half the screen on a
+   desktop like the rating prompt, the full width on a phone (Bootstrap's
+   default there). */
+@media (min-width: 992px) {
+  .modal-dialog.me-event-modal {
+    max-width: 50vw;
+  }
+}

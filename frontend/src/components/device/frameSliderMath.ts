@@ -3,7 +3,7 @@
  * events sit on the track (0..1), their lanes, the frame holding a time and
  * the selection band being dragged.
  */
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { AlarmState } from '../ui/kit/StateBadge';
 
 /** Measure events hidden in the slider: `all`, or these classes (kept while `all` is on). */
@@ -42,16 +42,19 @@ export type EventSpan = {
   kind: string;
   /** More lines of the tooltip, e.g. its device, sensors and score. */
   details?: Array<{ label: string; value: string }>;
-  /** Where Ctrl/⌘ + click opens it - null: not openable. */
-  href?: string | null;
+  /** Its id for `EventLanes.onOpen` (Ctrl/⌘ + click) - null: not openable. */
+  openId?: number | null;
 };
 
 /** The measure events' lanes: their legend's title, their classes (in the
- * legend's order, each with its colour) and the events. */
+ * legend's order, each with its colour and an optional explanation, shown on
+ * hover of its legend entry) and the events. `onOpen`: Ctrl/⌘ + click on an
+ * event with an `openId` (e.g. shows it in a modal). */
 export type EventLanes = {
   title: string;
-  kinds: Array<{ key: string; label: string; color: string }>;
+  kinds: Array<{ key: string; label: string; color: string; help?: ReactNode }>;
   spans: EventSpan[];
+  onOpen?: (openId: number) => void;
 };
 
 /** The lanes' colours - those of the markers on the plan (SuspicionMarkers.css). */

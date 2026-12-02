@@ -4,6 +4,7 @@
  * and the lanes' tooltips.
  */
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
+import { OverlayTrigger, Popover } from 'react-bootstrap';
 import { Eye, EyeSlash } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
 import { formatDuration } from '../../main/alarmUtils';
@@ -118,13 +119,16 @@ const EventLegend = ({
       </button>
       {marks.eventKinds.map((kind) => {
         const off = isEventHidden(hidden, kind.key);
-        return (
+        const toggleText = t('frame_slider_event_kind_toggle', { kind: kind.label });
+        const button = (
           <button
             key={kind.key}
             type="button"
             className={`frame-slider__lane-legend-item frame-slider__legend-toggle${off ? ' is-off' : ''}`}
             aria-pressed={!off}
-            title={t('frame_slider_event_kind_toggle', { kind: kind.label })}
+            aria-label={toggleText}
+            // With an explanation (its popover) no title - it would cover it.
+            title={kind.help ? undefined : toggleText}
             data-testid={childTestId(testId, 'event-kind-toggle')}
             data-test-key={kind.key}
             onClick={() => toggleKind(kind.key)}
@@ -137,6 +141,23 @@ const EventLegend = ({
             />
             {kind.label}
           </button>
+        );
+        return kind.help ? (
+          <OverlayTrigger
+            key={kind.key}
+            trigger={['hover', 'focus']}
+            placement="top"
+            delay={{ show: 250, hide: 0 }}
+            overlay={
+              <Popover id={`frame-slider-kind-help-${kind.key}`} className="frame-slider__help-popover">
+                <Popover.Body>{kind.help}</Popover.Body>
+              </Popover>
+            }
+          >
+            {button}
+          </OverlayTrigger>
+        ) : (
+          button
         );
       })}
     </span>
@@ -202,18 +223,21 @@ export const AlarmLanes = ({
   ) : null;
 
 /** A lane per measure event, coloured by its class: a click jumps to its
- * start, Ctrl/⌘ + click opens it (`href`, a new tab). */
+ * start, Ctrl/⌘ + click opens it (`onOpen`, e.g. a modal). */
 export const EventLaneRow = ({
   marks,
   hovered,
   onHover,
   onJump,
+  onOpen,
   testId,
 }: {
   marks: Marks;
   hovered: string | null;
   onHover: (key: string | null) => void;
   onJump: (ms: number) => void;
+  /** Ctrl/⌘ + click on an event with an `openId`. */
+  onOpen?: (openId: number) => void;
   testId: string;
 }) =>
   marks.eventMarks.length > 0 ? (
@@ -238,8 +262,8 @@ export const EventLaneRow = ({
           data-testid={childTestId(testId, 'event')}
           data-test-key={event.key}
           onClick={(click) => {
-            if ((click.ctrlKey || click.metaKey) && event.href) {
-              window.open(event.href, '_blank', 'noopener');
+            if ((click.ctrlKey || click.metaKey) && event.openId != null && onOpen) {
+              onOpen(event.openId);
               return;
             }
             onJump(event.from);
@@ -447,7 +471,7 @@ export const HoveredLaneTooltip = ({
           from={event.event.from}
           to={event.event.to}
           details={event.event.details}
-          hint={t(event.event.href ? 'frame_slider_event_hint' : 'frame_slider_alarm_jump')}
+          hint={t(event.event.openId != null ? 'frame_slider_event_hint' : 'frame_slider_alarm_jump')}
           style={tooltipPlace((event.at.left + event.at.right) / 2)}
           testId={childTestId(testId, 'event-tooltip')}
         />

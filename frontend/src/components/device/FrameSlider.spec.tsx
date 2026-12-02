@@ -402,16 +402,20 @@ describe('FrameSlider measure events', () => {
     { key: 'box', label: 'Box', color: 'rgb(4, 5, 6)' },
     { key: 'spike', label: 'Spike', color: 'rgb(7, 8, 9)' },
   ];
-  const event = (from: number, to: number, kind = 'leak', href: string | null = '/staff/x'): EventSpan => ({
+  const event = (from: number, to: number, kind = 'leak', openId: number | null = 41): EventSpan => ({
     key: `e${from}`,
     from: at(from),
     to: at(to),
     label: `Event ${from}`,
     kind,
-    href,
+    openId,
     details: [{ label: 'Sensors', value: '3, 4' }],
   });
-  const renderEvents = (spans: EventSpan[], onChange: (index: number) => void = () => {}) =>
+  const renderEvents = (
+    spans: EventSpan[],
+    onChange: (index: number) => void = () => {},
+    onOpen?: (openId: number) => void,
+  ) =>
     act(() =>
       root.render(
         <FrameSlider
@@ -420,7 +424,7 @@ describe('FrameSlider measure events', () => {
           index={0}
           onChange={onChange}
           alarms={[alarm(1, 2)]}
-          events={{ title: 'Measure events', kinds: KINDS, spans }}
+          events={{ title: 'Measure events', kinds: KINDS, spans, onOpen }}
         />,
       ),
     );
@@ -439,18 +443,31 @@ describe('FrameSlider measure events', () => {
     expect(legend.textContent).toBe('Measure eventsLeakBox');
   });
 
-  it('jumps to an event on click, opens it on Ctrl/⌘ + click', () => {
+  it('jumps to an event on click, opens it (onOpen, no new tab) on Ctrl/⌘ + click', () => {
     const onChange = vi.fn();
+    const onOpen = vi.fn();
     const open = vi.fn();
     vi.stubGlobal('open', open);
-    renderEvents([event(2, 3)], onChange);
+    renderEvents([event(2, 3)], onChange, onOpen);
     act(() => eventLanes()[0].click());
     expect(onChange).toHaveBeenLastCalledWith(2);
     act(() => {
       eventLanes()[0].dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
     });
-    expect(open).toHaveBeenCalledWith('/staff/x', '_blank', 'noopener');
+    expect(onOpen).toHaveBeenCalledWith(41);
+    expect(open).not.toHaveBeenCalled();
     expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('jumps on Ctrl/⌘ + click when the event is not openable', () => {
+    const onChange = vi.fn();
+    const onOpen = vi.fn();
+    renderEvents([event(2, 3, 'leak', null)], onChange, onOpen);
+    act(() => {
+      eventLanes()[0].dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true }));
+    });
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(onChange).toHaveBeenLastCalledWith(2);
   });
 
   it('tells a hovered event in the tooltip card', () => {

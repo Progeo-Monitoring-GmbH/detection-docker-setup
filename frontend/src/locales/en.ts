@@ -1696,7 +1696,7 @@ const en = {
   frame_slider_lane_duration: 'Duration',
   frame_slider_lane_sensors: 'Sensors',
   frame_slider_lane_peak: 'Peak',
-  frame_slider_event_hint: 'Click: jump to its start · Ctrl+click: open the event',
+  frame_slider_event_hint: 'Click: jump to its start · Ctrl+click: show the event in a window',
   frame_slider_events_toggle: 'Show or hide all measure events',
   frame_slider_event_kind_toggle: 'Show or hide "{{kind}}"',
   analyse_events_title: 'Measure events',
@@ -2367,6 +2367,26 @@ const en = {
   me_class_overlay: 'Overlay',
   me_class_none: 'Nothing',
   me_class_corrupt: 'Corrupted data',
+  // The classes explained (EventClassHelp; docs/measure_events_rating_guide.md).
+  me_class_help_leak:
+    'A rapid rise, then a slow, exponential-looking decay over days. The neighbouring sensors rise less (potential funnel), sensors further away not at all.',
+  me_class_help_step: 'A jump to a new level that stays.',
+  me_class_help_box:
+    'A jump up and, hours later, back down – often at the same time of day (daily cycle).',
+  me_class_help_spike: 'Single readings shoot up and are back at once.',
+  me_class_help_overlay:
+    'A whole area rises evenly – near and distant sensors together (rain, supply).',
+  me_class_help_none: 'No event: noise or the normal daily cycle.',
+  me_class_help_corrupt:
+    'Faulty data: frozen values, drops to 0 or jumps to the limit, impossible values, the same values on many sensors.',
+  me_example_time: 'time →',
+  me_example_sensor: 'Sensor',
+  me_example_neighbor: 'Neighbour',
+  me_example_far: 'further away',
+  me_class_guide: 'Classes explained',
+  me_class_guide_title: 'The classes of measure events – one example each',
+  me_event_modal_title: 'Measure event',
+  me_event_modal_page: 'Open on the measure events page',
   me_uncalibrated: 'uncalibrated',
   me_uncalibrated_hint: 'The score is not yet calibrated against ratings - it is no probability.',
   me_complete: 'Complete',
