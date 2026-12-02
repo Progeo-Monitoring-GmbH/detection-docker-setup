@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSnackbar } from 'notistack';
 import { useTranslation } from 'react-i18next';
 import { Spinner } from 'react-bootstrap';
@@ -91,7 +91,74 @@ export const useInviteForm = ({
     );
   };
 
-  return { ...fields, adding, valid, submit };
+  const candidates = useInviteCandidates(auth, locationId, fields.email);
+  /** A suggestion picked: its address and name go into the fields. */
+  const pick = (candidate: InviteCandidate) => {
+    fields.setEmail(candidate.email);
+    fields.setFirstName(candidate.first_name);
+    fields.setLastName(candidate.last_name);
+  };
+
+  return { ...fields, adding, valid, submit, candidates, pick };
+};
+
+type InviteCandidate = {
+  id: number;
+  email: string;
+  first_name: string;
+  last_name: string;
+};
+
+/** Typed this much, the address field asks for suggestions (backend CANDIDATE_MIN_QUERY). */
+const CANDIDATE_MIN_QUERY = 3;
+const CANDIDATE_DELAY_MS = 250;
+
+/**
+ * The suggestions for the typed address (GET access/candidates): staff get
+ * every customer, customers the users of their own accounts - a short pause
+ * after typing, none for less than CANDIDATE_MIN_QUERY characters.
+ */
+const useInviteCandidates = (
+  auth: AuthContextType | undefined,
+  locationId: number,
+  email: string,
+) => {
+  const [result, setResult] = useState<{
+    query: string;
+    users: InviteCandidate[];
+  } | null>(null);
+  const query = email.trim();
+  useEffect(() => {
+    if (!auth || query.length < CANDIDATE_MIN_QUERY) {
+      return undefined;
+    }
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      void axiosConfig.perform_get(
+        auth,
+        `/v1/location/${locationId}/access/candidates/?q=${encodeURIComponent(query)}`,
+        (response) => {
+          if (alive) {
+            setResult({ query, users: response?.data?.users ?? [] });
+          }
+        },
+        () => undefined,
+      );
+    }, CANDIDATE_DELAY_MS);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+    // `auth` changes with the path - the query is what counts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locationId, query]);
+  // Only the answer to what is typed now - and not once one was picked.
+  const users = result?.query === query ? result.users : [];
+  return users.some(
+    (user) => user.email.toLowerCase() === query.toLowerCase(),
+  )
+    ? []
+    : users;
 };
 
 export type InviteForm = ReturnType<typeof useInviteForm>;
@@ -155,6 +222,43 @@ const AddFormActions = ({ form }: { form: InviteForm }) => {
   );
 };
 
+/** The suggestions under the address field - a click takes the address and name. */
+const CandidateList = ({ form }: { form: InviteForm }) => {
+  if (form.candidates.length === 0) {
+    return null;
+  }
+  return (
+    <div
+      className="location-rechte-candidates"
+      role="listbox"
+      data-testid="rechte-invite-candidates"
+    >
+      {form.candidates.map((candidate) => {
+        const name = [candidate.first_name, candidate.last_name]
+          .filter(Boolean)
+          .join(' ');
+        return (
+          <button
+            key={candidate.id}
+            type="button"
+            role="option"
+            aria-selected="false"
+            className="location-rechte-candidate"
+            data-testid="rechte-invite-candidate"
+            data-test-key={candidate.email}
+            onClick={() => form.pick(candidate)}
+          >
+            {name && <strong>{name}</strong>}
+            <span className="location-rechte-candidate-email">
+              {candidate.email}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+};
+
 /** Invite by email address (and name); the scope choice only for who may grant account access. */
 export const RechteAddForm = ({
   form,
@@ -177,6 +281,7 @@ export const RechteAddForm = ({
           value={form.email}
           onChange={form.setEmail}
         />
+        <CandidateList form={form} />
       </div>
       <div className="location-rechte-add-name">
         <LabeledInput

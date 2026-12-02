@@ -78,6 +78,66 @@ def test_staff_can_pick_every_customer_but_no_staff_or_demo_users(api_client, wo
     assert not ids & {other_staff.pk, demo.pk, inactive.pk}
 
 
+# -- the address field's suggestions (access/candidates) ------------------------
+
+def _candidates(api_client, location, query):
+    return api_client.get(f"/v1/location/{location.pk}/access/candidates/", {"q": query})
+
+
+def _candidate_ids(api_client, location, query):
+    return {user["id"] for user in _candidates(api_client, location, query).json()["users"]}
+
+
+def test_staff_get_every_customer_but_not_who_has_access_already(api_client, world):
+    """Staff hand out single access fast: any customer - not ProGeo staff,
+    demo or inactive users, nor whoever sees the location already."""
+    from progeo.helper.demo import DEMO_PERMISSION
+
+    account, location, _admin = world
+    tag = f.unique("kandidat")
+    outsider = f.make_user(email=f"{tag}-frei@progeo.com", first_name="Lina", last_name="Lindner")
+    member = f.make_user(email=f"{tag}-mitglied@progeo.com", accounts=[account])
+    single = f.make_user(email=f"{tag}-einzeln@progeo.com")
+    f.make_access(location, single)
+    other_staff = f.make_user(email=f"{tag}-staff@progeo.com", staff=True)
+    demo = f.make_user(email=f"{tag}-demo@progeo.com", perms=(DEMO_PERMISSION,))
+    inactive = f.make_user(email=f"{tag}-alt@progeo.com", is_active=False)
+    api_client.force_authenticate(user=f.make_user(staff=True))
+
+    assert _candidate_ids(api_client, location, tag) == {outsider.pk}
+    assert not {member.pk, single.pk, other_staff.pk, demo.pk, inactive.pk} & _candidate_ids(
+        api_client, location, tag
+    )
+    # By name too, a few characters at least.
+    assert outsider.pk in _candidate_ids(api_client, location, "lindn")
+    assert _candidates(api_client, location, "li").json()["users"] == []
+
+
+def test_customers_only_get_users_of_their_own_accounts(api_client, world):
+    account, location, admin = world
+    other_account = f.make_account()
+    admin.accounts.add(other_account)
+    tag = f.unique("kollege")
+    colleague = f.make_user(email=f"{tag}-a@progeo.com", accounts=[other_account])
+    stranger = f.make_user(email=f"{tag}-b@progeo.com", accounts=[f.make_account()])
+    loner = f.make_user(email=f"{tag}-c@progeo.com")
+    api_client.force_authenticate(user=admin)
+
+    assert _candidate_ids(api_client, location, tag) == {colleague.pk}
+    assert not {stranger.pk, loner.pk} & _candidate_ids(api_client, location, tag)
+
+
+def test_suggestions_only_for_who_may_invite(api_client, world):
+    account, location, _admin = world
+    viewer = f.make_user(perms=(*CUSTOMER, *NOTIF), accounts=[account])
+    api_client.force_authenticate(user=viewer)
+
+    response = _candidates(api_client, location, "progeo")
+
+    assert response.status_code == 403
+    assert response.json()["missing_permissions"] == ["module_locations_edit"]
+
+
 def test_viewers_may_not_invite_even_with_the_notification_add_permission(api_client, world):
     account, location, _admin = world
     viewer = f.make_user(perms=(*CUSTOMER, *NOTIF), accounts=[account])

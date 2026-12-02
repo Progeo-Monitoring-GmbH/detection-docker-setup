@@ -22,6 +22,10 @@ location's database, notification: alarm mails), "account" a membership of
 the location's Account, i.e. all locations of that account - for now always
 the account the location belongs to (the assignment of a customer to an
 account of their own is not built yet).
+
+The address field completes typed text (invite_candidates, access/candidates):
+staff from every customer - mostly to hand out single access quickly -,
+customers only from the users of their own accounts, a few at a time.
 """
 from django.conf import settings
 from django.contrib.auth.models import User
@@ -117,6 +121,51 @@ def _grant(user, location, account, scope) -> bool:
         transport=ProgeoAccess.NotifiTrans.EMAIL, type=ProgeoAccess.NotifiTypes.ALARM,
     ).save(using=db_name)
     return True
+
+
+CANDIDATE_MIN_QUERY = 3
+CANDIDATE_LIMIT = 10
+
+
+def invite_candidates(viewer, location, account, query):
+    """Who the address field suggests for `query` (CANDIDATE_MIN_QUERY
+    characters at least, CANDIDATE_LIMIT at most): active customers with an
+    email address whose address or name contains it - staff get every
+    customer, customers only the users sharing one of their accounts. ProGeo
+    staff, demo users, the viewer and whoever has access here already
+    (account members, single access) are left out. The caller checks that
+    `viewer` may add people to `location`."""
+    from django.db.models import Q
+
+    from progeo.helper.demo import DEMO_PERMISSION
+    from progeo.helper.project_dbs import location_db
+    from progeo.v1.models import ProgeoAccess
+
+    query = (query or "").strip()
+    if len(query) < CANDIDATE_MIN_QUERY:
+        return []
+    users = User.objects.using(DB).filter(is_active=True, is_staff=False, is_superuser=False).exclude(email="")
+    if not (viewer.is_staff or viewer.is_superuser):
+        users = users.filter(accounts__users=viewer)
+    with_access = set(account.users.values_list("pk", flat=True)) | set(
+        ProgeoAccess.objects.using(location_db(location, account))
+        .filter(location=location, user_id__isnull=False)
+        .values_list("user_id", flat=True)
+    )
+    users = (
+        users.filter(
+            Q(email__icontains=query) | Q(first_name__icontains=query) | Q(last_name__icontains=query)
+        )
+        .exclude(pk__in=with_access | {viewer.pk})
+        .exclude(user_permissions__codename=DEMO_PERMISSION)
+        .exclude(groups__permissions__codename=DEMO_PERMISSION)
+        .distinct()
+        .order_by("last_name", "first_name", "email")
+    )
+    return [
+        {"id": user.pk, "email": user.email, "first_name": user.first_name, "last_name": user.last_name}
+        for user in users[:CANDIDATE_LIMIT]
+    ]
 
 
 def _location_name(location) -> str:

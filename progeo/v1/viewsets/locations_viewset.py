@@ -1132,7 +1132,8 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
                staff (access "staff") only for staff viewers. There is no
                list of further users to pick from: customers add people by
                email address (access/invite) - a picker exposed the users of
-               every customer sharing the account.
+               every customer sharing the account. The address field
+               completes typed text via access/candidates (a few matches).
         POST -> create (module_notifications_add) or update an existing rule
                 (module_notifications_edit): body {user_id, transport, type}
                 or {id, transport, type, user_id?}. transport/type are the
@@ -1506,6 +1507,25 @@ class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
         except InviteError as exc:
             return RequestFailed({"reason": str(exc)})
         return RequestSuccess({"status": result})
+
+    @require_module_permissions("module_notifications_enabled", "module_notifications_add")
+    @action(detail=True, url_path="access/candidates", methods=["GET"])
+    def access_candidates(self, request, pk=None, *args, **kwargs):
+        """The suggestions of the "Nutzer hinzufügen" address field:
+        GET ?q=<text> -> {"users": [{id, email, first_name, last_name}...]}
+        (helper/location_invites.invite_candidates: staff every customer,
+        customers the users of their own accounts). Who may invite here only."""
+        from progeo.helper.location_invites import invite_candidates
+
+        location, account = self._find_location(request, pk=pk)
+        if not location:
+            return RequestFailed({"reason": "Location not found"})
+        user = request.user
+        if not _is_customer_admin(user):
+            return permission_denied_response(["module_locations_edit"])
+        if not holds_permission(user, "module_user_invitable"):
+            return permission_denied_response(["module_user_invitable"])
+        return RequestSuccess({"users": invite_candidates(user, location, account, request.query_params.get("q"))})
 
     @require_module_permissions("module_notifications_enabled")
     @action(detail=True, url_path="access/delete", methods=["POST"])

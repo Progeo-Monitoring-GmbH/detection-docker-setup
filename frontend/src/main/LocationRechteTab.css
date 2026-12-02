@@ -81,8 +81,45 @@
 }
 
 .location-rechte-add-user {
+  position: relative;
   min-width: 240px;
   flex: 1 1 240px;
+}
+
+/* The address field's suggestions (access/candidates) - over what follows. */
+.location-rechte-candidates {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  margin-top: 4px;
+  max-height: 280px;
+  overflow-y: auto;
+  background: var(--progeo-surface);
+  border-radius: 10px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
+}
+
+.location-rechte-candidates .location-rechte-candidate {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  background: none;
+  text-align: left;
+  font-size: 13.5px;
+}
+
+.location-rechte-candidates .location-rechte-candidate:hover,
+.location-rechte-candidates .location-rechte-candidate:focus-visible {
+  background: var(--progeo-track);
+}
+
+.location-rechte-candidate-email {
+  color: #8b8383;
+  font-size: 12.5px;
 }
 
 /* The optional name fields of the invitation - narrower than the address. */
