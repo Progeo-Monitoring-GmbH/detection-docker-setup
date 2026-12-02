@@ -11,7 +11,7 @@
 # 3.15 wheel yet ("No matching distribution found for onnxruntime"). Raise it
 # together with CAD_PYTHON_VERSION in .github/workflows/ci.yml once it has one
 # (.github/dependabot.yml only proposes patch releases here).
-FROM python:3.13.7-slim-bookworm AS ezdwg-wheel
+FROM python:3.13.18-slim-bookworm AS ezdwg-wheel
 ARG EZDWG_VERSION=0.19.0
 ENV RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo \
@@ -35,7 +35,7 @@ open('/tmp/ezdwg.tar.gz', 'wb').write(data)" "${EZDWG_VERSION}" \
     && patch -d /tmp/ezdwg -p1 < /tmp/ezdwg.patch \
     && pip wheel --no-deps -w /wheels /tmp/ezdwg
 
-FROM python:3.13.7-slim-bookworm
+FROM python:3.13.18-slim-bookworm
 
 # The container runs as DOCKER_UID:DOCKER_GID without a home directory, so
 # ezdxf couldn't write its font cache to ~/.cache/ezdxf ("Cannot create cache
