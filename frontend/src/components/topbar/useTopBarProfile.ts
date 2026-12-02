@@ -4,7 +4,7 @@ import { useAuth } from '../../../hooks/CoreAuthProvider.tsx';
 import axiosConfig from '../../axiosConfig';
 import { displayName } from '../../main/UserProfile.tsx';
 import { isDemoUser } from '../../main/demo';
-import { takeChosenLanguage } from '../ui/LanguageSwitch';
+import { languageCode, takeChosenLanguage } from '../ui/LanguageSwitch';
 
 type Profile = {
   first_name?: unknown;
@@ -94,7 +94,7 @@ export const useTopBarProfile = () => {
           languageSynced.current = true;
           const saved = data.language_saved ? String(data.language || '') : '';
           if (
-            (saved === 'de' || saved === 'en') &&
+            languageCode(saved) === saved &&
             !(i18n.language || '').startsWith(saved)
           ) {
             void i18n.changeLanguage(saved);

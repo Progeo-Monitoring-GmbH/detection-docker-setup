@@ -1,0 +1,10 @@
+{% extends "emails/nl/base.html" %}
+{# Rechte tab: an existing user was given access to an object (Dutch). #}
+{% block subject %}{% if locations %}Nieuwe toegang tot {{ locations|length }} objecten in het ProGeo-portaal{% else %}Nieuwe objecttoegang in het ProGeo-portaal: {{ location_name }}{% endif %}{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 12px; font-size:20px;">Nieuwe objecttoegang</h1>
+<p style="margin:0 0 12px;">{% if first_name %}Beste {{ first_name }},{% else %}Goedendag,{% endif %}</p>
+<p style="margin:0 0 4px;">{% if locations %}{{ inviter_name }} heeft u in het ProGeo-portaal toegang gegeven tot deze objecten - u vindt ze vanaf nu in uw objectoverzicht:</p>{% if locations %}<ul style="margin:8px 0 4px; padding-left:20px;">{% for item in locations %}<li><a href="{{ item.url }}" style="color:#094b81;">{{ item.name }}</a></li>{% endfor %}</ul>{% endif %}{% else %}{{ inviter_name }} heeft u in het ProGeo-portaal toegang gegeven tot het object <strong>{{ location_name }}</strong>. U vindt het vanaf nu in uw objectoverzicht.</p>{% endif %}
+{% include "emails/_button.html" with url=location_url label=locations|yesno:"Objecten openen,Object openen" %}
+<p style="margin:0; font-size:12px; color:#6E6868;">Had u deze toegang niet verwacht? Neem dan contact op met {{ inviter_name }} of met ProGeo.</p>
+{% endblock %}

@@ -13,6 +13,7 @@ import {
   showSuccessBar,
 } from '../components/ui/Snackbar.jsx';
 import { repeatedTestId } from '../testIds';
+import { LANGUAGES, languageCode, type LanguageCode } from '../components/ui/LanguageSwitch';
 import BadgePicker from '../components/ui/kit/BadgePicker';
 
 /* The approve / reject dialog of the access requests (StaffAccessRequests.tsx). */
@@ -37,7 +38,7 @@ export type AccessRequest = {
   review_note: string;
   user_id: number | null;
   /** Preselected mail language: the form's, else German. */
-  language?: 'de' | 'en';
+  language?: LanguageCode;
 };
 
 type Decision = { request: AccessRequest; action: 'approve' | 'reject' };
@@ -117,7 +118,7 @@ export const useDecision = (onDecided: () => void) => {
   const [projects, setProjects] = useState<ProjectChoice[]>([]);
   // The accounts the user becomes a member of (all their locations).
   const [accounts, setAccounts] = useState<AccountChoice[]>([]);
-  const [language, setLanguage] = useState<'de' | 'en'>('de');
+  const [language, setLanguage] = useState<LanguageCode>('de');
   const [decisionError, setDecisionError] = useState('');
   const [busy, setBusy] = useState(false);
   const { loadAccounts, searchAccounts } = useAccountChoices();
@@ -130,7 +131,7 @@ export const useDecision = (onDecided: () => void) => {
       loadAccounts();
     }
     setDecisionError('');
-    setLanguage(request.language === 'en' ? 'en' : 'de');
+    setLanguage(languageCode(request.language) ?? 'de');
     setDecision({ request, action });
   };
 
@@ -333,11 +334,14 @@ const DecisionMessage = ({ form, approve }: { form: DecisionState; approve: bool
         <Form.Label>{t('staff_requests_language')}</Form.Label>
         <Form.Select
           value={form.language}
-          onChange={(event) => form.setLanguage(event.target.value as 'de' | 'en')}
+          onChange={(event) => form.setLanguage(languageCode(event.target.value) ?? 'de')}
           data-testid="staff-requests-decision-language"
         >
-          <option value="de">Deutsch</option>
-          <option value="en">English</option>
+          {LANGUAGES.map((option) => (
+            <option key={option.code} value={option.code}>
+              {option.name}
+            </option>
+          ))}
         </Form.Select>
         <Form.Text muted>
           {approve

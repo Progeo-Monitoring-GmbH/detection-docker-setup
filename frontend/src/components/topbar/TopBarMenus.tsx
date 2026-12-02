@@ -13,11 +13,7 @@ import { isDemoUser } from '../../main/demo';
 import { repeatedTestId } from '../../testIds';
 import useReadingUnit, { nextReadingUnit } from '../device/useReadingUnit';
 import { saveProfileLanguage } from './useTopBarProfile';
-
-const LANGUAGES: { code: 'de' | 'en'; label: string }[] = [
-  { code: 'de', label: 'DE' },
-  { code: 'en', label: 'EN' },
-];
+import { currentLanguage, LANGUAGES, type LanguageCode } from '../ui/LanguageSwitch';
 
 /** Staff: view the portal as a normal user - and back. */
 export const ViewAsUserPill = () => {
@@ -175,9 +171,8 @@ export const InfoMenu = ({ open, onToggle, onClose }: PopoverProps) => {
 export const LanguageMenu = ({ open, onToggle, onClose }: PopoverProps) => {
   const auth = useAuth();
   const { i18n } = useTranslation();
-  const currentLang =
-    (i18n.language || 'de').slice(0, 2).toLowerCase() === 'en' ? 'en' : 'de';
-  const choose = (code: 'de' | 'en') => {
+  const currentLang = currentLanguage(i18n.language);
+  const choose = (code: LanguageCode) => {
     void i18n.changeLanguage(code);
     onClose();
     // Also the language of the user's mails and messenger
@@ -213,7 +208,7 @@ export const LanguageMenu = ({ open, onToggle, onClose }: PopoverProps) => {
               }
               {...repeatedTestId('topbar-language-option', language.code)}
             >
-              {language.code === 'de' ? 'Deutsch' : 'English'}
+              {language.name}
             </button>
           ))}
         </div>

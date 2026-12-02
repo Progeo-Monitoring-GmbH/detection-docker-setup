@@ -1,0 +1,7 @@
+{% extends "emails/nl/base.html" %}
+{% block subject %}PDF-rapport — object {{ project_nr }} · {{ project_name }}{% endblock %}
+{% block content %}
+<p style="margin:0 0 12px;">In de bijlage vindt u het aangevraagde meetrapport voor object <strong>{{ project_nr }} — {{ project_name }}</strong> ({{ range_from }} – {{ range_to }}).</p>
+<p style="margin:0;">Aangemaakt door: {{ triggered_by }}<br>
+Tijdstip: {{ timestamp }}</p>
+{% endblock %}

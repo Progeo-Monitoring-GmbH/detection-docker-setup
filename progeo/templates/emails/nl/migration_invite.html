@@ -1,0 +1,13 @@
+{% extends "emails/nl/base.html" %}
+{# One-time migration campaign (Dutch) - see emails/migration_invite.html. `action_url` is secret. #}
+{% block subject %}Het ProGeo-portaal is verhuisd - stel nu uw toegang in{% endblock %}
+{% block preheader %}Kies uw wachtwoord en ga aan de slag - de link is {{ valid_days }} dagen geldig{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 12px; font-size:20px;">Het ProGeo-portaal is verhuisd</h1>
+<p style="margin:0 0 12px;">{% if first_name %}Beste {{ first_name }},{% else %}Goedendag,{% endif %}</p>
+<p style="margin:0 0 12px;">Het ProGeo-monitoringportaal draait voortaan op een nieuw, modern platform. Uw objecten hebben wij al voor u overgezet - u vindt daar dezelfde projecten als voorheen, met nieuwe weergaven voor status, analyse en meldingen.</p>
+<p style="margin:0 0 4px;">Uw account is ingericht (inloggen met uw e-mailadres: <strong>{{ login_email }}</strong>). Uw vorige wachtwoord is op het nieuwe platform niet meer geldig: kies via de volgende link eenmalig een nieuw wachtwoord - daarna bent u direct ingelogd. De link is {{ valid_days }} dagen geldig.</p>
+{% include "emails/_button.html" with url=action_url label="Wachtwoord kiezen" %}
+<p style="margin:0 0 12px;">Onze tip: stel na het inloggen in uw profiel de ProGeo Chat in - dan ontvangt u alarmen en storingsmeldingen direct op uw telefoon.</p>
+<p style="margin:0; font-size:12px; color:#6E6868;">Is de link verlopen? Op de inlogpagina kunt u altijd via "Inloglink per e-mail ontvangen" een nieuwe link aanvragen. Vragen over de verhuizing beantwoorden wij graag op {{ company.phone }}.</p>
+{% endblock %}

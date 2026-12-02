@@ -1,0 +1,10 @@
+{% extends "emails/nl/base.html" %}
+{# Manually triggered delivery check (Dutch) - see emails/test_leakage.html. #}
+{% block subject %}Testlekkage — object {{ project_nr }} · {{ project_name }}{% endblock %}
+{% block preheader %}Test - er is geen vermoeden van lekkage{% endblock %}
+{% block content %}
+<p style="margin:0 0 12px;">Handmatig gestarte afleveringscontrole voor object <strong>{{ project_nr }} — {{ project_name }}</strong>.</p>
+<p style="margin:0 0 12px;">Dit bericht is gemarkeerd als test. Er is geen vermoeden van lekkage. Het activeren en de aflevering van deze melding worden vastgelegd.</p>
+<p style="margin:0;">Gestart door: {{ triggered_by }}<br>
+Tijdstip: {{ timestamp }}</p>
+{% endblock %}

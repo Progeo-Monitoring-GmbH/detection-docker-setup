@@ -243,6 +243,7 @@ def test_rejection_deactivates_the_user(client):
 @pytest.mark.parametrize("language, subject", [
     ("en-GB", "Please confirm your e-mail address"),
     ("de", "Bitte bestätigen Sie Ihre E-Mail-Adresse"),
+    ("nl", "Bevestig uw e-mailadres"),
     (None, "Bitte bestätigen Sie Ihre E-Mail-Adresse"),
 ])
 def test_confirmation_mail_in_the_language_of_the_form(client, language, subject):

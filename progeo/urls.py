@@ -1,6 +1,7 @@
 """Root URLconf: the admin (aadmin/), the REST API (v1/), JWT and auth-support
 endpoints (api/), DRF token login and the monitoring auth check (auth/),
-authenticated media, static files and the legacy GPRS PHP endpoint."""
+authenticated media, static files and the legacy PHP endpoints (GPRS,
+GeobaseWEB)."""
 from django.conf import settings as django_settings
 from django.contrib import admin
 from django.http import HttpResponse
@@ -13,6 +14,7 @@ from rest_framework_simplejwt.views import (
 
 from progeo import views
 from progeo.drf_router import CustomRouter
+from progeo.v1.legacy.geobase import views as geobase_views
 from progeo.v1.legacy.gprs import gprs_php
 from progeo.v1.viewsets.access_viewset import (
     AccessRequestCreateView,
@@ -130,6 +132,26 @@ urlpatterns = [
     # Legacy GPRS controllers: the old PHP endpoint of data-progeo.net (see
     # progeo/v1/legacy/gprs.py; nginx passes it through on plain http).
     re_path(r"^gprs_(?P<script>\d+(?:_h)?)\.php$", gprs_php, name="legacy_gprs"),
+
+    # The GeobaseWEB folders of the old www.progeo.com (geologger, smartex):
+    # progeo/v1/legacy/geobase (nginx: docker/nginx/snippets/geobase.conf,
+    # no auth). Case-sensitive, like Apache.
+    re_path(r"^GeobaseWEB/(?P<site>Afvalzorg|krefeld|stabi|C2)/catch\.php$", geobase_views.catch_php,
+            name="geobase_catch"),
+    # C2's second upload script - a copy of its catch.php.
+    re_path(r"^GeobaseWEB/(?P<site>C2)/catchc\.php$", geobase_views.catch_php, name="geobase_catchc"),
+    re_path(r"^GeobaseWEB/(?P<site>Afvalzorg|stabi|C2)/wdog\.php$", geobase_views.wdog_php, name="geobase_wdog"),
+    re_path(r"^GeobaseWEB/Afvalzorg/files/live_(?P<code>hol|sch|nau)\.php$", geobase_views.live_php,
+            name="geobase_live"),
+    re_path(r"^GeobaseWEB/Afvalzorg/files/ack_(?P<code>hol|sch|nau)\.php$", geobase_views.ack_php,
+            name="geobase_ack"),
+    re_path(r"^GeobaseWEB/Afvalzorg/files/exec_(?P<code>hol|sch|nau)\.php$", geobase_views.exec_php,
+            name="geobase_exec"),
+    re_path(r"^GeobaseWEB/Afvalzorg/(?P<name>config[A-Za-z0-9]*\.(?:txt|bat))$", geobase_views.config_file,
+            name="geobase_config"),
+    re_path(r"^GeobaseWEB/stabi/reply\.php$", geobase_views.reply_php, name="geobase_reply"),
+    re_path(r"^GeobaseWEB/C2/(?P<name>COM\.BAT|DATES\.TXT|TIME\.TXT|MEA1\.DAT|com\.bin)$",
+            geobase_views.c2_download, name="geobase_c2_download"),
 ]
 
 # Debug toolbar: only routed where it is installed (settings: DEBUG on).

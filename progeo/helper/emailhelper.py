@@ -122,11 +122,11 @@ def html_to_text(markup: str) -> str:
 # Languages of the mail templates: German in emails/, the others in
 # emails/<language>/ - a template missing there falls back to German.
 DEFAULT_LANGUAGE = "de"
-LANGUAGES = ("de", "en")
+LANGUAGES = ("de", "en", "nl")
 
 
 def normalize_language(value) -> str | None:
-    """"en-GB" -> "en"; None for anything we have no templates for."""
+    """"en-GB" -> "en", "nl-BE" -> "nl"; None for anything we have no templates for."""
     language = str(value or "").strip().lower()[:2]
     return language if language in LANGUAGES else None
 

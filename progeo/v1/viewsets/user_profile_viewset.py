@@ -177,12 +177,9 @@ class UserProfileViewSet(viewsets.ViewSet):
 
     @staticmethod
     def _normalize_language(raw_language):
-        language = (raw_language or "").strip().lower()
-        if language.startswith("de"):
-            return "de"
-        if language.startswith("en"):
-            return "en"
-        return None
+        from progeo.helper.emailhelper import normalize_language
+
+        return normalize_language(raw_language)
 
     @action(detail=False, url_path="profile", methods=["GET"])
     def profile(self, request, *args, **kwargs):
@@ -279,12 +276,12 @@ class UserProfileViewSet(viewsets.ViewSet):
 
     @action(detail=False, url_path="language", methods=["POST"])
     def language(self, request, *args, **kwargs):
-        """POST {language: "de"|"en"} - the top bar's language switch: also
+        """POST {language: "de"|"en"|"nl"} - the top bar's language switch: also
         the language of the user's mails and messenger messages."""
         language = self._normalize_language((request.data or {}).get("language")
                                             if isinstance(request.data, dict) else None)
         if not language:
-            return RequestFailed({"reason": "language must be de or en"})
+            return RequestFailed({"reason": "language must be de, en or nl"})
         request.session[LANGUAGE_SESSION_KEY] = language
         _save_language(request.user, language)
         return RequestSuccess({"language": language})

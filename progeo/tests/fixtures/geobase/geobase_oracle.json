@@ -1,0 +1,1607 @@
+{
+    "php_version": "8.3.37",
+    "timezone": "Europe/Berlin",
+    "results": [
+        {
+            "case": {
+                "id": "afv_svg_d",
+                "site": "Afvalzorg",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "Hol_D.svg",
+                    "type": "image/svg+xml",
+                    "text": "<svg xmlns=\"http://www.w3.org/2000/svg\"><text>Hollandse Brug D</text></svg>"
+                }
+            },
+            "time": [
+                1796235250,
+                1796235250
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "Upload: Hol_D.svg<br />Type: image/svg+xml<br />Size: 0.0732421875 Kb<br />Temp file: /tmp/phpFjIMiD<br />Stored in: files/Hol_D.svg",
+            "changed": {
+                "GeobaseWEB/Afvalzorg/files/Hol_D.svg": {
+                    "sha256": "72728f9e3f3599afbc5c9840684543ebc916f56604cdf2a1e828efdf35babc08",
+                    "size": 75,
+                    "text": "<svg xmlns=\"http://www.w3.org/2000/svg\"><text>Hollandse Brug D</text></svg>"
+                },
+                "GeobaseWEB/Afvalzorg/logcatch.txt": {
+                    "sha256": "ca1275e91e6b7c23391bd978b84ba88c749e3751c0965728b9ac44a9c5cf59f9",
+                    "size": 43,
+                    "text": "02.12.2026 19:14:10; 127.0.0.1; Hol_D.svg\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "afv_svg_a",
+                "site": "Afvalzorg",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "Hol_A.svg",
+                    "type": "image/svg+xml",
+                    "text": "<svg xmlns=\"http://www.w3.org/2000/svg\"><text>Hollandse Brug A</text></svg>"
+                }
+            },
+            "time": [
+                1796235250,
+                1796235250
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "Upload: Hol_A.svg<br />Type: image/svg+xml<br />Size: 0.0732421875 Kb<br />Temp file: /tmp/phpbIKHjJ<br />Stored in: files/Hol_A.svg",
+            "changed": {
+                "GeobaseWEB/Afvalzorg/files/Hol_A.svg": {
+                    "sha256": "1b7b71490ef3d8cf7fb527fc368c08894f4126ac7a3d808a5416430cf5a6ca7a",
+                    "size": 75,
+                    "text": "<svg xmlns=\"http://www.w3.org/2000/svg\"><text>Hollandse Brug A</text></svg>"
+                },
+                "GeobaseWEB/Afvalzorg/logcatch.txt": {
+                    "sha256": "4385c3528719e587c08b680fc6ff351ad8454f3bdb1a6cb3d315004e5c0b2207",
+                    "size": 86,
+                    "text": "02.12.2026 19:14:10; 127.0.0.1; Hol_D.svg\r\n02.12.2026 19:14:10; 127.0.0.1; Hol_A.svg\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "afv_report",
+                "site": "Afvalzorg",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "rep_Hol.html",
+                    "type": "text/html",
+                    "text": "<html><body>Meetrapport Testdeponie</body></html>"
+                }
+            },
+            "time": [
+                1796235250,
+                1796235250
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "Upload: rep_Hol.html<br />Type: text/html<br />Size: 0.0478515625 Kb<br />Temp file: /tmp/phpihgejP<br />Stored in: files/rep_Hol.html",
+            "changed": {
+                "GeobaseWEB/Afvalzorg/files/rep_Hol.html": {
+                    "sha256": "e751516a6667783513439be6977f4c3c0ff5a72137b29a86c1f40b145cf40bbc",
+                    "size": 49,
+                    "text": "<html><body>Meetrapport Testdeponie</body></html>"
+                },
+                "GeobaseWEB/Afvalzorg/logcatch.txt": {
+                    "sha256": "8a57bc8126ccaaa4fd17c10b27273c26a9c7a19b25d821d9429456ae96fcda90",
+                    "size": 132,
+                    "text": "02.12.2026 19:14:10; 127.0.0.1; Hol_D.svg\r\n02.12.2026 19:14:10; 127.0.0.1; Hol_A.svg\r\n02.12.2026 19:14:10; 127.0.0.1; rep_Hol.html\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "afv_zip",
+                "site": "Afvalzorg",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "database_20261116_144900.zip",
+                    "type": "application/zip",
+                    "b64": "UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=="
+                }
+            },
+            "time": [
+                1796235251,
+                1796235251
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "Upload: database_20261116_144900.zip<br />Type: application/zip<br />Size: 0.021484375 Kb<br />Temp file: /tmp/phpCpJNAi<br />Stored in: files/database_20261116_144900.zip",
+            "changed": {
+                "GeobaseWEB/Afvalzorg/files/database_20261116_144900.zip": {
+                    "sha256": "8739c76e681f900923b900c9df0ef75cf421d39cabb54650c4b9ad19b6a76d85",
+                    "size": 22,
+                    "text": "PK\u0005\u0006\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000"
+                },
+                "GeobaseWEB/Afvalzorg/logcatch.txt": {
+                    "sha256": "91665ff991d6180553c6aba2a13f61763d44b2212f5124201cd60a7aa20f91cd",
+                    "size": 194,
+                    "text": "02.12.2026 19:14:10; 127.0.0.1; Hol_D.svg\r\n02.12.2026 19:14:10; 127.0.0.1; Hol_A.svg\r\n02.12.2026 19:14:10; 127.0.0.1; rep_Hol.html\r\n02.12.2026 19:14:11; 127.0.0.1; database_20261116_144900.zip\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "afv_lname_hol",
+                "site": "Afvalzorg",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "lname_hol.txt",
+                    "type": "text/plain",
+                    "text": "database_20261116_144900.zip\r\n"
+                }
+            },
+            "time": [
+                1796235251,
+                1796235251
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "Upload: lname_hol.txt<br />Type: text/plain<br />Size: 0.029296875 Kb<br />Temp file: /tmp/phpMchmAo<br />Stored in: files/lname_hol.txt",
+            "changed": {
+                "GeobaseWEB/Afvalzorg/files/lname_hol.txt": {
+                    "sha256": "a3ce0ad4f3516fede039cf64a698b6a6fc496b4fd31de5507eb0e25c4cee7887",
+                    "size": 30,
+                    "text": "database_20261116_144900.zip\r\n"
+                },
+                "GeobaseWEB/Afvalzorg/logcatch.txt": {
+                    "sha256": "0465f8d9ec9de2b4ab5b211325359295afb583c52eb295f9ece2312cf0f2ef08",
+                    "size": 241,
+                    "text": "02.12.2026 19:14:10; 127.0.0.1; Hol_D.svg\r\n02.12.2026 19:14:10; 127.0.0.1; Hol_A.svg\r\n02.12.2026 19:14:10; 127.0.0.1; rep_Hol.html\r\n02.12.2026 19:14:11; 127.0.0.1; database_20261116_144900.zip\r\n02.12.2026 19:14:11; 127.0.0.1; lname_hol.txt\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "afv_exec_hol",
+                "site": "Afvalzorg",
+                "method": "GET",
+                "path": "files/exec_hol.php"
+            },
+            "time": [
+                1796235251,
+                1796235251
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "<p>geologger-hol@progeo.com</p>database_20261116_144900.zip\r\n<html>\r\n\t <head>\r\n\t <title>Data</title>\r\n\t </head>\r\n\t <body style='font-family: Arial, Helvetica, sans-serif; font-size: 12px'>\r\n\t <p>New Database:  database_20261116_144900.zip</p><br>\r\n\t <br>ProGeo Monitoring Systeme und Services GmbH & Co. KG<br>\r\n\t </body>\r\n\t </html><br><br><br>Team<br>",
+            "changed": {},
+            "removed": [],
+            "mails": [
+                {
+                    "subject": "New database Hollandse Brug - Test",
+                    "body": "<html>\r\n\t <head>\r\n\t <title>Data</title>\r\n\t </head>\r\n\t <body style='font-family: Arial, Helvetica, sans-serif; font-size: 12px'>\r\n\t <p>New Database:  database_20261116_144900.zip</p><br>\r\n\t <br>ProGeo Monitoring Systeme und Services GmbH & Co. KG<br>\r\n\t </body>\r\n\t </html>",
+                    "calls": [
+                        [
+                            "isSMTP",
+                            []
+                        ],
+                        [
+                            "setFrom",
+                            [
+                                "geonet@progeo.com",
+                                "PROGEO-geologger"
+                            ]
+                        ],
+                        [
+                            "AddAttachment",
+                            [
+                                "database_20261116_144900.zip",
+                                "",
+                                true
+                            ]
+                        ],
+                        [
+                            "addReplyTo",
+                            [
+                                "geonet@progeo.com",
+                                "PROGEO-geologger"
+                            ]
+                        ],
+                        [
+                            "addAddress",
+                            [
+                                "geologger-hol@progeo.com",
+                                ""
+                            ]
+                        ],
+                        [
+                            "addBCC",
+                            [
+                                "geologger-team@progeo.com",
+                                ""
+                            ]
+                        ],
+                        [
+                            "addCustomHeader",
+                            [
+                                "to",
+                                "geologger-team@progeo.com"
+                            ]
+                        ],
+                        [
+                            "msgHTML",
+                            []
+                        ]
+                    ]
+                }
+            ],
+            "sendmail": "",
+            "php_errors": "[02-Dec-2026 18:14:11 Etc/UTC] PHP Deprecated:  Function utf8_decode() is deprecated in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/exec_hol.php on line 53\n[02-Dec-2026 18:14:11 Etc/UTC] PHP Deprecated:  Function utf8_decode() is deprecated in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/exec_hol.php on line 61\n[02-Dec-2026 18:14:11 Etc/UTC] PHP Warning:  Undefined variable $email in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/exec_hol.php on line 79\n"
+        },
+        {
+            "case": {
+                "id": "afv_ack_hol",
+                "site": "Afvalzorg",
+                "method": "GET",
+                "path": "files/ack_hol.php"
+            },
+            "time": [
+                1796235251,
+                1796235251
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "",
+            "changed": {},
+            "removed": [],
+            "mails": [
+                {
+                    "subject": "Geologger Hollandse Brug, Auto-Messung wird gestartet.",
+                    "body": "02.12.2026 19:14:11; 127.0.0.1; Hollandse Brug Messung start",
+                    "calls": [
+                        [
+                            "isSMTP",
+                            []
+                        ],
+                        [
+                            "setFrom",
+                            [
+                                "geonet@progeo.com",
+                                "PROGEO-geologger"
+                            ]
+                        ],
+                        [
+                            "addReplyTo",
+                            [
+                                "geonet@progeo.com",
+                                "PROGEO-geologger"
+                            ]
+                        ],
+                        [
+                            "addAddress",
+                            [
+                                "geologger-team@progeo.com",
+                                ""
+                            ]
+                        ]
+                    ]
+                }
+            ],
+            "sendmail": "",
+            "php_errors": "[02-Dec-2026 18:14:11 Etc/UTC] PHP Deprecated:  Function utf8_decode() is deprecated in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/ack_hol.php on line 25\n"
+        },
+        {
+            "case": {
+                "id": "afv_live_hol",
+                "site": "Afvalzorg",
+                "method": "GET",
+                "path": "files/live_hol.php",
+                "query": "E0=26121-10:49--1-1-14-10-messen"
+            },
+            "time": [
+                1796235251,
+                1796235251
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "\r\n",
+            "changed": {
+                "GeobaseWEB/Afvalzorg/files/loglive_hol.txt": {
+                    "sha256": "2f1b0dc4f65c1a4035d19d706754c4ce036681cb4ad9a9a40329f89469038d47",
+                    "size": 67,
+                    "text": "02.12.2026 19:14:11; 127.0.0.1; ; ; 26121-10:49--1-1-14-10-messen\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": "[02-Dec-2026 19:14:11 Europe/Berlin] PHP Warning:  Undefined array key \"HTTP_X_FORWARDED_FOR\" in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/live_hol.php on line 4\n[02-Dec-2026 19:14:11 Europe/Berlin] PHP Warning:  Undefined array key \"HTTP_CLIENT_IP\" in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/live_hol.php on line 5\n[02-Dec-2026 19:14:11 Europe/Berlin] PHP Deprecated:  fwrite(): Passing null to parameter #2 ($data) of type string is deprecated in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/live_hol.php on line 14\n[02-Dec-2026 19:14:11 Europe/Berlin] PHP Deprecated:  fwrite(): Passing null to parameter #2 ($data) of type string is deprecated in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/live_hol.php on line 16\n"
+        },
+        {
+            "case": {
+                "id": "afv_live_hol_forwarded",
+                "site": "Afvalzorg",
+                "method": "GET",
+                "path": "files/live_hol.php",
+                "query": "E0=26121-11:49--1-1-14-11-warten",
+                "headers": {
+                    "X-Forwarded-For": "203.0.113.7",
+                    "Client-Ip": "203.0.113.8"
+                }
+            },
+            "time": [
+                1796235252,
+                1796235252
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "\r\n",
+            "changed": {
+                "GeobaseWEB/Afvalzorg/files/loglive_hol.txt": {
+                    "sha256": "7a865dae2bdacb4b7a8a630e94a77750abc572439f9242c2d4ed228d93a9ab2d",
+                    "size": 156,
+                    "text": "02.12.2026 19:14:11; 127.0.0.1; ; ; 26121-10:49--1-1-14-10-messen\r\n02.12.2026 19:14:12; 127.0.0.1; 203.0.113.7; 203.0.113.8; 26121-11:49--1-1-14-11-warten\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "afv_live_hol_no_e0",
+                "site": "Afvalzorg",
+                "method": "GET",
+                "path": "files/live_hol.php"
+            },
+            "time": [
+                1796235252,
+                1796235252
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "\r\n",
+            "changed": {
+                "GeobaseWEB/Afvalzorg/files/loglive_hol.txt": {
+                    "sha256": "e9e769f70c1e12abcac2855cd2f6fd8a8a32d0293d95bc8e2ed44d843b66c47a",
+                    "size": 194,
+                    "text": "02.12.2026 19:14:11; 127.0.0.1; ; ; 26121-10:49--1-1-14-10-messen\r\n02.12.2026 19:14:12; 127.0.0.1; 203.0.113.7; 203.0.113.8; 26121-11:49--1-1-14-11-warten\r\n02.12.2026 19:14:12; 127.0.0.1; ; ; \r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": "[02-Dec-2026 19:14:12 Europe/Berlin] PHP Warning:  Undefined array key \"HTTP_X_FORWARDED_FOR\" in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/live_hol.php on line 4\n[02-Dec-2026 19:14:12 Europe/Berlin] PHP Warning:  Undefined array key \"HTTP_CLIENT_IP\" in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/live_hol.php on line 5\n[02-Dec-2026 19:14:12 Europe/Berlin] PHP Warning:  Undefined array key \"E0\" in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/live_hol.php on line 7\n[02-Dec-2026 19:14:12 Europe/Berlin] PHP Deprecated:  fwrite(): Passing null to parameter #2 ($data) of type string is deprecated in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/live_hol.php on line 14\n[02-Dec-2026 19:14:12 Europe/Berlin] PHP Deprecated:  fwrite(): Passing null to parameter #2 ($data) of type string is deprecated in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/live_hol.php on line 16\n[02-Dec-2026 19:14:12 Europe/Berlin] PHP Deprecated:  fwrite(): Passing null to parameter #2 ($data) of type string is deprecated in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/live_hol.php on line 18\n"
+        },
+        {
+            "case": {
+                "id": "afv_live_sch",
+                "site": "Afvalzorg",
+                "method": "GET",
+                "path": "files/live_sch.php",
+                "query": "E0=26121-08:31--1-1-18-08-messen"
+            },
+            "time": [
+                1796235252,
+                1796235252
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "\r\n",
+            "changed": {
+                "GeobaseWEB/Afvalzorg/files/loglive_sch.txt": {
+                    "sha256": "44dfa3788291acf415643fda3abd093c7edd8762685951eb54dcc1b1cce1caed",
+                    "size": 52,
+                    "text": "02.12.2026 19:14:12; 26121-08:31--1-1-18-08-messen\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "afv_live_nau",
+                "site": "Afvalzorg",
+                "method": "GET",
+                "path": "files/live_nau.php",
+                "query": "E0=241019-Error:_no_configxx.txt"
+            },
+            "time": [
+                1796235252,
+                1796235252
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "\r\n",
+            "changed": {
+                "GeobaseWEB/Afvalzorg/files/loglive_nau.txt": {
+                    "sha256": "510febfa7d339c32474e7fa3a78f0646106e6532b4644330dcc0fff84017a052",
+                    "size": 52,
+                    "text": "02.12.2026 19:14:12; 241019-Error:_no_configxx.txt\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "afv_lname_sch",
+                "site": "Afvalzorg",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "lname_sch.txt",
+                    "type": "text/plain",
+                    "text": "database_20261116_083102.zip\r\n"
+                }
+            },
+            "time": [
+                1796235252,
+                1796235252
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "Upload: lname_sch.txt<br />Type: text/plain<br />Size: 0.029296875 Kb<br />Temp file: /tmp/phphCpPIa<br />Stored in: files/lname_sch.txt",
+            "changed": {
+                "GeobaseWEB/Afvalzorg/files/lname_sch.txt": {
+                    "sha256": "e5980a56374ea966c42cda265453e53432a655fd0eea36ff759f5e83a6248e54",
+                    "size": 30,
+                    "text": "database_20261116_083102.zip\r\n"
+                },
+                "GeobaseWEB/Afvalzorg/logcatch.txt": {
+                    "sha256": "771fc4995966e38a489e9ef22872f6299c02c7c3bd8b72a589701026137bb9c0",
+                    "size": 288,
+                    "text": "02.12.2026 19:14:10; 127.0.0.1; Hol_D.svg\r\n02.12.2026 19:14:10; 127.0.0.1; Hol_A.svg\r\n02.12.2026 19:14:10; 127.0.0.1; rep_Hol.html\r\n02.12.2026 19:14:11; 127.0.0.1; database_20261116_144900.zip\r\n02.12.2026 19:14:11; 127.0.0.1; lname_hol.txt\r\n02.12.2026 19:14:12; 127.0.0.1; lname_sch.txt\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "afv_exec_sch",
+                "site": "Afvalzorg",
+                "method": "GET",
+                "path": "files/exec_sch.php"
+            },
+            "time": [
+                1796235253,
+                1796235253
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "<p>geologger-sch@progeo.com</p>database_20261116_083102.zip\r\n<html>\r\n\t <head>\r\n\t <title>Data</title>\r\n\t </head>\r\n\t <body style='font-family: Arial, Helvetica, sans-serif; font-size: 12px'>\r\n\t <p>New Database:  database_20261116_083102.zip</p><br>\r\n\t <br>ProGeo Monitoring Systeme und Services GmbH & Co. KG<br>\r\n\t </body>\r\n\t </html><br><br><br>Team<br>",
+            "changed": {},
+            "removed": [],
+            "mails": [
+                {
+                    "subject": "New database Schoteroog",
+                    "body": "<html>\r\n\t <head>\r\n\t <title>Data</title>\r\n\t </head>\r\n\t <body style='font-family: Arial, Helvetica, sans-serif; font-size: 12px'>\r\n\t <p>New Database:  database_20261116_083102.zip</p><br>\r\n\t <br>ProGeo Monitoring Systeme und Services GmbH & Co. KG<br>\r\n\t </body>\r\n\t </html>",
+                    "calls": [
+                        [
+                            "isSMTP",
+                            []
+                        ],
+                        [
+                            "setFrom",
+                            [
+                                "geonet@progeo.com",
+                                "PROGEO-geologger"
+                            ]
+                        ],
+                        [
+                            "AddAttachment",
+                            [
+                                "database_20261116_083102.zip",
+                                "",
+                                false
+                            ]
+                        ],
+                        [
+                            "addReplyTo",
+                            [
+                                "geonet@progeo.com",
+                                "PROGEO-geologger"
+                            ]
+                        ],
+                        [
+                            "addAddress",
+                            [
+                                "geologger-sch@progeo.com",
+                                ""
+                            ]
+                        ],
+                        [
+                            "addBCC",
+                            [
+                                "geologger-team@progeo.com",
+                                ""
+                            ]
+                        ],
+                        [
+                            "addCustomHeader",
+                            [
+                                "to",
+                                "geologger-team@progeo.com"
+                            ]
+                        ],
+                        [
+                            "msgHTML",
+                            []
+                        ]
+                    ]
+                }
+            ],
+            "sendmail": "",
+            "php_errors": "[02-Dec-2026 18:14:13 Etc/UTC] PHP Deprecated:  Function utf8_decode() is deprecated in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/exec_sch.php on line 52\n[02-Dec-2026 18:14:13 Etc/UTC] PHP Deprecated:  Function utf8_decode() is deprecated in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/exec_sch.php on line 60\n[02-Dec-2026 18:14:13 Etc/UTC] PHP Warning:  Undefined variable $email in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/exec_sch.php on line 78\n"
+        },
+        {
+            "case": {
+                "id": "afv_exec_nau_without_lname",
+                "site": "Afvalzorg",
+                "method": "GET",
+                "path": "files/exec_nau.php"
+            },
+            "time": [
+                1796235253,
+                1796235253
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "<p>deponie-nau@progeo.com</p><p>labor-nau@progeo.com</p>Datei lname_nau.txt konnte nicht geoeffnet werden!<html>\r\n\t <head>\r\n\t <title>Data</title>\r\n\t </head>\r\n\t <body style='font-family: Arial, Helvetica, sans-serif; font-size: 12px'>\r\n\t <p>New Database:  </p><br>\r\n\t <br>ProGeo Monitoring Systeme und Services GmbH & Co. KG<br>\r\n\t </body>\r\n\t </html><br><br><br>Team<br>",
+            "changed": {},
+            "removed": [],
+            "mails": [
+                {
+                    "subject": "",
+                    "body": "<html>\r\n\t <head>\r\n\t <title>Data</title>\r\n\t </head>\r\n\t <body style='font-family: Arial, Helvetica, sans-serif; font-size: 12px'>\r\n\t <p>New Database:  </p><br>\r\n\t <br>ProGeo Monitoring Systeme und Services GmbH & Co. KG<br>\r\n\t </body>\r\n\t </html>",
+                    "calls": [
+                        [
+                            "isSMTP",
+                            []
+                        ],
+                        [
+                            "setFrom",
+                            [
+                                "geonet@progeo.com",
+                                "PROGEO-geologger"
+                            ]
+                        ],
+                        [
+                            "AddAttachment",
+                            [
+                                null,
+                                "",
+                                false
+                            ]
+                        ],
+                        [
+                            "addReplyTo",
+                            [
+                                "geonet@progeo.com",
+                                "PROGEO-geologger"
+                            ]
+                        ],
+                        [
+                            "addAddress",
+                            [
+                                "deponie-nau@progeo.com",
+                                ""
+                            ]
+                        ],
+                        [
+                            "addAddress",
+                            [
+                                "labor-nau@progeo.com",
+                                ""
+                            ]
+                        ],
+                        [
+                            "addBCC",
+                            [
+                                "geologger-team@progeo.com",
+                                ""
+                            ]
+                        ],
+                        [
+                            "addCustomHeader",
+                            [
+                                "to",
+                                "geologger-team@progeo.com"
+                            ]
+                        ],
+                        [
+                            "msgHTML",
+                            []
+                        ]
+                    ]
+                }
+            ],
+            "sendmail": "",
+            "php_errors": "[02-Dec-2026 19:14:13 Europe/Berlin] PHP Warning:  fopen(lname_nau.txt): Failed to open stream: No such file or directory in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/exec_nau.php on line 24\n[02-Dec-2026 18:14:13 Etc/UTC] PHP Warning:  Undefined variable $file_name in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/exec_nau.php on line 50\n[02-Dec-2026 18:14:13 Etc/UTC] PHP Deprecated:  Function utf8_decode() is deprecated in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/exec_nau.php on line 52\n[02-Dec-2026 18:14:13 Etc/UTC] PHP Warning:  Undefined variable $betreff in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/exec_nau.php on line 60\n[02-Dec-2026 18:14:13 Etc/UTC] PHP Deprecated:  Function utf8_decode() is deprecated in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/exec_nau.php on line 60\n[02-Dec-2026 18:14:13 Etc/UTC] PHP Deprecated:  utf8_decode(): Passing null to parameter #1 ($string) of type string is deprecated in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/exec_nau.php on line 60\n[02-Dec-2026 18:14:13 Etc/UTC] PHP Warning:  Undefined variable $file_name in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/exec_nau.php on line 66\n[02-Dec-2026 18:14:13 Etc/UTC] PHP Warning:  Undefined variable $email in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/exec_nau.php on line 78\n"
+        },
+        {
+            "case": {
+                "id": "afv_ack_sch",
+                "site": "Afvalzorg",
+                "method": "GET",
+                "path": "files/ack_sch.php"
+            },
+            "time": [
+                1796235253,
+                1796235253
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "",
+            "changed": {},
+            "removed": [],
+            "mails": [
+                {
+                    "subject": "Geologger Schoteroog, Auto-Messung wird gestartet.",
+                    "body": "02.12.2026 19:14:13; 127.0.0.1; Schoteroog Messung start",
+                    "calls": [
+                        [
+                            "isSMTP",
+                            []
+                        ],
+                        [
+                            "setFrom",
+                            [
+                                "geonet@progeo.com",
+                                "PROGEO-geologger"
+                            ]
+                        ],
+                        [
+                            "addReplyTo",
+                            [
+                                "geonet@progeo.com",
+                                "PROGEO-geologger"
+                            ]
+                        ],
+                        [
+                            "addAddress",
+                            [
+                                "geologger-team@progeo.com",
+                                ""
+                            ]
+                        ]
+                    ]
+                }
+            ],
+            "sendmail": "",
+            "php_errors": "[02-Dec-2026 18:14:13 Etc/UTC] PHP Deprecated:  Function utf8_decode() is deprecated in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/ack_sch.php on line 25\n"
+        },
+        {
+            "case": {
+                "id": "afv_ack_nau",
+                "site": "Afvalzorg",
+                "method": "GET",
+                "path": "files/ack_nau.php"
+            },
+            "time": [
+                1796235253,
+                1796235253
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "",
+            "changed": {},
+            "removed": [],
+            "mails": [
+                {
+                    "subject": "Geologger Nauerna, Auto-Messung wird gestartet.",
+                    "body": "02.12.2026 19:14:13; 127.0.0.1; Nauerna Messung start",
+                    "calls": [
+                        [
+                            "isSMTP",
+                            []
+                        ],
+                        [
+                            "setFrom",
+                            [
+                                "geonet@progeo.com",
+                                "PROGEO-geologger"
+                            ]
+                        ],
+                        [
+                            "addReplyTo",
+                            [
+                                "geonet@progeo.com",
+                                "PROGEO-geologger"
+                            ]
+                        ],
+                        [
+                            "addAddress",
+                            [
+                                "geologger-team@progeo.com",
+                                ""
+                            ]
+                        ]
+                    ]
+                }
+            ],
+            "sendmail": "",
+            "php_errors": "[02-Dec-2026 18:14:13 Etc/UTC] PHP Deprecated:  Function utf8_decode() is deprecated in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/files/ack_nau.php on line 25\n"
+        },
+        {
+            "case": {
+                "id": "afv_smartex",
+                "site": "Afvalzorg",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "DATA.TXT",
+                    "type": "text/plain",
+                    "text": "Projekt 4711\r\n02.12.2026;10:15:15;\r\nDachtemperaturen\r\n T1 = 4.5 T2 = -99.0 T3 = -99.0 T4 = -99.0\r\n1;51201;    0;    0;    0; 1234;1; Temp = 4.5\r\n1;51202;  715;  715;    0; 1231;1; Temp = 4.5\r\n"
+                }
+            },
+            "time": [
+                1796235253,
+                1796235253
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "Upload: DATA.TXT<br />Type: text/plain<br />Size: 0.1875 Kb<br />Temp file: /tmp/phpGCMbaa<br />Stored in: files/DATA.TXT",
+            "changed": {
+                "GeobaseWEB/Afvalzorg/files/smartex/s1796235253.txt": {
+                    "sha256": "5dcebd0eed5a19a127ebb1734016b80f5474f6632b2c4e766436a2301b56f4f2",
+                    "size": 192,
+                    "text": "Projekt 4711\r\n02.12.2026;10:15:15;\r\nDachtemperaturen\r\n T1 = 4.5 T2 = -99.0 T3 = -99.0 T4 = -99.0\r\n1;51201;    0;    0;    0; 1234;1; Temp = 4.5\r\n1;51202;  715;  715;    0; 1231;1; Temp = 4.5\r\n"
+                },
+                "GeobaseWEB/Afvalzorg/logcatch.txt": {
+                    "sha256": "1f29699326c509b049c95a94e981c0f90125be96c90a2d24a348f15b234cf91d",
+                    "size": 330,
+                    "text": "02.12.2026 19:14:10; 127.0.0.1; Hol_D.svg\r\n02.12.2026 19:14:10; 127.0.0.1; Hol_A.svg\r\n02.12.2026 19:14:10; 127.0.0.1; rep_Hol.html\r\n02.12.2026 19:14:11; 127.0.0.1; database_20261116_144900.zip\r\n02.12.2026 19:14:11; 127.0.0.1; lname_hol.txt\r\n02.12.2026 19:14:12; 127.0.0.1; lname_sch.txt\r\n02.12.2026 19:14:13; 127.0.0.1; DATA.TXT\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "afv_octet_stream",
+                "site": "Afvalzorg",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "Sch_D.svg",
+                    "type": "application/octet-stream",
+                    "text": "<svg/>"
+                }
+            },
+            "time": [
+                1796235254,
+                1796235254
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "Upload: Sch_D.svg<br />Type: application/octet-stream<br />Size: 0.005859375 Kb<br />Temp file: /tmp/phpMEabhi<br />Stored in: files/Sch_D.svg",
+            "changed": {
+                "GeobaseWEB/Afvalzorg/files/Sch_D.svg": {
+                    "sha256": "d4dc56669143034f31aa309635d4113d9ad76a02b1739da22c965ed2049be9e6",
+                    "size": 6,
+                    "text": "<svg/>"
+                },
+                "GeobaseWEB/Afvalzorg/logcatch.txt": {
+                    "sha256": "1dab1b52b17a95024016fa3b75bfd4489d8d1fe150cc5a948e22e3960cdfe43e",
+                    "size": 373,
+                    "text": "02.12.2026 19:14:10; 127.0.0.1; Hol_D.svg\r\n02.12.2026 19:14:10; 127.0.0.1; Hol_A.svg\r\n02.12.2026 19:14:10; 127.0.0.1; rep_Hol.html\r\n02.12.2026 19:14:11; 127.0.0.1; database_20261116_144900.zip\r\n02.12.2026 19:14:11; 127.0.0.1; lname_hol.txt\r\n02.12.2026 19:14:12; 127.0.0.1; lname_sch.txt\r\n02.12.2026 19:14:13; 127.0.0.1; DATA.TXT\r\n02.12.2026 19:14:14; 127.0.0.1; Sch_D.svg\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "afv_wrong_type",
+                "site": "Afvalzorg",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "report.pdf",
+                    "type": "application/pdf",
+                    "text": "%PDF-1.4"
+                }
+            },
+            "time": [
+                1796235254,
+                1796235254
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "",
+            "changed": {
+                "GeobaseWEB/Afvalzorg/logcatch.txt": {
+                    "sha256": "a1d5489944d0f5d52d6455ab458a8de7251afe9adafbe98a53d10a88a1de83ab",
+                    "size": 417,
+                    "text": "02.12.2026 19:14:10; 127.0.0.1; Hol_D.svg\r\n02.12.2026 19:14:10; 127.0.0.1; Hol_A.svg\r\n02.12.2026 19:14:10; 127.0.0.1; rep_Hol.html\r\n02.12.2026 19:14:11; 127.0.0.1; database_20261116_144900.zip\r\n02.12.2026 19:14:11; 127.0.0.1; lname_hol.txt\r\n02.12.2026 19:14:12; 127.0.0.1; lname_sch.txt\r\n02.12.2026 19:14:13; 127.0.0.1; DATA.TXT\r\n02.12.2026 19:14:14; 127.0.0.1; Sch_D.svg\r\n02.12.2026 19:14:14; 127.0.0.1; report.pdf\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "afv_type_with_charset",
+                "site": "Afvalzorg",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "lname_nau.txt",
+                    "type": "text/plain; charset=utf-8",
+                    "text": "database_20261101_084102.zip\r\n"
+                }
+            },
+            "time": [
+                1796235254,
+                1796235254
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "Upload: lname_nau.txt<br />Type: text/plain<br />Size: 0.029296875 Kb<br />Temp file: /tmp/phpCHEFjE<br />Stored in: files/lname_nau.txt",
+            "changed": {
+                "GeobaseWEB/Afvalzorg/files/lname_nau.txt": {
+                    "sha256": "7986885a98d9df80a62916deb96da5e97f256ff7aa103b659109094d89d04821",
+                    "size": 30,
+                    "text": "database_20261101_084102.zip\r\n"
+                },
+                "GeobaseWEB/Afvalzorg/logcatch.txt": {
+                    "sha256": "e447ca6bcaf9b49055c6ba86a5417ba48a23dd70e1233268e40d0b5e50b55f7b",
+                    "size": 464,
+                    "text": "02.12.2026 19:14:10; 127.0.0.1; Hol_D.svg\r\n02.12.2026 19:14:10; 127.0.0.1; Hol_A.svg\r\n02.12.2026 19:14:10; 127.0.0.1; rep_Hol.html\r\n02.12.2026 19:14:11; 127.0.0.1; database_20261116_144900.zip\r\n02.12.2026 19:14:11; 127.0.0.1; lname_hol.txt\r\n02.12.2026 19:14:12; 127.0.0.1; lname_sch.txt\r\n02.12.2026 19:14:13; 127.0.0.1; DATA.TXT\r\n02.12.2026 19:14:14; 127.0.0.1; Sch_D.svg\r\n02.12.2026 19:14:14; 127.0.0.1; report.pdf\r\n02.12.2026 19:14:14; 127.0.0.1; lname_nau.txt\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "afv_type_upper_case",
+                "site": "Afvalzorg",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "lname_nau.txt",
+                    "type": "TEXT/PLAIN",
+                    "text": "database_20261101_084102.zip\r\n"
+                }
+            },
+            "time": [
+                1796235254,
+                1796235254
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "",
+            "changed": {
+                "GeobaseWEB/Afvalzorg/logcatch.txt": {
+                    "sha256": "a4ba60a79753bc249483902f6b478cbb74c7975eaee5ebb6229f29af0af15a2c",
+                    "size": 511,
+                    "text": "02.12.2026 19:14:10; 127.0.0.1; Hol_D.svg\r\n02.12.2026 19:14:10; 127.0.0.1; Hol_A.svg\r\n02.12.2026 19:14:10; 127.0.0.1; rep_Hol.html\r\n02.12.2026 19:14:11; 127.0.0.1; database_20261116_144900.zip\r\n02.12.2026 19:14:11; 127.0.0.1; lname_hol.txt\r\n02.12.2026 19:14:12; 127.0.0.1; lname_sch.txt\r\n02.12.2026 19:14:13; 127.0.0.1; DATA.TXT\r\n02.12.2026 19:14:14; 127.0.0.1; Sch_D.svg\r\n02.12.2026 19:14:14; 127.0.0.1; report.pdf\r\n02.12.2026 19:14:14; 127.0.0.1; lname_nau.txt\r\n02.12.2026 19:14:14; 127.0.0.1; lname_nau.txt\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "afv_size_limit_below",
+                "site": "Afvalzorg",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "big_ok.zip",
+                    "type": "application/zip",
+                    "fill": "A",
+                    "size": 2499999
+                }
+            },
+            "time": [
+                1796235254,
+                1796235255
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "Upload: big_ok.zip<br />Type: application/zip<br />Size: 2441.4052734375 Kb<br />Temp file: /tmp/phpimEOAb<br />Stored in: files/big_ok.zip",
+            "changed": {
+                "GeobaseWEB/Afvalzorg/files/big_ok.zip": {
+                    "sha256": "b314bee6349e7e4d4e58f8dbb3096f3d3e045eeec20db86078f6435d3cc085f5",
+                    "size": 2499999
+                },
+                "GeobaseWEB/Afvalzorg/logcatch.txt": {
+                    "sha256": "ec4d98126c13773d98f128b84d366963f1b87756fccb54a5d99dda3688fe1d42",
+                    "size": 555,
+                    "text": "02.12.2026 19:14:10; 127.0.0.1; Hol_D.svg\r\n02.12.2026 19:14:10; 127.0.0.1; Hol_A.svg\r\n02.12.2026 19:14:10; 127.0.0.1; rep_Hol.html\r\n02.12.2026 19:14:11; 127.0.0.1; database_20261116_144900.zip\r\n02.12.2026 19:14:11; 127.0.0.1; lname_hol.txt\r\n02.12.2026 19:14:12; 127.0.0.1; lname_sch.txt\r\n02.12.2026 19:14:13; 127.0.0.1; DATA.TXT\r\n02.12.2026 19:14:14; 127.0.0.1; Sch_D.svg\r\n02.12.2026 19:14:14; 127.0.0.1; report.pdf\r\n02.12.2026 19:14:14; 127.0.0.1; lname_nau.txt\r\n02.12.2026 19:14:14; 127.0.0.1; lname_nau.txt\r\n02.12.2026 19:14:15; 127.0.0.1; big_ok.zip\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "afv_size_limit_reached",
+                "site": "Afvalzorg",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "big_refused.zip",
+                    "type": "application/zip",
+                    "fill": "B",
+                    "size": 2500000
+                }
+            },
+            "time": [
+                1796235256,
+                1796235257
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "",
+            "changed": {
+                "GeobaseWEB/Afvalzorg/logcatch.txt": {
+                    "sha256": "9e9c7dd19b1ca211f9dca325366bafb3280a39e292146b1206a2981642f8e6a7",
+                    "size": 604,
+                    "text": "02.12.2026 19:14:10; 127.0.0.1; Hol_D.svg\r\n02.12.2026 19:14:10; 127.0.0.1; Hol_A.svg\r\n02.12.2026 19:14:10; 127.0.0.1; rep_Hol.html\r\n02.12.2026 19:14:11; 127.0.0.1; database_20261116_144900.zip\r\n02.12.2026 19:14:11; 127.0.0.1; lname_hol.txt\r\n02.12.2026 19:14:12; 127.0.0.1; lname_sch.txt\r\n02.12.2026 19:14:13; 127.0.0.1; DATA.TXT\r\n02.12.2026 19:14:14; 127.0.0.1; Sch_D.svg\r\n02.12.2026 19:14:14; 127.0.0.1; report.pdf\r\n02.12.2026 19:14:14; 127.0.0.1; lname_nau.txt\r\n02.12.2026 19:14:14; 127.0.0.1; lname_nau.txt\r\n02.12.2026 19:14:15; 127.0.0.1; big_ok.zip\r\n02.12.2026 19:14:17; 127.0.0.1; big_refused.zip\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "afv_empty_file",
+                "site": "Afvalzorg",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "database_20261116_083102.zip",
+                    "type": "application/zip",
+                    "text": ""
+                }
+            },
+            "time": [
+                1796235257,
+                1796235257
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "Upload: database_20261116_083102.zip<br />Type: application/zip<br />Size: 0 Kb<br />Temp file: /tmp/phpmJEefA<br />Stored in: files/database_20261116_083102.zip",
+            "changed": {
+                "GeobaseWEB/Afvalzorg/files/database_20261116_083102.zip": {
+                    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                    "size": 0,
+                    "text": ""
+                },
+                "GeobaseWEB/Afvalzorg/logcatch.txt": {
+                    "sha256": "25539da006620a6a4e64b687ddf93971e7df060f042124c13db87e193dda890e",
+                    "size": 666,
+                    "text": "02.12.2026 19:14:10; 127.0.0.1; Hol_D.svg\r\n02.12.2026 19:14:10; 127.0.0.1; Hol_A.svg\r\n02.12.2026 19:14:10; 127.0.0.1; rep_Hol.html\r\n02.12.2026 19:14:11; 127.0.0.1; database_20261116_144900.zip\r\n02.12.2026 19:14:11; 127.0.0.1; lname_hol.txt\r\n02.12.2026 19:14:12; 127.0.0.1; lname_sch.txt\r\n02.12.2026 19:14:13; 127.0.0.1; DATA.TXT\r\n02.12.2026 19:14:14; 127.0.0.1; Sch_D.svg\r\n02.12.2026 19:14:14; 127.0.0.1; report.pdf\r\n02.12.2026 19:14:14; 127.0.0.1; lname_nau.txt\r\n02.12.2026 19:14:14; 127.0.0.1; lname_nau.txt\r\n02.12.2026 19:14:15; 127.0.0.1; big_ok.zip\r\n02.12.2026 19:14:17; 127.0.0.1; big_refused.zip\r\n02.12.2026 19:14:17; 127.0.0.1; database_20261116_083102.zip\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "afv_path_in_name",
+                "site": "Afvalzorg",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "../../evil.php",
+                    "type": "text/plain",
+                    "text": "<?php echo 1;"
+                }
+            },
+            "time": [
+                1796235257,
+                1796235257
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "Upload: evil.php<br />Type: text/plain<br />Size: 0.0126953125 Kb<br />Temp file: /tmp/phpfInDHH<br />Stored in: files/evil.php",
+            "changed": {
+                "GeobaseWEB/Afvalzorg/files/evil.php": {
+                    "sha256": "1b90fd3730db41d00c70bac79074ab336a3acb01f3677629d90a16693362744c",
+                    "size": 13,
+                    "text": "<?php echo 1;"
+                },
+                "GeobaseWEB/Afvalzorg/logcatch.txt": {
+                    "sha256": "5f8a211308a439756120d50553d3739487dbd9b6c5a2b1d11e051d907424cb27",
+                    "size": 708,
+                    "text": "02.12.2026 19:14:10; 127.0.0.1; Hol_D.svg\r\n02.12.2026 19:14:10; 127.0.0.1; Hol_A.svg\r\n02.12.2026 19:14:10; 127.0.0.1; rep_Hol.html\r\n02.12.2026 19:14:11; 127.0.0.1; database_20261116_144900.zip\r\n02.12.2026 19:14:11; 127.0.0.1; lname_hol.txt\r\n02.12.2026 19:14:12; 127.0.0.1; lname_sch.txt\r\n02.12.2026 19:14:13; 127.0.0.1; DATA.TXT\r\n02.12.2026 19:14:14; 127.0.0.1; Sch_D.svg\r\n02.12.2026 19:14:14; 127.0.0.1; report.pdf\r\n02.12.2026 19:14:14; 127.0.0.1; lname_nau.txt\r\n02.12.2026 19:14:14; 127.0.0.1; lname_nau.txt\r\n02.12.2026 19:14:15; 127.0.0.1; big_ok.zip\r\n02.12.2026 19:14:17; 127.0.0.1; big_refused.zip\r\n02.12.2026 19:14:17; 127.0.0.1; database_20261116_083102.zip\r\n02.12.2026 19:14:17; 127.0.0.1; evil.php\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "afv_overwrite",
+                "site": "Afvalzorg",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "Hol_D.svg",
+                    "type": "image/svg+xml",
+                    "text": "<svg xmlns=\"http://www.w3.org/2000/svg\"><text>second upload</text></svg>"
+                }
+            },
+            "time": [
+                1796235257,
+                1796235257
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "Upload: Hol_D.svg<br />Type: image/svg+xml<br />Size: 0.0703125 Kb<br />Temp file: /tmp/phpKgkoiN<br />Stored in: files/Hol_D.svg",
+            "changed": {
+                "GeobaseWEB/Afvalzorg/files/Hol_D.svg": {
+                    "sha256": "37257e9ed1a4aa006c6ccbfe03d6cb46caa0362a61b2f83232dd3f1e6b55d18d",
+                    "size": 72,
+                    "text": "<svg xmlns=\"http://www.w3.org/2000/svg\"><text>second upload</text></svg>"
+                },
+                "GeobaseWEB/Afvalzorg/logcatch.txt": {
+                    "sha256": "98ce7e32ca6cd32cfe4b183260137f223269406e5bb7ce511c6d1a8c7f98b679",
+                    "size": 751,
+                    "text": "02.12.2026 19:14:10; 127.0.0.1; Hol_D.svg\r\n02.12.2026 19:14:10; 127.0.0.1; Hol_A.svg\r\n02.12.2026 19:14:10; 127.0.0.1; rep_Hol.html\r\n02.12.2026 19:14:11; 127.0.0.1; database_20261116_144900.zip\r\n02.12.2026 19:14:11; 127.0.0.1; lname_hol.txt\r\n02.12.2026 19:14:12; 127.0.0.1; lname_sch.txt\r\n02.12.2026 19:14:13; 127.0.0.1; DATA.TXT\r\n02.12.2026 19:14:14; 127.0.0.1; Sch_D.svg\r\n02.12.2026 19:14:14; 127.0.0.1; report.pdf\r\n02.12.2026 19:14:14; 127.0.0.1; lname_nau.txt\r\n02.12.2026 19:14:14; 127.0.0.1; lname_nau.txt\r\n02.12.2026 19:14:15; 127.0.0.1; big_ok.zip\r\n02.12.2026 19:14:17; 127.0.0.1; big_refused.zip\r\n02.12.2026 19:14:17; 127.0.0.1; database_20261116_083102.zip\r\n02.12.2026 19:14:17; 127.0.0.1; evil.php\r\n02.12.2026 19:14:17; 127.0.0.1; Hol_D.svg\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "afv_no_file",
+                "site": "Afvalzorg",
+                "method": "POST",
+                "path": "catch.php"
+            },
+            "time": [
+                1796235258,
+                1796235258
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "",
+            "changed": {
+                "GeobaseWEB/Afvalzorg/logcatch.txt": {
+                    "sha256": "841e8e6c62126d59a8224ea21eb98fc893519a79f4c98a2ca1f978ebe9089bc4",
+                    "size": 785,
+                    "text": "02.12.2026 19:14:10; 127.0.0.1; Hol_D.svg\r\n02.12.2026 19:14:10; 127.0.0.1; Hol_A.svg\r\n02.12.2026 19:14:10; 127.0.0.1; rep_Hol.html\r\n02.12.2026 19:14:11; 127.0.0.1; database_20261116_144900.zip\r\n02.12.2026 19:14:11; 127.0.0.1; lname_hol.txt\r\n02.12.2026 19:14:12; 127.0.0.1; lname_sch.txt\r\n02.12.2026 19:14:13; 127.0.0.1; DATA.TXT\r\n02.12.2026 19:14:14; 127.0.0.1; Sch_D.svg\r\n02.12.2026 19:14:14; 127.0.0.1; report.pdf\r\n02.12.2026 19:14:14; 127.0.0.1; lname_nau.txt\r\n02.12.2026 19:14:14; 127.0.0.1; lname_nau.txt\r\n02.12.2026 19:14:15; 127.0.0.1; big_ok.zip\r\n02.12.2026 19:14:17; 127.0.0.1; big_refused.zip\r\n02.12.2026 19:14:17; 127.0.0.1; database_20261116_083102.zip\r\n02.12.2026 19:14:17; 127.0.0.1; evil.php\r\n02.12.2026 19:14:17; 127.0.0.1; Hol_D.svg\r\n02.12.2026 19:14:18; 127.0.0.1; \r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": "[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Undefined array key \"file\" in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 6\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Trying to access array offset on null in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 6\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Undefined array key \"file\" in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 7\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Trying to access array offset on null in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 7\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Undefined array key \"file\" in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 8\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Trying to access array offset on null in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 8\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Undefined array key \"file\" in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 9\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Trying to access array offset on null in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 9\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Undefined array key \"file\" in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 10\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Trying to access array offset on null in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 10\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Undefined array key \"file\" in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 11\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Trying to access array offset on null in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 11\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Undefined array key \"file\" in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 12\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Trying to access array offset on null in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 12\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Undefined array key \"file\" in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 50\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Trying to access array offset on null in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 50\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Deprecated:  fwrite(): Passing null to parameter #2 ($data) of type string is deprecated in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 50\n"
+        },
+        {
+            "case": {
+                "id": "afv_other_field",
+                "site": "Afvalzorg",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "field": "upload",
+                    "name": "Hol_A.svg",
+                    "type": "image/svg+xml",
+                    "text": "<svg/>"
+                }
+            },
+            "time": [
+                1796235258,
+                1796235258
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "",
+            "changed": {
+                "GeobaseWEB/Afvalzorg/logcatch.txt": {
+                    "sha256": "c6152d5d0c86866bf2b6e9f959c8cbea29c290e794016d95a01e006302c17eee",
+                    "size": 819,
+                    "text": "02.12.2026 19:14:10; 127.0.0.1; Hol_D.svg\r\n02.12.2026 19:14:10; 127.0.0.1; Hol_A.svg\r\n02.12.2026 19:14:10; 127.0.0.1; rep_Hol.html\r\n02.12.2026 19:14:11; 127.0.0.1; database_20261116_144900.zip\r\n02.12.2026 19:14:11; 127.0.0.1; lname_hol.txt\r\n02.12.2026 19:14:12; 127.0.0.1; lname_sch.txt\r\n02.12.2026 19:14:13; 127.0.0.1; DATA.TXT\r\n02.12.2026 19:14:14; 127.0.0.1; Sch_D.svg\r\n02.12.2026 19:14:14; 127.0.0.1; report.pdf\r\n02.12.2026 19:14:14; 127.0.0.1; lname_nau.txt\r\n02.12.2026 19:14:14; 127.0.0.1; lname_nau.txt\r\n02.12.2026 19:14:15; 127.0.0.1; big_ok.zip\r\n02.12.2026 19:14:17; 127.0.0.1; big_refused.zip\r\n02.12.2026 19:14:17; 127.0.0.1; database_20261116_083102.zip\r\n02.12.2026 19:14:17; 127.0.0.1; evil.php\r\n02.12.2026 19:14:17; 127.0.0.1; Hol_D.svg\r\n02.12.2026 19:14:18; 127.0.0.1; \r\n02.12.2026 19:14:18; 127.0.0.1; \r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": "[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Undefined array key \"file\" in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 6\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Trying to access array offset on null in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 6\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Undefined array key \"file\" in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 7\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Trying to access array offset on null in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 7\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Undefined array key \"file\" in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 8\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Trying to access array offset on null in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 8\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Undefined array key \"file\" in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 9\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Trying to access array offset on null in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 9\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Undefined array key \"file\" in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 10\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Trying to access array offset on null in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 10\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Undefined array key \"file\" in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 11\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Trying to access array offset on null in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 11\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Undefined array key \"file\" in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 12\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Trying to access array offset on null in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 12\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Undefined array key \"file\" in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 50\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Trying to access array offset on null in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 50\n[02-Dec-2026 19:14:18 Europe/Berlin] PHP Deprecated:  fwrite(): Passing null to parameter #2 ($data) of type string is deprecated in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/catch.php on line 50\n"
+        },
+        {
+            "case": {
+                "id": "afv_wdog",
+                "site": "Afvalzorg",
+                "method": "GET",
+                "path": "wdog.php"
+            },
+            "time": [
+                1796235258,
+                1796235258
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "<html> \r\n<body> \r\n \r\n</body> \r\n</html> \r\n\r\n",
+            "changed": {
+                "GeobaseWEB/Afvalzorg/logwdog.txt": {
+                    "sha256": "617aa9d3df5100d932b3491259914434eececf74e89074308342d30bb27b29e0",
+                    "size": 23,
+                    "text": "02.12.2026 19:14:18; \r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": "[02-Dec-2026 19:14:18 Europe/Berlin] PHP Warning:  Undefined variable $REMOTE_ADDR in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/Afvalzorg/wdog.php on line 7\n"
+        },
+        {
+            "case": {
+                "id": "kre_svg",
+                "site": "krefeld",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "KRE.SVG",
+                    "type": "image/svg+xml",
+                    "text": "<svg><text>Spaenehalle Testwerk</text></svg>"
+                }
+            },
+            "time": [
+                1796235258,
+                1796235258
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "Upload: KRE.SVG<br />Type: image/svg+xml<br />Size: 0.04296875 Kb<br />Temp file: /tmp/phpcJIjIK<br />Stored in: files/KRE.SVG",
+            "changed": {
+                "GeobaseWEB/krefeld/files/KRE.SVG": {
+                    "sha256": "9331859b662a20453750cdeda4bc6cd23c12bb585b8c2b8a89ecbe83d491106e",
+                    "size": 44,
+                    "text": "<svg><text>Spaenehalle Testwerk</text></svg>"
+                },
+                "GeobaseWEB/krefeld/logcatch.txt": {
+                    "sha256": "d8edb59e1b4292e60b8828345d38a06ad4f5b5c3d5e750873ca01684520424f7",
+                    "size": 45,
+                    "text": "02.12.2026 19:14:18; 127.0.0.1; KRE.SVG; ><\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "kre_svg_a",
+                "site": "krefeld",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "KRE_A.SVG",
+                    "type": "image/svg+xml",
+                    "text": "<svg><text>Kein Alarm</text></svg>"
+                }
+            },
+            "time": [
+                1796235258,
+                1796235258
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "Upload: KRE_A.SVG<br />Type: image/svg+xml<br />Size: 0.033203125 Kb<br />Temp file: /tmp/phpeBEPma<br />Stored in: files/KRE_A.SVG",
+            "changed": {
+                "GeobaseWEB/krefeld/files/KRE_A.SVG": {
+                    "sha256": "1b710c1b26f4b5d01677365ba134310ffd3048177fbfc2a8113bc22525050d71",
+                    "size": 34,
+                    "text": "<svg><text>Kein Alarm</text></svg>"
+                },
+                "GeobaseWEB/krefeld/logcatch.txt": {
+                    "sha256": "ba84b008de4daef0e1be7da4a0b8e4f012c3c6b95a1d67684272eb36c288e4f4",
+                    "size": 92,
+                    "text": "02.12.2026 19:14:18; 127.0.0.1; KRE.SVG; ><\r\n02.12.2026 19:14:18; 127.0.0.1; KRE_A.SVG; ><\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "kre_tab",
+                "site": "krefeld",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "TAB.HTM",
+                    "type": "text/html",
+                    "text": "<html><body><table><tr><td>Datum</td><td>St&#246;rung</td><td>Alarm</td><td>Status</td></tr><tr><td>02.12.2026 16:16:27</td><td>Nein</td><td>Nein</td><td>In Ordnung</td></tr></table></body></html>"
+                }
+            },
+            "time": [
+                1796235259,
+                1796235259
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "Upload: TAB.HTM<br />Type: text/html<br />Size: 0.19140625 Kb<br />Temp file: /tmp/phpGKnIfj<br />Stored in: files/TAB.HTM",
+            "changed": {
+                "GeobaseWEB/krefeld/files/TAB.HTM": {
+                    "sha256": "bf6ff614dd4cd8587f9c79ec86b5b08649111f7aa7ce9daf3711a6ffe7db2a9a",
+                    "size": 196,
+                    "text": "<html><body><table><tr><td>Datum</td><td>St&#246;rung</td><td>Alarm</td><td>Status</td></tr><tr><td>02.12.2026 16:16:27</td><td>Nein</td><td>Nein</td><td>In Ordnung</td></tr></table></body></html>"
+                },
+                "GeobaseWEB/krefeld/logcatch.txt": {
+                    "sha256": "b946c37193ba44775b4af1591da867500aeaec4685e61f49a94e9c96183dc9c5",
+                    "size": 137,
+                    "text": "02.12.2026 19:14:18; 127.0.0.1; KRE.SVG; ><\r\n02.12.2026 19:14:18; 127.0.0.1; KRE_A.SVG; ><\r\n02.12.2026 19:14:19; 127.0.0.1; TAB.HTM; ><\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "kre_arj",
+                "site": "krefeld",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "DATA.ARJ",
+                    "type": "application/arj",
+                    "b64": "YOrq"
+                }
+            },
+            "time": [
+                1796235259,
+                1796235259
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "Upload: DATA.ARJ<br />Type: application/arj<br />Size: 0.0029296875 Kb<br />Temp file: /tmp/phpHAFjHA<br />Stored in: files/DATA.ARJ",
+            "changed": {
+                "GeobaseWEB/krefeld/files/DATA.ARJ": {
+                    "sha256": "b16ccd5b7a3d4620921fda1df5824d5f7b23f0b127d3a1a13500fd0528855b40",
+                    "size": 3
+                },
+                "GeobaseWEB/krefeld/logcatch.txt": {
+                    "sha256": "139ba32c9bd88bafde6c32194aa97fd89efe377bf8defc34311b74c139f55842",
+                    "size": 183,
+                    "text": "02.12.2026 19:14:18; 127.0.0.1; KRE.SVG; ><\r\n02.12.2026 19:14:18; 127.0.0.1; KRE_A.SVG; ><\r\n02.12.2026 19:14:19; 127.0.0.1; TAB.HTM; ><\r\n02.12.2026 19:14:19; 127.0.0.1; DATA.ARJ; ><\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": "[02-Dec-2026 19:14:19 Europe/Berlin] PHP Warning:  Undefined variable $type_s in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/krefeld/catch.php on line 57\n"
+        },
+        {
+            "case": {
+                "id": "kre_other_svg",
+                "site": "krefeld",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "KRE4.SVG",
+                    "type": "image/svg+xml",
+                    "text": "<svg/>"
+                }
+            },
+            "time": [
+                1796235259,
+                1796235259
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "Upload: KRE4.SVG<br />Type: image/svg+xml<br />Size: 0.005859375 Kb<br />Temp file: /tmp/phpBCkdBH<br />Stored in: files/KRE4.SVG",
+            "changed": {
+                "GeobaseWEB/krefeld/files/KRE4.SVG": {
+                    "sha256": "d4dc56669143034f31aa309635d4113d9ad76a02b1739da22c965ed2049be9e6",
+                    "size": 6,
+                    "text": "<svg/>"
+                },
+                "GeobaseWEB/krefeld/logcatch.txt": {
+                    "sha256": "10427a842dab2f6185b87337ce25a0f2dadaf735d0958c49723bb36a97bae288",
+                    "size": 229,
+                    "text": "02.12.2026 19:14:18; 127.0.0.1; KRE.SVG; ><\r\n02.12.2026 19:14:18; 127.0.0.1; KRE_A.SVG; ><\r\n02.12.2026 19:14:19; 127.0.0.1; TAB.HTM; ><\r\n02.12.2026 19:14:19; 127.0.0.1; DATA.ARJ; ><\r\n02.12.2026 19:14:19; 127.0.0.1; KRE4.SVG; ><\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": "[02-Dec-2026 19:14:19 Europe/Berlin] PHP Warning:  Undefined variable $type_s in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/krefeld/catch.php on line 57\n"
+        },
+        {
+            "case": {
+                "id": "kre_wrong_type",
+                "site": "krefeld",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "KRE.png",
+                    "type": "image/png",
+                    "b64": "iVBORw0KGgo="
+                }
+            },
+            "time": [
+                1796235259,
+                1796235259
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "",
+            "changed": {
+                "GeobaseWEB/krefeld/logcatch.txt": {
+                    "sha256": "447df5ba0bacdb167352b4eda8828da8a44577576f7316e1a76a5530c4cc7cc3",
+                    "size": 274,
+                    "text": "02.12.2026 19:14:18; 127.0.0.1; KRE.SVG; ><\r\n02.12.2026 19:14:18; 127.0.0.1; KRE_A.SVG; ><\r\n02.12.2026 19:14:19; 127.0.0.1; TAB.HTM; ><\r\n02.12.2026 19:14:19; 127.0.0.1; DATA.ARJ; ><\r\n02.12.2026 19:14:19; 127.0.0.1; KRE4.SVG; ><\r\n02.12.2026 19:14:19; 127.0.0.1; KRE.png; ><\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": "[02-Dec-2026 19:14:19 Europe/Berlin] PHP Warning:  Undefined variable $type_s in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/krefeld/catch.php on line 57\n"
+        },
+        {
+            "case": {
+                "id": "kre_size_below",
+                "site": "krefeld",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "big.zip",
+                    "type": "application/zip",
+                    "fill": "C",
+                    "size": 2600000
+                }
+            },
+            "time": [
+                1796235260,
+                1796235261
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "Upload: big.zip<br />Type: application/zip<br />Size: 2539.0625 Kb<br />Temp file: /tmp/phpcDGkcg<br />Stored in: files/big.zip",
+            "changed": {
+                "GeobaseWEB/krefeld/files/big.zip": {
+                    "sha256": "99ef93e6c67f3fe75ebc13e64ff90f3d58590b8eba4c9bed2188375ea2bf7caa",
+                    "size": 2600000
+                },
+                "GeobaseWEB/krefeld/logcatch.txt": {
+                    "sha256": "4c660a234b85abe407b25a261b93be27eba9162055ed6abe43c77f45e537276d",
+                    "size": 319,
+                    "text": "02.12.2026 19:14:18; 127.0.0.1; KRE.SVG; ><\r\n02.12.2026 19:14:18; 127.0.0.1; KRE_A.SVG; ><\r\n02.12.2026 19:14:19; 127.0.0.1; TAB.HTM; ><\r\n02.12.2026 19:14:19; 127.0.0.1; DATA.ARJ; ><\r\n02.12.2026 19:14:19; 127.0.0.1; KRE4.SVG; ><\r\n02.12.2026 19:14:19; 127.0.0.1; KRE.png; ><\r\n02.12.2026 19:14:21; 127.0.0.1; big.zip; ><\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": "[02-Dec-2026 19:14:21 Europe/Berlin] PHP Warning:  Undefined variable $type_s in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/krefeld/catch.php on line 57\n"
+        },
+        {
+            "case": {
+                "id": "stb_svg",
+                "site": "stabi",
+                "method": "POST",
+                "path": "catch.php",
+                "headers": {
+                    "X-Forwarded-For": "198.51.100.23"
+                },
+                "file": {
+                    "name": "STB_F2BA.SVG",
+                    "type": "image/svg+xml",
+                    "text": "<svg><text>Testbibliothek</text></svg>"
+                }
+            },
+            "time": [
+                1796235261,
+                1796235261
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "Upload: STB_F2BA.SVG<br />Type: image/svg+xml<br />Size: 0.037109375 Kb<br />Temp file: /tmp/phpnpMKjn<br />Stored in: STB_F2BA.SVG",
+            "changed": {
+                "GeobaseWEB/stabi/STB_F2BA.SVG": {
+                    "sha256": "355b5c69f5f7f360cd322067376ebd25ea4b5e63d59b8df7dd01c46c835c75c0",
+                    "size": 38,
+                    "text": "<svg><text>Testbibliothek</text></svg>"
+                },
+                "GeobaseWEB/stabi/logcatch.txt": {
+                    "sha256": "b9806abbe8e3ae048a1130f350cdc9197e869cffd1808a735b2437492e7558e4",
+                    "size": 37,
+                    "text": "02.12.2026 19:14:21; ; STB_F2BA.SVG\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "stb_zip_refused",
+                "site": "stabi",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "data.zip",
+                    "type": "application/zip",
+                    "text": "PK"
+                }
+            },
+            "time": [
+                1796235261,
+                1796235261
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "",
+            "changed": {
+                "GeobaseWEB/stabi/logcatch.txt": {
+                    "sha256": "0144d0f161c088c5123f98bfa43a622353224649fd8b5113fa82168f14b3bbcb",
+                    "size": 70,
+                    "text": "02.12.2026 19:14:21; ; STB_F2BA.SVG\r\n02.12.2026 19:14:21; ; data.zip\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "stb_size_limit_reached",
+                "site": "stabi",
+                "method": "POST",
+                "path": "catch.php",
+                "file": {
+                    "name": "big.txt",
+                    "type": "text/plain",
+                    "fill": "D",
+                    "size": 1500000
+                }
+            },
+            "time": [
+                1796235261,
+                1796235262
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "",
+            "changed": {
+                "GeobaseWEB/stabi/logcatch.txt": {
+                    "sha256": "602603de907fda1458ab94ff0a76281e2e793846a73bd105ad8177534a882a84",
+                    "size": 102,
+                    "text": "02.12.2026 19:14:21; ; STB_F2BA.SVG\r\n02.12.2026 19:14:21; ; data.zip\r\n02.12.2026 19:14:22; ; big.txt\r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        },
+        {
+            "case": {
+                "id": "stb_reply",
+                "site": "stabi",
+                "method": "POST",
+                "path": "reply.php",
+                "form": {
+                    "Meldung": "Leckage Sensor 3, Raum 2.14"
+                }
+            },
+            "time": [
+                1796235262,
+                1796235263
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "<html>\r\n<body>\r\nLeckage Sensor 3, Raum 2.14<br>0<br></body>\r\n</html>\r\n\r\n",
+            "changed": {},
+            "removed": [],
+            "mails": [],
+            "sendmail": "----- sendmail \nTo: geologger-team@progeo.com\r\nSubject: Staatsbibliothek, Leckmeldeanlage smartex t\r\nFrom: geonet@progeo.com\r\nReply-To: geologger-team@progeo.com\r\nX-Mailer: PHP/8.3.37\r\n\r\nLeckage Sensor 3, Raum 2.14\r\n----- sendmail \nTo: leckmelder@progeo.com\r\nSubject: Staatsbibliothek, Leckmeldeanlage smartex\r\nFrom: geonet@progeo.com\r\nReply-To: geologger-team@progeo.com\r\nX-Mailer: PHP/8.3.37\r\n\r\nLeckage Sensor 3, Raum 2.14\r\n----- sendmail \nTo: pforte-test@progeo.com\r\nSubject: Staatsbibliothek, Leckmeldeanlage smartex\r\nFrom: geonet@progeo.com\r\nReply-To: geologger-team@progeo.com\r\nX-Mailer: PHP/8.3.37\r\n\r\nLeckage Sensor 3, Raum 2.14\r\n",
+            "php_errors": "[02-Dec-2026 19:14:22 Europe/Berlin] PHP Warning:  Undefined variable $t in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/stabi/reply.php on line 11\n[02-Dec-2026 19:14:22 Europe/Berlin] PHP Deprecated:  strlen(): Passing null to parameter #1 ($string) of type string is deprecated in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/stabi/reply.php on line 11\n"
+        },
+        {
+            "case": {
+                "id": "stb_reply_empty",
+                "site": "stabi",
+                "method": "POST",
+                "path": "reply.php"
+            },
+            "time": [
+                1796235263,
+                1796235263
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "<html>\r\n<body>\r\n<br>0<br></body>\r\n</html>\r\n\r\n",
+            "changed": {},
+            "removed": [],
+            "mails": [],
+            "sendmail": "----- sendmail \nTo: geologger-team@progeo.com\r\nSubject: Staatsbibliothek, Leckmeldeanlage smartex t\r\nFrom: geonet@progeo.com\r\nReply-To: geologger-team@progeo.com\r\nX-Mailer: PHP/8.3.37\r\n\r\n\r\n----- sendmail \nTo: leckmelder@progeo.com\r\nSubject: Staatsbibliothek, Leckmeldeanlage smartex\r\nFrom: geonet@progeo.com\r\nReply-To: geologger-team@progeo.com\r\nX-Mailer: PHP/8.3.37\r\n\r\n\r\n----- sendmail \nTo: pforte-test@progeo.com\r\nSubject: Staatsbibliothek, Leckmeldeanlage smartex\r\nFrom: geonet@progeo.com\r\nReply-To: geologger-team@progeo.com\r\nX-Mailer: PHP/8.3.37\r\n\r\n\r\n",
+            "php_errors": "[02-Dec-2026 19:14:23 Europe/Berlin] PHP Warning:  Undefined array key \"Meldung\" in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/stabi/reply.php on line 5\n[02-Dec-2026 19:14:23 Europe/Berlin] PHP Warning:  Undefined variable $t in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/stabi/reply.php on line 11\n[02-Dec-2026 19:14:23 Europe/Berlin] PHP Deprecated:  strlen(): Passing null to parameter #1 ($string) of type string is deprecated in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/stabi/reply.php on line 11\n[02-Dec-2026 19:14:23 Europe/Berlin] PHP Deprecated:  mail(): Passing null to parameter #3 ($message) of type string is deprecated in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/stabi/reply.php on line 21\n[02-Dec-2026 19:14:23 Europe/Berlin] PHP Deprecated:  mail(): Passing null to parameter #3 ($message) of type string is deprecated in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/stabi/reply.php on line 30\n[02-Dec-2026 19:14:23 Europe/Berlin] PHP Deprecated:  mail(): Passing null to parameter #3 ($message) of type string is deprecated in /mnt/rid/97/91/51359791/htdocs/Data/progeo/GeobaseWEB/stabi/reply.php on line 49\n"
+        },
+        {
+            "case": {
+                "id": "stb_wdog",
+                "site": "stabi",
+                "method": "GET",
+                "path": "wdog.php",
+                "headers": {
+                    "X-Forwarded-For": "198.51.100.23"
+                }
+            },
+            "time": [
+                1796235263,
+                1796235263
+            ],
+            "status": 200,
+            "content_type": "text/html; charset=UTF-8",
+            "body": "<html> \r\n<body> \r\n \r\n</body> \r\n</html> \r\n\r\n",
+            "changed": {
+                "GeobaseWEB/stabi/logwdog.txt": {
+                    "sha256": "1fd7c1deb7b60e8bf3e634ef29d9dbf75aa46076803686a6e511b11def874f16",
+                    "size": 23,
+                    "text": "02.12.2026 19:14:23; \r\n"
+                }
+            },
+            "removed": [],
+            "mails": [],
+            "sendmail": "",
+            "php_errors": ""
+        }
+    ]
+}

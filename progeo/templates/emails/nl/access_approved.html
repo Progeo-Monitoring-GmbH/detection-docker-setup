@@ -1,0 +1,8 @@
+{% extends "emails/nl/base.html" %}
+{% block subject %}Uw toegang tot het ProGeo-portaal is goedgekeurd{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 12px; font-size:20px;">Toegang goedgekeurd</h1>
+<p style="margin:0 0 12px;">Beste {{ first_name }},</p>
+<p style="margin:0 0 4px;">Uw toegang tot het ProGeo-portaal is goedgekeurd. Log opnieuw in - zodra er objecten aan u zijn toegewezen, ziet u deze in het portaal.</p>
+{% include "emails/_button.html" with url=login_url label="Inloggen" %}
+{% endblock %}

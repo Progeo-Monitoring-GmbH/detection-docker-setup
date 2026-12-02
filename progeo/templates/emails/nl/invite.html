@@ -1,0 +1,11 @@
+{% extends "emails/nl/base.html" %}
+{# Staff invited a user (Dutch). `action_url` is secret. #}
+{% block subject %}Uw toegang tot het ProGeo-portaal{% endblock %}
+{% block preheader %}Stel uw wachtwoord in en log in - de link is {{ valid_hours }} uur geldig{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 12px; font-size:20px;">Welkom bij het ProGeo-portaal</h1>
+<p style="margin:0 0 12px;">{% if first_name %}Beste {{ first_name }},{% else %}Goedendag,{% endif %}</p>
+<p style="margin:0 0 4px;">Er is voor u een account voor het ProGeo-monitoringportaal aangemaakt (inloggen met uw e-mailadres: <strong>{{ login_email }}</strong>). Via de volgende link stelt u eerst uw wachtwoord in, waarna u bent ingelogd; de link is {{ valid_hours }} uur geldig.</p>
+{% include "emails/_button.html" with url=action_url label="Wachtwoord instellen" %}
+<p style="margin:0; font-size:12px; color:#6E6868;">Daarna logt u in met uw wachtwoord - of vraagt u op de inlogpagina via "Inloglink per e-mail ontvangen" een link aan.</p>
+{% endblock %}

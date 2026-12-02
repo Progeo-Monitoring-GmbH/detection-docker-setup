@@ -15,6 +15,7 @@ import ConfirmDialog from '../components/ui/kit/ConfirmDialog';
 import PasswordStrengthMeter from '../components/ui/PasswordStrengthMeter';
 import PhoneInput from '../components/ui/PhoneInput';
 import TwoFactorSettings from './TwoFactorSettings';
+import { LANGUAGES } from '../components/ui/LanguageSwitch';
 import type {
   AccessRequest,
   DeleteAccount,
@@ -146,8 +147,11 @@ export const ContactSection = ({
             className="progeo-control"
             data-testid="user-profile-language"
           >
-            <option value="de">Deutsch</option>
-            <option value="en">English</option>
+            {LANGUAGES.map((option) => (
+              <option key={option.code} value={option.code}>
+                {option.name}
+              </option>
+            ))}
           </select>
         </label>
       </div>

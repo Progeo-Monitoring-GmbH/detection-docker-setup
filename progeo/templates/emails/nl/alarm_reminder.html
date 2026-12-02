@@ -1,0 +1,17 @@
+{% extends "emails/nl/base.html" %}
+{# Alarm stages 2+ (Dutch) - see emails/alarm_reminder.html. #}
+{% block subject %}Herinnering: alarm niet bevestigd — object {{ project_nr }} · {{ project_name }}{% endblock %}
+{% block preheader %}{{ alarm_count }} alarm(en) sinds {{ triggered_at }} nog niet bevestigd{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 12px; font-size:20px;">Alarm nog niet bevestigd</h1>
+<p style="margin:0 0 12px;">Bij object <strong>{{ project_nr }} — {{ project_name }}</strong> {% if alarm_count == 1 %}is een alarm{% else %}zijn {{ alarm_count }} alarmen{% endif %} nog niet bevestigd. Controleer de meetwaarden en bevestig het alarm.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 8px; font-size:14px;">
+  <tr><td style="padding:2px 16px 2px 0; color:#6E6868;">Laatst geactiveerd</td><td style="padding:2px 0;">{{ triggered_at }}</td></tr>
+  <tr><td style="padding:2px 16px 2px 0; color:#6E6868;">Hoogste meetwaarde</td><td style="padding:2px 0;">{{ max_value }}</td></tr>
+  <tr><td style="padding:2px 16px 2px 0; color:#6E6868;">Drempelwaarde</td><td style="padding:2px 0;">{{ threshold }}</td></tr>
+  {% if sensors %}<tr><td style="padding:2px 16px 2px 0; color:#6E6868;">Sensoren</td><td style="padding:2px 0;">{{ sensors }}</td></tr>{% endif %}
+</table>
+{% if include_objektleitung %}<p style="margin:0 0 12px;">Deze herinnering gaat ook naar de verantwoordelijke objectleider van ProGeo.</p>{% endif %}
+{% include "emails/_button.html" with url=portal_link label="Bekijken in het portaal" %}
+{% include "emails/nl/_notification_links.html" with ack_label="Alarm bevestigen" kind_text="alarmmeldingen" %}
+{% endblock %}

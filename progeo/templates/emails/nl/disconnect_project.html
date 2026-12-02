@@ -1,0 +1,22 @@
+{% extends "emails/nl/base.html" %}
+{# Offline stage 1 (Dutch) - see emails/disconnect_project.html. #}
+{% block subject %}Project '{{ project_name }}' - storing van het monitoringsysteem - dossier {{ case_id }}{% endblock %}
+{% block preheader %}Sinds {{ last_measurement_at }} worden geen gegevens verzonden{% endblock %}
+{% block content %}
+<p style="margin:0 0 12px;">Geachte heer, mevrouw,</p>
+<p style="margin:0 0 12px;">Uw dakmonitoringsysteem verzendt sinds <strong>{{ last_measurement_at }}</strong> geen gegevens meer naar onze server. Totdat de gegevensoverdracht is hersteld, wordt uw dakafdichting niet op lekkages bewaakt.</p>
+{% if devices %}<p style="margin:0 0 4px;">Betrokken apparaten:</p>
+<ul style="margin:0 0 12px; padding-left:20px;">{% for device in devices %}
+  <li>{{ device.label }} (laatst gezien {{ device.last_seen }})</li>{% endfor %}
+</ul>{% endif %}
+<p style="margin:0 0 12px;">Bent u verantwoordelijk voor de werking van het systeem in uw gebouw? Help ons dan de storing zo snel mogelijk te verhelpen:</p>
+<ul style="margin:0 0 12px; padding-left:20px;">
+  <li>Controleer of uw internetverbinding werkt en herstel deze indien nodig.</li>
+  <li>Is uw netwerkconfiguratie gewijzigd? Verleen dan de vereiste toegang. Raadpleeg hiervoor uw netwerkbeheerder.</li>
+  <li>Controleer of uw uitleeseenheid of monitoringbox van stroom wordt voorzien en regelmatig metingen uitvoert. Zo niet, voer dan een reset uit zoals beschreven in de systeemdocumentatie.</li>
+</ul>
+<p style="margin:0 0 12px;">Heeft u verdere hulp nodig? Bel ons dan op {{ company.phone }}. Wij zijn op werkdagen bereikbaar van 09:00 tot 16:30 uur (CET). Vermeld daarbij altijd het dossiernummer <strong>{{ case_id }}</strong>.</p>
+<p style="margin:0 0 12px;">Bevestig kort dat u dit bericht heeft ontvangen. Zolang de storing aanhoudt, sturen wij u herinneringen - en wij laten het u weten zodra er weer gegevens binnenkomen.</p>
+<p style="margin:0;">Met vriendelijke groet<br>Uw ProGeo-team</p>
+{% include "emails/nl/_notification_links.html" with ack_label="Ontvangst bevestigen" kind_text="storingsmeldingen" %}
+{% endblock %}

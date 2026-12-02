@@ -118,6 +118,16 @@ describe('PrivacyPolicyPage', () => {
     );
   });
 
+  it('shows Dutch readers the English translation - no unreviewed Dutch legal text', () => {
+    writeConsent({ externalMaps: false, statistics: false });
+    lang.current = 'nl';
+    renderPage();
+
+    expect(container.querySelector('h1')?.textContent).toBe('Privacy policy');
+    expect(container.querySelector('.privacy-page')?.getAttribute('lang')).toBe('en');
+    expect(container.querySelector('[data-testid="privacy-policy-language-note"]')).not.toBeNull();
+  });
+
   it('opens the privacy settings from the page', () => {
     writeConsent({ externalMaps: false, statistics: false });
     renderPage();

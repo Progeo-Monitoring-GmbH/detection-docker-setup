@@ -23,6 +23,12 @@ import { buildPolicySectionsEn } from './privacyPolicyContentEn';
 import { repeatedTestId } from '../testIds';
 import './PrivacyPolicyPage.css';
 
+/** The languages the policy exists in: German (binding) and an English
+ * translation. Dutch readers get the English one - no unreviewed legal text. */
+type PolicyLanguage = 'de' | 'en';
+const policyLanguage = (language: LanguageCode): PolicyLanguage =>
+  language === 'de' ? 'de' : 'en';
+
 /** The page's own texts per language (the sections: privacyPolicyContent[En].tsx). */
 const PAGE_TEXT = {
   de: {
@@ -68,7 +74,7 @@ const PAGE_TEXT = {
       { icon: <PersonCheck size={18} />, title: 'Your rights', text: 'Access, rectification, erasure and objection - at any time.' },
     ],
   },
-} satisfies Record<LanguageCode, unknown>;
+} satisfies Record<PolicyLanguage, unknown>;
 
 /** Highlights the TOC entry of the section currently in view. */
 const useActiveSection = (ids: string[]) => {
@@ -109,7 +115,7 @@ const useActiveSection = (ids: string[]) => {
 const PrivacyPolicyPage = () => {
   const { t, i18n } = useTranslation();
   const { openSettings } = useConsent();
-  const language = currentLanguage(i18n.language);
+  const language = policyLanguage(currentLanguage(i18n.language));
   const text = PAGE_TEXT[language];
   // Read once on mount - the clock is impure during render.
   const [year] = useState(() => new Date().getFullYear());

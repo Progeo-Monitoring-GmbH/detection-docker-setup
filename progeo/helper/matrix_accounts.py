@@ -168,6 +168,8 @@ TEST_MESSAGES = {
            "Alarme und Störungsmeldungen können ab jetzt hier ankommen."),
     "en": ("Hello {name}! This is a test message from the ProGeo portal. Your ProGeo chat is set up - "
            "alarms and fault notifications can arrive here from now on."),
+    "nl": ("Hallo {name}! Dit is een testbericht van het ProGeo-portaal. Uw ProGeo-chat is ingericht - "
+           "alarmen en storingsmeldingen kunnen vanaf nu hier binnenkomen."),
 }
 
 

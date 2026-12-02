@@ -1,0 +1,11 @@
+{% extends "emails/nl/base.html" %}
+{# Double opt-in of an access request (Dutch). `action_url` is secret. #}
+{% block subject %}Bevestig uw e-mailadres{% endblock %}
+{% block preheader %}Nog één stap naar uw ProGeo-toegang{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 12px; font-size:20px;">Bevestig uw e-mailadres</h1>
+<p style="margin:0 0 12px;">Beste {{ first_name }},</p>
+<p style="margin:0 0 4px;">Hartelijk dank voor uw aanvraag voor toegang tot het ProGeo-portaal. Bevestig uw e-mailadres en kies uw wachtwoord. De link is {{ valid_hours }} uur geldig.</p>
+{% include "emails/_button.html" with url=action_url label="E-mailadres bevestigen" %}
+<p style="margin:0; font-size:12px; color:#6E6868;">Daarna beoordelen wij uw aanvraag en activeren wij uw toegang. Heeft u geen toegang aangevraagd? Dan kunt u deze e-mail gewoon negeren - uw gegevens worden automatisch verwijderd.</p>
+{% endblock %}

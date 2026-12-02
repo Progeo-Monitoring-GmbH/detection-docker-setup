@@ -64,7 +64,7 @@ class UserProfile(models.Model):
     # Staff only: archived measurements left out of every view
     # (ProgeoMeasurement.shows_archived) - the switch in the top bar.
     hide_archived_measurements = models.BooleanField(default=False)
-    # "de" / "en": the language of the user's mails and messenger messages
+    # "de" / "en" / "nl": the language of the user's mails and messenger messages
     # (helper/emailhelper.recipient_language) - set with the portal language.
     language = models.CharField(max_length=8, null=True, blank=True)
     # `created` of the DRF token issued as the user's login QR code
@@ -200,7 +200,7 @@ class AccessRequest(models.Model):
     reviewed_at = models.DateTimeField(null=True, blank=True)
     reviewed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     review_note = models.TextField(blank=True, default="")
-    # "de" / "en": the language the form was filled in - preselects the
+    # "de" / "en" / "nl": the language the form was filled in - preselects the
     # language staff choose when deciding (the user's mail language then).
     language = models.CharField(max_length=8, blank=True, default="")
 

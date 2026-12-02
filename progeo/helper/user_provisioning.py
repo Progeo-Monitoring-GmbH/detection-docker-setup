@@ -25,7 +25,7 @@ def creator_language(creator, request=None) -> str | None:
     portal language: their own (UserProfile.language, saved by the language
     switch), else the one switched to in this session, else the browser's
     (Accept-Language - the portal starts in it, i18next's detector).
-    "de" / "en", None when none is known (mails then default to German)."""
+    "de" / "en" / "nl", None when none is known (mails then default to German)."""
     from progeo.helper.emailhelper import normalize_language
 
     profile = getattr(creator, "profile", None) if creator is not None else None

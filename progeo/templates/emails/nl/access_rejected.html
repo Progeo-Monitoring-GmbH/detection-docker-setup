@@ -1,0 +1,7 @@
+{% extends "emails/nl/base.html" %}
+{% block subject %}Uw toegangsaanvraag voor het ProGeo-portaal{% endblock %}
+{% block content %}
+<p style="margin:0 0 12px;">Beste {{ first_name }},</p>
+<p style="margin:0 0 12px;">Hartelijk dank voor uw interesse in het ProGeo-portaal. Helaas kunnen wij op dit moment geen toegang voor u inrichten.</p>
+<p style="margin:0;">Heeft u vragen? Bel ons op {{ company.phone }} of schrijf naar <a href="mailto:{{ company.email }}" style="color:#0b3659;">{{ company.email }}</a>.</p>
+{% endblock %}

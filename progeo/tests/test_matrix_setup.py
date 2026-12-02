@@ -193,6 +193,56 @@ def test_language_switch_is_stored_for_mails(api_client):
     assert api_client.get("/v1/user/profile/").json()["language"] == "en"
     assert api_client.post("/v1/user/language/", {"language": "fr"}, format="json").status_code == 400
 
+    assert api_client.post("/v1/user/language/", {"language": "nl-NL"}, format="json").json()["language"] == "nl"
+    assert UserProfile.objects.using(f.DB).get(user_id=user.pk).language == "nl"
+
+
+def test_every_customer_mail_has_a_dutch_version():
+    english = {path.name for path in (emailhelper.EMAIL_TEMPLATE_DIR / "en").glob("*.html")}
+    dutch = {path.name for path in (emailhelper.EMAIL_TEMPLATE_DIR / "nl").glob("*.html")}
+    assert english == dutch
+    for name in emailhelper.template_names():
+        rendered = emailhelper.render_mail(name, {}, language="nl")
+        assert rendered is not None, name
+        assert "emails/en/" not in rendered["html"], name
+    dutch_alarm = emailhelper.render_mail("alarm_notification", {"project_nr": 4711, "project_name": "Hall"},
+                                          language="nl-BE")
+    assert dutch_alarm["language"] == "nl" and dutch_alarm["subject"] == "Alarm — object 4711 · Hall"
+    assert "Gelieve niet op deze e-mail te antwoorden" in dutch_alarm["text"]
+    assert 'lang="nl"' in dutch_alarm["html"]
+
+
+@pytest.mark.usefixtures("fake_smtp")
+def test_dutch_recipients_get_dutch_mails():
+    dutch = f.make_user(email="dutch@progeo.com", first_name="Kai")
+    UserProfile.objects.using(f.DB).create(user_id=dutch.pk, language="nl")
+
+    emailhelper.send_template_mail(["dutch@progeo.com"], "login_link", {"first_name": "Kai", "valid_minutes": 15},
+                                   secret_context={"action_url": "https://dashboard.progeo.com/x"})
+
+    assert "Uw inloglink voor het ProGeo-portaal" in FakeSMTP.parsed()[-1]["Subject"]
+
+
+def test_dutch_texts_of_the_forms_and_the_chat():
+    from progeo.helper.access_requests import _messages, password_errors
+
+    assert _messages("nl")["required"] == "Verplicht veld."
+    # No user: the result must not depend on the generated names (similarity).
+    assert password_errors("12345678", None, "nl") == [
+        "Het wachtwoord komt te vaak voor.", "Het wachtwoord mag niet alleen uit cijfers bestaan.",
+    ]
+    user = f.make_user()
+    UserProfile.objects.using(f.DB).create(user_id=user.pk, language="nl")
+    assert matrix_accounts.user_language(user) == "nl"
+
+
+def test_a_dutch_location_invites_in_dutch():
+    from progeo.helper.location_invites import invite_language
+    from progeo.v1.models import ProgeoLocation
+
+    location = f.make_location(f.make_account(), language=ProgeoLocation.Language.DUTCH)
+    assert invite_language(location, f.make_user()) == "nl"
+
 
 @pytest.mark.usefixtures("fake_smtp")
 def test_mails_follow_the_recipients_language():
@@ -238,3 +288,19 @@ def test_alarm_messenger_message_in_the_recipients_language():
 
     [row] = OutboundMessage.objects.using(f.DB).filter(location_id=location.pk, channel="messenger")
     assert row.subject.startswith("[WhatsApp] ProGeo alarm - object 4711 Hall North\n")
+
+
+@pytest.mark.usefixtures("fake_smtp")
+def test_alarm_messenger_message_in_dutch():
+    location = f.make_location(f.make_account(), name="Hal Noord", project_id=4712, alarm_threshold=100)
+    device = f.make_device(location)
+    user = f.make_user(email="dutch.reader@progeo.com")
+    UserProfile.objects.using(f.DB).create(user_id=user.pk, messenger="whatsapp", messenger_id="+31 6 1",
+                                           language="nl")
+    f.make_access(location, user, transport=ProgeoAccess.NotifiTrans.MESSENGER, type=ProgeoAccess.NotifiTypes.ALARM)
+
+    notifications.notify_alarm(f.make_alarm(device, value=180, triggered_ago=f.minutes(5)), location, f.DB)
+
+    [row] = OutboundMessage.objects.using(f.DB).filter(location_id=location.pk, channel="messenger")
+    assert row.subject.startswith("[WhatsApp] ProGeo alarm - object 4712 Hal Noord\n")
+    assert "meetwaarde 180 > drempelwaarde 100" in row.subject

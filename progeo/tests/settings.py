@@ -424,8 +424,18 @@ if os.getenv("SECURE_PROXY_SSL_HEADER"):
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 # Same as progeo/settings.py: the legacy GPRS controllers and the health
-# probe inside the container speak plain http.
-SECURE_REDIRECT_EXEMPT = [r"^gprs_\d+(_h)?\.php$", r"^api/health/$"]
+# probe inside the container speak plain http - and the GeobaseWEB geologgers.
+SECURE_REDIRECT_EXEMPT = [r"^gprs_\d+(_h)?\.php$", r"^api/health/$", r"^GeobaseWEB/"]
+
+# GeobaseWEB (progeo/v1/legacy/geobase): the tests point GEOBASE_DIR at a tmp
+# folder; imports run in the request; the address is the one the oracle
+# fixture (geobase_oracle.json) was recorded with.
+GEOBASE_DIR = os.path.join(MEDIA_ROOT, "geobase-tests")
+GEOBASE_STAFF_EMAIL = "geologger-team@progeo.com"
+GEOBASE_IMPORT_ASYNC = False
+GEOBASE_MAX_FILES = 50000
+GEOBASE_MAX_MB = 5000
+GEOBASE_EVENT_RETENTION_DAYS = 365
 
 SECURE_REFERRER_POLICY = os.getenv("SECURE_REFERRER_POLICY")
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")

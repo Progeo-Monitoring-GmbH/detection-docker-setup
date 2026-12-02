@@ -14,6 +14,7 @@ import { getProjectTypeLabel } from './projectType';
 import { repeatedTestId, testId } from '../testIds';
 import { useRequest } from '../hooks/useRequest';
 import { useLocationFieldDraft } from './useLocationFieldDraft';
+import { LANGUAGES } from '../components/ui/LanguageSwitch';
 
 type Device = ConfigDevice & {
   hardware: string | null;
@@ -25,10 +26,7 @@ type Device = ConfigDevice & {
 type ProjectTypeOption = { value: number; label: string };
 
 /** ProgeoLocation.Language - named in their own language, like a language switch. */
-const LOCATION_LANGUAGES = [
-  { value: 'de', label: 'Deutsch' },
-  { value: 'en', label: 'English' },
-];
+const LOCATION_LANGUAGES = LANGUAGES.map(({ code, name }) => ({ value: code, label: name }));
 
 type LocationProps = Pick<PortalOutletContext, 'location' | 'locationId'>;
 

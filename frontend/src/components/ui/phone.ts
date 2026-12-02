@@ -47,10 +47,18 @@ export const CALLING_CODES: CallingCode[] = [
 export const DEFAULT_DIAL = '49';
 const ENGLISH_DIAL = '1';
 
+const DUTCH_DIAL = '31';
+
 /** The calling code a location's phone fields start with: US +1 for an
- * English location (ProgeoLocation.language "en"), else Germany +49. */
-export const dialForLanguage = (language: string | null | undefined) =>
-  (language || '').trim().toLowerCase().startsWith('en') ? ENGLISH_DIAL : DEFAULT_DIAL;
+ * English location (ProgeoLocation.language "en"), the Netherlands +31 for
+ * a Dutch one ("nl"), else Germany +49. */
+export const dialForLanguage = (language: string | null | undefined) => {
+  const code = (language || '').trim().toLowerCase();
+  if (code.startsWith('en')) {
+    return ENGLISH_DIAL;
+  }
+  return code.startsWith('nl') ? DUTCH_DIAL : DEFAULT_DIAL;
+};
 
 /** Italy keeps the leading 0 of its national numbers; everywhere else it is the trunk prefix. */
 const KEEPS_LEADING_ZERO = new Set(['39']);

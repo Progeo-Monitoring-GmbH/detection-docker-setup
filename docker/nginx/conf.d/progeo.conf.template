@@ -1,5 +1,8 @@
 # Login endpoints (snippets/login_rate_limit.conf): 30 per minute and client address.
 limit_req_zone $binary_remote_addr zone=login:10m rate=30r/m;
+# GeobaseWEB device endpoints (snippets/geobase.conf): 30 per minute and client
+# address - the stations sent at most 6 a minute (old logs).
+limit_req_zone $binary_remote_addr zone=geobase:10m rate=30r/m;
 
 server {
     listen 443 ssl;
@@ -20,6 +23,9 @@ server {
 
     # First, before the other locations: drops .env/.git/... scanner requests.
     include /etc/nginx/snippets/block_scanners.conf;
+
+    # GeobaseWEB geologgers (old www.progeo.com folders, progeo/v1/legacy/geobase).
+    include /etc/nginx/snippets/geobase.conf;
 
     # "Wartungsarbeiten" page while the backend is not reachable (still booting).
     include /etc/nginx/snippets/maintenance.conf;
@@ -114,6 +120,9 @@ server {
 
     # First, before the backend regex location below: drops scanner requests.
     include /etc/nginx/snippets/block_scanners.conf;
+
+    # GeobaseWEB geologgers (old www.progeo.com folders, progeo/v1/legacy/geobase).
+    include /etc/nginx/snippets/geobase.conf;
 
     # "Wartungsarbeiten" page while the frontend or backend is not reachable.
     include /etc/nginx/snippets/maintenance.conf;

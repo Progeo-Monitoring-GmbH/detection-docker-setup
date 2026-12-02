@@ -18,12 +18,12 @@ type PlotLayout = PlotLayoutFont & { separators?: string };
 
 /**
  * Plotly's number separators (decimal, then thousands) for the portal's
- * language: "21,5" in German, "21.5" in English. Read on every draw, so a
+ * language: "21,5" in German and Dutch, "21.5" in English. Read on every draw, so a
  * language switch applies on the next redraw. A layout that sets its own
  * keeps it.
  */
 const plotSeparators = (language: string | undefined) =>
-  language?.toLowerCase().startsWith('de') ? ',.' : '.,';
+  /^(de|nl)/i.test(language ?? '') ? ',.' : '.,';
 
 const withPortalDefaults = <T extends PlotLayout>(layout: T): T => {
   const completed = withPortalFont(layout);

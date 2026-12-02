@@ -1,0 +1,12 @@
+{% extends "emails/nl/base.html" %}
+{# Rechte tab: a new address was invited to an object (Dutch). `action_url` is secret. #}
+{% block subject %}Uitnodiging voor het ProGeo-portaal: {% if locations %}{{ locations|length }} objecten{% else %}{{ location_name }}{% endif %}{% endblock %}
+{% block preheader %}Stel uw wachtwoord in en log in - de link is {{ valid_hours }} uur geldig{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 12px; font-size:20px;">Welkom bij het ProGeo-portaal</h1>
+<p style="margin:0 0 12px;">{% if first_name %}Beste {{ first_name }},{% else %}Goedendag,{% endif %}</p>
+<p style="margin:0 0 4px;">{% if locations %}{{ inviter_name }} heeft u uitgenodigd voor {{ locations|length }} objecten in het ProGeo-monitoringportaal.{% else %}{{ inviter_name }} heeft u uitgenodigd voor het object <strong>{{ location_name }}</strong> in het ProGeo-monitoringportaal.{% endif %} Er is een account voor u aangemaakt (inloggen met uw e-mailadres: <strong>{{ login_email }}</strong>). Via de volgende link stelt u eerst uw wachtwoord in, waarna u bent ingelogd; de link is {{ valid_hours }} uur geldig.</p>
+{% if locations %}<ul style="margin:8px 0 4px; padding-left:20px;">{% for item in locations %}<li><a href="{{ item.url }}" style="color:#094b81;">{{ item.name }}</a></li>{% endfor %}</ul>{% endif %}
+{% include "emails/_button.html" with url=action_url label="Uitnodiging accepteren" %}
+<p style="margin:0; font-size:12px; color:#6E6868;">Daarna logt u in met uw wachtwoord - of vraagt u op de inlogpagina via "Inloglink per e-mail ontvangen" een link aan. Had u deze uitnodiging niet verwacht? Dan kunt u deze e-mail negeren.</p>
+{% endblock %}

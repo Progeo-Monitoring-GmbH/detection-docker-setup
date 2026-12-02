@@ -43,8 +43,25 @@ describe('LanguageSwitch', () => {
     expect(takeChosenLanguage()).toBeNull();
   });
 
-  it('maps browser languages to de or en', () => {
+  it('offers Dutch as well', () => {
+    act(() => root.render(<LanguageSwitch />));
+    expect([...container.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['DE', 'EN', 'NL']);
+
+    act(() => container.querySelector<HTMLButtonElement>('[data-test-key="nl"]')!.click());
+
+    expect(lang.changeLanguage).toHaveBeenCalledWith('nl');
+    expect(takeChosenLanguage()).toBe('nl');
+  });
+
+  it('forgets a stored value that is not a portal language', () => {
+    sessionStorage.setItem(CHOSEN_LANGUAGE_KEY, 'fr');
+    expect(takeChosenLanguage()).toBeNull();
+    expect(sessionStorage.getItem(CHOSEN_LANGUAGE_KEY)).toBeNull();
+  });
+
+  it('maps browser languages to de, en or nl', () => {
     expect(currentLanguage('en-GB')).toBe('en');
+    expect(currentLanguage('nl-BE')).toBe('nl');
     expect(currentLanguage('de-AT')).toBe('de');
     expect(currentLanguage('fr')).toBe('de');
     expect(currentLanguage(undefined)).toBe('de');

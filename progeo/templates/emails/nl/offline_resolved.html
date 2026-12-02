@@ -1,0 +1,11 @@
+{% extends "emails/nl/base.html" %}
+{# Back online (Dutch) - see emails/offline_resolved.html. #}
+{% block subject %}Project '{{ project_name }}' - gegevensoverdracht hersteld - dossier {{ case_id }}{% endblock %}
+{% block preheader %}Sinds {{ back_since }} komen er weer gegevens binnen{% endblock %}
+{% block content %}
+<p style="margin:0 0 12px;">Geachte heer, mevrouw,</p>
+<p style="margin:0 0 12px;">Goed nieuws: uw dakmonitoringsysteem bij object <strong>{{ project_nr }} — {{ project_name }}</strong> verzendt sinds <strong>{{ back_since }}</strong> weer gegevens. De lekkagebewaking is weer actief en dossier <strong>{{ case_id }}</strong> is gesloten.</p>
+<p style="margin:0 0 12px;">Hartelijk dank voor uw medewerking.</p>
+<p style="margin:0;">Met vriendelijke groet<br>Uw ProGeo-team</p>
+{% include "emails/nl/_notification_links.html" with kind_text="storingsmeldingen" %}
+{% endblock %}

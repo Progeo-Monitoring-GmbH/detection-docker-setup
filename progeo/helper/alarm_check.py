@@ -49,6 +49,7 @@ def check_existing_alarms_db(db: str, silence_hours: int = 24) -> tuple[int, int
         evaluate_sensor_thresholds,
         load_sensor_thresholds,
     )
+    from progeo.v1.legacy.geobase.imports import is_geobase_device
     from progeo.v1.models import ProgeoAlarm, ProgeoMeasurement
 
     alarms = list(
@@ -99,7 +100,9 @@ def check_existing_alarms_db(db: str, silence_hours: int = 24) -> tuple[int, int
     checked = 0
     for alarm in alarms:
         device = alarm.measurement.device
-        if device is None:
+        if device is None or is_geobase_device(device):
+            # GeobaseWEB (krefeld): the status rows open and close these
+            # alarms themselves - there are no values to check them against.
             continue
 
         latest = latest_by_device.get(device.id)

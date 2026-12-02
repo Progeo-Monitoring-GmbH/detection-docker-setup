@@ -1024,3 +1024,34 @@ def run_measure_event_scan(project_id, start=None, end=None, user_id=None, full=
         result["incremental"] = {str(key): value.isoformat() if value else None
                                  for key, value in result["incremental"].items()}
     return result
+
+
+@shared_task
+def import_geobase_upload(site: str, relpath: str, live: bool = False):
+    """Import an upload of a GeobaseWEB endpoint (catch.php) into devices and
+    measurements - a geologger database takes a few seconds (mdb-export),
+    too long for the upload request (progeo/v1/legacy/geobase/imports.py).
+    live: just received - checked against the station (imports.py)."""
+    from progeo.v1.legacy.geobase.imports import import_upload
+
+    result = import_upload(site, relpath, live=live)
+    return {"station": result.station, "created": result.created, "skipped": result.skipped,
+            "points": result.points, "rejected": result.rejected, "warnings": result.warnings,
+            "reason": result.reason}
+
+
+@shared_task
+def cleanup_geobase_events():
+    """The GeobaseWEB endpoints' log (GeobaseEvent: sender IPs, Basic Auth
+    names, posted messages) older than GEOBASE_EVENT_RETENTION_DAYS is
+    deleted - it must not grow without end, nor keep IPs forever."""
+    from datetime import timedelta
+
+    from django.conf import settings
+    from django.utils import timezone
+
+    from progeo.v1.models import GeobaseEvent
+
+    cutoff = timezone.now() - timedelta(days=settings.GEOBASE_EVENT_RETENTION_DAYS)
+    deleted, _ = GeobaseEvent.objects.using("default").filter(created__lt=cutoff).delete()
+    return {"deleted": deleted}

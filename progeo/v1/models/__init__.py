@@ -94,6 +94,7 @@ from progeo.v1.models.backups import (
     Backup,
     MfSLog,
 )
+from progeo.v1.models.geobase import GeobaseEvent
 # isort: on
 
 __all__ = [
@@ -120,6 +121,7 @@ __all__ = [
     "DeviceSms",
     "Durations",
     "EMail",
+    "GeobaseEvent",
     "EmailSuppression",
     "EventOrigin",
     "LimitedToken",

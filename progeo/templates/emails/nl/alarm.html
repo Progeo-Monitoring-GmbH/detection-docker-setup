@@ -1,0 +1,11 @@
+{% extends "emails/nl/base.html" %}
+{# Legacy device alarm (Dutch) - see emails/alarm.html. #}
+{% block subject %}Alarm voor apparaat {{ device_hash }}{% endblock %}
+{% block preheader %}Drempelwaarde {{ threshold }} overschreden{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 12px; font-size:20px;">Alarm voor apparaat {{ device_hash }}</h1>
+<p style="margin:0 0 12px;">Apparaat {{ device_hash }} heeft de ingestelde drempelwaarde overschreden.</p>
+<p style="margin:0;">Drempelwaarde: {{ threshold }}<br>
+Maximum: {{ max_value }}<br>
+Overschrijdende waarden: {{ exceeding_values }}</p>
+{% endblock %}

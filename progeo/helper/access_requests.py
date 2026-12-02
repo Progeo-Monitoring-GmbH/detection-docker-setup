@@ -40,7 +40,7 @@ FIELD_LIMITS = {
 REQUIRED_FIELDS = ("first_name", "last_name", "email")
 
 # Django's password validators speak English (USE_I18N is off) - the
-# public pages are German or English (their language switch, `language`).
+# public pages are German, English or Dutch (their language switch, `language`).
 PASSWORD_MESSAGES = {
     "password_too_short": "Das Passwort ist zu kurz (mindestens 8 Zeichen).",
     "password_too_common": "Das Passwort ist zu gebräuchlich.",
@@ -53,6 +53,13 @@ PASSWORD_MESSAGES_EN = {
     "password_entirely_numeric": "The password must not consist of digits only.",
     "password_too_similar": "The password is too similar to your name or e-mail address.",
 }
+PASSWORD_MESSAGES_NL = {
+    "password_too_short": "Het wachtwoord is te kort (minimaal 8 tekens).",
+    "password_too_common": "Het wachtwoord komt te vaak voor.",
+    "password_entirely_numeric": "Het wachtwoord mag niet alleen uit cijfers bestaan.",
+    "password_too_similar": "Het wachtwoord lijkt te veel op uw naam of e-mailadres.",
+}
+PASSWORD_TEXTS = {"de": PASSWORD_MESSAGES, "en": PASSWORD_MESSAGES_EN, "nl": PASSWORD_MESSAGES_NL}
 
 # The form's field errors, per language.
 FIELD_MESSAGES = {
@@ -70,11 +77,20 @@ FIELD_MESSAGES = {
         "phone": "Please enter a valid phone number.",
         "privacy": "Please accept the privacy policy.",
     },
+    "nl": {
+        "too_long": "Maximaal {limit} tekens.",
+        "required": "Verplicht veld.",
+        "email": "Voer een geldig e-mailadres in.",
+        "phone": "Voer een geldig telefoonnummer in.",
+        "privacy": "Ga akkoord met de privacyverklaring.",
+    },
 }
 
 
 def _messages(language) -> dict:
-    return FIELD_MESSAGES["en"] if str(language or "").lower().startswith("en") else FIELD_MESSAGES["de"]
+    from progeo.helper.emailhelper import normalize_language
+
+    return FIELD_MESSAGES[normalize_language(language) or "de"]
 
 
 def is_pending_user(user) -> bool:
@@ -204,7 +220,9 @@ def _username_for(email: str) -> str:
 
 def password_errors(password: str, user, language=None) -> list[str]:
     """The validators' complaints in `language` (German by default)."""
-    texts = PASSWORD_MESSAGES_EN if str(language or "").lower().startswith("en") else PASSWORD_MESSAGES
+    from progeo.helper.emailhelper import normalize_language
+
+    texts = PASSWORD_TEXTS[normalize_language(language) or "de"]
     try:
         validate_password(password, user=user)
     except ValidationError as exc:

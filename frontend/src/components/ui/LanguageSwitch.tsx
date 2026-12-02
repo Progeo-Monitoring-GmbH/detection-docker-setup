@@ -2,9 +2,12 @@ import { useTranslation } from 'react-i18next';
 import { repeatedTestId } from '../../testIds';
 import './LanguageSwitch.css';
 
-const LANGUAGES = [
+/** The portal's languages - the one list (switches, menus, profile). Dutch
+ * covers the customer pages; staff-only pages fall back to English. */
+export const LANGUAGES = [
   { code: 'de', label: 'DE', name: 'Deutsch' },
   { code: 'en', label: 'EN', name: 'English' },
+  { code: 'nl', label: 'NL', name: 'Nederlands' },
 ] as const;
 
 export type LanguageCode = (typeof LANGUAGES)[number]['code'];
@@ -13,22 +16,29 @@ export type LanguageCode = (typeof LANGUAGES)[number]['code'];
  * (login, ...) - TopBar stores it in the profile after the sign-in. */
 export const CHOSEN_LANGUAGE_KEY = 'progeo.languageChosen';
 
+/** `value` if it is one of the portal's languages ("nl-NL" -> "nl"), else null. */
+export const languageCode = (value: string | null | undefined): LanguageCode | null => {
+  const code = (value || '').slice(0, 2).toLowerCase();
+  return LANGUAGES.find((language) => language.code === code)?.code ?? null;
+};
+
 export const currentLanguage = (language: string | undefined): LanguageCode =>
-  (language || 'de').slice(0, 2).toLowerCase() === 'en' ? 'en' : 'de';
+  languageCode(language) ?? 'de';
 
 /** The explicitly chosen language of a public page, or null (and forgets it). */
 export const takeChosenLanguage = (): LanguageCode | null => {
   try {
     const chosen = window.sessionStorage.getItem(CHOSEN_LANGUAGE_KEY);
     window.sessionStorage.removeItem(CHOSEN_LANGUAGE_KEY);
-    return chosen === 'de' || chosen === 'en' ? chosen : null;
+    const code = languageCode(chosen);
+    return code !== null && code === chosen ? code : null;
   } catch {
     return null;
   }
 };
 
 /**
- * DE | EN switch of the public pages (login, access request, privacy
+ * DE | EN | NL switch of the public pages (login, access request, privacy
  * policy). The chosen language is the language of the mails these pages
  * trigger (they send it along), and it is remembered for the profile once
  * the user signs in.

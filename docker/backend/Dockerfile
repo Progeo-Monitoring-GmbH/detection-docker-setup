@@ -22,6 +22,10 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 
 FROM ${BASE_IMAGE} AS python
 
+# mdbtools-utils: mdb-export reads the geologgers' Access databases (GeobaseWEB,
+# progeo/v1/legacy/geobase/mdb.py) - here, not in the base image.
+RUN apk add --no-cache mdbtools-utils
+
 ARG BACKEND_PORT
 ARG DB_HOST
 ARG DB_PORT

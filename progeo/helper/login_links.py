@@ -188,6 +188,9 @@ WEAK_PASSWORD_DE = ("Mindestens 8 Zeichen aus mindestens drei Zeichenarten "
                     "(Kleinbuchstaben, Großbuchstaben, Ziffern, Sonderzeichen).")
 WEAK_PASSWORD_EN = ("At least 8 characters from at least three character sets "
                     "(lowercase, uppercase, digits, special characters).")
+WEAK_PASSWORD_NL = ("Minimaal 8 tekens uit minimaal drie soorten tekens "
+                    "(kleine letters, hoofdletters, cijfers, speciale tekens).")
+WEAK_PASSWORD = {"de": WEAK_PASSWORD_DE, "en": WEAK_PASSWORD_EN, "nl": WEAK_PASSWORD_NL}
 
 
 def find_invite_link(token: str):
@@ -213,6 +216,7 @@ def confirm_invite(token: str, password: str, otp=None, request=None):
     stays valid meanwhile)."""
     from progeo.helper import login_throttle
     from progeo.helper.access_requests import password_errors
+    from progeo.helper.emailhelper import normalize_language
     from progeo.helper.password_rules import is_minimally_strong
     from progeo.helper.two_factor import check_login_code
     from progeo.v1.models import LoginLink
@@ -223,9 +227,7 @@ def confirm_invite(token: str, password: str, otp=None, request=None):
     user = link.user
     language = getattr(getattr(user, "profile", None), "language", None)
     # As the profile and "Add user" ask (helper/password_rules.py).
-    errors = [] if is_minimally_strong(password) else [
-        WEAK_PASSWORD_EN if str(language or "").lower().startswith("en") else WEAK_PASSWORD_DE
-    ]
+    errors = [] if is_minimally_strong(password) else [WEAK_PASSWORD[normalize_language(language) or "de"]]
     errors += password_errors(password or "", user, language)
     if errors:
         return None, {"reason": "password", "errors": errors}

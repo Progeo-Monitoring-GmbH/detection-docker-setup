@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { dialForLanguage, formatPhone, isPhoneSavable, isValidE164, parsePhone, toE164 } from './phone';
 
 describe('dialForLanguage', () => {
-  it('starts the phone fields of an English location with US +1, the others with +49', () => {
+  it('starts the phone fields of an English location with US +1, a Dutch one with +31, the others with +49', () => {
     expect(dialForLanguage('en')).toBe('1');
     expect(dialForLanguage('en-GB')).toBe('1');
     expect(dialForLanguage('de')).toBe('49');
+    expect(dialForLanguage('nl')).toBe('31');
     // Unset: German.
     expect(dialForLanguage('')).toBe('49');
     expect(dialForLanguage(null)).toBe('49');

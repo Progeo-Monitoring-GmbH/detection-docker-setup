@@ -94,7 +94,7 @@ def _data(request) -> dict:
 
 def _page_language(data) -> str | None:
     """The language chosen on the public page (its language switch): the
-    language of the mail it triggers - "de"/"en", else None (the user's)."""
+    language of the mail it triggers - "de"/"en"/"nl", else None (the user's)."""
     from progeo.helper.emailhelper import normalize_language
 
     return normalize_language(data.get("language"))

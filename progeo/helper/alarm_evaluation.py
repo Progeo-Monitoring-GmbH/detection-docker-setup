@@ -57,6 +57,7 @@ def evaluate_measurements_db(db: str, start, end, project_id: int | None = None)
 
     from progeo.helper.alarm_thresholds import load_sensor_thresholds
     from progeo.helper.basics import dlog
+    from progeo.v1.legacy.geobase.imports import is_geobase_device
     from progeo.v1.models import ProgeoMeasurement
 
     # One query for all locations: every measurement in the window with its
@@ -104,6 +105,10 @@ def evaluate_measurements_db(db: str, start, end, project_id: int | None = None)
         found += len(rows)
         location = locations[device_id]
         if location is None:
+            continue
+        if is_geobase_device(rows[0].device):
+            # Geologger runs in µV (GeobaseWEB import): the smartex thresholds
+            # don't apply - the geologger evaluates its runs itself.
             continue
         if location.project_id is not None:
             project_ids.add(location.project_id)

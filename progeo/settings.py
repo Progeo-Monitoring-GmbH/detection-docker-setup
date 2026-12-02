@@ -300,7 +300,6 @@ INSTALLED_APPS = [
 
     "channels",
     "django_celery_results",
-    "debug_toolbar",
 
     "colorfield",
     "progeo",
@@ -312,9 +311,10 @@ INSTALLED_APPS = [
 WERK_ENABLED = parse_boolean(os.getenv("WERK_ENABLED", "0"))
 if WERK_ENABLED:
     INSTALLED_APPS.append("progeo.werk")
+
 # The debug toolbar shows SQL, settings and headers: only with DEBUG on.
-if not DEBUG:
-    INSTALLED_APPS.remove("debug_toolbar")
+if DEBUG:
+    INSTALLED_APPS.append("debug_toolbar")
 
 MIDDLEWARE = [
     # First: the measured duration covers every other middleware, and it
@@ -728,7 +728,21 @@ DBBACKUP_CONNECTORS = {
 # their endpoint must never be redirected to https (SECURE_SSL_REDIRECT).
 # Nor the health probe: scripts ask http://127.0.0.1:8383/api/health/ inside
 # the container, where nothing answers https (scripts/rotate_secrets.sh).
-SECURE_REDIRECT_EXEMPT = [r"^gprs_\d+(_h)?\.php$", r"^api/health/$"]
+# Neither do the geologger PCs of the GeobaseWEB folders (progeo/v1/legacy/geobase).
+SECURE_REDIRECT_EXEMPT = [r"^gprs_\d+(_h)?\.php$", r"^api/health/$", r"^GeobaseWEB/"]
+
+# GeobaseWEB (progeo/v1/legacy/geobase): uploads, station config and address
+# files (default media/geobase); ProGeo's recipient of the geologger mails
+# (ack_<st>.php, BCC of exec_<st>.php); imports in Celery (off: in the request).
+GEOBASE_DIR = os.getenv("GEOBASE_DIR") or os.path.join(MEDIA_ROOT, "geobase")
+GEOBASE_STAFF_EMAIL = os.getenv("GEOBASE_STAFF_EMAIL", NOTIFY_STAFF_ADDRESS)
+GEOBASE_IMPORT_ASYNC = parse_boolean(os.getenv("GEOBASE_IMPORT_ASYNC", "true"))
+# Per site folder: beyond these catch.php stores nothing (and mails ProGeo) -
+# the endpoints are open. Real use is ~1/10 of this after years.
+GEOBASE_MAX_FILES = int(os.getenv("GEOBASE_MAX_FILES", "50000"))
+GEOBASE_MAX_MB = int(os.getenv("GEOBASE_MAX_MB", "5000"))
+# GeobaseEvent (the endpoints' log, sender IPs included) is deleted after this.
+GEOBASE_EVENT_RETENTION_DAYS = int(os.getenv("GEOBASE_EVENT_RETENTION_DAYS", "365"))
 
 SECURE_REFERRER_POLICY = os.getenv("SECURE_REFERRER_POLICY")
 # nginx sets X-Forwarded-Proto on every proxied request. Trusting it is only

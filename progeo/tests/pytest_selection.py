@@ -14,7 +14,7 @@ AREA_MODULES = {
         password_change_link
     """,
     "alarms": """
-        admin_overview_and_test_notification alarm_episodes alarm_evaluation_and_check alarm_thresholds_unit
+        admin_overview_and_test_notification alarm_archive_split alarm_episodes alarm_evaluation_and_check alarm_thresholds_unit
         alarm_overview_api alarm_report_api alarm_severity_and_clusters escalations_api suspicion_clusters
         threshold_fine_tune cleanup_alarms_command measure_events_core measure_events_store measure_events_api measure_events_export
         measure_events_scan measure_events_manual measure_events_points measure_events_corrupt measure_events_funnel
@@ -40,6 +40,7 @@ AREA_MODULES = {
     "integrations": """
         airtable_dm_sensors airtable_locations airtable_fill_missing cad_import data_transfer_api interface_api
         legacy_gprs legacy_climate_null legacy_gprs_port gprs_state sensor_count_from_samples legacy_gprs_config
+        geobase_endpoints geobase_import
         hardware_from_project_type
         klemmliste klemmliste_import klemmliste_lists
         matrix_account_sync modbus_tcp

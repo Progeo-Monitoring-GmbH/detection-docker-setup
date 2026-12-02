@@ -115,6 +115,11 @@ celery_instance.conf.beat_schedule = {
         # are deleted (GDPR) - also while the tracking is switched off.
         "schedule": crontab(hour=4, minute=24),
     },
+    "cleanup-geobase-events-daily": {
+        "task": "progeo.tasks.cleanup_geobase_events",
+        # The GeobaseWEB endpoints' log older than GEOBASE_EVENT_RETENTION_DAYS.
+        "schedule": crontab(hour=4, minute=30),
+    },
     "fetch-rain-events-hourly": {
         "task": "progeo.tasks.fetch_rain_events",
         # Precipitation of the locations with rain_check_enabled (Open-Meteo)

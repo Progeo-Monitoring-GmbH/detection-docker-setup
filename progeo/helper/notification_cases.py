@@ -399,7 +399,8 @@ def _send_mails(case, rows, template, context, category):
 
 
 def _languages(rows) -> dict:
-    """{user_id: "de"|"en"} of the recipients (UserProfile.language, default German)."""
+    """{user_id: "de"|"en"|"nl"} of the recipients (UserProfile.language, default German)."""
+    from progeo.helper.emailhelper import normalize_language
     from progeo.v1.models import UserProfile
 
     user_ids = [row["user_id"] for row in rows if row.get("user_id")]
@@ -407,12 +408,12 @@ def _languages(rows) -> dict:
         UserProfile.objects.using(DB).filter(user_id__in=user_ids).exclude(language__isnull=True)
         .values_list("user_id", "language")
     ) if user_ids else {}
-    return {user_id: "en" if str(stored.get(user_id) or "").startswith("en") else "de" for user_id in user_ids}
+    return {user_id: normalize_language(stored.get(user_id)) or "de" for user_id in user_ids}
 
 
 def _send_short_messages(case, rows, bodies):
     """SMS / messenger message per recipient in their language - `bodies`:
-    {"de"|"en": (sms_body, messenger_body)}."""
+    {"de"|"en"|"nl": (sms_body, messenger_body)}."""
     from progeo.helper import esendex, messenger
 
     location = _location(case)
@@ -562,6 +563,9 @@ ALARM_WORDS = {
     "en": {"alarm": "ProGeo alarm", "reminder": "ProGeo reminder: alarm", "object": "object",
            "reading": "reading", "threshold": "threshold", "details": "Details in the portal.",
            "sensors": "Sensors", "not_acknowledged": "Not acknowledged yet."},
+    "nl": {"alarm": "ProGeo alarm", "reminder": "ProGeo herinnering: alarm", "object": "object",
+           "reading": "meetwaarde", "threshold": "drempelwaarde", "details": "Details in het portaal.",
+           "sensors": "Sensoren", "not_acknowledged": "Nog niet bevestigd."},
 }
 
 

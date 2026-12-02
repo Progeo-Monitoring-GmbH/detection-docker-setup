@@ -7,6 +7,7 @@ import LanguageDetector from 'i18next-browser-languagedetector';
 const LOCALES = {
   en: () => import('./locales/en'),
   de: () => import('./locales/de'),
+  nl: () => import('./locales/nl'),
 };
 
 /** i18next backend: imports a language's chunk when i18next needs it. */
@@ -42,7 +43,8 @@ export const i18nReady = i18n
     debug: import.meta.env.DEV,
     // German has every English key (src/locales/de.ts is type-checked against
     // en.ts), so a German page never needs the English chunk.
-    fallbackLng: { de: [], default: ['en'] },
+    // Dutch covers the customer pages; the rest (staff pages) shows English.
+    fallbackLng: { de: [], nl: ['en'], default: ['en'] },
     // "de-DE" loads "de": there are no regional texts.
     load: 'languageOnly',
     interpolation: {

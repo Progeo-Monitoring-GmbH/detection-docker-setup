@@ -1,0 +1,11 @@
+{% extends "emails/nl/base.html" %}
+{# One-time login link (Dutch). `action_url` is secret. #}
+{% block subject %}Uw inloglink voor het ProGeo-portaal{% endblock %}
+{% block preheader %}Eenmalig geldig, gedurende {{ valid_minutes }} minuten{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 12px; font-size:20px;">Inloggen zonder wachtwoord</h1>
+<p style="margin:0 0 12px;">{% if first_name %}Beste {{ first_name }},{% else %}Goedendag,{% endif %}</p>
+<p style="margin:0 0 4px;">Met de volgende link logt u eenmalig in op het ProGeo-portaal. De link is {{ valid_minutes }} minuten geldig.</p>
+{% include "emails/_button.html" with url=action_url label="Nu inloggen" %}
+<p style="margin:0; font-size:12px; color:#6E6868;">Heeft u geen inloglink aangevraagd? Dan kunt u deze e-mail negeren - zonder de link kan niemand inloggen.</p>
+{% endblock %}
