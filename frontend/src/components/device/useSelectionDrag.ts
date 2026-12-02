@@ -36,13 +36,16 @@ const keyedBand = (event: ReactKeyboardEvent, at: Band, step: number) => {
   return draggedSelection({ mode: event.shiftKey ? 'end' : 'move', ...at }, delta, step);
 };
 
-export const useSelectionDrag = ({
-  timestamps,
-  timeAt,
-  selection,
-  onSelectionChange,
-  disabled,
-}: {
+/** The strip follows the pointer even off it while dragging. */
+const capturePointer = (strip: HTMLElement | null, pointerId: number) => {
+  try {
+    strip?.setPointerCapture(pointerId);
+  } catch {
+    // jsdom / old browsers: the drag still works while over the strip.
+  }
+};
+
+type SelectionDragOptions = {
   /** Unix seconds of the frames, oldest first. */
   timestamps: number[];
   /** The time (ms) at a place on the track (0..1). */
@@ -50,7 +53,15 @@ export const useSelectionDrag = ({
   selection?: TimeSpan | null;
   onSelectionChange?: (selection: TimeSpan) => void;
   disabled: boolean;
-}) => {
+};
+
+export const useSelectionDrag = ({
+  timestamps,
+  timeAt,
+  selection,
+  onSelectionChange,
+  disabled,
+}: SelectionDragOptions) => {
   const count = timestamps.length;
   const stripRef = useRef<HTMLDivElement | null>(null);
   const [selectionDrag, setSelectionDrag] = useState<SelectionDrag | null>(null);
@@ -72,11 +83,7 @@ export const useSelectionDrag = ({
     const begin = fractionOf(stripRef.current, event.clientX);
     setSelectionDrag(dragFrom(mode, at, event.clientX, begin));
     setDraggedAt(at ?? { left: begin, right: begin });
-    try {
-      stripRef.current?.setPointerCapture(event.pointerId);
-    } catch {
-      // jsdom / old browsers: the drag still works while over the strip.
-    }
+    capturePointer(stripRef.current, event.pointerId);
   };
   const move = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!selectionDrag) {

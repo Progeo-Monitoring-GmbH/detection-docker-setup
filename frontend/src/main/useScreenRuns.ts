@@ -29,15 +29,48 @@ export type RunDetail = {
   failures?: ScreenFailure[];
 };
 
-/** The runs, the chosen one and its screenshots, notes and reviewed marks. */
-export const useScreenRuns = () => {
+/** The detail with the screenshot's reviewed mark replaced by `mark` (none: removed). */
+const withReviewedMark = (
+  detail: RunDetail | null,
+  file: string,
+  mark: ReviewedMark | null,
+) =>
+  detail
+    ? {
+        ...detail,
+        reviewed: [
+          ...(detail.reviewed ?? []).filter((entry) => entry.image !== file),
+          ...(mark ? [mark] : []),
+        ],
+      }
+    : detail;
+
+/** The detail with the screenshot's notes passed through `update`. */
+const withImageNotes = (
+  detail: RunDetail | null,
+  file: string,
+  update: (notes: ScreenNote[]) => ScreenNote[],
+) => {
+  if (!detail) {
+    return detail;
+  }
+  const others = detail.notes.filter((note) => note.image !== file);
+  return {
+    ...detail,
+    notes: [
+      ...others,
+      ...update(detail.notes.filter((note) => note.image === file)),
+    ],
+  };
+};
+
+/** The runs and the chosen one (kept on a reload while it still exists, else the first). */
+const useRunList = () => {
   const { t } = useTranslation();
   const auth = useAuth();
   const { enqueueSnackbar } = useSnackbar();
   const [runs, setRuns] = useState<ScreenRun[] | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<RunDetail | null>(null);
-  const [exporting, setExporting] = useState(false);
 
   const loadRuns = () => {
     void axiosConfig.perform_get(
@@ -64,6 +97,16 @@ export const useScreenRuns = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  return { runs, runId, setRunId, loadRuns };
+};
+
+/** The chosen run's screenshots, notes and reviewed marks, and changing them. */
+const useRunDetail = (runId: string | null) => {
+  const { t } = useTranslation();
+  const auth = useAuth();
+  const { enqueueSnackbar } = useSnackbar();
+  const [detail, setDetail] = useState<RunDetail | null>(null);
+
   useEffect(() => {
     if (!runId) {
       return undefined;
@@ -83,8 +126,6 @@ export const useScreenRuns = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runId]);
 
-  const shownDetail = detail?.run === runId ? detail : null;
-
   /** Marks a screenshot as reviewed (or not) - the answer replaces its mark. */
   const saveReviewed = (file: string, marking: boolean) => {
     if (!runId) {
@@ -96,19 +137,7 @@ export const useScreenRuns = () => {
       { image: file, reviewed: marking },
       (response) => {
         const mark = (response?.data?.reviewed ?? null) as ReviewedMark | null;
-        setDetail((current) =>
-          current
-            ? {
-                ...current,
-                reviewed: [
-                  ...(current.reviewed ?? []).filter(
-                    (entry) => entry.image !== file,
-                  ),
-                  ...(mark ? [mark] : []),
-                ],
-              }
-            : current,
-        );
+        setDetail((current) => withReviewedMark(current, file, mark));
       },
       (error) =>
         showRequestError(enqueueSnackbar, t('screens_reviewed_failed'), error),
@@ -117,19 +146,17 @@ export const useScreenRuns = () => {
 
   const updateNotes =
     (file: string) => (update: (notes: ScreenNote[]) => ScreenNote[]) =>
-      setDetail((current) => {
-        if (!current) {
-          return current;
-        }
-        const others = current.notes.filter((note) => note.image !== file);
-        return {
-          ...current,
-          notes: [
-            ...others,
-            ...update(current.notes.filter((note) => note.image === file)),
-          ],
-        };
-      });
+      setDetail((current) => withImageNotes(current, file, update));
+
+  return { detail, setDetail, saveReviewed, updateNotes };
+};
+
+/** The run's screenshots and notes as a ZIP download. */
+const useRunExport = (runId: string | null) => {
+  const { t } = useTranslation();
+  const auth = useAuth();
+  const { enqueueSnackbar } = useSnackbar();
+  const [exporting, setExporting] = useState(false);
 
   const exportZip = () => {
     if (!runId) {
@@ -155,6 +182,19 @@ export const useScreenRuns = () => {
       { responseType: 'blob' },
     );
   };
+
+  return { exporting, exportZip };
+};
+
+/** The runs, the chosen one and its screenshots, notes and reviewed marks. */
+export const useScreenRuns = () => {
+  const { t } = useTranslation();
+  const { enqueueSnackbar } = useSnackbar();
+  const { runs, runId, setRunId, loadRuns } = useRunList();
+  const { detail, setDetail, saveReviewed, updateNotes } = useRunDetail(runId);
+  const { exporting, exportZip } = useRunExport(runId);
+
+  const shownDetail = detail?.run === runId ? detail : null;
 
   const deleteRun = (onDeleted: () => void) => {
     if (!runId) {

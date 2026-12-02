@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from 'react';
 import type { useAuth } from '../../../hooks/CoreAuthProvider.tsx';
 import axiosConfig from '../../axiosConfig';
 import { useLatestRef } from '../../components/ui/useLatestRef';
@@ -81,6 +89,62 @@ export const progressPercent = (job: DeviceStatusJob | null) => {
     : Math.round(50 + 50 * share(progress.pinged, progress.to_ping));
 };
 
+type Latest = {
+  current: {
+    auth: ReturnType<typeof useAuth>;
+    onError: (error: unknown) => void;
+  };
+};
+type SetJob = Dispatch<SetStateAction<DeviceStatusJob | null>>;
+
+/** The job as start() returns it - progress and result come with the polls. */
+const startedJob = (
+  id: string,
+  status: DeviceStatusJob['status'] | undefined,
+): DeviceStatusJob => ({
+  job_id: id,
+  status: status ?? 'queued',
+  progress: null,
+  result: null,
+  error: null,
+});
+
+/** One poll of the job (jobIdRef: the newest job - answers for an older one are dropped). */
+const pollJob = (
+  jobId: string,
+  latest: Latest,
+  jobIdRef: RefObject<string | null>,
+  setJob: SetJob,
+) => {
+  void axiosConfig.perform_get(
+    latest.current.auth,
+    `${DEVICE_STATUS_URL}${jobId}/`,
+    (response) => {
+      const next = response?.data?.job as DeviceStatusJob | undefined;
+      if (next && jobIdRef.current === next.job_id) {
+        setJob(next);
+      }
+    },
+    (error: { response?: { status?: number } }) => {
+      // The job is gone (expired): stop. Anything else (a network
+      // blip, a restarting server): the next poll tries again.
+      if (error?.response?.status !== 404 || jobIdRef.current !== jobId) {
+        return;
+      }
+      setJob((current) =>
+        current && current.job_id === jobId
+          ? {
+              ...current,
+              status: 'failed',
+              error: current.error ?? 'Job not found',
+            }
+          : current,
+      );
+      latest.current.onError(error);
+    },
+  );
+};
+
 /**
  * Status of every device of every database, as a background job: start()
  * queues it (or finds the user's running one), then the job is polled every
@@ -109,13 +173,7 @@ const useDeviceStatusJob = (
           return;
         }
         jobIdRef.current = id;
-        setJob({
-          job_id: id,
-          status: response?.data?.status ?? 'queued',
-          progress: null,
-          result: null,
-          error: null,
-        });
+        setJob(startedJob(id, response?.data?.status));
       },
       (error) => {
         setStarting(false);
@@ -131,36 +189,10 @@ const useDeviceStatusJob = (
     if (!jobId || finished) {
       return undefined;
     }
-    const poll = () => {
-      void axiosConfig.perform_get(
-        latest.current.auth,
-        `${DEVICE_STATUS_URL}${jobId}/`,
-        (response) => {
-          const next = response?.data?.job as DeviceStatusJob | undefined;
-          if (next && jobIdRef.current === next.job_id) {
-            setJob(next);
-          }
-        },
-        (error: { response?: { status?: number } }) => {
-          // The job is gone (expired): stop. Anything else (a network
-          // blip, a restarting server): the next poll tries again.
-          if (error?.response?.status !== 404 || jobIdRef.current !== jobId) {
-            return;
-          }
-          setJob((current) =>
-            current && current.job_id === jobId
-              ? {
-                  ...current,
-                  status: 'failed',
-                  error: current.error ?? 'Job not found',
-                }
-              : current,
-          );
-          latest.current.onError(error);
-        },
-      );
-    };
-    const timer = setInterval(poll, POLL_MS);
+    const timer = setInterval(
+      () => pollJob(jobId, latest, jobIdRef, setJob),
+      POLL_MS,
+    );
     return () => clearInterval(timer);
   }, [jobId, finished, latest]);
 

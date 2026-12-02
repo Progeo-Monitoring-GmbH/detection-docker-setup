@@ -50,7 +50,7 @@ export const STATUS_RANK: Record<VerwaltungRow['status'], number> = {
   kritisch: 3,
 };
 
-export type AccessRule = {
+export type VerwaltungAccess = {
   id: number;
   user?: number | null;
   user_name?: string | null;

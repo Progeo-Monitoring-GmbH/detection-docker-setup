@@ -125,6 +125,23 @@ type ChartViewArgs = {
 };
 
 /**
+ * Plotly's own selection box is dropped after each selection and when
+ * marking ends - the dashed draft shape shows the region (selectionrevision).
+ */
+const useSelectionEpoch = (marking: boolean) => {
+  const [selectionEpoch, setSelectionEpoch] = useState(0);
+  const [wasMarking, setWasMarking] = useState(marking);
+  if (wasMarking !== marking) {
+    setWasMarking(marking);
+    if (!marking) {
+      setSelectionEpoch((epoch) => epoch + 1);
+    }
+  }
+  const dropSelection = () => setSelectionEpoch((epoch) => epoch + 1);
+  return { selectionEpoch, dropSelection };
+};
+
+/**
  * The span shown: the view's (zoomed to the event or the whole window) and a
  * zoom on top of it (Ctrl + wheel or a drag); the box selection of "Mark a region".
  */
@@ -146,16 +163,7 @@ export const useChartView = ({
   } | null>(null);
   // Each click on the view toggle starts afresh: Plotly drops a user zoom (uirevision).
   const [viewEpoch, setViewEpoch] = useState(0);
-  // Plotly's own selection box is dropped after each selection and when
-  // marking ends - the dashed draft shape shows the region (selectionrevision).
-  const [selectionEpoch, setSelectionEpoch] = useState(0);
-  const [wasMarking, setWasMarking] = useState(marking);
-  if (wasMarking !== marking) {
-    setWasMarking(marking);
-    if (!marking) {
-      setSelectionEpoch((epoch) => epoch + 1);
-    }
-  }
+  const { selectionEpoch, dropSelection } = useSelectionEpoch(marking);
   const zoomKey = `${view}|${onsetAt}|${viewEpoch}`;
   const visible = (zoom?.key === zoomKey ? zoom.span : null) ?? viewed;
   const visibleMs = visible ? visible.to - visible.from : null;
@@ -177,7 +185,7 @@ export const useChartView = ({
     if (marking) {
       onMark(span);
     }
-    setSelectionEpoch((epoch) => epoch + 1);
+    dropSelection();
   };
 
   const changeView = (next: ChartView) => {

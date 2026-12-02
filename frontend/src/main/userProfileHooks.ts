@@ -67,71 +67,44 @@ const useNotify = () => {
   return { auth, enqueueSnackbar, t, i18n };
 };
 
-/** The login QR code; the image (data URI) holds the login token, so it is not kept. */
-export const useProfileQrCode = () => {
+/** The server's reason for a failed request, with the texts of known codes. */
+const serverReason = (t: (key: string) => string, error: unknown) =>
+  serverErrorText(t, error, String(errorReason(error) || ''));
+
+/** The label of the QR code button: hide a shown code, show or generate it. */
+const qrCodeLabelKey = (shown: boolean, exists: boolean) => {
+  if (shown) {
+    return 'profile_qr_code_hide';
+  }
+  return exists ? 'profile_qr_code_show' : 'profile_qr_code_generate';
+};
+
+/** The shown QR code image and whether the user has a login token at all. */
+const useQrCodeImage = () => {
   const { auth, enqueueSnackbar, t } = useNotify();
   const [qrCodeExists, setQrCodeExists] = React.useState(false);
   const [qrCode, setQrCode] = React.useState<string | null>(null);
-  const [qrCodeLoading, setQrCodeLoading] = React.useState(false);
-  const [qrRevokeOpen, setQrRevokeOpen] = React.useState(false);
-  const [qrRevoking, setQrRevoking] = React.useState(false);
 
-  /** Creates the login token if there is none and shows it as a QR code. */
-  const loadQrCode = () => {
-    setQrCodeLoading(true);
+  /** Posts to a QR code endpoint and shows the returned code; `done(ok)` afterwards. */
+  const postQrCode = (
+    url: string,
+    errorKey: string,
+    done: (ok: boolean) => void,
+  ) => {
     void axiosConfig.perform_post(
       auth,
-      '/v1/user/qr-code/',
+      url,
       {},
       (response) => {
         setQrCode(response?.data?.qr || null);
         setQrCodeExists(true);
-        setQrCodeLoading(false);
+        done(true);
       },
       (error) => {
-        showErrorBar(
-          enqueueSnackbar,
-          `${t('profile_qr_code_error')}: ${errorReason(error)}`,
-        );
-        setQrCodeLoading(false);
+        showErrorBar(enqueueSnackbar, `${t(errorKey)}: ${errorReason(error)}`);
+        done(false);
       },
     );
-  };
-
-  /** For a leaked code: the token is replaced, the new code is shown. */
-  const revokeQrCode = () => {
-    setQrRevoking(true);
-    void axiosConfig.perform_post(
-      auth,
-      '/v1/user/qr-code/revoke/',
-      {},
-      (response) => {
-        setQrCode(response?.data?.qr || null);
-        setQrCodeExists(true);
-        setQrRevoking(false);
-        setQrRevokeOpen(false);
-        showSuccessBar(enqueueSnackbar, t('profile_qr_code_revoked'));
-      },
-      (error) => {
-        showErrorBar(
-          enqueueSnackbar,
-          `${t('profile_qr_code_revoke_error')}: ${errorReason(error)}`,
-        );
-        setQrRevoking(false);
-        setQrRevokeOpen(false);
-      },
-    );
-  };
-
-  const toggleQrCode = () => (qrCode ? setQrCode(null) : loadQrCode());
-
-  const qrCodeLabel = () => {
-    if (qrCode) {
-      return t('profile_qr_code_hide');
-    }
-    return qrCodeExists
-      ? t('profile_qr_code_show')
-      : t('profile_qr_code_generate');
   };
 
   /** A freshly loaded profile: only whether there is a token, no image. */
@@ -139,6 +112,46 @@ export const useProfileQrCode = () => {
     setQrCodeExists(exists);
     setQrCode(null);
   };
+
+  return { qrCode, setQrCode, qrCodeExists, postQrCode, resetQrCode };
+};
+
+/** The login QR code; the image (data URI) holds the login token, so it is not kept. */
+export const useProfileQrCode = () => {
+  const { enqueueSnackbar, t } = useNotify();
+  const { qrCode, setQrCode, qrCodeExists, postQrCode, resetQrCode } =
+    useQrCodeImage();
+  const [qrCodeLoading, setQrCodeLoading] = React.useState(false);
+  const [qrRevokeOpen, setQrRevokeOpen] = React.useState(false);
+  const [qrRevoking, setQrRevoking] = React.useState(false);
+
+  /** Creates the login token if there is none and shows it as a QR code. */
+  const loadQrCode = () => {
+    setQrCodeLoading(true);
+    postQrCode('/v1/user/qr-code/', 'profile_qr_code_error', () =>
+      setQrCodeLoading(false),
+    );
+  };
+
+  /** For a leaked code: the token is replaced, the new code is shown. */
+  const revokeQrCode = () => {
+    setQrRevoking(true);
+    postQrCode(
+      '/v1/user/qr-code/revoke/',
+      'profile_qr_code_revoke_error',
+      (ok) => {
+        setQrRevoking(false);
+        setQrRevokeOpen(false);
+        if (ok) {
+          showSuccessBar(enqueueSnackbar, t('profile_qr_code_revoked'));
+        }
+      },
+    );
+  };
+
+  const toggleQrCode = () => (qrCode ? setQrCode(null) : loadQrCode());
+
+  const qrCodeLabel = () => t(qrCodeLabelKey(Boolean(qrCode), qrCodeExists));
 
   return {
     qrCode,
@@ -155,26 +168,51 @@ export const useProfileQrCode = () => {
 };
 export type ProfileQrCode = ReturnType<typeof useProfileQrCode>;
 
-/** The password form ('change' / 'set'); `onSaved` after a successful save. */
-export const usePasswordForm = (onSaved: () => void) => {
-  const { auth, enqueueSnackbar, t } = useNotify();
+/** The first problem of the password input as an i18n key, else null. */
+const passwordInputProblem = (
+  proof: string,
+  newPassword: string,
+  newPasswordConfirm: string,
+  strong: boolean,
+) => {
+  if (!proof || !newPassword || !newPasswordConfirm) {
+    return 'profile_password_missing';
+  }
+  if (newPassword !== newPasswordConfirm) {
+    return 'profile_password_mismatch';
+  }
+  return strong ? null : 'profile_password_weak';
+};
+
+/** The request saving the password: with the current one or a 2FA code. */
+const passwordRequest = (isSet: boolean, proof: string, newPassword: string) =>
+  isSet
+    ? {
+        url: '/v1/user/password/set/',
+        body: { code: proof, new_password: newPassword },
+      }
+    : {
+        url: '/v1/user/password/change/',
+        body: { current_password: proof, new_password: newPassword },
+      };
+
+/** The mode and the text inputs of the password form, and the first problem in them. */
+const usePasswordFormState = () => {
   const [passwordMode, setPasswordMode] = React.useState<PasswordMode | null>(
     null,
   );
-  const [isSavingPassword, setIsSavingPassword] = React.useState(false);
   const [currentPassword, setCurrentPassword] = React.useState('');
   const [passwordCode, setPasswordCode] = React.useState('');
   const [newPassword, setNewPassword] = React.useState('');
   const [newPasswordConfirm, setNewPasswordConfirm] = React.useState('');
 
-  const passwordStrength = evaluatePasswordStrength(newPassword);
   const proof = passwordMode === 'set' ? passwordCode.trim() : currentPassword;
-  const isPasswordInputValid =
-    Boolean(proof) &&
-    Boolean(newPassword) &&
-    Boolean(newPasswordConfirm) &&
-    newPassword === newPasswordConfirm &&
-    passwordStrength.valid;
+  const problem = passwordInputProblem(
+    proof,
+    newPassword,
+    newPasswordConfirm,
+    evaluatePasswordStrength(newPassword).valid,
+  );
 
   const resetPasswordForm = () => {
     setPasswordMode(null);
@@ -190,33 +228,52 @@ export const usePasswordForm = (onSaved: () => void) => {
     setPasswordMode(next);
   };
 
-  /** The first problem of the input as an i18n key, else null. */
-  const inputProblem = () => {
-    if (!proof || !newPassword || !newPasswordConfirm) {
-      return 'profile_password_missing';
-    }
-    if (newPassword !== newPasswordConfirm) {
-      return 'profile_password_mismatch';
-    }
-    return passwordStrength.valid ? null : 'profile_password_weak';
+  const fields = {
+    currentPassword,
+    setCurrentPassword,
+    passwordCode,
+    setPasswordCode,
+    newPassword,
+    setNewPassword,
+    newPasswordConfirm,
+    setNewPasswordConfirm,
   };
+  const request = passwordRequest(passwordMode === 'set', proof, newPassword);
+  return {
+    passwordMode,
+    fields,
+    request,
+    problem,
+    resetPasswordForm,
+    togglePasswordMode,
+  };
+};
+
+/** The password form ('change' / 'set'); `onSaved` after a successful save. */
+export const usePasswordForm = (onSaved: () => void) => {
+  const { auth, enqueueSnackbar, t } = useNotify();
+  const [isSavingPassword, setIsSavingPassword] = React.useState(false);
+  const {
+    passwordMode,
+    fields,
+    request,
+    problem,
+    resetPasswordForm,
+    togglePasswordMode,
+  } = usePasswordFormState();
 
   const changePassword = () => {
-    const problem = inputProblem();
     if (problem) {
       showErrorBar(enqueueSnackbar, t(problem));
       return;
     }
 
     setIsSavingPassword(true);
-    const isSet = passwordMode === 'set';
     // Every login of the user ends - this device gets a fresh token pair back.
     void axiosConfig.perform_post(
       auth,
-      isSet ? '/v1/user/password/set/' : '/v1/user/password/change/',
-      isSet
-        ? { code: proof, new_password: newPassword }
-        : { current_password: proof, new_password: newPassword },
+      request.url,
+      request.body,
       (response) => {
         if (response?.data?.access && response?.data?.refresh) {
           auth.loginWithTokens(response.data.access, response.data.refresh);
@@ -227,14 +284,9 @@ export const usePasswordForm = (onSaved: () => void) => {
         setIsSavingPassword(false);
       },
       (error) => {
-        const reason = serverErrorText(
-          t,
-          error,
-          String(errorReason(error) || ''),
-        );
         showErrorBar(
           enqueueSnackbar,
-          `${t('profile_password_error')}: ${reason}`,
+          `${t('profile_password_error')}: ${serverReason(t, error)}`,
         );
         setIsSavingPassword(false);
       },
@@ -244,15 +296,8 @@ export const usePasswordForm = (onSaved: () => void) => {
   return {
     passwordMode,
     isSavingPassword,
-    isPasswordInputValid,
-    currentPassword,
-    setCurrentPassword,
-    passwordCode,
-    setPasswordCode,
-    newPassword,
-    setNewPassword,
-    newPasswordConfirm,
-    setNewPasswordConfirm,
+    isPasswordInputValid: problem === null,
+    ...fields,
     resetPasswordForm,
     togglePasswordMode,
     changePassword,
@@ -283,7 +328,7 @@ export const usePasswordLink = (email: string) => {
         showErrorBar(
           enqueueSnackbar,
           reasonFor(error, { no_email: t('profile_password_link_no_email') }, () =>
-            `${t('profile_password_link_error')}: ${serverErrorText(t, error, String(errorReason(error) || ''))}`,
+            `${t('profile_password_link_error')}: ${serverReason(t, error)}`,
           ),
         );
         setLinkSending(false);
@@ -393,7 +438,7 @@ export const useDeleteAccount = (
         const reason = reasonFor(
           error,
           { last_superuser: t('profile_delete_account_last_superuser') },
-          () => serverErrorText(t, error, String(errorReason(error) || '')),
+          () => serverReason(t, error),
         );
         showErrorBar(
           enqueueSnackbar,
@@ -417,26 +462,47 @@ export const useDeleteAccount = (
 };
 export type DeleteAccount = ReturnType<typeof useDeleteAccount>;
 
-/**
- * The contact data and the account flags of /v1/user/profile/, and saving
- * the contact data (/v1/user/settings/). `onLoaded` gets the loaded profile.
- */
-export const useProfileForm = (
-  onHide: () => void,
-  onLoaded: (data: UserProfileResponse) => void,
-) => {
-  const { auth, enqueueSnackbar, t, i18n } = useNotify();
-  const [loading, setLoading] = React.useState(true);
-  const [saving, setSaving] = React.useState(false);
-  const [twoFactorEnabled, setTwoFactorEnabled] = React.useState(false);
-  const [hasUsablePassword, setHasUsablePassword] = React.useState(true);
-
+/** The editable contact data of the profile. */
+const useContactFields = () => {
   const [username, setUsername] = React.useState('');
   const [firstName, setFirstName] = React.useState('');
   const [lastName, setLastName] = React.useState('');
   const [email, setEmail] = React.useState('');
   const [mobile, setMobile] = React.useState('');
   const [language, setLanguage] = React.useState('de');
+
+  const applyProfile = (data: UserProfileResponse) => {
+    setUsername(data.username || '');
+    setFirstName(data.first_name || '');
+    setLastName(data.last_name || '');
+    setEmail(data.email || '');
+    setMobile(data.mobile || '');
+    setLanguage(data.language || 'de');
+  };
+
+  const fields = {
+    username,
+    firstName,
+    setFirstName,
+    lastName,
+    setLastName,
+    email,
+    setEmail,
+    mobile,
+    setMobile,
+    language,
+    setLanguage,
+  };
+  return { fields, applyProfile };
+};
+type ContactFields = ReturnType<typeof useContactFields>['fields'];
+
+/** Loads /v1/user/profile/: the account flags here, the rest to `apply`. */
+const useProfileLoader = (apply: (data: UserProfileResponse) => void) => {
+  const { auth, enqueueSnackbar, t } = useNotify();
+  const [loading, setLoading] = React.useState(true);
+  const [twoFactorEnabled, setTwoFactorEnabled] = React.useState(false);
+  const [hasUsablePassword, setHasUsablePassword] = React.useState(true);
 
   const loadProfile = React.useCallback(() => {
     setLoading(true);
@@ -445,15 +511,9 @@ export const useProfileForm = (
       '/v1/user/profile/',
       (response) => {
         const data = (response?.data || {}) as UserProfileResponse;
-        setUsername(data.username || '');
-        setFirstName(data.first_name || '');
-        setLastName(data.last_name || '');
-        setEmail(data.email || '');
-        setMobile(data.mobile || '');
-        setLanguage(data.language || 'de');
         setTwoFactorEnabled(Boolean(data.two_factor_enabled));
         setHasUsablePassword(data.has_usable_password !== false);
-        onLoaded(data);
+        apply(data);
         setLoading(false);
       },
       (error) => {
@@ -465,16 +525,39 @@ export const useProfileForm = (
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auth, enqueueSnackbar]);
 
-  /** The first problem of the input as an i18n key, else null. */
-  const inputProblem = () => {
-    if (!isValidEmail(email)) {
-      return 'profile_email_invalid';
-    }
-    return isPhoneSavable(mobile) ? null : 'phone_invalid';
+  return {
+    loading,
+    twoFactorEnabled,
+    setTwoFactorEnabled,
+    hasUsablePassword,
+    setHasUsablePassword,
+    loadProfile,
+  };
+};
+
+/** The first problem of the contact input as an i18n key, else null. */
+const contactInputProblem = (email: string, mobile: string) => {
+  if (!isValidEmail(email)) {
+    return 'profile_email_invalid';
+  }
+  return isPhoneSavable(mobile) ? null : 'phone_invalid';
+};
+
+/** Saves the contact data (/v1/user/settings/) and closes the drawer. */
+const useContactSave = (fields: ContactFields, onHide: () => void) => {
+  const { auth, enqueueSnackbar, t, i18n } = useNotify();
+  const [saving, setSaving] = React.useState(false);
+  const { firstName, lastName, email, mobile, language } = fields;
+
+  const finish = async (showBar: typeof showSuccessBar, key: string) => {
+    await i18n.changeLanguage(language);
+    showBar(enqueueSnackbar, t(key));
+    setSaving(false);
+    onHide();
   };
 
   const save = () => {
-    const problem = inputProblem();
+    const problem = contactInputProblem(email, mobile);
     if (problem) {
       showErrorBar(enqueueSnackbar, t(problem));
       return;
@@ -492,19 +575,11 @@ export const useProfileForm = (
         mobile,
         language,
       },
-      async () => {
-        await i18n.changeLanguage(language);
-        showSuccessBar(enqueueSnackbar, t('profile_settings_saved'));
-        setSaving(false);
-        onHide();
-      },
+      () => finish(showSuccessBar, 'profile_settings_saved'),
       async (error) => {
         if (isDemoReadOnlyError(error)) {
           // The demo keeps nothing, but the language switch works in the browser.
-          await i18n.changeLanguage(language);
-          showInfoBar(enqueueSnackbar, t('demo_read_only'));
-          setSaving(false);
-          onHide();
+          await finish(showInfoBar, 'demo_read_only');
           return;
         }
         const reason = reasonFor(
@@ -521,26 +596,23 @@ export const useProfileForm = (
     );
   };
 
-  return {
-    loading,
-    saving,
-    twoFactorEnabled,
-    setTwoFactorEnabled,
-    hasUsablePassword,
-    setHasUsablePassword,
-    username,
-    firstName,
-    setFirstName,
-    lastName,
-    setLastName,
-    email,
-    setEmail,
-    mobile,
-    setMobile,
-    language,
-    setLanguage,
-    loadProfile,
-    save,
-  };
+  return { saving, save };
+};
+
+/**
+ * The contact data and the account flags of /v1/user/profile/, and saving
+ * the contact data (/v1/user/settings/). `onLoaded` gets the loaded profile.
+ */
+export const useProfileForm = (
+  onHide: () => void,
+  onLoaded: (data: UserProfileResponse) => void,
+) => {
+  const { fields, applyProfile } = useContactFields();
+  const loader = useProfileLoader((data) => {
+    applyProfile(data);
+    onLoaded(data);
+  });
+  const { saving, save } = useContactSave(fields, onHide);
+  return { ...loader, saving, ...fields, save };
 };
 export type ProfileForm = ReturnType<typeof useProfileForm>;

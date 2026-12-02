@@ -26,23 +26,7 @@ const savedOf = (setting: string) => {
   return saved;
 };
 
-/**
- * A staff fine-tuning of the heatmap stored on its Lageplan (`stored`: the
- * plan's value, null = the default): `editable` (staff) - a change is shown
- * at once and stored for the plan (POST /v1/location/<id>/<path>/ with
- * {lageplan_id, [field]: value}), so everyone's heatmap of the plan uses it;
- * the others only get the plan's value. Without a plan a change stays local.
- */
-const useStoredPlanSetting = ({
-  plan,
-  editable,
-  setting,
-  stored,
-  path,
-  field,
-  responseField,
-  failedKey,
-}: {
+type StoredSettingOptions = {
   plan: SensorHeatmapLageplanData | null;
   editable: boolean;
   setting: string;
@@ -51,33 +35,23 @@ const useStoredPlanSetting = ({
   field: string;
   responseField: string;
   failedKey: string;
-}) => {
+};
+
+/**
+ * Stores a picked value for its plan once it rested SAVE_DELAY_MS (a newer
+ * pick replaces a waiting one) and remembers the stored value in `saved`.
+ */
+const useDelayedPlanSave = (
+  { path, field, responseField, failedKey }: Pick<StoredSettingOptions, 'path' | 'field' | 'responseField' | 'failedKey'>,
+  saved: Map<number, number | null>,
+) => {
   const auth = useAuth();
   const { enqueueSnackbar } = useSnackbar();
   const { t } = useTranslation();
-  const planId = plan?.id ?? null;
-  const locationId = plan?.location_id ?? null;
-  const saved = savedOf(setting);
-  // The value picked here - for the plan it was picked on.
-  const [picked, setPicked] = useState<{
-    planId: number | null;
-    value: number | null;
-  } | null>(null);
-  const current =
-    picked && picked.planId === planId
-      ? picked.value
-      : planId != null && saved.has(planId)
-        ? (saved.get(planId) ?? null)
-        : (stored ?? null);
-
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  const setValue = (next: number | null) => {
-    setPicked({ planId, value: next });
-    if (!editable || planId == null || locationId == null) {
-      return;
-    }
+  return (planId: number, locationId: number, next: number | null) => {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       void axiosConfig.perform_post(
@@ -91,6 +65,50 @@ const useStoredPlanSetting = ({
           showRequestError(enqueueSnackbar, t(failedKey), error),
       );
     }, SAVE_DELAY_MS);
+  };
+};
+
+/** A value picked in this session, for the plan it was picked on. */
+type Picked = { planId: number | null; value: number | null };
+
+/** The value shown: the one picked for this plan, else the one stored in this
+ * session, else the plan's. */
+const shownValue = (
+  picked: Picked | null,
+  planId: number | null,
+  saved: Map<number, number | null>,
+  stored: number | null | undefined,
+) => {
+  if (picked && picked.planId === planId) {
+    return picked.value;
+  }
+  if (planId != null && saved.has(planId)) {
+    return saved.get(planId) ?? null;
+  }
+  return stored ?? null;
+};
+
+/**
+ * A staff fine-tuning of the heatmap stored on its Lageplan (`stored`: the
+ * plan's value, null = the default): `editable` (staff) - a change is shown
+ * at once and stored for the plan (POST /v1/location/<id>/<path>/ with
+ * {lageplan_id, [field]: value}), so everyone's heatmap of the plan uses it;
+ * the others only get the plan's value. Without a plan a change stays local.
+ */
+const useStoredPlanSetting = ({ plan, editable, setting, stored, ...request }: StoredSettingOptions) => {
+  const planId = plan?.id ?? null;
+  const locationId = plan?.location_id ?? null;
+  const saved = savedOf(setting);
+  // The value picked here - for the plan it was picked on.
+  const [picked, setPicked] = useState<Picked | null>(null);
+  const current = shownValue(picked, planId, saved, stored);
+  const save = useDelayedPlanSave(request, saved);
+
+  const setValue = (next: number | null) => {
+    setPicked({ planId, value: next });
+    if (editable && planId != null && locationId != null) {
+      save(planId, locationId, next);
+    }
   };
 
   return [current, setValue] as const;

@@ -53,11 +53,6 @@ const useAnalyseEventLanes = ({
   devices,
 }: EventLanesOptions) => {
   const { t } = useTranslation();
-  const auth = useAuth();
-  const [loaded, setLoaded] = useState<{
-    url: string;
-    timeline: MeasureEventTimeline | null;
-  } | null>(null);
   const count = frameSeconds.length;
   const url =
     enabled && count > 1
@@ -67,6 +62,29 @@ const useAnalyseEventLanes = ({
           frameSeconds[count - 1] * 1000,
         )
       : null;
+  const timeline = useIdleTimeline(url, ready);
+  return useMemo(
+    () =>
+      eventLanesOf(
+        t,
+        timeline,
+        new Map(devices.map((device) => [device.id, device.display_name])),
+      ),
+    [devices, t, timeline],
+  );
+};
+
+/**
+ * GET `url` once `ready` and the browser is idle, drawn as a low-priority
+ * update; null while loading, on failure and without `url` - another
+ * period's events are not shown while this one loads.
+ */
+const useIdleTimeline = (url: string | null, ready: boolean) => {
+  const auth = useAuth();
+  const [loaded, setLoaded] = useState<{
+    url: string;
+    timeline: MeasureEventTimeline | null;
+  } | null>(null);
 
   useEffect(() => {
     if (url == null || !ready) {
@@ -96,17 +114,7 @@ const useAnalyseEventLanes = ({
     };
   }, [auth, ready, url]);
 
-  // Another period's events are not shown while this one loads.
-  const timeline = loaded != null && loaded.url === url ? loaded.timeline : null;
-  return useMemo(
-    () =>
-      eventLanesOf(
-        t,
-        timeline,
-        new Map(devices.map((device) => [device.id, device.display_name])),
-      ),
-    [devices, t, timeline],
-  );
+  return loaded != null && loaded.url === url ? loaded.timeline : null;
 };
 
 export default useAnalyseEventLanes;

@@ -93,6 +93,95 @@ const shownRating = ({
   return { show: false, rating: null, name: null };
 };
 
+type BodyProps = {
+  panel: NoiseProfilePanelProps;
+  selected: NoiseProfile | null;
+  active: NoiseProfile | null;
+  /** Busy or editing. */
+  locked: boolean;
+  shown: ReturnType<typeof shownRating>;
+  /** Asks before `profile` is deleted. */
+  onDelete: (profile: NoiseProfile) => void;
+};
+
+/** The unfolded panel: the controls, the span, the rating, the thresholds and the editor. */
+const NoiseProfilePanelBody = ({ panel, selected, active, locked, shown, onDelete }: BodyProps) => {
+  const { t } = useTranslation();
+  return (
+    <Card.Body className="px-3 pt-1 pb-3 mx-3 d-flex flex-column gap-3">
+      <NoiseProfileControls
+        profiles={panel.profiles}
+        ratings={panel.ratings}
+        selected={selected}
+        active={active}
+        testedId={panel.testedId}
+        locked={locked}
+        onSelect={panel.onSelect}
+        onTest={panel.onTest}
+        onActivate={panel.onActivate}
+        onDeactivate={panel.onDeactivate}
+        onEdit={panel.onEdit}
+        onDownload={panel.onDownload}
+        onDelete={onDelete}
+      />
+
+      <NoiseProfileRangeBar
+        range={panel.range}
+        locked={locked}
+        onClearRange={panel.onClearRange}
+        onPickRange={panel.onPickRange}
+        onCreate={panel.onCreate}
+      />
+
+      {shown.show && (
+        <div data-testid="noise-profile-rating">
+          <div className="small text-muted mb-2" data-testid="noise-profile-rating-of">
+            {t('noise_profile_rating_of', { name: shown.name ?? '' })}
+          </div>
+          <NoiseRatingTiles rating={shown.rating} />
+        </div>
+      )}
+
+      {/* The thresholds the rating counts against - right below it. */}
+      {panel.thresholds ?? null}
+
+      {panel.editor}
+    </Card.Body>
+  );
+};
+
+/** Deleting a profile waits for this confirmation. */
+const DeleteProfileDialog = ({
+  deleting,
+  onDelete,
+  onClose,
+}: {
+  deleting: NoiseProfile | null;
+  onDelete: (profile: NoiseProfile) => void;
+  onClose: () => void;
+}) => {
+  const { t } = useTranslation();
+  return (
+    <ConfirmDialog
+      show={deleting !== null}
+      title={t('noise_profile_delete_title')}
+      message={t(deleting?.is_active ? 'noise_profile_delete_message_active' : 'noise_profile_delete_message', {
+        name: deleting?.name ?? '',
+      })}
+      confirmLabel={t('noise_profile_delete')}
+      cancelLabel={t('noise_profile_delete_cancel')}
+      onConfirm={() => {
+        if (deleting) {
+          onDelete(deleting);
+        }
+        onClose();
+      }}
+      onCancel={onClose}
+      testId="noise-profile-delete-dialog"
+    />
+  );
+};
+
 /**
  * Staff: the Störungsprofile of the shown device in their own, foldable
  * panel - pick one (rated for the loaded period), try it ("Anwenden"), switch
@@ -100,31 +189,9 @@ const shownRating = ({
  * selected span; Bewertung, Passung and Wirkung big on top. The thresholds
  * the rating counts against can be loaded right here.
  */
-const NoiseProfilePanel = ({
-  deviceName,
-  profiles,
-  ratings,
-  selectedId,
-  onSelect,
-  testedId,
-  onTest,
-  view,
-  busy,
-  range,
-  onClearRange,
-  onPickRange,
-  onCreate,
-  onEdit,
-  onActivate,
-  onDeactivate,
-  onDelete,
-  onDownload,
-  draftName,
-  draftRating,
-  editor,
-  thresholds = null,
-}: NoiseProfilePanelProps) => {
+const NoiseProfilePanel = (props: NoiseProfilePanelProps) => {
   const { t } = useTranslation();
+  const { profiles, selectedId, testedId, draftName, busy } = props;
   const editing = draftName != null;
   const { open, toggle } = useOpenWhileEditing(editing);
   // The profile whose delete waits for the confirmation.
@@ -132,8 +199,13 @@ const NoiseProfilePanel = ({
   const selected = profiles.find((profile) => profile.id === selectedId) ?? null;
   const active = profiles.find((profile) => profile.is_active) ?? null;
   const tested = profiles.find((profile) => profile.id === testedId) ?? null;
-  const shown = shownRating({ editing, draftName, draftRating, rated: selected ?? active, ratings });
-  const locked = busy || editing;
+  const shown = shownRating({
+    editing,
+    draftName,
+    draftRating: props.draftRating,
+    rated: selected ?? active,
+    ratings: props.ratings,
+  });
 
   return (
     <Card className="border-0 shadow-sm" data-testid="noise-profile-panel">
@@ -141,73 +213,25 @@ const NoiseProfilePanel = ({
         <NoiseProfileHeader
           open={open}
           onToggle={toggle}
-          deviceName={deviceName}
+          deviceName={props.deviceName}
           rating={shown.rating}
-          viewLabel={noiseViewLabel(view, active, tested, t)}
+          viewLabel={noiseViewLabel(props.view, active, tested, t)}
           busy={busy}
         />
       </Card.Header>
       <Collapse in={open}>
         <div id="analyse-noise-profile" data-testid="noise-profile-body">
-          <Card.Body className="px-3 pt-1 pb-3 mx-3 d-flex flex-column gap-3">
-            <NoiseProfileControls
-              profiles={profiles}
-              ratings={ratings}
-              selected={selected}
-              active={active}
-              testedId={testedId}
-              locked={locked}
-              onSelect={onSelect}
-              onTest={onTest}
-              onActivate={onActivate}
-              onDeactivate={onDeactivate}
-              onEdit={onEdit}
-              onDownload={onDownload}
-              onDelete={setDeleting}
-            />
-
-            <NoiseProfileRangeBar
-              range={range}
-              locked={locked}
-              onClearRange={onClearRange}
-              onPickRange={onPickRange}
-              onCreate={onCreate}
-            />
-
-            {shown.show && (
-              <div data-testid="noise-profile-rating">
-                <div className="small text-muted mb-2" data-testid="noise-profile-rating-of">
-                  {t('noise_profile_rating_of', { name: shown.name ?? '' })}
-                </div>
-                <NoiseRatingTiles rating={shown.rating} />
-              </div>
-            )}
-
-            {/* The thresholds the rating counts against - right below it. */}
-            {thresholds}
-
-            {editor}
-          </Card.Body>
+          <NoiseProfilePanelBody
+            panel={props}
+            selected={selected}
+            active={active}
+            locked={busy || editing}
+            shown={shown}
+            onDelete={setDeleting}
+          />
         </div>
       </Collapse>
-      <ConfirmDialog
-        show={deleting !== null}
-        title={t('noise_profile_delete_title')}
-        message={t(
-          deleting?.is_active ? 'noise_profile_delete_message_active' : 'noise_profile_delete_message',
-          { name: deleting?.name ?? '' },
-        )}
-        confirmLabel={t('noise_profile_delete')}
-        cancelLabel={t('noise_profile_delete_cancel')}
-        onConfirm={() => {
-          if (deleting) {
-            onDelete(deleting);
-          }
-          setDeleting(null);
-        }}
-        onCancel={() => setDeleting(null)}
-        testId="noise-profile-delete-dialog"
-      />
+      <DeleteProfileDialog deleting={deleting} onDelete={props.onDelete} onClose={() => setDeleting(null)} />
     </Card>
   );
 };

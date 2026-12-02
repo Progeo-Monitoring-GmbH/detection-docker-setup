@@ -11,25 +11,13 @@ import PillButton from '../ui/kit/PillButton';
 import AirtableSyncPanel, { type AirtableSync } from './AirtableSyncPanel';
 import './AirtableSyncButton.css';
 
-/**
- * "Mit Airtable abgleichen" (staff and superusers - the backend's
- * is_staff_admin): syncs the locations with Airtable
- * (/v1/device/provision/airtable/sync/) and shows the result - the projects
- * without a location, to create them - in a dialog (AirtableSyncPanel).
- * Renders nothing for anyone else. On the location overview and the
- * Verwaltung page. `onLocationsChanged`: names changed or locations were
- * created - the page reloads its list.
- */
-const AirtableSyncButton = ({ onLocationsChanged }: { onLocationsChanged?: () => void }) => {
+/** Runs the sync; `result` is a complete answer, shown in the dialog. */
+const useAirtableSync = (onLocationsChanged?: () => void) => {
   const auth = useAuth();
   const { t } = useTranslation();
   const { enqueueSnackbar } = useSnackbar();
   const [syncing, setSyncing] = useState(false);
   const [result, setResult] = useState<AirtableSync | null>(null);
-
-  if (!staffFlags(auth?.user).isStaffOrSuperuser) {
-    return null;
-  }
 
   const sync = () => {
     setSyncing(true);
@@ -53,6 +41,27 @@ const AirtableSyncButton = ({ onLocationsChanged }: { onLocationsChanged?: () =>
       },
     );
   };
+
+  return { syncing, result, setResult, sync };
+};
+
+/**
+ * "Mit Airtable abgleichen" (staff and superusers - the backend's
+ * is_staff_admin): syncs the locations with Airtable
+ * (/v1/device/provision/airtable/sync/) and shows the result - the projects
+ * without a location, to create them - in a dialog (AirtableSyncPanel).
+ * Renders nothing for anyone else. On the location overview and the
+ * Verwaltung page. `onLocationsChanged`: names changed or locations were
+ * created - the page reloads its list.
+ */
+const AirtableSyncButton = ({ onLocationsChanged }: { onLocationsChanged?: () => void }) => {
+  const auth = useAuth();
+  const { t } = useTranslation();
+  const { syncing, result, setResult, sync } = useAirtableSync(onLocationsChanged);
+
+  if (!staffFlags(auth?.user).isStaffOrSuperuser) {
+    return null;
+  }
 
   return (
     <>

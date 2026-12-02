@@ -85,21 +85,28 @@ const ThresholdFineTuneView = () => {
           />
         )}
 
-        <ConfirmApplyModal
-          rows={mutations.confirmApply}
-          busy={mutations.busy}
-          onConfirm={() => void mutations.apply()}
-          onHide={() => mutations.setConfirmApply(null)}
-        />
-        <ConfirmRemoveModal
-          rows={mutations.confirmRemove}
-          busy={mutations.busy}
-          onConfirm={() => void mutations.remove()}
-          onHide={() => mutations.setConfirmRemove(null)}
-        />
+        <FineTuneDialogs mutations={mutations} />
       </div>
     </ChoiceProvider>
   );
 };
+
+/** Asking before the selected rows are applied or removed from the file. */
+const FineTuneDialogs = ({ mutations }: { mutations: ReturnType<typeof useFineTuneMutations> }) => (
+  <>
+    <ConfirmApplyModal
+      rows={mutations.confirmApply}
+      busy={mutations.busy}
+      onConfirm={() => void mutations.apply()}
+      onHide={() => mutations.setConfirmApply(null)}
+    />
+    <ConfirmRemoveModal
+      rows={mutations.confirmRemove}
+      busy={mutations.busy}
+      onConfirm={() => void mutations.remove()}
+      onHide={() => mutations.setConfirmRemove(null)}
+    />
+  </>
+);
 
 export default ThresholdFineTuneView;

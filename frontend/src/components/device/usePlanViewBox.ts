@@ -71,26 +71,17 @@ const isDragMove = (
   return dragging || Math.hypot(event.clientX - previous.x, event.clientY - previous.y) >= threshold;
 };
 
-export const usePlanViewBox = (
-  svgRef: RefObject<SVGSVGElement | null>,
-  width: number,
-  height: number,
-  ready = true,
-  { dragThreshold = DRAG_THRESHOLD, wheelOnPlanOnly = false, pinchPans = false, onDragStart }: PlanViewBoxOptions = {},
-) => {
-  const full = fullBox(width, height);
-  // null: the whole plan (it follows a new image size).
-  const [userBox, setUserBox] = useState<ViewBox | null>(null);
-  const box = userBox ?? full;
-  const [dragging, setDragging] = useState(false);
-  // Pointers pressed on the plan (drag: one, pinch: two).
-  const pointers = useRef(new Map<number, ClientPoint>());
-  // Whether the current press became a drag - its click then isn't one.
-  const dragged = useRef(false);
+type ZoomBy = (factor: number, clientX?: number, clientY?: number) => void;
+type PanByPixels = (dx: number, dy: number, scale: number) => void;
 
+/** The shown part of the plan (null: all of it - it follows a new image
+ * size) and the changes to it. */
+const usePlanBox = (svgRef: RefObject<SVGSVGElement | null>, width: number, height: number) => {
+  const full = fullBox(width, height);
+  const [userBox, setUserBox] = useState<ViewBox | null>(null);
   const toPlan = (clientX: number, clientY: number) => screenToPlan(svgRef.current, clientX, clientY);
 
-  const zoomBy = (factor: number, clientX?: number, clientY?: number) => {
+  const zoomBy: ZoomBy = (factor, clientX, clientY) => {
     const at = clientX != null && clientY != null ? toPlan(clientX, clientY) : null;
     setUserBox((current) => {
       const from = current ?? full;
@@ -100,19 +91,20 @@ export const usePlanViewBox = (
   };
 
   /** A pointer step of (dx, dy) client pixels, `scale` pixels per plan unit. */
-  const panByPixels = (dx: number, dy: number, scale: number) => {
+  const panByPixels: PanByPixels = (dx, dy, scale) => {
     setUserBox((current) => (current ? panBox(current, dx / scale, dy / scale, full) : current));
   };
+  return { box: userBox ?? full, zoomed: userBox !== null, toPlan, zoomBy, panByPixels, reset: () => setUserBox(null) };
+};
 
-  /** Whether the wheel event is one for the plan (wheelOnPlanOnly). */
-  const isPlanWheel = (event: WheelEvent) => {
-    if (!wheelOnPlanOnly) {
-      return true;
-    }
-    const at = toPlan(event.clientX, event.clientY);
-    return Boolean(at && at.x >= 0 && at.y >= 0 && at.x <= width && at.y <= height);
-  };
-
+/** Ctrl + wheel zooms at the cursor (only wheel events `isPlanWheel` takes),
+ * the plain wheel and one finger show the hint. */
+const usePlanWheel = (
+  svgRef: RefObject<SVGSVGElement | null>,
+  ready: boolean,
+  zoomBy: ZoomBy,
+  isPlanWheel: (event: WheelEvent) => boolean,
+) => {
   // The latest handlers for the native wheel listener (registered once).
   const zoomByRef = useLatestRef(zoomBy);
   const isPlanWheelRef = useLatestRef(isPlanWheel);
@@ -138,26 +130,50 @@ export const usePlanViewBox = (
   }, [svgRef, showWheelHint, ready, zoomByRef, isPlanWheelRef]);
   // Two fingers never scroll the page over the plan; one does (and shows the hint).
   useTwoFingerTouch(svgRef, () => showWheelHint('touch'), ready);
+  return wheelHint;
+};
 
-  const onPointerDown = (event: PointerEvent<SVGSVGElement>) => {
-    if (event.pointerType === 'mouse' && event.button !== 0) {
-      return;
+/** A drag step: one pointer moves the plan; two fingers zoom by the change of
+ * their distance, around their middle (pinchPans: first move with their
+ * middle - half of this finger's step). */
+const applyDragStep = (
+  event: PointerEvent,
+  previous: ClientPoint,
+  other: ClientPoint | undefined,
+  scale: number | undefined,
+  { pinchPans, zoomBy, panByPixels }: { pinchPans: boolean; zoomBy: ZoomBy; panByPixels: PanByPixels },
+) => {
+  if (!other) {
+    if (scale) {
+      panByPixels(event.clientX - previous.x, event.clientY - previous.y, scale);
     }
-    pointers.current.set(event.pointerId, clientPoint(event));
-    dragged.current = false;
-  };
+    return;
+  }
+  if (pinchPans && scale) {
+    panByPixels((event.clientX - previous.x) / 2, (event.clientY - previous.y) / 2, scale);
+  }
+  const factor = pinchFactor(previous, clientPoint(event), other);
+  if (factor) {
+    zoomBy(factor, (event.clientX + other.x) / 2, (event.clientY + other.y) / 2);
+  }
+};
 
-  /** Two fingers: zoom by the change of their distance, around their middle
-   * (pinchPans: first move with their middle - half of this finger's step). */
-  const pinch = (event: PointerEvent, previous: ClientPoint, other: ClientPoint, scale: number | undefined) => {
-    if (pinchPans && scale) {
-      panByPixels((event.clientX - previous.x) / 2, (event.clientY - previous.y) / 2, scale);
-    }
-    const factor = pinchFactor(previous, clientPoint(event), other);
-    if (factor) {
-      zoomBy(factor, (event.clientX + other.x) / 2, (event.clientY + other.y) / 2);
-    }
-  };
+type PlanDragOptions = {
+  toPlan: (clientX: number, clientY: number) => { pixelsPerUnit: number } | null;
+  dragThreshold: number;
+  onDragStart?: () => void;
+  pinchPans: boolean;
+  zoomBy: ZoomBy;
+  panByPixels: PanByPixels;
+};
+
+/** A drag moves the plan, two fingers move and pinch it - the pointer handlers. */
+const usePlanDrag = ({ toPlan, dragThreshold, onDragStart, ...step }: PlanDragOptions) => {
+  const [dragging, setDragging] = useState(false);
+  // Pointers pressed on the plan (drag: one, pinch: two).
+  const pointers = useRef(new Map<number, ClientPoint>());
+  // Whether the current press became a drag - its click then isn't one.
+  const dragged = useRef(false);
 
   const startDrag = (event: PointerEvent<SVGSVGElement>) => {
     // Only now: a captured pointer would end hover tooltips at once.
@@ -180,12 +196,7 @@ export const usePlanViewBox = (
     }
     dragged.current = true;
     pointers.current.set(event.pointerId, clientPoint(event));
-    const scale = toPlan(event.clientX, event.clientY)?.pixelsPerUnit;
-    if (other) {
-      pinch(event, previous, other, scale);
-    } else if (scale) {
-      panByPixels(event.clientX - previous.x, event.clientY - previous.y, scale);
-    }
+    applyDragStep(event, previous, other, toPlan(event.clientX, event.clientY)?.pixelsPerUnit, step);
   };
 
   const onPointerUp = (event: PointerEvent<SVGSVGElement>) => {
@@ -198,14 +209,49 @@ export const usePlanViewBox = (
     }
   };
 
-  const reset = () => setUserBox(null);
+  const onPointerDown = (event: PointerEvent<SVGSVGElement>) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) {
+      return;
+    }
+    pointers.current.set(event.pointerId, clientPoint(event));
+    dragged.current = false;
+  };
+  return { dragging, wasDragged: () => dragged.current, onPointerDown, onPointerMove, onPointerUp };
+};
+
+export const usePlanViewBox = (
+  svgRef: RefObject<SVGSVGElement | null>,
+  width: number,
+  height: number,
+  ready = true,
+  { dragThreshold = DRAG_THRESHOLD, wheelOnPlanOnly = false, pinchPans = false, onDragStart }: PlanViewBoxOptions = {},
+) => {
+  const { box, zoomed, toPlan, zoomBy, panByPixels, reset } = usePlanBox(svgRef, width, height);
+
+  /** Whether the wheel event is one for the plan (wheelOnPlanOnly). */
+  const isPlanWheel = (event: WheelEvent) => {
+    if (!wheelOnPlanOnly) {
+      return true;
+    }
+    const at = toPlan(event.clientX, event.clientY);
+    return Boolean(at && at.x >= 0 && at.y >= 0 && at.x <= width && at.y <= height);
+  };
+  const wheelHint = usePlanWheel(svgRef, ready, zoomBy, isPlanWheel);
+  const { dragging, wasDragged, onPointerDown, onPointerMove, onPointerUp } = usePlanDrag({
+    toPlan,
+    dragThreshold,
+    onDragStart,
+    pinchPans,
+    zoomBy,
+    panByPixels,
+  });
 
   return {
     box,
-    zoomed: userBox !== null,
+    zoomed,
     dragging,
     /** Whether the last press became a drag (for click handlers). */
-    wasDragged: () => dragged.current,
+    wasDragged,
     wheelHint,
     zoomBy,
     reset,

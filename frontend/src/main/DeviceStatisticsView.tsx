@@ -1,21 +1,17 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../hooks/CoreAuthProvider';
-import DonutChart from '../components/ui/kit/DonutChart';
 import KpiStrip from '../components/ui/kit/KpiStrip';
 import PanelCard from '../components/ui/kit/PanelCard';
 import SegmentedControl from '../components/ui/kit/SegmentedControl';
 import ConfirmDialog from '../components/ui/kit/ConfirmDialog';
 import { staffFlags } from './access';
-import { getProjectTypeLabel } from './projectType';
 import NotificationLocationsPanel from './NotificationLocationsPanel';
 import './DeviceStatisticsView.css';
-import { CATEGORICAL, OTHER } from '../styles/chartTheme';
 import {
   displayedCounts,
   kpiTiles,
   sectionOptions,
-  statusSlices,
   type StatsSection,
 } from './deviceStatisticsData';
 import {
@@ -25,13 +21,117 @@ import {
   useStatisticsSections,
 } from './useDeviceStatistics';
 import {
-  ChartOrPlaceholder,
   SectionLists,
   StatisticsHeader,
+  type SectionListsProps,
 } from './DeviceStatisticsSections';
+import { StatisticsCharts, typeBreakdown } from './DeviceStatisticsCharts';
 
-/** Device types in the chart theme's fixed order - never cycled: the rest is "Other" grey. */
-const pieColor = (index: number) => CATEGORICAL[index] ?? OTHER;
+type Selection = ReturnType<typeof useSelectionDelete>;
+
+/**
+ * The page's navigation and actions - each waits while a load, a build or a
+ * delete is running (busy).
+ */
+const statisticsActions = ({
+  busy,
+  section,
+  setSection,
+  setScrollToType,
+  selection,
+  rebuild,
+}: {
+  busy: () => boolean;
+  section: StatsSection;
+  setSection: (section: StatsSection) => void;
+  setScrollToType: (type: string) => void;
+  selection: Selection;
+  rebuild: () => void;
+}) => ({
+  chooseSection: (next: StatsSection) => {
+    if (busy() || next === section) {
+      return;
+    }
+    selection.clearSelection();
+    setSection(next);
+  },
+  /** Pie slice/legend: open the by-type tab and scroll to that type's table. */
+  openTypeTable: (type: string) => {
+    if (busy()) {
+      return;
+    }
+    setScrollToType(type);
+    if (section !== 'by_type') {
+      selection.clearSelection();
+      setSection('by_type');
+    }
+  },
+  refresh: () => {
+    if (busy()) {
+      return;
+    }
+    // A new chunked build replaces the cached snapshot; the tab effect then
+    // fetches the current section from it.
+    selection.clearSelection();
+    rebuild();
+  },
+  deleteSelected: () => {
+    if (busy() || selection.selected.length === 0) {
+      return;
+    }
+    selection.setConfirmDelete(true);
+  },
+});
+
+/** Asks before the selected devices and locations are deleted. */
+const DeleteSelectionConfirm = ({ selection }: { selection: Selection }) => {
+  const { t } = useTranslation();
+  return (
+    <ConfirmDialog
+      show={selection.confirmDelete}
+      title={t('device_stats_delete_title')}
+      message={t('device_stats_delete_message', {
+        devices: selection.selectedDevices.length,
+        locations: selection.selectedLocations.length,
+      })}
+      confirmLabel={t('device_stats_delete_confirm')}
+      cancelLabel={t('heat_limit_cancel')}
+      onConfirm={selection.performDelete}
+      onCancel={() => selection.setConfirmDelete(false)}
+      confirming={selection.deleting}
+      testId="device-stats-delete-confirm"
+    />
+  );
+};
+
+/** The tabbed lists that need attention. */
+const ListsPanel = ({
+  onChoose,
+  disabled,
+  ...lists
+}: SectionListsProps & {
+  onChoose: (section: StatsSection) => void;
+  disabled: boolean;
+}) => {
+  const { t } = useTranslation();
+  return (
+    <PanelCard
+      testId="device-stats-lists"
+      title={t('device_stats_lists_title')}
+      actions={
+        <SegmentedControl
+          options={sectionOptions(t)}
+          value={lists.section}
+          onChange={(value) => onChoose(value as StatsSection)}
+          disabled={disabled}
+          testId="device-stats-section"
+        />
+      }
+    >
+      <SectionLists {...lists} />
+    </PanelCard>
+  );
+};
 
 /**
  * Staff statistics of all devices and locations (sidebar: Device statistics):
@@ -64,71 +164,18 @@ const DeviceStatisticsView = () => {
     );
   }
 
-  const busy = () => loading || data.inFlight.current || selection.deleting;
-
-  const chooseSection = (next: StatsSection) => {
-    if (busy() || next === section) {
-      return;
-    }
-    selection.clearSelection();
-    setSection(next);
-  };
-
-  /** Pie slice/legend: open the by-type tab and scroll to that type's table. */
-  const openTypeTable = (type: string) => {
-    if (busy()) {
-      return;
-    }
-    setScrollToType(type);
-    if (section !== 'by_type') {
-      selection.clearSelection();
-      setSection('by_type');
-    }
-  };
-
-  const refresh = () => {
-    if (busy()) {
-      return;
-    }
-    // A new chunked build replaces the cached snapshot; the tab effect then
-    // fetches the current section from it.
-    selection.clearSelection();
-    data.rebuild();
-  };
-
-  const deleteSelected = () => {
-    if (busy() || selection.selected.length === 0) {
-      return;
-    }
-    selection.setConfirmDelete(true);
-  };
+  const { chooseSection, openTypeTable, refresh, deleteSelected } = statisticsActions({
+    busy: () => loading || data.inFlight.current || selection.deleting,
+    section,
+    setSection,
+    setScrollToType,
+    selection,
+    rebuild: data.rebuild,
+  });
 
   const { totals, hasTotals, generatedAt, typeRows, hasCounts } =
     displayedCounts(current, sections.overview ?? null, progress);
-
-  // by_type is keyed by the locations' project type (PROJECT_TYPE_CHOICES
-  // value as text, "unknown" without one) - shown with the brand labels.
-  const typeLabel = (type: string) =>
-    getProjectTypeLabel(
-      t,
-      type === 'unknown' ? 0 : Number(type),
-      typeRows.find((row) => row.type === type)?.label,
-    );
-
-  const typeGroups = typeRows
-    .map((row) => ({
-      type: row.type,
-      label: typeLabel(row.type),
-      rows: sections.by_type?.devices.by_type[row.type] ?? [],
-    }))
-    .filter((group) => group.rows.length > 0);
-
-  const typeSlices = typeRows.map((row, index) => ({
-    key: row.type,
-    label: typeLabel(row.type),
-    count: row.count,
-    color: pieColor(index),
-  }));
+  const { typeGroups, typeSlices } = typeBreakdown(t, typeRows, sections.by_type);
 
   return (
     <div className="device-stats" data-testid="page-device-statistics">
@@ -145,97 +192,36 @@ const DeviceStatisticsView = () => {
 
       <KpiStrip tiles={kpiTiles(t, totals, hasTotals)} testId="device-stats-kpis" />
 
-      <div className="device-stats-grid">
-        <PanelCard
-          title={t('device_stats_by_type_title')}
-          testId="device-stats-by-type"
-        >
-          <ChartOrPlaceholder
-            hasCounts={hasCounts}
-            loading={loading}
-            emptyTestId="device-stats-type-chart-empty"
-          >
-            <DonutChart
-              emptyLabel={t('device_stats_empty')}
-              slices={typeSlices}
-              centerLabel={t('device_stats_kpi_devices')}
-              ariaLabel={t('device_stats_by_type_title')}
-              onSelect={openTypeTable}
-              selectTitle={t('device_stats_type_open')}
-              testId="device-stats-type-chart"
-            />
-          </ChartOrPlaceholder>
-        </PanelCard>
-        <PanelCard
-          title={t('device_stats_status_title')}
-          testId="device-stats-status"
-        >
-          <ChartOrPlaceholder
-            hasCounts={hasCounts}
-            loading={loading}
-            emptyTestId="device-stats-status-chart-empty"
-          >
-            <DonutChart
-              emptyLabel={t('device_stats_empty')}
-              slices={statusSlices(t, totals)}
-              centerLabel={t('device_stats_kpi_devices')}
-              ariaLabel={t('device_stats_status_title')}
-              // Online/offline: the 24 h lists, dead: the dead devices.
-              onSelect={(key) =>
-                chooseSection(key === 'dead' ? 'dead' : 'measured')
-              }
-              selectTitle={t('device_stats_status_open')}
-              testId="device-stats-status-chart"
-            />
-          </ChartOrPlaceholder>
-        </PanelCard>
-      </div>
+      <StatisticsCharts
+        typeSlices={typeSlices}
+        totals={totals}
+        hasCounts={hasCounts}
+        loading={loading}
+        onTypeSelect={openTypeTable}
+        // Online/offline: the 24 h lists, dead: the dead devices.
+        onStatusSelect={(key) => chooseSection(key === 'dead' ? 'dead' : 'measured')}
+      />
 
-      <PanelCard
-        testId="device-stats-lists"
-        title={t('device_stats_lists_title')}
-        actions={
-          <SegmentedControl
-            options={sectionOptions(t)}
-            value={section}
-            onChange={(value) => chooseSection(value as StatsSection)}
-            disabled={loading || selection.deleting}
-            testId="device-stats-section"
-          />
-        }
-      >
-        <SectionLists
-          section={section}
-          current={current}
-          typeGroups={typeGroups}
-          isSuperuser={isSuperuser}
-          selectionEpoch={selection.selectionEpoch}
-          selectionHandler={selection.selectionHandler}
-          togglePurgeable={togglePurgeable}
-          purgeBusy={purgeBusy}
-          progress={progress}
-          loading={loading}
-          error={error}
-          hasOverview={Boolean(sections.overview)}
-        />
-      </PanelCard>
+      <ListsPanel
+        onChoose={chooseSection}
+        disabled={loading || selection.deleting}
+        section={section}
+        current={current}
+        typeGroups={typeGroups}
+        isSuperuser={isSuperuser}
+        selectionEpoch={selection.selectionEpoch}
+        selectionHandler={selection.selectionHandler}
+        togglePurgeable={togglePurgeable}
+        purgeBusy={purgeBusy}
+        progress={progress}
+        loading={loading}
+        error={error}
+        hasOverview={Boolean(sections.overview)}
+      />
 
       <NotificationLocationsPanel />
 
-      <ConfirmDialog
-        show={selection.confirmDelete}
-        title={t('device_stats_delete_title')}
-        message={t('device_stats_delete_message', {
-          devices: selection.selectedDevices.length,
-          locations: selection.selectedLocations.length,
-        })}
-        confirmLabel={t('device_stats_delete_confirm')}
-        cancelLabel={t('heat_limit_cancel')}
-        onConfirm={selection.performDelete}
-        onCancel={() => selection.setConfirmDelete(false)}
-        confirming={selection.deleting}
-        testId="device-stats-delete-confirm"
-      />
+      <DeleteSelectionConfirm selection={selection} />
     </div>
   );
 };

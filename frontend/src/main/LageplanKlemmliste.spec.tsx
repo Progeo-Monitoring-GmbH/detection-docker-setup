@@ -2,6 +2,20 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  DOCUMENTS,
+  MAPPING,
+  MEA_DOCS,
+  MEA_LISTS,
+  MEA_UNITS,
+  MPLE,
+  OLD_LIST,
+  PREVIEW,
+  PROJECT_URL,
+  RENUMBER,
+  ROWS,
+  UNITS,
+} from './LageplanKlemmliste.fixtures';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -18,31 +32,6 @@ const api = vi.hoisted(() => ({
   // Per job id - several Klemmlisten from Airtable are followed side by side.
   finishJobs: {} as Record<string, (job: Job) => void>,
 }));
-
-const DOCUMENTS = [
-  { id: 'recDwg', name: 'FCX_403018_B.dwg', kind: 'dwg', size: 214853, type: null,
-    created: '2026-10-01T08:00:00.000Z', modified: '2026-11-18T14:30:00.000Z' },
-  { id: 'recRouter', name: 'Router_Daten.txt', kind: 'router', size: 201, type: null,
-    created: '2026-10-01T08:00:00.000Z', modified: null },
-  { id: 'recKlemm', name: 'Klemmliste_dm_Gebrüder_Weiss.pdf', kind: 'klemmliste', size: 206334, type: null, created: null },
-  { id: 'recModel', name: 'MEA-Modell.pdf', kind: 'pdf', size: 5000, type: null, created: null },
-  { id: 'recLayoutDwg', name: 'Verlegeplan.dwg', kind: 'dwg', group: 'drawings', size: 9000, type: null, created: null },
-  { id: 'recLayoutPdf', name: 'Verlegeplan.pdf', kind: 'pdf', group: 'drawings', size: 9000, type: null, created: null },
-];
-const PROJECT_URL = 'https://airtable.com/appX/tblY/recProject';
-const ROWS = [
-  { sensor: 'D_124', mux: 1, pin: 1, position: 1, page: 1 },
-  { sensor: 'D_123', mux: 1, pin: 2, position: 2, page: 1 },
-  { sensor: 'D_104', mux: 2, pin: 1, position: 17, page: 1 },
-];
-const PREVIEW = {
-  changes: [{ position: 1, mux: 1, pin: 1, sensor_order: 1, new: 'D_124', old: 'dm 1', points: 2 }],
-  unchanged: [{ position: 2, mux: 1, pin: 2, sensor_order: 2, new: 'D_123', old: 'D_123', points: 1 }],
-  missing: [{ position: 17, mux: 2, pin: 1, sensor: 'D_104', sensor_order: 17 }],
-  without_name: [3],
-  point_orders: { count: 3, min: 1, max: 104 },
-  named_like_points: 1,
-};
 
 vi.mock('../axiosConfig', () => ({
   default: {
@@ -120,6 +109,28 @@ const click = (id: string, key?: string) =>
     byTestId(id, key)!.click();
   });
 
+/** Types a project number into the field (React sees the input). */
+const typeProjectNumber = async (value: string) => {
+  const field = byTestId('lageplan-wizard-mea-project-number') as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  return field;
+};
+const choose = (id: string, key: string | undefined, value: string) => {
+  const select = byTestId(id, key) as HTMLSelectElement;
+  return act(async () => {
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+};
+/** Ends the dropbox's upload job with these rows. */
+const finishUpload = (rows: unknown[], jobId: string) =>
+  act(async () =>
+    api.finishUpload!({ rows, warnings: [] }, { job_id: jobId, status: 'done', result: null, log: [], error: null }),
+  );
+
 describe('LageplanKlemmliste', () => {
   it("lists the project's MEA documents and downloads one through the backend", async () => {
     await render();
@@ -157,15 +168,21 @@ describe('LageplanKlemmliste', () => {
     ]);
   });
 
+  it('shows no Airtable documents to non-staff and asks nothing', async () => {
+    await render({ staff: false });
+
+    expect(api.get).not.toHaveBeenCalled();
+    expect(byTestId('lageplan-wizard-mea-documents')).toBeNull();
+    expect(byTestId('upload-stub')).not.toBeNull();
+  });
+});
+
+describe('LageplanKlemmliste - another project number', () => {
   it("reads the documents of another project number - a merged project's source", async () => {
     await render();
-    const field = byTestId('lageplan-wizard-mea-project-number') as HTMLInputElement;
-    expect(field.placeholder).toBe('7078');
+    expect((byTestId('lageplan-wizard-mea-project-number') as HTMLInputElement).placeholder).toBe('7078');
 
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '51a80');
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    const field = await typeProjectNumber('51a80');
     // Digits only.
     expect(field.value).toBe('5180');
     await click('lageplan-wizard-mea-project-load');
@@ -190,16 +207,14 @@ describe('LageplanKlemmliste', () => {
   it('names the other project number when Airtable has no such project', async () => {
     await render();
     api.get.mockImplementation(() => ({ project_found: false, project_url: null, documents: [] }));
-    const field = byTestId('lageplan-wizard-mea-project-number') as HTMLInputElement;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '9999');
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    await typeProjectNumber('9999');
     await click('lageplan-wizard-mea-project-load');
 
     expect(byTestId('lageplan-wizard-mea-no-project')!.textContent).toBe('No Airtable project with the number 9999.');
   });
+});
 
+describe('LageplanKlemmliste - reading a Klemmliste', () => {
   it('reads the Klemmliste from Airtable, previews and applies the names', async () => {
     await render();
 
@@ -241,41 +256,62 @@ describe('LageplanKlemmliste', () => {
     expect((byTestId('lageplan-wizard-klemmliste-apply') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('reads the Klemmlisten ticked by hand together and applies them as one measuring unit each', async () => {
-    const meaDocs = [1, 2, 3].map((n) => ({
-      id: `recMea${n}`, name: `Klemmliste_MEA${n}_7011.pdf`, kind: 'klemmliste', size: 70000, type: null, created: null,
-    }));
-    // An older planning of the same sensors - not ticked, not read.
-    const oldList = { id: 'recMx', name: 'Klemmliste_mx_alt.pdf', kind: 'klemmliste', size: 70000, type: null,
-      created: null };
-    api.get.mockImplementation(() => ({ project_found: true, project_url: PROJECT_URL,
-      documents: [meaDocs[1], oldList, meaDocs[0], meaDocs[2]] }));
-    const units = [1, 2, 3].map((n) => ({
-      unit: `MEA ${n}`, rows: 2, device_id: 10 + n, device_label: `smartex mx (#${10 + n})`,
-      first_sensor_order: 2 * n - 1, last_sensor_order: 2 * n, sensor_count: 2, count_matches: true,
-    }));
-    const lists = [1, 2, 3].map((n) => ({ label: `MEA ${n}`, source_name: `Klemmliste_MEA${n}_7011.pdf`, rows: 2 }));
-    api.post.mockImplementation((url: string, body: Record<string, unknown>, ok: Ok) => {
-      if (url.endsWith('/klemmliste/')) {
-        ok({ data: { jobs: meaDocs.map((doc, index) => ({ job_id: `job-${index + 1}`, source_name: doc.name })) } });
-      } else {
-        const ids = body.job_ids as string[];
-        ok({ data: { result: { ...PREVIEW, units: units.slice(0, ids.length), lists: lists.slice(0, ids.length),
-          device_assignments: [{ sensor_order: 2, device_id: 11, points: 1 }], updated: 1, devices_assigned: 1 } } });
-      }
+  it('previews again for another device of the location', async () => {
+    await render({ devices: [{ id: 5, label: 'Controller A' }, { id: 6, label: 'Controller B', first_sensor_order: 26 }] });
+
+    await finishUpload(ROWS, 'job-upload');
+    await choose('lageplan-wizard-klemmliste-device', undefined, '6');
+
+    const last = api.post.mock.calls[api.post.mock.calls.length - 1];
+    expect(last[1]).toEqual({
+      location_id: 7078, job_ids: ['job-upload'], device_id: 6, strategy: 'points', dry_run: true,
     });
+  });
+});
+
+// The MEA Klemmlisten are read in one job each; every preview names the units of the lists read so far.
+const mockMeaApi = () => {
+  api.get.mockImplementation(() => ({ project_found: true, project_url: PROJECT_URL,
+    documents: [MEA_DOCS[1], OLD_LIST, MEA_DOCS[0], MEA_DOCS[2]] }));
+  api.post.mockImplementation((url: string, body: Record<string, unknown>, ok: Ok) => {
+    if (url.endsWith('/klemmliste/')) {
+      ok({ data: { jobs: MEA_DOCS.map((doc, index) => ({ job_id: `job-${index + 1}`, source_name: doc.name })) } });
+    } else {
+      const ids = body.job_ids as string[];
+      ok({ data: { result: { ...PREVIEW, units: MEA_UNITS.slice(0, ids.length), lists: MEA_LISTS.slice(0, ids.length),
+        device_assignments: [{ sensor_order: 2, device_id: 11, points: 1 }], updated: 1, devices_assigned: 1 } } });
+    }
+  });
+};
+// Ticks the three MEA lists (and the old one on and off again), then reads them.
+const tickAndReadMeaLists = async () => {
+  await click('lageplan-wizard-mea-select', 'recMea1');
+  await click('lageplan-wizard-mea-select', 'recMx');
+  await click('lageplan-wizard-mea-select', 'recMea2');
+  await click('lageplan-wizard-mea-select', 'recMea3');
+  await click('lageplan-wizard-mea-select', 'recMx');
+  expect(byTestId('lageplan-wizard-mea-read-selected')!.textContent).toContain('Read 3 selected');
+  await click('lageplan-wizard-mea-read-selected');
+};
+// They finish one after another.
+const finishMeaJobs = async () => {
+  for (const [index, doc] of MEA_DOCS.entries()) {
+    await act(async () =>
+      api.finishJobs[`job-${index + 1}`]({ job_id: `job-${index + 1}`, status: 'done', source_name: doc.name,
+        result: { rows: ROWS.slice(0, 2), warnings: [] }, log: [], error: null }),
+    );
+  }
+};
+
+describe('LageplanKlemmliste - several Klemmlisten', () => {
+  it('reads the Klemmlisten ticked by hand together and applies them as one measuring unit each', async () => {
+    mockMeaApi();
     await render({ devices: [11, 12, 13].map((id) => ({ id, label: 'smartex mx', first_sensor_order: 1 })) });
 
     // Nothing ticked: nothing to read together. Ticked by hand - one Klemmliste per measuring unit.
     expect(byTestId('lageplan-wizard-mea-read-selected')).toBeNull();
     expect(byTestId('lageplan-wizard-mea-select', 'recDwg')).toBeNull();
-    await click('lageplan-wizard-mea-select', 'recMea1');
-    await click('lageplan-wizard-mea-select', 'recMx');
-    await click('lageplan-wizard-mea-select', 'recMea2');
-    await click('lageplan-wizard-mea-select', 'recMea3');
-    await click('lageplan-wizard-mea-select', 'recMx');
-    expect(byTestId('lageplan-wizard-mea-read-selected')!.textContent).toContain('Read 3 selected');
-    await click('lageplan-wizard-mea-read-selected');
+    await tickAndReadMeaLists();
     // Each in its own job, in the order of the documents - the backend sorts them by their MEA number.
     expect(api.post.mock.calls[0][1]).toEqual({ location_id: 7078, documents: ['recMea2', 'recMea1', 'recMea3'] });
     expect(byTestId('lageplan-wizard-mea-read-selected')).toBeNull();
@@ -283,18 +319,13 @@ describe('LageplanKlemmliste', () => {
     expect([...container.querySelectorAll('[data-testid="job-stub"]')].map((job) => (job as HTMLElement).dataset.job))
       .toEqual(['job-1', 'job-2', 'job-3']);
 
-    // They finish one after another - each adds its list, none replaces another.
-    for (const [index, doc] of meaDocs.entries()) {
-      await act(async () =>
-        api.finishJobs[`job-${index + 1}`]({ job_id: `job-${index + 1}`, status: 'done', source_name: doc.name,
-          result: { rows: ROWS.slice(0, 2), warnings: [] }, log: [], error: null }),
-      );
-    }
+    // Each adds its list, none replaces another.
+    await finishMeaJobs();
 
     const previews = api.post.mock.calls.filter(([url]) => url.endsWith('/apply/'));
     expect(previews.map(([, body]) => body.job_ids)).toEqual([['job-1'], ['job-1', 'job-2'], ['job-1', 'job-2', 'job-3']]);
     const chips = [...container.querySelectorAll('[data-testid="lageplan-wizard-klemmliste-list"]')];
-    expect(chips.map((chip) => chip.getAttribute('data-test-key'))).toEqual(meaDocs.map((doc) => doc.name));
+    expect(chips.map((chip) => chip.getAttribute('data-test-key'))).toEqual(MEA_DOCS.map((doc) => doc.name));
     expect(byTestId('lageplan-wizard-klemmliste-result')!.textContent).toContain('6 sensor name(s) from');
     // One device per list - no single device to pick for all of them.
     expect(byTestId('lageplan-wizard-klemmliste-device')).toBeNull();
@@ -305,11 +336,7 @@ describe('LageplanKlemmliste', () => {
     expect(byTestId('lageplan-wizard-klemmliste-apply')!.textContent).toContain('Apply 2 change(s)');
 
     // Another device for MEA 2: the request names it for that list, the others keep theirs.
-    const select = byTestId('lageplan-wizard-klemmliste-unit-device', 'MEA 2') as HTMLSelectElement;
-    await act(async () => {
-      select.value = '13';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    await choose('lageplan-wizard-klemmliste-unit-device', 'MEA 2', '13');
     expect(lastPost()).toMatchObject({
       job_ids: ['job-1', 'job-2', 'job-3'], unit_devices: { 'MEA 1': 11, 'MEA 2': 13, 'MEA 3': 13 }, dry_run: true,
     });
@@ -329,28 +356,15 @@ describe('LageplanKlemmliste', () => {
     expect(withJob([job('a', 'MEA1.pdf'), job('b', 'MEA2.pdf')], job('c', 'MEA1.pdf')).map((entry) => entry.id))
       .toEqual(['b', 'c']);
   });
+});
 
+describe('LageplanKlemmliste - sensor mapping', () => {
   it('takes the suggested sensor mapping once the location has measurements', async () => {
-    const mapping = {
-      ...PREVIEW,
-      strategy: 'map',
-      mode: 'map',
-      suggested_strategy: 'map',
-      mappings: [{
-        unit: null, device_id: 8, device_label: 'smartex dm (#8)', remapped: 1, changed: 1,
-        positions: [
-          { position: 1, mux: 1, pin: 1, sensor: 'D_1', sensor_order: 1, formula: 1, current: 1 },
-          { position: 3, mux: 1, pin: 3, sensor: 'D_2', sensor_order: 2, formula: 3, current: 3 },
-        ],
-        unmapped_inputs: [2],
-        manual_replaced: [{ position: 4, klemmliste: 3, manual: null }],
-      }],
-    };
     api.post.mockImplementation((url: string, body: Record<string, unknown>, ok: Ok) => {
       if (url.endsWith('/klemmliste/')) {
         ok({ data: { job_id: 'job-map' } });
       } else if (body.strategy === 'map') {
-        ok({ data: { result: body.dry_run ? mapping : { ...mapping, updated: 1 }, applied: !body.dry_run } });
+        ok({ data: { result: body.dry_run ? MAPPING : { ...MAPPING, updated: 1 }, applied: !body.dry_run } });
       } else {
         ok({ data: { result: { ...PREVIEW, strategy: 'points', suggested_strategy: 'map' } } });
       }
@@ -380,31 +394,16 @@ describe('LageplanKlemmliste', () => {
     await click('lageplan-wizard-klemmliste-strategy-points');
     expect(api.post.mock.calls[api.post.mock.calls.length - 1][1]).toMatchObject({ strategy: 'points', dry_run: true });
   });
+});
 
+describe('LageplanKlemmliste - renumber mode', () => {
   it('moves label-numbered points to their input (renumber mode) and names the conflicts', async () => {
-    const renumber = {
-      mode: 'renumber',
-      moves: [
-        { position: 1, mux: 1, pin: 1, from_order: 124, sensor_order: 1, new: 'D_124', old: 'dm 124', points: 1 },
-        { position: 2, mux: 1, pin: 2, from_order: 123, sensor_order: 2, new: 'D_123', old: null, points: 1 },
-      ],
-      conflicts: [{ position: 17, mux: 2, pin: 1, sensor: 'D_104', from_order: 104, sensor_order: 17 }],
-      changes: [],
-      unchanged: [],
-      missing: [],
-      without_name: [],
-      point_orders: { count: 4, min: 17, max: 124 },
-      named_like_points: 3,
-    };
     api.post.mockImplementation((_url: string, body: Record<string, unknown>, ok: Ok) =>
-      ok({ data: { result: body.dry_run ? renumber : { ...renumber, updated: 2 } } }),
+      ok({ data: { result: body.dry_run ? RENUMBER : { ...RENUMBER, updated: 2 } } }),
     );
     await render();
 
-    await act(async () =>
-      api.finishUpload!({ rows: ROWS, warnings: [] },
-        { job_id: 'job-upload', status: 'done', result: null, log: [], error: null }),
-    );
+    await finishUpload(ROWS, 'job-upload');
 
     const move = byTestId('lageplan-wizard-klemmliste-line', '1')!;
     expect(move.className).toContain('--move');
@@ -425,66 +424,23 @@ describe('LageplanKlemmliste', () => {
   });
 
   it('explains an MPLE list: its sensors are the points of their name', async () => {
-    const mple = {
-      mode: 'renumber',
-      strategy: 'points',
-      mple_names: true,
-      moves: [{ position: 1, mux: 1, pin: 1, from_order: 3, sensor_order: 1, new: '2-1', old: null, points: 1 }],
-      conflicts: [],
-      changes: [],
-      unchanged: [],
-      missing: [],
-      without_name: [],
-      point_orders: { count: 3, min: 1, max: 3 },
-      named_like_points: 0,
-    };
-    api.post.mockImplementation((_url: string, _body: Record<string, unknown>, ok: Ok) => ok({ data: { result: mple } }));
+    api.post.mockImplementation((_url: string, _body: Record<string, unknown>, ok: Ok) => ok({ data: { result: MPLE } }));
     await render();
 
-    await act(async () =>
-      api.finishUpload!({ rows: [{ sensor: '2-1', mux: 1, pin: 1, position: 1, page: 1 }], warnings: [] },
-        { job_id: 'job-mple', status: 'done', result: null, log: [], error: null }),
-    );
+    await finishUpload([{ sensor: '2-1', mux: 1, pin: 1, position: 1, page: 1 }], 'job-mple');
 
     expect(byTestId('lageplan-wizard-klemmliste-mple')!.textContent).toContain('That point moves to its input.');
     // The plan-label explanation (D_124 is point 124) is not for MPLE lists.
     expect(byTestId('lageplan-wizard-klemmliste-renumber')).toBeNull();
   });
+});
 
+describe('LageplanKlemmliste - measuring units', () => {
   it('puts the measuring units on the devices, checks their sensor counts and lets one be changed', async () => {
-    const units = {
-      mode: 'name',
-      moves: [],
-      conflicts: [],
-      changes: [
-        { position: 1, mux: 1, pin: 1, sensor_order: 1, new: '1', old: null, points: 1, unit: 'Area A' },
-        { position: 1, mux: 1, pin: 1, sensor_order: 201, new: '107', old: null, points: 1, unit: 'Area B' },
-      ],
-      unchanged: [],
-      missing: [],
-      without_name: [],
-      units: [
-        { unit: 'Area A', rows: 105, device_id: 5, device_label: 'Controller A', first_sensor_order: 1,
-          last_sensor_order: 105, sensor_count: 105, count_matches: true },
-        { unit: 'Area B', rows: 82, device_id: 6, device_label: 'Controller B', first_sensor_order: 201,
-          last_sensor_order: 282, sensor_count: 80, count_matches: false },
-      ],
-      unit_warnings: ['Area B: 82 sensor(s) in the list, Controller B measures 80'],
-      unassigned: 0,
-      device_updates: [{ unit: 'Area B', device_id: 6, device_label: 'Controller B',
-        first_sensor_order: [1, 106], sensor_count: [80, 80] }],
-      rows_total: 187,
-      point_orders: { count: 187, min: 1, max: 283 },
-    };
-    api.post.mockImplementation((_url: string, _body: Record<string, unknown>, ok: Ok) => ok({ data: { result: units } }));
+    api.post.mockImplementation((_url: string, _body: Record<string, unknown>, ok: Ok) => ok({ data: { result: UNITS } }));
     await render({ devices: [{ id: 5, label: 'Controller A' }, { id: 6, label: 'Controller B', first_sensor_order: 201 }] });
 
-    await act(async () =>
-      api.finishUpload!(
-        { rows: [{ ...ROWS[0], unit: 'Area A' }, { ...ROWS[0], sensor: '107', unit: 'Area B' }], warnings: [] },
-        { job_id: 'job-units', status: 'done', result: null, log: [], error: null },
-      ),
-    );
+    await finishUpload([{ ...ROWS[0], unit: 'Area A' }, { ...ROWS[0], sensor: '107', unit: 'Area B' }], 'job-units');
 
     // One picker per unit instead of the single device picker.
     expect(byTestId('lageplan-wizard-klemmliste-device')).toBeNull();
@@ -501,40 +457,9 @@ describe('LageplanKlemmliste', () => {
     expect(byTestId('lageplan-wizard-klemmliste-line', 'Area A-1')).not.toBeNull();
     expect(byTestId('lageplan-wizard-klemmliste-line', 'Area B-1')).not.toBeNull();
 
-    const select = byTestId('lageplan-wizard-klemmliste-unit-device', 'Area A') as HTMLSelectElement;
-    await act(async () => {
-      select.value = '6';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    await choose('lageplan-wizard-klemmliste-unit-device', 'Area A', '6');
 
     const last = api.post.mock.calls[api.post.mock.calls.length - 1];
     expect(last[1]).toMatchObject({ job_ids: ['job-units'], unit_devices: { 'Area A': 6, 'Area B': 6 }, dry_run: true });
-  });
-
-  it('previews again for another device of the location', async () => {
-    await render({ devices: [{ id: 5, label: 'Controller A' }, { id: 6, label: 'Controller B', first_sensor_order: 26 }] });
-
-    await act(async () =>
-      api.finishUpload!({ rows: ROWS, warnings: [] },
-        { job_id: 'job-upload', status: 'done', result: null, log: [], error: null }),
-    );
-    const select = byTestId('lageplan-wizard-klemmliste-device') as HTMLSelectElement;
-    await act(async () => {
-      select.value = '6';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-
-    const last = api.post.mock.calls[api.post.mock.calls.length - 1];
-    expect(last[1]).toEqual({
-      location_id: 7078, job_ids: ['job-upload'], device_id: 6, strategy: 'points', dry_run: true,
-    });
-  });
-
-  it('shows no Airtable documents to non-staff and asks nothing', async () => {
-    await render({ staff: false });
-
-    expect(api.get).not.toHaveBeenCalled();
-    expect(byTestId('lageplan-wizard-mea-documents')).toBeNull();
-    expect(byTestId('upload-stub')).not.toBeNull();
   });
 });

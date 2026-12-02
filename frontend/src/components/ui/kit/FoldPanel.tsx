@@ -28,6 +28,19 @@ type FoldPanelProps = {
   className?: string;
 };
 
+/** Open or folded - unfolds while rendering when `openOn` turns true (no effect, no extra paint). */
+const useFoldOpen = (defaultOpen: boolean, openOn: boolean) => {
+  const [open, setOpen] = useState(defaultOpen || openOn);
+  const [prevOpenOn, setPrevOpenOn] = useState(openOn);
+  if (openOn !== prevOpenOn) {
+    setPrevOpenOn(openOn);
+    if (openOn) {
+      setOpen(true);
+    }
+  }
+  return [open, setOpen] as const;
+};
+
 /**
  * A PanelCard that folds: the header is a toggle button (aria-expanded,
  * data-testid="fold-toggle", data-test-key = the panel's test id), the body a
@@ -48,17 +61,8 @@ const FoldPanel = ({
   id,
   className,
 }: FoldPanelProps) => {
-  const [open, setOpen] = useState(defaultOpen || openOn);
+  const [open, setOpen] = useFoldOpen(defaultOpen, openOn);
   const bodyId = useId();
-
-  // Unfolds while rendering when openOn turns true (no effect, no extra paint).
-  const [prevOpenOn, setPrevOpenOn] = useState(openOn);
-  if (openOn !== prevOpenOn) {
-    setPrevOpenOn(openOn);
-    if (openOn) {
-      setOpen(true);
-    }
-  }
 
   return (
     <section

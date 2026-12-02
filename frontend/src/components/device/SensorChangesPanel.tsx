@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import DataTable, { type TableColumn } from 'react-data-table-component';
 import { CheckLg } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import type { SensorChange } from './measurementBands';
 import { childTestId } from '../../testIds';
 import { byNumberNullsLast } from '../ui/kit/sortNullsLast';
@@ -80,6 +81,44 @@ const tableStyles = {
   pagination: { style: { backgroundColor: 'transparent', minHeight: '40px', fontSize: '12px' } },
 };
 
+type Column = TableColumn<SensorChange>;
+
+/** The sensor, checked while it is shown in the second plot. */
+const sensorColumn = (t: TFunction, testId: string, selectedSensors: number[]): Column => ({
+  id: 'sensor',
+  name: t('measurement_compare_pair_label'),
+  selector: (change) => change.sensor,
+  sortable: true,
+  cell: (change) => (
+    <span data-testid={childTestId(testId, 'sensor')} data-test-key={change.sensor}>
+      {t('measurement_compare_pair_label')} {change.sensor + 1}
+      {selectedSensors.includes(change.sensor) && <CheckLg className="ms-1 text-primary" size={12} />}
+    </span>
+  ),
+});
+
+/** The change of WP or EP in percent, headed by the colour of its plot line. */
+const percentColumn = (
+  id: 'wp' | 'ep',
+  label: string,
+  color: string,
+  percent: (change: SensorChange) => number | null,
+  absolute: (change: SensorChange) => number,
+): Column => ({
+  id,
+  name: (
+    <span>
+      <Swatch color={color} />
+      {label}
+    </span>
+  ),
+  selector: (change) => percent(change) ?? 0,
+  sortable: true,
+  sortFunction: byPercent(percent),
+  cell: (change) => <PercentCell percent={percent(change)} change={absolute(change)} />,
+  right: true,
+});
+
 /**
  * The comparison's biggest changes: per sensor the change of WP and EP since
  * then in percent of the old value, sortable, CHANGES_PAGE per page. A click
@@ -96,48 +135,11 @@ const SensorChangesPanel = ({
 }: SensorChangesPanelProps) => {
   const { t } = useTranslation();
 
-  const columns = useMemo<TableColumn<SensorChange>[]>(
+  const columns = useMemo(
     () => [
-      {
-        id: 'sensor',
-        name: t('measurement_compare_pair_label'),
-        selector: (change) => change.sensor,
-        sortable: true,
-        cell: (change) => (
-          <span data-testid={childTestId(testId, 'sensor')} data-test-key={change.sensor}>
-            {t('measurement_compare_pair_label')} {change.sensor + 1}
-            {selectedSensors.includes(change.sensor) && <CheckLg className="ms-1 text-primary" size={12} />}
-          </span>
-        ),
-      },
-      {
-        id: 'wp',
-        name: (
-          <span>
-            <Swatch color={wpColor} />
-            {t('analyse_compare_col_wp')}
-          </span>
-        ),
-        selector: (change) => wpPercent(change) ?? 0,
-        sortable: true,
-        sortFunction: byPercent(wpPercent),
-        cell: (change) => <PercentCell percent={wpPercent(change)} change={change.wpChange} />,
-        right: true,
-      },
-      {
-        id: 'ep',
-        name: (
-          <span>
-            <Swatch color={epColor} />
-            {t('analyse_compare_col_ep')}
-          </span>
-        ),
-        selector: (change) => epPercent(change) ?? 0,
-        sortable: true,
-        sortFunction: byPercent(epPercent),
-        cell: (change) => <PercentCell percent={epPercent(change)} change={change.epChange} />,
-        right: true,
-      },
+      sensorColumn(t, testId, selectedSensors),
+      percentColumn('wp', t('analyse_compare_col_wp'), wpColor, wpPercent, (change) => change.wpChange),
+      percentColumn('ep', t('analyse_compare_col_ep'), epColor, epPercent, (change) => change.epChange),
     ],
     [t, wpColor, epColor, selectedSensors, testId],
   );

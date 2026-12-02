@@ -182,6 +182,51 @@ export const AccountBoxes = ({
   );
 };
 
+/** One filter button of the legend; without `color` the "no account" entry. */
+const LegendEntry = ({
+  value,
+  selected,
+  onToggle,
+  color,
+  label,
+  count,
+}: {
+  value: string;
+  selected: string;
+  onToggle: (value: string) => void;
+  color?: string;
+  label: string;
+  count: number;
+}) => {
+  const { t } = useTranslation();
+  const active = selected === value;
+  return (
+    <button
+      type="button"
+      className={`staff-account-legend-entry${active ? ' staff-account-legend-entry--active' : ''}`}
+      aria-pressed={active}
+      title={t('staff_accounts_legend_filter')}
+      onClick={() => onToggle(value)}
+      {...repeatedTestId('staff-account-legend-entry', value)}
+    >
+      {color === undefined ? (
+        <span
+          aria-hidden="true"
+          className="staff-account-box staff-account-box--empty"
+        />
+      ) : (
+        <span
+          aria-hidden="true"
+          className="staff-account-box"
+          style={{ backgroundColor: color }}
+        />
+      )}
+      {label}
+      <span className="staff-account-legend-count">{count}</span>
+    </button>
+  );
+};
+
 /** The colour legend above the table - a click filters the list by that account. */
 export const AccountLegend = ({
   entries,
@@ -207,47 +252,109 @@ export const AccountLegend = ({
         {t('staff_accounts_legend')}
       </span>
       {entries.map((entry) => (
-        <button
+        <LegendEntry
           key={entry.id}
-          type="button"
-          className={`staff-account-legend-entry${selected === String(entry.id) ? ' staff-account-legend-entry--active' : ''}`}
-          aria-pressed={selected === String(entry.id)}
-          title={t('staff_accounts_legend_filter')}
-          onClick={() => toggle(String(entry.id))}
-          {...repeatedTestId('staff-account-legend-entry', entry.id)}
-        >
-          <span
-            aria-hidden="true"
-            className="staff-account-box"
-            style={{ backgroundColor: entry.color }}
-          />
-          {entry.name}
-          <span className="staff-account-legend-count">{entry.count}</span>
-        </button>
+          value={String(entry.id)}
+          selected={selected}
+          onToggle={toggle}
+          color={entry.color}
+          label={entry.name}
+          count={entry.count}
+        />
       ))}
       {withoutAccount > 0 && (
-        <button
-          type="button"
-          className={`staff-account-legend-entry${selected === NO_ACCOUNT ? ' staff-account-legend-entry--active' : ''}`}
-          aria-pressed={selected === NO_ACCOUNT}
-          title={t('staff_accounts_legend_filter')}
-          onClick={() => toggle(NO_ACCOUNT)}
-          {...repeatedTestId('staff-account-legend-entry', NO_ACCOUNT)}
-        >
-          <span
-            aria-hidden="true"
-            className="staff-account-box staff-account-box--empty"
-          />
-          {t('staff_accounts_none')}
-          <span className="staff-account-legend-count">{withoutAccount}</span>
-        </button>
+        <LegendEntry
+          value={NO_ACCOUNT}
+          selected={selected}
+          onToggle={toggle}
+          label={t('staff_accounts_none')}
+          count={withoutAccount}
+        />
       )}
     </div>
   );
 };
 
+/** The checkbox of one account, with its colour box. */
+const AccountCheck = ({
+  account,
+  checked,
+  onToggle,
+  color,
+  testId,
+}: {
+  account: UserAccount;
+  checked: boolean;
+  onToggle: (id: number) => void;
+  color: string;
+  testId: string;
+}) => (
+  <Form.Check
+    type="checkbox"
+    id={`${testId}-account-${account.id}`}
+    checked={checked}
+    onChange={() => onToggle(account.id)}
+    label={
+      <span className="d-inline-flex align-items-center gap-1">
+        <span
+          aria-hidden="true"
+          className="staff-account-box"
+          style={{ backgroundColor: color }}
+        />
+        {account.name}
+      </span>
+    }
+    {...repeatedTestId(`${testId}-account`, account.id)}
+  />
+);
+
 /** From this many accounts on, the picker gets a search field. */
 const PICKER_SEARCH_FROM = 8;
+
+/** The accounts whose name contains `search` (case-insensitive; empty: all). */
+const accountsMatching = (choices: UserAccount[], search: string) => {
+  const needle = search.trim().toLowerCase();
+  return choices.filter(
+    (account) => !needle || (account.name || '').toLowerCase().includes(needle),
+  );
+};
+
+/** `selected` with account `id` ticked or unticked. */
+const toggledAccount = (selected: number[], id: number) =>
+  selected.includes(id)
+    ? selected.filter((item) => item !== id)
+    : [...selected, id];
+
+/** A locked picker: only the names of the user's accounts, and why. */
+const LockedAccounts = ({
+  choices,
+  selected,
+  locked,
+  testId,
+}: {
+  choices: UserAccount[];
+  selected: number[];
+  locked: string;
+  testId: string;
+}) => {
+  const { t } = useTranslation();
+  const names = choices
+    .filter((account) => selected.includes(account.id))
+    .map((account) => account.name);
+  return (
+    <div className="staff-account-picker" data-testid={testId}>
+      <div className="staff-account-picker-locked">
+        <b>{names.length ? names.join(', ') : t('staff_accounts_none')}</b>
+      </div>
+      <small
+        className="text-muted"
+        data-testid={childTestId(testId, 'locked')}
+      >
+        {locked}
+      </small>
+    </div>
+  );
+};
 
 /**
  * The accounts of a user in the user dialog: a checkbox for each account the
@@ -274,33 +381,17 @@ export const AccountPicker = ({
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
   if (locked) {
-    const names = choices
-      .filter((account) => selected.includes(account.id))
-      .map((account) => account.name);
     return (
-      <div className="staff-account-picker" data-testid={testId}>
-        <div className="staff-account-picker-locked">
-          <b>{names.length ? names.join(', ') : t('staff_accounts_none')}</b>
-        </div>
-        <small
-          className="text-muted"
-          data-testid={childTestId(testId, 'locked')}
-        >
-          {locked}
-        </small>
-      </div>
+      <LockedAccounts
+        choices={choices}
+        selected={selected}
+        locked={locked}
+        testId={testId}
+      />
     );
   }
-  const needle = search.trim().toLowerCase();
-  const shown = choices.filter(
-    (account) => !needle || (account.name || '').toLowerCase().includes(needle),
-  );
-  const toggle = (id: number) =>
-    onChange(
-      selected.includes(id)
-        ? selected.filter((item) => item !== id)
-        : [...selected, id],
-    );
+  const shown = accountsMatching(choices, search);
+  const toggle = (id: number) => onChange(toggledAccount(selected, id));
   return (
     <div className="staff-account-picker" data-testid={testId}>
       {choices.length >= PICKER_SEARCH_FROM && (
@@ -316,23 +407,13 @@ export const AccountPicker = ({
       )}
       <div className="staff-account-picker-list">
         {shown.map((account) => (
-          <Form.Check
+          <AccountCheck
             key={account.id}
-            type="checkbox"
-            id={`${testId}-account-${account.id}`}
+            account={account}
             checked={selected.includes(account.id)}
-            onChange={() => toggle(account.id)}
-            label={
-              <span className="d-inline-flex align-items-center gap-1">
-                <span
-                  aria-hidden="true"
-                  className="staff-account-box"
-                  style={{ backgroundColor: colorOf(account.id) }}
-                />
-                {account.name}
-              </span>
-            }
-            {...repeatedTestId(`${testId}-account`, account.id)}
+            onToggle={toggle}
+            color={colorOf(account.id)}
+            testId={testId}
           />
         ))}
         {shown.length === 0 && (

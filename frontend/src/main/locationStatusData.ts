@@ -368,6 +368,28 @@ export const sensorStatsOf = (heatmap: SensorHeatmapResponse | null): SensorStat
   return stats;
 };
 
+/** A line's row (smartex® dm): its strongest reading and the strictest
+ * threshold of its sensors - judged by the enabled ones, disabled only when
+ * all are. */
+const lineRow = (
+  line: SensorLine,
+  valueOf: (key: string, fallback: number | null) => number | null,
+  stats: SensorStats,
+  threshold: number | null,
+): SensorListRow => {
+  const enabled = line.points.filter((point) => !point.disabled);
+  const counted = enabled.length ? enabled : line.points;
+  return {
+    key: line.key,
+    label: line.label,
+    value: highestOf(counted.map((point) => valueOf(String(point.pos), point.last_value ?? null))),
+    max: highestOf(counted.map((point) => stats.get(String(point.pos))?.max)),
+    threshold: lowestOf(counted.map((point) => point.threshold)) ?? threshold,
+    pulldown: counted[0]?.pulldown ?? null,
+    ...(enabled.length ? {} : { disabled: true }),
+  };
+};
+
 /**
  * Rows of the sensor table, at the shown frame (else the newest value):
  * - lines (smartex® dm): one row per line, its strongest reading and the
@@ -400,20 +422,7 @@ export const sensorRowsOf = ({
       : (fallback ?? stats.get(key)?.latest ?? null);
 
   if (hasMeasurePoints && lines.length > 0) {
-    return lines.map((line) => {
-      // A line is judged by its enabled sensors - disabled only when all are.
-      const enabled = line.points.filter((point) => !point.disabled);
-      const counted = enabled.length ? enabled : line.points;
-      return {
-        key: line.key,
-        label: line.label,
-        value: highestOf(counted.map((point) => valueOf(String(point.pos), point.last_value ?? null))),
-        max: highestOf(counted.map((point) => stats.get(String(point.pos))?.max)),
-        threshold: lowestOf(counted.map((point) => point.threshold)) ?? threshold,
-        pulldown: counted[0]?.pulldown ?? null,
-        ...(enabled.length ? {} : { disabled: true }),
-      };
-    });
+    return lines.map((line) => lineRow(line, valueOf, stats, threshold));
   }
 
   if (hasMeasurePoints) {

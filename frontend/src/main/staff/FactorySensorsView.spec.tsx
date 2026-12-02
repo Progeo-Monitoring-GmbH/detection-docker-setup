@@ -326,6 +326,15 @@ const shownSensors = () =>
     (badge) => badge.dataset.testKey,
   );
 
+const pickProject = (projekt: string) =>
+  act(async () => {
+    const select = byTestId(
+      'factory-sensor-import-project',
+    ) as HTMLSelectElement;
+    select.value = projekt;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+
 describe('FactorySensorsView', () => {
   it('shows the counts and every sensor with the status of its newest measurement', async () => {
     await render();
@@ -347,6 +356,33 @@ describe('FactorySensorsView', () => {
     expect(byTestId('factory-sensors-table')!.textContent).toContain('+5,1 %');
   });
 
+  it('shows a sensor imported from Airtable without R_Werk', async () => {
+    await render();
+
+    expect(byTestId('factory-sensors-kpi-ohne_r_werk-value')!.textContent).toBe(
+      '1',
+    );
+    expect(byTestId('factory-sensors-r-werk-missing', '12')!.textContent).toBe(
+      'fs_r_werk_missing',
+    );
+    // The Airtable Nr. where it says more than the number.
+    expect(byTestId('factory-sensors-table')!.textContent).toContain('D_3');
+  });
+
+  it('opens the measurement history of a sensor', async () => {
+    await render();
+
+    await click('factory-sensors-history', '10');
+
+    expect(api.get).toHaveBeenCalledWith('/v1/werk/sensoren/10/messungen/');
+    expect(allByTestId('factory-sensor-history-row')).toHaveLength(2);
+    expect(byTestId('factory-sensor-history')!.textContent).toContain(
+      'm.mustermann',
+    );
+  });
+});
+
+describe('FactorySensorsView filters and unmatched measurements', () => {
   it('filters by status and reloads for a project', async () => {
     await render();
 
@@ -376,7 +412,9 @@ describe('FactorySensorsView', () => {
       (byTestId('factory-sensor-create-sensor') as HTMLInputElement).value,
     ).toBe('000999');
   });
+});
 
+describe('FactorySensorsView creating sensors', () => {
   it('creates one sensor and reloads the page', async () => {
     await render();
     await click('factory-sensors-add');
@@ -406,6 +444,25 @@ describe('FactorySensorsView', () => {
     expect(byTestId('factory-sensor-create')).toBeNull();
   });
 
+  it('sends pasted CSV rows at once after the preview', async () => {
+    await render();
+    await click('factory-sensors-add');
+    await click('factory-sensor-create-tab', 'csv');
+    await type(
+      'factory-sensor-create-csv',
+      'projekt;sensor;band;tag_uid;r_werk_ohm\n1500;5;;;88000\n1500;6;;;89000',
+    );
+
+    expect(allByTestId('factory-sensor-create-preview-row')).toHaveLength(2);
+    await click('factory-sensor-create-submit');
+
+    expect(
+      (api.post.mock.calls[0][1] as { sensoren: unknown[] }).sensoren,
+    ).toHaveLength(2);
+  });
+});
+
+describe('FactorySensorsView refused input', () => {
   it('marks the field the server refused', async () => {
     api.post.mockImplementation(
       (_url: string, _body: unknown, _ok: Ok, fail: Fail) =>
@@ -437,23 +494,6 @@ describe('FactorySensorsView', () => {
     );
   });
 
-  it('sends pasted CSV rows at once after the preview', async () => {
-    await render();
-    await click('factory-sensors-add');
-    await click('factory-sensor-create-tab', 'csv');
-    await type(
-      'factory-sensor-create-csv',
-      'projekt;sensor;band;tag_uid;r_werk_ohm\n1500;5;;;88000\n1500;6;;;89000',
-    );
-
-    expect(allByTestId('factory-sensor-create-preview-row')).toHaveLength(2);
-    await click('factory-sensor-create-submit');
-
-    expect(
-      (api.post.mock.calls[0][1] as { sensoren: unknown[] }).sensoren,
-    ).toHaveLength(2);
-  });
-
   it('keeps CSV rows with errors from being sent', async () => {
     await render();
     await click('factory-sensors-add');
@@ -469,29 +509,9 @@ describe('FactorySensorsView', () => {
       )!.classList,
     ).toContain('fs-preview-error');
   });
+});
 
-  it('shows a sensor imported from Airtable without R_Werk', async () => {
-    await render();
-
-    expect(byTestId('factory-sensors-kpi-ohne_r_werk-value')!.textContent).toBe(
-      '1',
-    );
-    expect(byTestId('factory-sensors-r-werk-missing', '12')!.textContent).toBe(
-      'fs_r_werk_missing',
-    );
-    // The Airtable Nr. where it says more than the number.
-    expect(byTestId('factory-sensors-table')!.textContent).toContain('D_3');
-  });
-
-  const pickProject = (projekt: string) =>
-    act(async () => {
-      const select = byTestId(
-        'factory-sensor-import-project',
-      ) as HTMLSelectElement;
-      select.value = projekt;
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-
+describe('FactorySensorsView Airtable import', () => {
   it('previews the Airtable import of a project and imports it', async () => {
     api.post.mockImplementation((_url: string, _body: unknown, ok: Ok) =>
       ok({
@@ -537,7 +557,9 @@ describe('FactorySensorsView', () => {
     expect(api.get).toHaveBeenCalledWith('/v1/werk/sensoren/');
     expect(byTestId('factory-sensor-import')).toBeNull();
   });
+});
 
+describe('FactorySensorsView Airtable errors', () => {
   it('shows why Airtable could not be read', async () => {
     api.get.mockImplementation((url: string) =>
       url === '/v1/werk/sensoren/airtable/1500/'
@@ -569,17 +591,5 @@ describe('FactorySensorsView', () => {
     expect(
       byTestId('factory-sensor-import-submit')!.hasAttribute('disabled'),
     ).toBe(true);
-  });
-
-  it('opens the measurement history of a sensor', async () => {
-    await render();
-
-    await click('factory-sensors-history', '10');
-
-    expect(api.get).toHaveBeenCalledWith('/v1/werk/sensoren/10/messungen/');
-    expect(allByTestId('factory-sensor-history-row')).toHaveLength(2);
-    expect(byTestId('factory-sensor-history')!.textContent).toContain(
-      'm.mustermann',
-    );
   });
 });

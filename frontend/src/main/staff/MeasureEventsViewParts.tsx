@@ -6,6 +6,7 @@
 import { Spinner } from 'react-bootstrap';
 import { Shuffle, Trash, X } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import BoldTrans from '../../components/ui/kit/BoldTrans';
 import ConfirmDialog from '../../components/ui/kit/ConfirmDialog';
 import PillButton from '../../components/ui/kit/PillButton';
@@ -76,30 +77,77 @@ const ProjectFilter = ({
 const orAll = (value: string | null) => value ?? ALL;
 const unlessAll = (value: string) => (value === ALL ? null : value);
 
+/** The options of the class, "mine", complete and origin filters. */
+const classOptions = (t: TFunction) => [
+  { value: ALL, label: t('me_filter_all_classes') },
+  ...EVENT_CLASSES.map((cls) => ({
+    value: cls,
+    label: t(`me_class_${cls}`),
+  })),
+];
+
+const mineOptions = (t: TFunction) => [
+  { value: 'unreviewed', label: t('me_mine_unreviewed') },
+  { value: ALL, label: t('me_mine_all') },
+];
+
+const completeOptions = (t: TFunction) => [
+  { value: ALL, label: t('me_complete_any') },
+  { value: '1', label: t('me_complete') },
+  { value: '0', label: t('me_incomplete') },
+];
+
+const originOptions = (t: TFunction) => [
+  { value: ALL, label: t('me_origin_any') },
+  { value: 'detected', label: t('me_origin_detected') },
+  { value: 'manual', label: t('me_origin_manual') },
+];
+
+type FilterSelectsProps = {
+  params: ListParams;
+  update: UpdateParams;
+  /** A new random order (the table's sort indicator resets). */
+  onRandom: () => void;
+};
+
+/** The random order - active while no column sorts. */
+const RandomOrderButton = ({
+  ordering,
+  update,
+  onRandom,
+}: Pick<FilterSelectsProps, 'update' | 'onRandom'> & {
+  ordering: string | null;
+}) => {
+  const { t } = useTranslation();
+  const random = () => {
+    // A new seed: the server's order is fixed per user and seed.
+    update({ ordering: null, seed: newSeed(), page: null });
+    onRandom();
+  };
+  return (
+    <PillButton
+      label={t('me_order_random')}
+      icon={<Shuffle size={12} />}
+      active={!ordering}
+      variant="ghost"
+      onClick={random}
+      testId="measure-events-random"
+    />
+  );
+};
+
 /** The class, "mine", complete and origin filters, and the random order. */
 const FilterSelects = ({
   params: { predicted, mine, complete, origin, ordering },
   update,
   onRandom,
-}: {
-  params: ListParams;
-  update: UpdateParams;
-  /** A new random order (the table's sort indicator resets). */
-  onRandom: () => void;
-}) => {
+}: FilterSelectsProps) => {
   const { t } = useTranslation();
-  const classOptions = [
-    { value: ALL, label: t('me_filter_all_classes') },
-    ...EVENT_CLASSES.map((cls) => ({
-      value: cls,
-      label: t(`me_class_${cls}`),
-    })),
-  ];
   return (
     <>
       <PillSelect
         label={t('me_filter_class')}
-        options={classOptions}
+        options={classOptions(t)}
         value={orAll(predicted)}
         onChange={(value) =>
           update({ predicted: unlessAll(value), page: null })
@@ -110,10 +158,7 @@ const FilterSelects = ({
       <EventClassGuide testId="measure-events-class-guide" />
       <PillSelect
         label={t('me_filter_mine')}
-        options={[
-          { value: 'unreviewed', label: t('me_mine_unreviewed') },
-          { value: ALL, label: t('me_mine_all') },
-        ]}
+        options={mineOptions(t)}
         value={mine}
         onChange={(value) =>
           update({ mine: value === ALL ? 'all' : null, page: null })
@@ -122,37 +167,22 @@ const FilterSelects = ({
       />
       <PillSelect
         label={t('me_filter_complete')}
-        options={[
-          { value: ALL, label: t('me_complete_any') },
-          { value: '1', label: t('me_complete') },
-          { value: '0', label: t('me_incomplete') },
-        ]}
+        options={completeOptions(t)}
         value={orAll(complete)}
         onChange={(value) => update({ complete: unlessAll(value), page: null })}
         testId="measure-events-complete"
       />
       <PillSelect
         label={t('me_filter_origin')}
-        options={[
-          { value: ALL, label: t('me_origin_any') },
-          { value: 'detected', label: t('me_origin_detected') },
-          { value: 'manual', label: t('me_origin_manual') },
-        ]}
+        options={originOptions(t)}
         value={orAll(origin)}
         onChange={(value) => update({ origin: unlessAll(value), page: null })}
         testId="measure-events-origin"
       />
-      <PillButton
-        label={t('me_order_random')}
-        icon={<Shuffle size={12} />}
-        active={!ordering}
-        variant="ghost"
-        onClick={() => {
-          // A new seed: the server's order is fixed per user and seed.
-          update({ ordering: null, seed: newSeed(), page: null });
-          onRandom();
-        }}
-        testId="measure-events-random"
+      <RandomOrderButton
+        ordering={ordering}
+        update={update}
+        onRandom={onRandom}
       />
     </>
   );

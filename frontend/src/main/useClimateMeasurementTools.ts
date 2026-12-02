@@ -19,6 +19,83 @@ const importRowCount = (payload: unknown) => {
   return Array.isArray(rows) ? rows.length : 0;
 };
 
+type ChangeResult = { deleted?: number; created?: number; updated?: number };
+type PostChange = (
+  path: string,
+  data: unknown,
+  doneText: (result: ChangeResult) => string,
+  errorText: string,
+) => void;
+
+/** The busy state and POSTs changing the location's measurements - `onChanged` after each. */
+const useMeasurementChanges = (locationId: number, onChanged: () => void) => {
+  const auth = useAuth();
+  const { enqueueSnackbar } = useSnackbar();
+  const [busy, setBusy] = useState(false);
+
+  const postChange: PostChange = (path, data, doneText, errorText) => {
+    setBusy(true);
+    void axiosConfig.perform_post(
+      auth,
+      `/v1/location/${locationId}/measurements/${path}/`,
+      data,
+      (response) => {
+        showSuccessBar(enqueueSnackbar, doneText(response?.data ?? {}));
+        setBusy(false);
+        onChanged();
+      },
+      (error) => {
+        showRequestError(enqueueSnackbar, errorText, error);
+        setBusy(false);
+      },
+    );
+  };
+
+  return { busy, setBusy, postChange };
+};
+
+/** Importing a measurements file: read first, sent after the confirmation. */
+const useMeasurementImport = (postChange: PostChange) => {
+  const { enqueueSnackbar } = useSnackbar();
+  const { t } = useTranslation();
+  const importInputRef = useRef<HTMLInputElement>(null);
+  const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
+
+  /** Reads the picked file - the import is sent only after the confirmation. */
+  const readImport = (files: FileList | null) =>
+    readJsonFile(
+      files,
+      (payload, file) => setPendingImport({ file, rows: importRowCount(payload), payload }),
+      () => showErrorBar(enqueueSnackbar, 'File is not valid JSON'),
+    );
+
+  const importMeasurements = () => {
+    if (!pendingImport) {
+      return;
+    }
+    const { payload } = pendingImport;
+    setPendingImport(null);
+    postChange(
+      'import',
+      payload,
+      (result) =>
+        t('anlegen_import_done', {
+          created: result.created ?? 0,
+          updated: result.updated ?? 0,
+        }),
+      'Could not import measurements',
+    );
+  };
+
+  return {
+    importInputRef,
+    pendingImport,
+    cancelImport: () => setPendingImport(null),
+    readImport,
+    importMeasurements,
+  };
+};
+
 /**
  * Superuser tools on every measurement of a location: export, import (after
  * its confirmation) and "delete all" (after its confirmation) - `onChanged`
@@ -28,31 +105,18 @@ const useClimateMeasurementTools = (locationId: number, onChanged: () => void) =
   const auth = useAuth();
   const { enqueueSnackbar } = useSnackbar();
   const { t } = useTranslation();
-  const importInputRef = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
-  // The confirmations: deleting every measurement, importing a read file.
+  const { busy, setBusy, postChange } = useMeasurementChanges(locationId, onChanged);
+  const importTools = useMeasurementImport(postChange);
+  // The confirmation of deleting every measurement (the import's: pendingImport).
   const [cleanOpen, setCleanOpen] = useState(false);
-  const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
 
   const cleanMeasurements = () => {
     setCleanOpen(false);
-    setBusy(true);
-    void axiosConfig.perform_post(
-      auth,
-      `/v1/location/${locationId}/measurements/clean/`,
+    postChange(
+      'clean',
       {},
-      (response) => {
-        showSuccessBar(
-          enqueueSnackbar,
-          t('measurements_clean_done', { count: response?.data?.deleted ?? 0 }),
-        );
-        setBusy(false);
-        onChanged();
-      },
-      (error) => {
-        showRequestError(enqueueSnackbar, 'Could not delete measurements', error);
-        setBusy(false);
-      },
+      (result) => t('measurements_clean_done', { count: result.deleted ?? 0 }),
+      'Could not delete measurements',
     );
   };
 
@@ -76,54 +140,13 @@ const useClimateMeasurementTools = (locationId: number, onChanged: () => void) =
     );
   };
 
-  /** Reads the picked file - the import is sent only after the confirmation. */
-  const readImport = (files: FileList | null) =>
-    readJsonFile(
-      files,
-      (payload, file) => setPendingImport({ file, rows: importRowCount(payload), payload }),
-      () => showErrorBar(enqueueSnackbar, 'File is not valid JSON'),
-    );
-
-  const importMeasurements = () => {
-    if (!pendingImport) {
-      return;
-    }
-    const { payload } = pendingImport;
-    setPendingImport(null);
-    setBusy(true);
-    void axiosConfig.perform_post(
-      auth,
-      `/v1/location/${locationId}/measurements/import/`,
-      payload,
-      (response) => {
-        showSuccessBar(
-          enqueueSnackbar,
-          t('anlegen_import_done', {
-            created: response?.data?.created ?? 0,
-            updated: response?.data?.updated ?? 0,
-          }),
-        );
-        setBusy(false);
-        onChanged();
-      },
-      (error) => {
-        showRequestError(enqueueSnackbar, 'Could not import measurements', error);
-        setBusy(false);
-      },
-    );
-  };
-
   return {
     busy,
-    importInputRef,
+    ...importTools,
     cleanOpen,
     setCleanOpen,
-    pendingImport,
-    cancelImport: () => setPendingImport(null),
     cleanMeasurements,
     exportMeasurements,
-    readImport,
-    importMeasurements,
   };
 };
 

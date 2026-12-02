@@ -112,6 +112,52 @@ export const guideCursorOf = (hover: Hover | null) => {
   return under?.meters ? under.cursor : null;
 };
 
+/** Reports the hovered sensor's device to `onHoverDevice` - changes only
+ * (pointer moves are many). */
+const useReportedDevice = (onHoverDevice: ((device: number | null) => void) | undefined) => {
+  // The device last reported to onHoverDevice.
+  const reportedDevice = useRef<number | null>(null);
+  return (device: number | null) => {
+    if (reportedDevice.current !== device) {
+      reportedDevice.current = device;
+      onHoverDevice?.(device);
+    }
+  };
+};
+
+/** The area selection (with `onAreaSelect`): the rectangle while dragging and
+ * the gestures' `area` - a drag selects in `areaMode` or with Shift. */
+const useAreaSelection = (
+  plot: PlotContext | null,
+  onAreaSelect: ((positions: number[]) => void) | undefined,
+  areaMode: boolean,
+) => {
+  const [areaRect, setAreaRect] = useState<AreaRect | null>(null);
+  const area = onAreaSelect
+    ? {
+        starts: (event: { shiftKey: boolean }) => areaMode || event.shiftKey,
+        onChange: setAreaRect,
+        onSelect: (rect: AreaRect) => {
+          if (plot) {
+            onAreaSelect(sensorPositionsIn(plot, rect));
+          }
+        },
+      }
+    : undefined;
+  return { areaRect, area };
+};
+
+type HeatmapPointerOptions = {
+  scene: Scene | null;
+  view: View | null;
+  location: SensorHeatmapLocation | null;
+  imageSize: ImageSize | null;
+  onHoverDevice: ((device: number | null) => void) | undefined;
+  onSensorClick: ((pos: number) => void) | undefined;
+  onAreaSelect: ((positions: number[]) => void) | undefined;
+  areaMode: boolean;
+};
+
 /**
  * The pointer over SensorHeatmap2D's plot - the callbacks for
  * usePanZoomGestures: what it points at (`hover`; the hovered sensor's
@@ -129,28 +175,12 @@ export const useHeatmapPointer = ({
   onSensorClick,
   onAreaSelect,
   areaMode,
-}: {
-  scene: Scene | null;
-  view: View | null;
-  location: SensorHeatmapLocation | null;
-  imageSize: ImageSize | null;
-  onHoverDevice: ((device: number | null) => void) | undefined;
-  onSensorClick: ((pos: number) => void) | undefined;
-  onAreaSelect: ((positions: number[]) => void) | undefined;
-  areaMode: boolean;
-}) => {
+}: HeatmapPointerOptions) => {
   const [hover, setHover] = useState<Hover | null>(null);
-  const [areaRect, setAreaRect] = useState<AreaRect | null>(null);
-  // The device last reported to onHoverDevice.
-  const reportedDevice = useRef<number | null>(null);
-  const reportHoveredDevice = (device: number | null) => {
-    if (reportedDevice.current !== device) {
-      reportedDevice.current = device;
-      onHoverDevice?.(device);
-    }
-  };
+  const reportHoveredDevice = useReportedDevice(onHoverDevice);
   const plot: PlotContext | null =
     scene && view ? { scene, view, location, imageSize } : null;
+  const { areaRect, area } = useAreaSelection(plot, onAreaSelect, areaMode);
 
   const onHover = (sx: number, sy: number) => {
     if (!plot) {
@@ -179,18 +209,6 @@ export const useHeatmapPointer = ({
       plot &&
       isOverDrawn(plot.scene.layout, plot.view, imageSize != null, sx, sy),
     );
-
-  const area = onAreaSelect
-    ? {
-        starts: (event: { shiftKey: boolean }) => areaMode || event.shiftKey,
-        onChange: setAreaRect,
-        onSelect: (rect: AreaRect) => {
-          if (plot) {
-            onAreaSelect(sensorPositionsIn(plot, rect));
-          }
-        },
-      }
-    : undefined;
 
   return {
     hover,

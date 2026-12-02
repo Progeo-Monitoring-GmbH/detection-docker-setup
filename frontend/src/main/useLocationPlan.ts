@@ -49,7 +49,7 @@ export const isHeatView = (visualization: PlanVisualization): visualization is '
  * A plan picked here wins - until another one is asked for (preferredPlanId,
  * or a jump's focusPlanId - the newer one).
  */
-export const usePlanSelection = ({
+const usePlanSelection = ({
   preferredPlanId = null,
   focusPlanId = null,
   focusPlanRevision = 0,
@@ -127,7 +127,7 @@ export const usePlanFrame = (
 };
 
 /** The plan views (Lageplans), the one shown and the sensors' positions on it. */
-export const useShownPlan = (
+const useShownPlan = (
   heatmap: SensorHeatmapResponse | null,
   selectedPlanId: number | null,
 ) => {
@@ -275,4 +275,30 @@ export const useSensorRows = ({
     });
   }, [asTiles, heatmap, sensorPoints, sensorStats, threshold]);
   return { sensorRows, tileRows };
+};
+
+/**
+ * Everything the plan panel shows: the picked plan, the frame, the shown
+ * view, its marks and the sensor rows - and whether it is the "Sensoransicht"
+ * (`asTiles`: smartex® is, and every product while the location has no
+ * Lageplan - a status tile per sensor, each once, every view's).
+ */
+export const usePlanPanel = (props: LocationPlanPanelProps, t: TFunction) => {
+  const { heatmap, product, denied, threshold } = props;
+  const { visualization } = product;
+  const { selectedPlanId, pickPlan } = usePlanSelection(props);
+  const frame = usePlanFrame(heatmap, isHeatView(visualization), props);
+  const shown = useShownPlan(heatmap, selectedPlanId);
+  const marks = usePlanMarks(props, shown, frame.frameIndex, t);
+  const asTiles = !denied && (visualization === 'tiles' || (heatmap != null && !shown.shownPlan));
+  const rows = useSensorRows({
+    heatmap,
+    threshold,
+    frameIndex: frame.frameIndex,
+    sensorPoints: shown.sensorPoints,
+    viewPoints: shown.viewPoints,
+    sensorLines: marks.sensorLines,
+    asTiles,
+  });
+  return { pickPlan, frame, shown, marks, asTiles, rows };
 };

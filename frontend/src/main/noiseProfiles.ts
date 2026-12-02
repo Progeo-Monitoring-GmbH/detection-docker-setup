@@ -118,61 +118,70 @@ export const rateNoiseProfile = (
   if (!mask || !rows.length) {
     return null;
   }
-  let fitting = 0;
-  let masked = 0;
-  let rawSum = 0;
-  let cleanSum = 0;
-  let exceedBefore = 0;
-  let exceedAfter = 0;
-  let measurements = 0;
-  const thresholds: Array<number | null | undefined> = [];
-  const threshold = (pair: number) => {
-    if (thresholds[pair] === undefined) {
-      thresholds[pair] = thresholdOf(pair);
-    }
-    return thresholds[pair];
-  };
+  const tally = { fitting: 0, masked: 0, rawSum: 0, cleanSum: 0, exceedBefore: 0, exceedAfter: 0, measurements: 0 };
+  const threshold = cachedThresholds(thresholdOf);
   rows.forEach((row) => {
     const samples = row.samples;
     if (!Array.isArray(samples) || samples.length < 2) {
       return;
     }
-    measurements += 1;
+    tally.measurements += 1;
     const pairs = Math.floor(samples.length / 2);
     for (let pair = 0; pair < pairs; pair += 1) {
-      const ep = Number(samples[pair * 2]);
-      const wp = Number(samples[pair * 2 + 1]);
-      const maskEp = mask[pair * 2] ?? 0;
-      const maskWp = mask[pair * 2 + 1] ?? 0;
-      const cleanEp = pair * 2 < mask.length ? (ep > maskEp ? ep - maskEp : 0) : ep;
-      const cleanWp = pair * 2 + 1 < mask.length ? (wp > maskWp ? wp - maskWp : 0) : wp;
-      if (pair * 2 < mask.length) {
-        masked += 2;
-        fitting += (ep >= maskEp ? 1 : 0) + (wp >= maskWp ? 1 : 0);
-      }
-      const raw = Math.abs(wp - ep);
-      const clean = Math.abs(cleanWp - cleanEp);
-      rawSum += raw;
-      cleanSum += clean;
+      const rated = ratePair(Number(samples[pair * 2]), Number(samples[pair * 2 + 1]), pair, mask);
+      tally.masked += rated.masked;
+      tally.fitting += rated.fitting;
+      tally.rawSum += rated.raw;
+      tally.cleanSum += rated.clean;
       const limit = threshold(pair);
       if (limit != null && limit > 0) {
-        exceedBefore += raw > limit ? 1 : 0;
-        exceedAfter += clean > limit ? 1 : 0;
+        tally.exceedBefore += rated.raw > limit ? 1 : 0;
+        tally.exceedAfter += rated.clean > limit ? 1 : 0;
       }
     }
   });
-  if (!measurements) {
+  if (!tally.measurements) {
     return null;
   }
-  const fit = masked ? fitting / masked : 1;
-  const effect = rawSum > 0 ? Math.max(-1, Math.min(1, 1 - cleanSum / rawSum)) : 0;
+  const fit = tally.masked ? tally.fitting / tally.masked : 1;
+  const effect = tally.rawSum > 0 ? Math.max(-1, Math.min(1, 1 - tally.cleanSum / tally.rawSum)) : 0;
   return {
     score: Math.round(100 * fit * Math.max(0, effect)),
     fit,
     effect,
-    exceedBefore,
-    exceedAfter,
-    measurements,
+    exceedBefore: tally.exceedBefore,
+    exceedAfter: tally.exceedAfter,
+    measurements: tally.measurements,
+  };
+};
+
+/** `thresholdOf` asked once per pair. */
+const cachedThresholds = (thresholdOf: (pair: number) => number | null) => {
+  const thresholds: Array<number | null | undefined> = [];
+  return (pair: number) => {
+    if (thresholds[pair] === undefined) {
+      thresholds[pair] = thresholdOf(pair);
+    }
+    return thresholds[pair];
+  };
+};
+
+/**
+ * One pair of a measurement against the mask: its |WP − EP| before and after
+ * cleaning (values below the mask clamped to 0, pairs beyond it untouched),
+ * and how many of its two values the mask covers / fits under.
+ */
+const ratePair = (ep: number, wp: number, pair: number, mask: NoiseMask) => {
+  const maskEp = mask[pair * 2] ?? 0;
+  const maskWp = mask[pair * 2 + 1] ?? 0;
+  const cleanEp = pair * 2 < mask.length ? (ep > maskEp ? ep - maskEp : 0) : ep;
+  const cleanWp = pair * 2 + 1 < mask.length ? (wp > maskWp ? wp - maskWp : 0) : wp;
+  const covered = pair * 2 < mask.length;
+  return {
+    masked: covered ? 2 : 0,
+    fitting: covered ? (ep >= maskEp ? 1 : 0) + (wp >= maskWp ? 1 : 0) : 0,
+    raw: Math.abs(wp - ep),
+    clean: Math.abs(cleanWp - cleanEp),
   };
 };
 

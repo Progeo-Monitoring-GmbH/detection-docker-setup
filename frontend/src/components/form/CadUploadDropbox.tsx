@@ -18,6 +18,40 @@ const STATUS_TEXT: Record<CadImportJob['status'], string> = {
 
 type FollowedJob = { id: string; name?: string };
 
+/** The job's log - folded to one line when several jobs are shown (`compact`). */
+const CadJobLog = ({
+  lines,
+  compact,
+  jobId,
+  testId,
+}: {
+  lines: string[];
+  compact: boolean;
+  jobId: string;
+  testId: string;
+}) => {
+  const logRef = useRef<HTMLPreElement | null>(null);
+  // Keep the newest line in view.
+  useEffect(() => {
+    if (logRef.current) {
+      logRef.current.scrollTop = logRef.current.scrollHeight;
+    }
+  }, [lines.length]);
+  const log = (
+    <pre ref={logRef} className="cad-job-log" {...repeatedTestId(`${testId}-log`, jobId)}>
+      {lines.length ? lines.join('\n') : 'Waiting for output…'}
+    </pre>
+  );
+  return compact ? (
+    <details>
+      <summary className="cad-job-log-toggle" {...repeatedTestId(`${testId}-log-toggle`, jobId)}>Log ({lines.length} lines)</summary>
+      {log}
+    </details>
+  ) : (
+    log
+  );
+};
+
 /**
  * One import job, followed live (useCadImportJob): its status, the log and
  * an error. `compact` (several jobs at once): one line each, the log folded.
@@ -38,29 +72,16 @@ export const CadJobView = ({
   /** data-testid of the job (key: its id); its parts are "<testId>-status", "-log", "-error". */
   testId: string;
 }) => {
-  const logRef = useRef<HTMLPreElement | null>(null);
   const { job, follow, running } = useCadImportJob(auth, onFinished);
 
   useEffect(() => {
     follow(jobId);
   }, [follow, jobId]);
 
-  // Keep the newest line in view.
-  useEffect(() => {
-    if (logRef.current) {
-      logRef.current.scrollTop = logRef.current.scrollHeight;
-    }
-  }, [job?.log.length]);
-
   if (!job) {
     return null;
   }
   const source = job.source_name || name;
-  const log = (
-    <pre ref={logRef} className="cad-job-log" {...repeatedTestId(`${testId}-log`, jobId)}>
-      {job.log.length ? job.log.join('\n') : 'Waiting for output…'}
-    </pre>
-  );
   return (
     <div className="cad-job" {...repeatedTestId(testId, jobId)}>
       <div
@@ -72,19 +93,52 @@ export const CadJobView = ({
       </div>
       {/* Indeterminate: the import reports no percentage. */}
       {running && <ProgressBar animated striped now={100} className="cad-job-progress" />}
-      {compact ? (
-        <details>
-          <summary className="cad-job-log-toggle" {...repeatedTestId(`${testId}-log-toggle`, jobId)}>Log ({job.log.length} lines)</summary>
-          {log}
-        </details>
-      ) : (
-        log
-      )}
+      <CadJobLog lines={job.log} compact={compact} jobId={jobId} testId={testId} />
       {job.status === 'failed' && job.error && (
         <div className="cad-job-error" {...repeatedTestId(`${testId}-error`, jobId)}>
           {job.error}
         </div>
       )}
+    </div>
+  );
+};
+
+/** The snackbar text of a finished, successful job. */
+const finishedText = (finished: CadImportJob, source: string) => {
+  const result = finished.result ?? {};
+  const rows = Array.isArray(result.rows) ? result.rows.length : 0;
+  return finished.kind === 'lageplan'
+    ? `Lageplan created from the PDF${source}`
+    : finished.kind === 'klemmliste'
+      ? `Klemmliste read: ${rows} sensor name(s)${source}`
+      : `CAD import finished: ${result.stored ?? 0} point(s)`;
+};
+
+/** The jobs an upload's answer started - null for an answer without a job (text, PNG). */
+const startedJobs = (data): FollowedJob[] | null =>
+  Array.isArray(data?.jobs)
+    ? data.jobs
+        .filter((job) => typeof job?.job_id === 'string')
+        .map((job) => ({ id: job.job_id, name: job.source_name }))
+    : typeof data?.job_id === 'string'
+      ? [{ id: data.job_id }]
+      : null;
+
+/** "<done> of <n> files done · <failed> failed" while several jobs are followed. */
+const JobsSummary = ({
+  jobs,
+  outcomes,
+  testId,
+}: {
+  jobs: FollowedJob[];
+  outcomes: Record<string, CadImportJob['status']>;
+  testId: string;
+}) => {
+  const done = jobs.filter((job) => outcomes[job.id]).length;
+  const failed = jobs.filter((job) => outcomes[job.id] === 'failed').length;
+  return (
+    <div className="cad-jobs-summary" data-testid={`${testId}-summary`}>
+      {done} of {jobs.length} files done{failed ? ` · ${failed} failed` : ''}
     </div>
   );
 };
@@ -109,15 +163,7 @@ const CadUploadDropbox = ({ callBackProcessing = () => {}, testId = 'cad-upload'
     setOutcomes((current) => ({ ...current, [finished.job_id]: finished.status }));
     const source = finished.source_name ? ` (${finished.source_name})` : '';
     if (finished.status === 'done' && finished.result) {
-      const rows = Array.isArray(finished.result.rows) ? finished.result.rows.length : 0;
-      showSuccessBar(
-        enqueueSnackbar,
-        finished.kind === 'lageplan'
-          ? `Lageplan created from the PDF${source}`
-          : finished.kind === 'klemmliste'
-            ? `Klemmliste read: ${rows} sensor name(s)${source}`
-            : `CAD import finished: ${finished.result.stored ?? 0} point(s)`,
-      );
+      showSuccessBar(enqueueSnackbar, finishedText(finished, source));
       // The finished job too: a Klemmliste is applied by its job id.
       (callBackProcessing as (result: unknown, job?: CadImportJob) => void)(finished.result, finished);
     } else {
@@ -126,13 +172,7 @@ const CadUploadDropbox = ({ callBackProcessing = () => {}, testId = 'cad-upload'
   };
 
   const handleResponse = (data) => {
-    const started: FollowedJob[] | null = Array.isArray(data?.jobs)
-      ? data.jobs
-          .filter((job) => typeof job?.job_id === 'string')
-          .map((job) => ({ id: job.job_id, name: job.source_name }))
-      : typeof data?.job_id === 'string'
-        ? [{ id: data.job_id }]
-        : null;
+    const started = startedJobs(data);
     if (started) {
       // Jobs still running stay followed - their plans still arrive.
       setJobs((current) => [...current.filter((job) => !finishedRef.current.has(job.id)), ...started]);
@@ -141,18 +181,11 @@ const CadUploadDropbox = ({ callBackProcessing = () => {}, testId = 'cad-upload'
     callBackProcessing(data);
   };
 
-  const done = jobs.filter((job) => outcomes[job.id]).length;
-  const failed = jobs.filter((job) => outcomes[job.id] === 'failed').length;
   const compact = jobs.length > 1;
-
   return (
     <>
       <RedDropbox {...props} callBackProcessing={handleResponse} testId={testId} />
-      {compact && (
-        <div className="cad-jobs-summary" data-testid={`${testId}-summary`}>
-          {done} of {jobs.length} files done{failed ? ` · ${failed} failed` : ''}
-        </div>
-      )}
+      {compact && <JobsSummary jobs={jobs} outcomes={outcomes} testId={testId} />}
       {jobs.map((job) => (
         <CadJobView
           key={job.id}

@@ -97,33 +97,6 @@ describe('MeasurementSamplesCompareChart', () => {
     expect(first.querySelector('[data-part="wp"]')).not.toBeNull();
   });
 
-  it('follows a clicked sensor in the second plot and tints its column', () => {
-    const onSensorsChange = vi.fn();
-    render({ sensors: [1], onSensorsChange });
-
-    expect(byTestId('measurement-compare-columns-selected')!.getAttribute('data-test-key')).toBe('1');
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0 } as DOMRect);
-    act(() => {
-      byTestId('measurement-compare-columns-plot')!.dispatchEvent(
-        new MouseEvent('click', { bubbles: true, clientX: 1, clientY: 50 }),
-      );
-    });
-    expect(onSensorsChange).toHaveBeenCalledWith([0, 1]);
-  });
-
-  it('switches parts on and off in its legend', () => {
-    render();
-
-    act(() => {
-      (container.querySelector('[data-testid="measurement-compare-columns-legend"][data-test-key="ep"]') as HTMLElement).click();
-    });
-    expect(columns()[0].querySelector('[data-part="ep"]')).toBeNull();
-    act(() => {
-      (container.querySelector('[data-testid="measurement-compare-columns-legend"][data-test-key="sum"]') as HTMLElement).click();
-    });
-    expect(columns()[0].querySelector('[data-part="sum"]')).not.toBeNull();
-  });
-
   it('draws the masks of a Störungsprofil as outlines over their bars', () => {
     render({ maskLines: { ep: [9, 19, 1, 0], wp: [60, 30, 5, 1] } });
 
@@ -138,6 +111,22 @@ describe('MeasurementSamplesCompareChart', () => {
     const off = columns()[2];
     expect(off.getAttribute('data-disabled')).toBe('true');
     expect(off.querySelector('[data-part="ep"]')!.getAttribute('fill')).toBe('#c9c8c2');
+  });
+});
+
+describe('MeasurementSamplesCompareChart sensors', () => {
+  it('follows a clicked sensor in the second plot and tints its column', () => {
+    const onSensorsChange = vi.fn();
+    render({ sensors: [1], onSensorsChange });
+
+    expect(byTestId('measurement-compare-columns-selected')!.getAttribute('data-test-key')).toBe('1');
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0 } as DOMRect);
+    act(() => {
+      byTestId('measurement-compare-columns-plot')!.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, clientX: 1, clientY: 50 }),
+      );
+    });
+    expect(onSensorsChange).toHaveBeenCalledWith([0, 1]);
   });
 
   it('hides the quiet sensors with the grip on the axis - and shows them again', () => {
@@ -169,6 +158,21 @@ describe('MeasurementSamplesCompareChart', () => {
       }
     });
     expect(columns().map((column) => column.getAttribute('data-test-key'))).toContain('4');
+  });
+});
+
+describe('MeasurementSamplesCompareChart legend and devices', () => {
+  it('switches parts on and off in its legend', () => {
+    render();
+
+    act(() => {
+      (container.querySelector('[data-testid="measurement-compare-columns-legend"][data-test-key="ep"]') as HTMLElement).click();
+    });
+    expect(columns()[0].querySelector('[data-part="ep"]')).toBeNull();
+    act(() => {
+      (container.querySelector('[data-testid="measurement-compare-columns-legend"][data-test-key="sum"]') as HTMLElement).click();
+    });
+    expect(columns()[0].querySelector('[data-part="sum"]')).not.toBeNull();
   });
 
   it('names the sensors of several devices and divides their columns', () => {

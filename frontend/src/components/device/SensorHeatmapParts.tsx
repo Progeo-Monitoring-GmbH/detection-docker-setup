@@ -55,26 +55,7 @@ export const toolbarHasOwnRow = ({
   planCount: number;
 }) => hideFrameSlider || hasStart || sigmaEditable || planCount > 1;
 
-/** Above the plot: the toolbar (Lageplan switcher, σ, video export) and the
- * frame slider - then the video export's error, if any. */
-export const HeatmapHeader = ({
-  toolbarStart,
-  plans,
-  planIndex,
-  onPlanChange,
-  sigma,
-  videoExport,
-  timestamps,
-  frameIndex,
-  onFrameChange,
-  hideFrameSlider,
-  alarms,
-  highlightedAlarm = null,
-  onAlarmHover,
-  frameToolbar,
-  withVideo = true,
-  testId,
-}: {
+type HeatmapHeaderProps = {
   toolbarStart: ReactNode;
   /** The Lageplans to switch between; null: no switcher. */
   plans: SensorHeatmapLageplanData[] | null;
@@ -97,7 +78,36 @@ export const HeatmapHeader = ({
   /** The video export - not for a plan without heat. */
   withVideo?: boolean;
   testId: string;
-}) => {
+};
+
+/** The toolbar's view of the video export: exporting needs two frames at least. */
+const toolbarVideo = (
+  videoExport: VideoExport,
+  frameCount: number,
+  withVideo: boolean,
+) => ({
+  exporting: videoExport.videoExporting,
+  stage: videoExport.videoStage,
+  progress: videoExport.videoProgress,
+  resultUrl: videoExport.videoResultUrl,
+  download: videoExport.downloadVideoResult,
+  start: videoExport.exportFrames,
+  enabled: frameCount >= 2,
+  hidden: !withVideo,
+});
+
+/** Above the plot: the toolbar (Lageplan switcher, σ, video export) and the
+ * frame slider - then the video export's error, if any. */
+export const HeatmapHeader = (props: HeatmapHeaderProps) => {
+  const {
+    toolbarStart,
+    plans,
+    sigma,
+    videoExport,
+    hideFrameSlider,
+    withVideo = true,
+    testId,
+  } = props;
   const ownRow = toolbarHasOwnRow({
     hideFrameSlider,
     hasStart: Boolean(toolbarStart),
@@ -108,20 +118,11 @@ export const HeatmapHeader = ({
     <HeatmapToolbar
       start={toolbarStart}
       plans={plans}
-      planIndex={planIndex}
-      onPlanChange={onPlanChange}
+      planIndex={props.planIndex}
+      onPlanChange={props.onPlanChange}
       sigma={sigma}
       testId={childTestId(testId, 'toolbar')}
-      video={{
-        exporting: videoExport.videoExporting,
-        stage: videoExport.videoStage,
-        progress: videoExport.videoProgress,
-        resultUrl: videoExport.videoResultUrl,
-        download: videoExport.downloadVideoResult,
-        start: videoExport.exportFrames,
-        enabled: timestamps.length >= 2,
-        hidden: !withVideo,
-      }}
+      video={toolbarVideo(videoExport, props.timestamps.length, withVideo)}
     />
   );
   return (
@@ -129,21 +130,7 @@ export const HeatmapHeader = ({
       <div className="px-2 pt-2">
         {ownRow && toolbar}
         {!hideFrameSlider && (
-          <div className="pb-1">
-            <FrameSlider
-              id="heatmap2d-timestamp"
-              timestamps={timestamps}
-              index={frameIndex}
-              onChange={onFrameChange}
-              disabled={videoExport.videoExporting}
-              alarms={alarms}
-              highlightedAlarm={highlightedAlarm}
-              onAlarmHover={onAlarmHover}
-              toolbar={frameToolbar}
-              end={ownRow ? null : toolbar}
-              testId={childTestId(testId, 'frame-slider')}
-            />
-          </div>
+          <HeaderFrameSlider header={props} end={ownRow ? null : toolbar} />
         )}
       </div>
 
@@ -156,6 +143,35 @@ export const HeatmapHeader = ({
         </div>
       )}
     </>
+  );
+};
+
+/** The header's frame slider - with the toolbar at its `end` when that has
+ * no row of its own; still while the video is exported. */
+const HeaderFrameSlider = ({
+  header,
+  end,
+}: {
+  header: HeatmapHeaderProps;
+  end: ReactNode;
+}) => {
+  const { highlightedAlarm = null, testId } = header;
+  return (
+    <div className="pb-1">
+      <FrameSlider
+        id="heatmap2d-timestamp"
+        timestamps={header.timestamps}
+        index={header.frameIndex}
+        onChange={header.onFrameChange}
+        disabled={header.videoExport.videoExporting}
+        alarms={header.alarms}
+        highlightedAlarm={highlightedAlarm}
+        onAlarmHover={header.onAlarmHover}
+        toolbar={header.frameToolbar}
+        end={end}
+        testId={childTestId(testId, 'frame-slider')}
+      />
+    </div>
   );
 };
 
@@ -232,6 +248,31 @@ export const PlotMarks = ({
   </>
 );
 
+type PlotDisplayControlsProps = {
+  state: HeatmapDisplayState;
+  areaSelectable: boolean;
+  hasLines: boolean;
+  /** Some sensor has a name (ProgeoMeasurePoint.name). */
+  hasNames: boolean;
+  /** Staff outside field mode: the names, scale and profile are offered. */
+  heatOptions: boolean;
+  /** Staff, with the heat (not in field mode): the plan's
+   * "Potenzierungsfaktor" and its change - null: not offered. */
+  exponentControl: { value: number; onChange: (value: number) => void } | null;
+  normalizeForced: boolean;
+  profile: HeatProfile;
+  onProfileChange: ((profile: HeatProfile) => void) | undefined;
+  profileLoading: boolean;
+  testId: string | undefined;
+};
+
+/** A display toggle that is only offered `when` it applies - else null. */
+const toggleWhen = (
+  when: boolean,
+  value: boolean,
+  onChange: (value: boolean) => void,
+) => (when ? { value, onChange } : null);
+
 /**
  * The floating display controls of the plot: dots, labels, the area
  * selection (with `areaSelectable`), dm band lines (with `hasLines`) and -
@@ -250,39 +291,17 @@ export const PlotDisplayControls = ({
   onProfileChange,
   profileLoading,
   testId,
-}: {
-  state: HeatmapDisplayState;
-  areaSelectable: boolean;
-  hasLines: boolean;
-  /** Some sensor has a name (ProgeoMeasurePoint.name). */
-  hasNames: boolean;
-  /** Staff outside field mode: the names, scale and profile are offered. */
-  heatOptions: boolean;
-  /** Staff, with the heat (not in field mode): the plan's
-   * "Potenzierungsfaktor" and its change - null: not offered. */
-  exponentControl: { value: number; onChange: (value: number) => void } | null;
-  normalizeForced: boolean;
-  profile: HeatProfile;
-  onProfileChange: ((profile: HeatProfile) => void) | undefined;
-  profileLoading: boolean;
-  testId: string | undefined;
-}) => (
+}: PlotDisplayControlsProps) => (
   <HeatmapDisplayControls
     dots={{ value: state.showDots, onChange: state.setShowDots }}
     labels={{ value: state.showLabels, onChange: state.setShowLabels }}
-    area={
-      areaSelectable
-        ? { value: state.areaMode, onChange: state.setAreaMode }
-        : null
-    }
-    lines={
-      hasLines ? { value: state.showLines, onChange: state.setShowLines } : null
-    }
-    names={
-      heatOptions && hasNames
-        ? { value: state.showNames, onChange: state.setShowNames }
-        : null
-    }
+    area={toggleWhen(areaSelectable, state.areaMode, state.setAreaMode)}
+    lines={toggleWhen(hasLines, state.showLines, state.setShowLines)}
+    names={toggleWhen(
+      heatOptions && hasNames,
+      state.showNames,
+      state.setShowNames,
+    )}
     normalize={
       heatOptions
         ? {

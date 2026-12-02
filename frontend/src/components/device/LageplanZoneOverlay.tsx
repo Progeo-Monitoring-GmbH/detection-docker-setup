@@ -1,12 +1,8 @@
 import { type RefObject, useRef, useState, type MouseEvent } from 'react';
-import { useTranslation } from 'react-i18next';
 import { getBackendUrl } from '../../backendUrl';
-import HeatmapDisplayControls from './HeatmapDisplayControls';
-import { WheelZoomHint } from '../ui/wheelZoom';
-import { fittedPlanHeight, fullBox, viewBoxAttribute } from './planViewBox';
-import { usePlanViewBox, ZOOM_STEP } from './usePlanViewBox';
+import { fittedPlanHeight, fullBox } from './planViewBox';
+import { usePlanViewBox } from './usePlanViewBox';
 import type { SuspicionPlanMarker } from './SuspicionMarkers';
-import ZoomControls from './ZoomControls';
 import { childTestId } from '../../testIds';
 import {
   groupPoints,
@@ -18,14 +14,8 @@ import {
   planProjection,
   type PlanPointAlignment,
 } from './lageplanZoneModel';
-import {
-  type ZoneDraw,
-  ZoneGroupMarks,
-  ZoneHighlight,
-  ZoneHoverTooltip,
-  ZoneSegments,
-  ZoneSuspicions,
-} from './LageplanZoneMarks';
+import { type ZoneDraw, ZoneHoverTooltip } from './LageplanZoneMarks';
+import { ZonePlanControls, ZonePlanSvg } from './LageplanZoneOverlayParts';
 import { useElementWidth, usePlanImage } from './useLageplanZoneImage';
 import './LageplanZoneOverlay.css';
 
@@ -84,14 +74,6 @@ const MARKER_RADIUS: Record<LageplanOverlayMode, number> = {
   points: 0.016,
   lines: 0.01,
   segments: 0.01,
-};
-
-/** The plan's cursor: grabbing while dragged, grab while zoomed in. */
-const planSvgClass = (dragging: boolean, zoomed: boolean) => {
-  if (dragging) {
-    return 'lageplan-zone-svg lageplan-zone-svg--grabbing';
-  }
-  return zoomed ? 'lageplan-zone-svg lageplan-zone-svg--grab' : 'lageplan-zone-svg';
 };
 
 /** The id of a sensor part - the sensors keep their own ids while the
@@ -168,21 +150,56 @@ const useZonePlan = (imageUrl: string | null, onDragStart: () => void) => {
     image.clear();
     view.reset();
   }
-  return { svgRef, image, view, viewWidth, viewHeight };
+  const onImageSize = (size: [number, number] | null) => {
+    image.setImageSize(size);
+    // A newly loaded image is shown whole.
+    view.reset();
+  };
+  return { svgRef, image, view, viewWidth, viewHeight, onImageSize };
 };
 
-/** The plan image in the SVG, in its own size (the coordinate system). */
-const PlanImage = ({ src, size }: { src: string | null; size: [number, number] | null }) =>
-  src && size ? (
-    <image
-      href={src}
-      x={0}
-      y={0}
-      width={size[0]}
-      height={size[1]}
-      preserveAspectRatio="none"
-    />
-  ) : null;
+/**
+ * The state of the overlay: the hover, what the plan shows (dots, labels),
+ * the plan with its view and how the marks are drawn on it - markers, lines
+ * and labels relative to the shown part: same size on screen at any zoom.
+ */
+const useZoneOverlay = (
+  containerRef: RefObject<HTMLDivElement | null>,
+  {
+    imageUrl,
+    mode,
+    alignment,
+    onPointClick,
+    testId,
+  }: Required<Pick<LageplanZoneOverlayProps, 'mode' | 'alignment' | 'testId'>> &
+    Pick<LageplanZoneOverlayProps, 'imageUrl' | 'onPointClick'>,
+) => {
+  const zoneHover = useZoneHover(containerRef);
+  // What the plan shows (HeatmapDisplayControls, as on the heatmap): the
+  // sensor dots and the labels (zone / line names, the points view's names).
+  const [showDots, setShowDots] = useState(true);
+  const [showLabels, setShowLabels] = useState(true);
+  // A drag ends the tooltips.
+  const plan = useZonePlan(imageUrl, zoneHover.clear);
+  const { view, viewWidth, viewHeight } = plan;
+  // Plan geometry relative to the image's shorter side ...
+  const planUnit = Math.min(viewWidth, viewHeight);
+  // ... markers, lines and labels to the shown part's: same size on screen at any zoom.
+  const unit = Math.min(view.box.w, view.box.h);
+  const draw: ZoneDraw = {
+    mode,
+    unit,
+    markerRadius: MARKER_RADIUS[mode] * unit,
+    showDots,
+    showLabels,
+    ...planProjection(viewWidth, viewHeight, alignment, plan.image.imageSize),
+    zoneId: (part: string) => zoneTestId(testId, part),
+    hoverAt: (event, target) => zoneHover.hoverAt(event, target, view.dragging),
+    clearHover: zoneHover.clear,
+    clickProps: pointClickProps(onPointClick, view.wasDragged),
+  };
+  return { zoneHover, display: { showDots, setShowDots, showLabels, setShowLabels }, plan, draw, planUnit };
+};
 
 /** Only measures the plan (its natural size is the coordinate system; the
  * SVG draws it, so it zooms with the overlay) - a dash while there is none. */
@@ -250,43 +267,18 @@ const LageplanZoneOverlay = ({
   highlightedSuspicion = null,
   testId = DEFAULT_TEST_ID,
 }: LageplanZoneOverlayProps) => {
-  const { t } = useTranslation();
-  const groups = groupPoints(points, mode);
   const containerRef = useRef<HTMLDivElement>(null);
-  const zoneHover = useZoneHover(containerRef);
-  // What the plan shows (HeatmapDisplayControls, as on the heatmap): the
-  // sensor dots and the labels (zone / line names, the points view's names).
-  const [showDots, setShowDots] = useState(true);
-  const [showLabels, setShowLabels] = useState(true);
-  // A drag ends the tooltips.
-  const { svgRef, image, view, viewWidth, viewHeight } = useZonePlan(imageUrl, zoneHover.clear);
-  const { imageSrc, imageSize } = image;
-  const { box, dragging } = view;
-
+  const { zoneHover, display, plan, draw, planUnit } = useZoneOverlay(containerRef, {
+    imageUrl,
+    mode,
+    alignment,
+    onPointClick,
+    testId,
+  });
+  const { image, view } = plan;
   // fitWidth: the card's width, for the height that fills it.
   const containerWidth = useElementWidth(containerRef, fitWidth);
-  const height = overlayHeight(fitWidth, imageSize, containerWidth, maxHeight);
-  // Plan geometry relative to the image's shorter side ...
-  const planUnit = Math.min(viewWidth, viewHeight);
-  // ... markers, lines and labels to the shown part's: same size on screen at any zoom.
-  const unit = Math.min(box.w, box.h);
-  const markerRadius = MARKER_RADIUS[mode] * unit;
-  const zoneId = (part: string) => zoneTestId(testId, part);
-  const draw: ZoneDraw = {
-    mode,
-    unit,
-    markerRadius,
-    showDots,
-    showLabels,
-    ...planProjection(viewWidth, viewHeight, alignment, imageSize),
-    zoneId,
-    hoverAt: (event, target) => zoneHover.hoverAt(event, target, dragging),
-    clearHover: zoneHover.clear,
-    clickProps: pointClickProps(onPointClick, view.wasDragged),
-  };
-
-  const highlighted = pointAt(points, highlightedPosition);
-  const selected = pointAt(points, selectedPosition);
+  const height = overlayHeight(fitWidth, image.imageSize, containerWidth, maxHeight);
 
   return (
     <div
@@ -296,71 +288,22 @@ const LageplanZoneOverlay = ({
       style={{ height }}
       onMouseLeave={zoneHover.clear}
     >
-      <PlanMeasure
-        src={imageSrc}
-        height={height}
+      <PlanMeasure src={image.imageSrc} height={height} testId={testId} onSize={plan.onImageSize} />
+      <ZonePlanSvg
+        svgRef={plan.svgRef}
+        view={view}
+        image={image}
+        groups={groupPoints(points, mode)}
+        points={points}
+        planUnit={planUnit}
+        draw={draw}
+        selected={pointAt(points, selectedPosition)}
+        highlighted={pointAt(points, highlightedPosition)}
+        suspicions={suspicions}
+        highlightedSuspicion={highlightedSuspicion}
         testId={testId}
-        onSize={(size) => {
-          image.setImageSize(size);
-          // A newly loaded image is shown whole.
-          view.reset();
-        }}
       />
-      <svg
-        ref={svgRef}
-        role="img"
-        aria-label={`Lageplan - ${t('heatmap_canvas_hint')}`}
-        viewBox={viewBoxAttribute(box)}
-        preserveAspectRatio="xMidYMid meet"
-        className={planSvgClass(dragging, view.zoomed)}
-        style={{ touchAction: view.touchAction }}
-        {...view.handlers}
-        data-testid={childTestId(testId, 'plan')}
-      >
-        <PlanImage src={imageSrc} size={imageSize} />
-        <ZoneSegments groups={groups} points={points} planUnit={planUnit} draw={draw} />
-        {groups.map((group) => (
-          <ZoneGroupMarks key={group.key} group={group} draw={draw} />
-        ))}
-        <ZoneHighlight
-          point={selected}
-          radius={markerRadius * 1.9}
-          draw={draw}
-          className="lageplan-zone-selected"
-          testId={zoneId('selected')}
-        />
-        <ZoneHighlight
-          point={highlighted}
-          radius={markerRadius * 2.2}
-          draw={draw}
-          testId={zoneId('highlight')}
-        />
-        <ZoneSuspicions suspicions={suspicions} highlighted={highlightedSuspicion} draw={draw} />
-      </svg>
-
-      <WheelZoomHint
-        visible={view.wheelHint}
-        radius={14}
-        testId={childTestId(testId, 'wheel-hint')}
-      />
-      <HeatmapDisplayControls
-        dots={{ value: showDots, onChange: setShowDots }}
-        labels={{
-          value: showLabels,
-          onChange: setShowLabels,
-          // Here the labels are the names of the fields, zones and lines.
-          hint: 'heatmap_show_zone_labels_hint',
-        }}
-        testId={childTestId(testId, 'display')}
-      />
-      <ZoomControls
-        onZoomIn={() => view.zoomBy(ZOOM_STEP)}
-        onZoomOut={() => view.zoomBy(1 / ZOOM_STEP)}
-        onReset={view.reset}
-        zoomOutDisabled={!view.zoomed}
-        resetDisabled={!view.zoomed}
-        testId={childTestId(testId, 'zoom')}
-      />
+      <ZonePlanControls view={view} display={display} testId={testId} />
 
       <ZoneHoverTooltip hover={zoneHover.hover} mode={mode} testId={testId} />
     </div>

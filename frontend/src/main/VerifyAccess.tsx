@@ -11,15 +11,8 @@ import {
 } from '../components/auth/TokenPasswordPage';
 import { PENDING_REVIEW_PATH } from './pendingReview';
 
-/**
- * Confirmation link of an access request (/access/verify/<token>). The
- * token is only checked on load (no side effect - mail scanners open the
- * link too); choosing a password confirms the address, creates the account
- * and logs the user in. Until the staff approved the request the portal
- * shows nothing but the "being checked" panel (PendingReview).
- */
-const VerifyAccess = () => {
-  const { token } = useParams();
+/** The token check and the password that confirms it - then logged in, on the "being checked" page. */
+const useVerifyAccess = (token: string | undefined) => {
   const auth = useAuth();
   const navigate = useNavigate();
   const { t } = useTranslation();
@@ -48,6 +41,20 @@ const VerifyAccess = () => {
         }
       },
     );
+  return { state, identity, firstName, fieldProps, onSubmit };
+};
+
+/**
+ * Confirmation link of an access request (/access/verify/<token>). The
+ * token is only checked on load (no side effect - mail scanners open the
+ * link too); choosing a password confirms the address, creates the account
+ * and logs the user in. Until the staff approved the request the portal
+ * shows nothing but the "being checked" panel (PendingReview).
+ */
+const VerifyAccess = () => {
+  const { token } = useParams();
+  const { t } = useTranslation();
+  const { state, identity, firstName, fieldProps, onSubmit } = useVerifyAccess(token);
 
   if (state !== 'ready') {
     return (

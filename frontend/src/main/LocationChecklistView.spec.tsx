@@ -5,26 +5,16 @@ import { MemoryRouter } from 'react-router';
 import type { TFunction } from 'i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { duplicateTestIds } from '../testIds';
-import type { ReadinessCheck } from './LocationChecklistView';
+import {
+  airtablePreview,
+  airtableReadiness,
+  check,
+  READINESS_ANSWERS,
+} from './LocationChecklistView.fixtures';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
-
-const check = (
-  key: string,
-  group: string,
-  status: ReadinessCheck['status'],
-  values = {},
-  optional = false,
-) => ({
-  key,
-  group,
-  weight: 2,
-  optional,
-  status,
-  values,
-});
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 const hooks = vi.hoisted(() => ({
@@ -35,16 +25,6 @@ const hooks = vi.hoisted(() => ({
       options ? `${key}:${JSON.stringify(options)}` : key,
   },
 }));
-
-// Location 5: not linked to Airtable - "Beheben" loads the project.
-const airtableReadiness = (status: 'pass' | 'fail', extra = {}) => ({
-  location: { id: 5, project_id: 5005, name: 'Halle 5', purgeable: null },
-  score: status === 'pass' ? 100 : 90,
-  level: status === 'pass' ? 'ready' : 'almost',
-  at: '2026-11-17T10:00:00Z',
-  checks: [check('airtable', 'base', status, {}, true)],
-  ...extra,
-});
 
 vi.mock('../axiosConfig', () => ({
   default: {
@@ -57,28 +37,18 @@ vi.mock('../axiosConfig', () => ({
       api.post(url, body);
       if (!body.accept) {
         // First the changes to confirm - nothing saved.
-        ok({
-          data: {
-            airtable: {
-              status: 'preview',
-              project_id: 5005,
-              fields: [],
-              changes: [
-                { field: 'name', old: { value: 'Alt', label: 'Alt' }, new: { value: 'Halle 5', label: 'Halle 5' } },
-                {
-                  field: 'airtable_url',
-                  old: { value: null, label: null },
-                  new: { value: 'https://airtable.com/rec5', label: 'https://airtable.com/rec5' },
-                },
-              ],
-            },
-          },
-        });
+        ok({ data: airtablePreview() });
         return;
       }
       ok({
         data: airtableReadiness('pass', {
-          airtable: { status: 'updated', fields: Object.keys(body.accept), skipped: [], changes: [], project_id: 5005 },
+          airtable: {
+            status: 'updated',
+            fields: Object.keys(body.accept),
+            skipped: [],
+            changes: [],
+            project_id: 5005,
+          },
         }),
       });
     },
@@ -88,85 +58,9 @@ vi.mock('../axiosConfig', () => ({
       ok: (response: unknown) => void,
     ) => {
       api.get(url);
-      if (url === '/v1/location/min/') {
-        ok({
-          data: [
-            { id: 7, name: 'Halle 7', project_id: 7078, readiness_score: 40 },
-          ],
-        });
-      } else if (url === '/v1/location/7/readiness/') {
-        ok({
-          data: {
-            location: {
-              id: 7,
-              project_id: 7078,
-              name: 'Halle 7',
-              purgeable: null,
-            },
-            score: 64,
-            level: 'progress',
-            at: '2026-11-17T10:00:00Z',
-            airtable_filled: ['plz', 'city'],
-            checks: [
-              check('address', 'base', 'pass'),
-              check('devices_online', 'devices', 'fail', {
-                offline: 1,
-                total: 2,
-                names: 'Keller',
-              }),
-              check('sensor_devices', 'points', 'fail', {
-                uncovered: 2,
-                ambiguous: 0,
-                counted: 30,
-                points: 28,
-              }),
-              check('points_named', 'points', 'na', {}, true),
-              check('lageplan_cropped', 'plan', 'fail', { span: 30 }, true),
-            ],
-          },
-        });
-      } else if (url === '/v1/location/5/readiness/') {
-        ok({ data: airtableReadiness('fail') });
-      } else if (url === '/v1/location/readiness/') {
-        ok({
-          data: {
-            locations: [
-              {
-                id: 9,
-                project_id: 9001,
-                name: 'Leer',
-                city: null,
-                purgeable: null,
-                score: null,
-                level: null,
-                at: null,
-                failed: [],
-              },
-              {
-                id: 7,
-                project_id: 7078,
-                name: 'Halle 7',
-                city: 'Köln',
-                purgeable: null,
-                score: 64,
-                level: 'progress',
-                at: '2026-11-17T10:00:00Z',
-                failed: ['devices_online', 'sensor_devices'],
-              },
-              {
-                id: 8,
-                project_id: 8080,
-                name: 'Fertig',
-                city: 'Bonn',
-                purgeable: null,
-                score: 100,
-                level: 'ready',
-                at: '2026-11-17T10:00:00Z',
-                failed: [],
-              },
-            ],
-          },
-        });
+      const answer = READINESS_ANSWERS[url];
+      if (answer) {
+        ok({ data: answer() });
       }
     },
   },
@@ -178,8 +72,12 @@ vi.mock('react-i18next', async (importOriginal) => ({
   useTranslation: () => hooks.translation,
 }));
 
-const { default: LocationChecklistView, checkDetail, checkPoints, fixPath } =
-  await import('./LocationChecklistView');
+const {
+  default: LocationChecklistView,
+  checkDetail,
+  checkPoints,
+  fixPath,
+} = await import('./LocationChecklistView');
 
 let container: HTMLDivElement;
 let root: Root;
@@ -401,16 +299,30 @@ describe('fixPath', () => {
   const LOCATION = { id: 3, project_id: 4711 };
 
   it('opens the wizard at the step that fixes the point', () => {
-    expect(fixPath('lageplan', LOCATION)).toBe('/site-plan/wizard/?location=3#wizard-plans');
-    expect(fixPath('lageplan_resolution', LOCATION)).toBe('/site-plan/wizard/?location=3#wizard-plans');
-    expect(fixPath('measure_points', LOCATION)).toBe('/site-plan/wizard/?location=3#wizard-points');
-    expect(fixPath('lageplan_aligned', LOCATION)).toBe('/site-plan/wizard/?location=3#wizard-align');
-    expect(fixPath('lageplan_calibrated', LOCATION)).toBe('/site-plan/wizard/?location=3#wizard-align');
-    expect(fixPath('heat_limitation', LOCATION)).toBe('/site-plan/wizard/?location=3#wizard-heat-limits');
+    expect(fixPath('lageplan', LOCATION)).toBe(
+      '/site-plan/wizard/?location=3#wizard-plans',
+    );
+    expect(fixPath('lageplan_resolution', LOCATION)).toBe(
+      '/site-plan/wizard/?location=3#wizard-plans',
+    );
+    expect(fixPath('measure_points', LOCATION)).toBe(
+      '/site-plan/wizard/?location=3#wizard-points',
+    );
+    expect(fixPath('lageplan_aligned', LOCATION)).toBe(
+      '/site-plan/wizard/?location=3#wizard-align',
+    );
+    expect(fixPath('lageplan_calibrated', LOCATION)).toBe(
+      '/site-plan/wizard/?location=3#wizard-align',
+    );
+    expect(fixPath('heat_limitation', LOCATION)).toBe(
+      '/site-plan/wizard/?location=3#wizard-heat-limits',
+    );
   });
 
   it('sends alarm recipients to the Rechte tab and the product to the Objekt tab', () => {
-    expect(fixPath('alarm_recipient', LOCATION)).toBe('/project/4711/permissions');
+    expect(fixPath('alarm_recipient', LOCATION)).toBe(
+      '/project/4711/permissions',
+    );
     expect(fixPath('product', LOCATION)).toBe('/project/4711/object');
   });
 
@@ -421,7 +333,8 @@ describe('fixPath', () => {
 });
 
 describe('LocationChecklistView Airtable fix', () => {
-  const inDialog = (selector: string) => document.body.querySelector<HTMLElement>(selector);
+  const inDialog = (selector: string) =>
+    document.body.querySelector<HTMLElement>(selector);
 
   it('shows what Airtable would change and saves only the confirmed changes', () => {
     render('/checklist/location/?location=5');
@@ -430,21 +343,35 @@ describe('LocationChecklistView Airtable fix', () => {
 
     act(() => fix.click());
 
-    expect(api.post).toHaveBeenLastCalledWith('/v1/location/5/readiness/airtable/', {});
+    expect(api.post).toHaveBeenLastCalledWith(
+      '/v1/location/5/readiness/airtable/',
+      {},
+    );
     // Nothing saved yet - the check is still open.
-    expect(byKey('checklist-check', 'airtable')!.getAttribute('data-status')).toBe('fail');
-    const name = inDialog('[data-testid="checklist-airtable-change"][data-test-key="name"]')!;
+    expect(
+      byKey('checklist-check', 'airtable')!.getAttribute('data-status'),
+    ).toBe('fail');
+    const name = inDialog(
+      '[data-testid="checklist-airtable-change"][data-test-key="name"]',
+    )!;
     expect(name.textContent).toContain('Alt');
     expect(name.textContent).toContain('Halle 5');
 
     // The name stays, the link is taken over.
     act(() => name.querySelector('input')!.click());
-    act(() => inDialog('[data-testid="checklist-airtable-confirm-confirm"]')!.click());
+    act(() =>
+      inDialog('[data-testid="checklist-airtable-confirm-confirm"]')!.click(),
+    );
 
-    expect(api.post).toHaveBeenLastCalledWith('/v1/location/5/readiness/airtable/', {
-      accept: { airtable_url: 'https://airtable.com/rec5' },
-    });
-    expect(byKey('checklist-check', 'airtable')!.getAttribute('data-status')).toBe('pass');
+    expect(api.post).toHaveBeenLastCalledWith(
+      '/v1/location/5/readiness/airtable/',
+      {
+        accept: { airtable_url: 'https://airtable.com/rec5' },
+      },
+    );
+    expect(
+      byKey('checklist-check', 'airtable')!.getAttribute('data-status'),
+    ).toBe('pass');
   });
 
   it('saves nothing when the changes are cancelled', () => {
@@ -452,9 +379,13 @@ describe('LocationChecklistView Airtable fix', () => {
     act(() => byKey('checklist-fix', 'airtable')!.click());
     api.post.mockClear();
 
-    act(() => inDialog('[data-testid="checklist-airtable-confirm-cancel"]')!.click());
+    act(() =>
+      inDialog('[data-testid="checklist-airtable-confirm-cancel"]')!.click(),
+    );
 
     expect(api.post).not.toHaveBeenCalled();
-    expect(byKey('checklist-check', 'airtable')!.getAttribute('data-status')).toBe('fail');
+    expect(
+      byKey('checklist-check', 'airtable')!.getAttribute('data-status'),
+    ).toBe('fail');
   });
 });

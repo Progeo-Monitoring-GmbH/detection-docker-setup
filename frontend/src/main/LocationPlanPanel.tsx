@@ -11,15 +11,7 @@ import type { SensorHeatmapLageplanData } from '../components/device/sensorHeatm
 import { childTestId } from '../testIds';
 import LocationPlanContent from './LocationPlanContent';
 import type { LocationPlanPanelProps } from './locationPlanProps';
-import {
-  isHeatView,
-  usePlanFrame,
-  usePlanMarks,
-  usePlanMaxHeight,
-  usePlanSelection,
-  useSensorRows,
-  useShownPlan,
-} from './useLocationPlan';
+import { usePlanMaxHeight, usePlanPanel } from './useLocationPlan';
 import './LocationPlanPanel.css';
 
 /** The card's actions: the plan views to pick (more than one), fullscreen, help. */
@@ -77,30 +69,12 @@ const PlanActions = ({
  * Its hooks (useLocationPlan.ts) and LocationPlanContent read their props.
  */
 const LocationPlanPanel = (props: LocationPlanPanelProps) => {
-  const { heatmap, product, denied, threshold, testId = 'plan-panel' } = props;
+  const { testId = 'plan-panel' } = props;
   const { t } = useTranslation();
   const fullscreen = useFullscreen();
   const maxHeight = usePlanMaxHeight();
-  const { visualization } = product;
-  const withHeat = isHeatView(visualization);
-  const { selectedPlanId, pickPlan } = usePlanSelection(props);
-  const frame = usePlanFrame(heatmap, withHeat, props);
-  const shown = useShownPlan(heatmap, selectedPlanId);
-  const marks = usePlanMarks(props, shown, frame.frameIndex, t);
+  const { pickPlan, frame, shown, marks, asTiles, rows } = usePlanPanel(props, t);
   const { shownPlan } = shown;
-  // "Sensoransicht": smartex® is, and every product while the location has
-  // no Lageplan - a status tile per sensor (each once, every view's).
-  const asTiles =
-    !denied && (visualization === 'tiles' || (heatmap != null && !shownPlan));
-  const rows = useSensorRows({
-    heatmap,
-    threshold,
-    frameIndex: frame.frameIndex,
-    sensorPoints: shown.sensorPoints,
-    viewPoints: shown.viewPoints,
-    sensorLines: marks.sensorLines,
-    asTiles,
-  });
 
   return (
     // The plan on the whole screen - on a phone the only way to read it.

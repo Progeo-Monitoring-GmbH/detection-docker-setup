@@ -172,7 +172,9 @@ describe('LageplanAutoRepair', () => {
     expect(byTestId('auto-repair-start')).not.toBeNull();
     expect(previews[previews.length - 1]).toBeNull();
   });
+});
 
+describe('LageplanAutoRepair - numbering lines', () => {
   it('moves on to the next line without a number after each badge', () => {
     answer.current = {
       ...ANSWER,
@@ -224,7 +226,9 @@ describe('LageplanAutoRepair', () => {
     act(() => badge(7)!.click());
     expect(numberCell(1).textContent).toBe('MPLE 07');
   });
+});
 
+describe('LageplanAutoRepair - turning and permissions', () => {
   it('turns a line: its marks are numbered from the other end', () => {
     const previews: unknown[] = [];
     render({ onPreview: (points) => previews.push(points) });
@@ -237,6 +241,13 @@ describe('LageplanAutoRepair', () => {
     expect(preview.slice(0, 2).map((point) => point.nx)).toEqual([0.3, 0.1]);
   });
 
+  it('is not offered without the permission to edit', () => {
+    render({ canEdit: false });
+    expect((byTestId('auto-repair-start') as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('LageplanAutoRepair - background Auto-Repair', () => {
   it('follows the background Auto-Repair of an upload until it placed the points', () => {
     const onStored = vi.fn();
     api.statuses = [
@@ -263,7 +274,9 @@ describe('LageplanAutoRepair', () => {
     expect(byTestId('auto-repair-review')!.textContent).toContain('1 MPLE line(s) without a readable number');
     expect(byTestId('auto-repair-summary')).not.toBeNull();
   });
+});
 
+describe('LageplanAutoRepair - plan overview', () => {
   it('zooms and moves the plan overview like the other plans', () => {
     plan.src = 'blob:plan';
     // jsdom loads no images: this one is 2000 x 1000.
@@ -299,10 +312,5 @@ describe('LageplanAutoRepair', () => {
     act(() => byTestId('auto-repair-overview-zoom-reset')!.click());
     expect(svg().getAttribute('viewBox')).toBe('0 0 2000 1000');
     vi.unstubAllGlobals();
-  });
-
-  it('is not offered without the permission to edit', () => {
-    render({ canEdit: false });
-    expect((byTestId('auto-repair-start') as HTMLButtonElement).disabled).toBe(true);
   });
 });

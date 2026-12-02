@@ -54,6 +54,62 @@ const ToggleButton = ({ label, title, toggle, disabled = false, testId }: {
   </Button>
 );
 
+type ProfileSelectProps = {
+  profile: NonNullable<HeatmapDisplayControlsProps['profile']>;
+  testId: string;
+};
+
+/** Staff: the value per sensor the heat shows, with a spinner while it loads. */
+const ProfileSelect = ({ profile, testId }: ProfileSelectProps) => {
+  const { t } = useTranslation();
+  return (
+    <>
+      <Form.Select
+        size="sm"
+        aria-label={t('heatmap_profile')}
+        title={t('heatmap_profile_hint')}
+        value={profile.value}
+        onChange={(event) => profile.onChange(event.target.value as HeatProfile)}
+        className="heatmap-display-profile"
+        data-testid={childTestId(testId, 'profile')}
+      >
+        {HEAT_PROFILES.map((value) => (
+          <option key={value} value={value}>
+            {t(`heatmap_profile_${value}`)}
+          </option>
+        ))}
+      </Form.Select>
+      {profile.loading && <Spinner size="sm" animation="border" className="text-muted mx-1" data-testid={childTestId(testId, 'profile-loading')} />}
+    </>
+  );
+};
+
+type ExponentSliderProps = {
+  exponent: NonNullable<HeatmapDisplayControlsProps['exponent']>;
+  testId: string;
+};
+
+/** The "Potenzierungsfaktor" slider with its current value. */
+const ExponentSlider = ({ exponent, testId }: ExponentSliderProps) => {
+  const { t } = useTranslation();
+  return (
+    <label className="heatmap-display-exponent" title={t('heatmap_exponent_hint')}>
+      <span className="heatmap-display-exponent-label" data-testid={childTestId(testId, 'exponent-value')}>
+        {t('heatmap_exponent')} {formatNumber(exponent.value, 1)}
+      </span>
+      <Form.Range
+        min={HEAT_EXPONENT_MIN}
+        max={HEAT_EXPONENT_MAX}
+        step={0.1}
+        value={exponent.value}
+        onChange={(event) => exponent.onChange(Number(event.target.value))}
+        aria-label={t('heatmap_exponent')}
+        data-testid={childTestId(testId, 'exponent')}
+      />
+    </label>
+  );
+};
+
 /**
  * What the heatmap shows, floating over its top left (beside the zoom
  * buttons): the dots, their labels and - smartex® dm - the band lines; staff
@@ -91,42 +147,8 @@ const HeatmapDisplayControls = ({
           testId={childTestId(testId, 'normalize')}
         />
       )}
-      {profile && (
-        <>
-          <Form.Select
-            size="sm"
-            aria-label={t('heatmap_profile')}
-            title={t('heatmap_profile_hint')}
-            value={profile.value}
-            onChange={(event) => profile.onChange(event.target.value as HeatProfile)}
-            className="heatmap-display-profile"
-            data-testid={childTestId(testId, 'profile')}
-          >
-            {HEAT_PROFILES.map((value) => (
-              <option key={value} value={value}>
-                {t(`heatmap_profile_${value}`)}
-              </option>
-            ))}
-          </Form.Select>
-          {profile.loading && <Spinner size="sm" animation="border" className="text-muted mx-1" data-testid={childTestId(testId, 'profile-loading')} />}
-        </>
-      )}
-      {exponent && (
-        <label className="heatmap-display-exponent" title={t('heatmap_exponent_hint')}>
-          <span className="heatmap-display-exponent-label" data-testid={childTestId(testId, 'exponent-value')}>
-            {t('heatmap_exponent')} {formatNumber(exponent.value, 1)}
-          </span>
-          <Form.Range
-            min={HEAT_EXPONENT_MIN}
-            max={HEAT_EXPONENT_MAX}
-            step={0.1}
-            value={exponent.value}
-            onChange={(event) => exponent.onChange(Number(event.target.value))}
-            aria-label={t('heatmap_exponent')}
-            data-testid={childTestId(testId, 'exponent')}
-          />
-        </label>
-      )}
+      {profile && <ProfileSelect profile={profile} testId={testId} />}
+      {exponent && <ExponentSlider exponent={exponent} testId={testId} />}
     </div>
   );
 };

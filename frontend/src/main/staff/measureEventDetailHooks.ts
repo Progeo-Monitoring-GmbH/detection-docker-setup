@@ -111,20 +111,13 @@ type Expansion = {
 };
 
 /**
- * The sensors being rated: at first the strongest; a pick selects one alone
- * (the form: my rating of it, else empty) or toggles it (the form kept).
- * Selecting a hidden sensor shows all rows, fewer rows drop hidden selected ones.
+ * The event's sensors in the heat strip's order and the rows shown (the
+ * first SENSOR_DISPLAY_CAP, or all), and the strongest one.
  */
-export const useSensorSelection = (
+const useSensorLayout = (
   data: MeasureEventDetail | null,
-  myReviews: MeasureEventReview[],
-  form: RatingForm,
-  { expanded, setExpanded }: Expansion,
+  expanded: boolean,
 ) => {
-  // null: the strongest sensor, until the reviewer picks or a save moves on.
-  const [picked, setPicked] = useState<Selection | null>(null);
-  // Picked by the reviewer: the EP/WP pane stays on its sensor.
-  const [pinned, setPinned] = useState(false);
   const ordered = useMemo(
     () => orderedSensors(data?.series.sensors ?? []),
     [data?.series.sensors],
@@ -142,35 +135,49 @@ export const useSensorSelection = (
     () => (data ? defaultSensor(data.series.sensors, data.event) : null),
     [data],
   );
-  const selection = useMemo<Selection>(
-    () => picked ?? strongestSelection(strongest),
-    [picked, strongest],
-  );
   const shownSensors = useMemo(
     () => (expanded ? ordered : ordered.slice(0, SENSOR_DISPLAY_CAP)),
     [expanded, ordered],
   );
   const moreCount = Math.max(0, ordered.length - SENSOR_DISPLAY_CAP);
+  return { order, hidden, strongest, shownSensors, moreCount };
+};
 
+type SensorLayout = ReturnType<typeof useSensorLayout>;
+
+/** The reviewer's pick - null: the strongest sensor, until the reviewer picks or a save moves on. */
+const usePickedSelection = (strongest: number | null) => {
+  const [picked, setPicked] = useState<Selection | null>(null);
+  // Picked by the reviewer: the EP/WP pane stays on its sensor.
+  const [pinned, setPinned] = useState(false);
+  const selection = useMemo<Selection>(
+    () => picked ?? strongestSelection(strongest),
+    [picked, strongest],
+  );
+  return { selection, setPicked, pinned, setPinned };
+};
+
+type SensorRowsArgs = {
+  layout: SensorLayout;
+  expansion: Expansion;
+  selection: Selection;
+  setPicked: (selection: Selection) => void;
+  /** The form: my rating of a sensor that took a hidden one's place. */
+  refill: (sensor: number) => void;
+};
+
+/** The rows shown - selecting a hidden sensor shows all, fewer rows drop hidden selected ones. */
+const useSensorRows = ({
+  layout: { order, hidden, shownSensors, moreCount },
+  expansion: { expanded, setExpanded },
+  selection,
+  setPicked,
+  refill,
+}: SensorRowsArgs) => {
   const reveal = (sensor: number) => {
     if (hidden.has(sensor)) {
       setExpanded(true);
     }
-  };
-
-  /**
-   * One sensor alone (the form: my rating of it, else empty) - or, `toggle`,
-   * added to / taken from the selection (the form kept).
-   */
-  const select = (sensor: number, toggle = false) => {
-    if (toggle) {
-      setPicked(toggledSelection(selection, sensor));
-    } else {
-      setPicked(soleSelection(sensor));
-      form.load(reviewOfSensor(myReviews, sensor));
-    }
-    reveal(sensor);
-    setPinned(true);
   };
 
   // Fewer rows: a selected sensor no longer shown gives way to the first one shown.
@@ -185,8 +192,56 @@ export const useSensorSelection = (
     setPicked(collapsed.selection);
     const { focus } = collapsed.selection;
     if (collapsed.replaced && focus != null) {
-      form.fill(reviewOfSensor(myReviews, focus));
+      refill(focus);
     }
+  };
+
+  const rows: SensorRows = {
+    sensors: shownSensors,
+    moreCount,
+    expanded,
+    onExpandedChange: changeExpanded,
+  };
+  return { rows, reveal };
+};
+
+/**
+ * The sensors being rated: at first the strongest; a pick selects one alone
+ * (the form: my rating of it, else empty) or toggles it (the form kept).
+ * Selecting a hidden sensor shows all rows, fewer rows drop hidden selected ones.
+ */
+export const useSensorSelection = (
+  data: MeasureEventDetail | null,
+  myReviews: MeasureEventReview[],
+  form: RatingForm,
+  expansion: Expansion,
+) => {
+  const layout = useSensorLayout(data, expansion.expanded);
+  const { order } = layout;
+  const { selection, setPicked, pinned, setPinned } = usePickedSelection(
+    layout.strongest,
+  );
+  const { rows, reveal } = useSensorRows({
+    layout,
+    expansion,
+    selection,
+    setPicked,
+    refill: (sensor) => form.fill(reviewOfSensor(myReviews, sensor)),
+  });
+
+  /**
+   * One sensor alone (the form: my rating of it, else empty) - or, `toggle`,
+   * added to / taken from the selection (the form kept).
+   */
+  const select = (sensor: number, toggle = false) => {
+    if (toggle) {
+      setPicked(toggledSelection(selection, sensor));
+    } else {
+      setPicked(soleSelection(sensor));
+      form.load(reviewOfSensor(myReviews, sensor));
+    }
+    reveal(sensor);
+    setPinned(true);
   };
 
   const step = (delta: number) => {
@@ -209,12 +264,7 @@ export const useSensorSelection = (
     selection,
     pinned,
     unpin: () => setPinned(false),
-    rows: {
-      sensors: shownSensors,
-      moreCount,
-      expanded,
-      onExpandedChange: changeExpanded,
-    } satisfies SensorRows,
+    rows,
     select,
     step,
     showNextUnrated,
@@ -298,20 +348,50 @@ export const useReviewSave = ({
   return { save, saving, canSave };
 };
 
+/** Posts a marked region as a manual event - `saving` while it runs. */
+const useManualEventCreate = () => {
+  const { t } = useTranslation();
+  const auth = useAuth();
+  const { enqueueSnackbar } = useSnackbar();
+  const [saving, setSaving] = useState(false);
+
+  const create = (
+    body: ReturnType<typeof manualEventBody>,
+    onCreated: (row: MeasureEventRow) => void,
+  ) => {
+    setSaving(true);
+    axiosConfig.perform_post(
+      auth,
+      MANUAL_EVENT_URL,
+      body,
+      (response: { data: MeasureEventRow }) => {
+        setSaving(false);
+        onCreated(response.data);
+      },
+      (error: unknown) => {
+        setSaving(false);
+        showErrorBar(
+          enqueueSnackbar,
+          t('me_mark_failed', { reason: errorReason(error) }),
+        );
+      },
+    );
+  };
+
+  return { saving, create };
+};
+
 /** "Mark a region": a span dragged on the chart becomes a manual event (its sensors: the event's, editable). */
 export const useMarkRegion = (
   data: MeasureEventDetail | null,
   eventSensors: number[],
   onMarked: ((row: MeasureEventRow) => void) | undefined,
 ) => {
-  const { t } = useTranslation();
-  const auth = useAuth();
-  const { enqueueSnackbar } = useSnackbar();
   const [marking, setMarking] = useState(false);
   const [draft, setDraft] = useState<MarkRange | null>(null);
   // The region's sensors - null: the event's.
   const [draftSensors, setDraftSensors] = useState<number[] | null>(null);
-  const [saving, setSaving] = useState(false);
+  const { saving, create } = useManualEventCreate();
 
   const stop = () => {
     setMarking(false);
@@ -329,24 +409,13 @@ export const useMarkRegion = (
     if (manualRegionProblem(draft, sensors.length) !== null) {
       return;
     }
-    setSaving(true);
-    axiosConfig.perform_post(
-      auth,
-      MANUAL_EVENT_URL,
+    create(
       manualEventBody(data.index.project_id, data.event.device_id, draft, {
         sensor_orders: sensors,
       }),
-      (response: { data: MeasureEventRow }) => {
-        setSaving(false);
+      (row) => {
         stop();
-        onMarked?.(response.data);
-      },
-      (error: unknown) => {
-        setSaving(false);
-        showErrorBar(
-          enqueueSnackbar,
-          t('me_mark_failed', { reason: errorReason(error) }),
-        );
+        onMarked?.(row);
       },
     );
   };

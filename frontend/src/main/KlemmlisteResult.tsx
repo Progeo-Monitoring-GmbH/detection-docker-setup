@@ -19,39 +19,44 @@ import type { KlemmlisteApplyState } from './useKlemmlisteApply';
 
 const hasAny = (list: unknown[] | undefined) => (list?.length ?? 0) > 0;
 
+/** "N sensor name(s) from" and the read lists - each can be taken out again. */
+const ReadLists = ({ state }: { state: KlemmlisteApplyState }) => (
+  <span className="lageplan-klemmliste-lists">
+    <span>
+      <strong>{state.sensorCount}</strong> sensor name(s) from
+    </span>
+    {state.jobs.map((job) => (
+      <Badge
+        key={job.id}
+        bg="light"
+        text="dark"
+        className="lageplan-klemmliste-list"
+        title={job.name}
+        {...repeatedTestId('lageplan-wizard-klemmliste-list', job.name)}
+      >
+        {job.name}
+        <button
+          type="button"
+          className="lageplan-klemmliste-list-remove"
+          onClick={() => state.removeJob(job.id)}
+          disabled={state.applying}
+          aria-label={`Remove ${job.name}`}
+          {...repeatedTestId('lageplan-wizard-klemmliste-list-remove', job.name)}
+        >
+          ×
+        </button>
+      </Badge>
+    ))}
+  </span>
+);
+
 /** The read lists (each can be taken out again), the device of a single list and the apply button. */
 const ResultHead = ({ state, devices }: { state: KlemmlisteApplyState; devices: Device[] }) => {
-  const { jobs, applying } = state;
+  const { applying } = state;
   const pending = pendingCount(state.preview);
   return (
     <div className="lageplan-klemmliste-result-head">
-      <span className="lageplan-klemmliste-lists">
-        <span>
-          <strong>{state.sensorCount}</strong> sensor name(s) from
-        </span>
-        {jobs.map((job) => (
-          <Badge
-            key={job.id}
-            bg="light"
-            text="dark"
-            className="lageplan-klemmliste-list"
-            title={job.name}
-            {...repeatedTestId('lageplan-wizard-klemmliste-list', job.name)}
-          >
-            {job.name}
-            <button
-              type="button"
-              className="lageplan-klemmliste-list-remove"
-              onClick={() => state.removeJob(job.id)}
-              disabled={applying}
-              aria-label={`Remove ${job.name}`}
-              {...repeatedTestId('lageplan-wizard-klemmliste-list-remove', job.name)}
-            >
-              ×
-            </button>
-          </Badge>
-        ))}
-      </span>
+      <ReadLists state={state} />
       {devices.length > 1 && !state.hasUnits && (
         <Form.Select
           size="sm"

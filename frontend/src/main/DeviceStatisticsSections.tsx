@@ -100,60 +100,68 @@ type StatisticsHeaderProps = {
   onRefresh: () => void;
 };
 
-export const StatisticsHeader = ({
+/** Build time, delete selected and refresh in the header. */
+const HeaderActions = ({
   generatedAt,
   selectedCount,
   loading,
   deleting,
-  progress,
-  error,
   onDeleteSelected,
   onRefresh,
+}: Omit<StatisticsHeaderProps, 'progress' | 'error'>) => {
+  const { t } = useTranslation();
+  return (
+    <div className="d-flex align-items-center gap-2 flex-wrap">
+      {generatedAt && (
+        <span
+          className="small text-muted"
+          data-testid="device-stats-generated-at"
+        >
+          {t('device_stats_generated_at', {
+            date: formatDate(generatedAt, 'dateTime'),
+          })}
+        </span>
+      )}
+      {selectedCount > 0 && (
+        <Button
+          size="sm"
+          variant="outline-danger"
+          onClick={onDeleteSelected}
+          disabled={loading || deleting}
+          data-testid="device-stats-delete-selected"
+        >
+          {t('device_stats_delete_selected', { count: selectedCount })}
+        </Button>
+      )}
+      <PillButton
+        variant="ghost"
+        icon={
+          loading ? (
+            <Spinner animation="border" size="sm" />
+          ) : (
+            <ArrowRepeat size={14} />
+          )
+        }
+        label={t('device_stats_refresh')}
+        onClick={onRefresh}
+        disabled={loading || deleting}
+        testId="device-stats-refresh"
+      />
+    </div>
+  );
+};
+
+export const StatisticsHeader = ({
+  progress,
+  error,
+  ...actions
 }: StatisticsHeaderProps) => {
   const { t } = useTranslation();
   return (
     <PanelCard
       testId="device-stats-header"
       title={t('device_stats_title')}
-      actions={
-        <div className="d-flex align-items-center gap-2 flex-wrap">
-          {generatedAt && (
-            <span
-              className="small text-muted"
-              data-testid="device-stats-generated-at"
-            >
-              {t('device_stats_generated_at', {
-                date: formatDate(generatedAt, 'dateTime'),
-              })}
-            </span>
-          )}
-          {selectedCount > 0 && (
-            <Button
-              size="sm"
-              variant="outline-danger"
-              onClick={onDeleteSelected}
-              disabled={loading || deleting}
-              data-testid="device-stats-delete-selected"
-            >
-              {t('device_stats_delete_selected', { count: selectedCount })}
-            </Button>
-          )}
-          <PillButton
-            variant="ghost"
-            icon={
-              loading ? (
-                <Spinner animation="border" size="sm" />
-              ) : (
-                <ArrowRepeat size={14} />
-              )
-            }
-            label={t('device_stats_refresh')}
-            onClick={onRefresh}
-            disabled={loading || deleting}
-            testId="device-stats-refresh"
-          />
-        </div>
-      }
+      actions={<HeaderActions {...actions} />}
     >
       <div className="small device-stats-muted">{t('device_stats_hint')}</div>
       {progress && <BuildProgressInfo progress={progress} />}
@@ -266,7 +274,7 @@ const SECTION_LISTS: Record<Exclude<StatsSection, 'by_type'>, ListSpec[]> = {
 
 type TypeGroup = { type: string; label: string; rows: StatisticsDevice[] };
 
-type SectionListsProps = {
+export type SectionListsProps = {
   section: StatsSection;
   /** The current tab's response, null until it is there. */
   current: DeviceStatisticsSection | null;

@@ -301,7 +301,9 @@ describe('LocationStatusView', () => {
     expect((byTestId('status-range') as HTMLSelectElement).value).toBe('30d');
     expect(panels.plan?.focusTime).toBe(Date.parse(at));
   });
+});
 
+describe('LocationStatusView - Letzte Messung', () => {
   it('shows "Letzte Messung" without a step and loads its frames', async () => {
     await render('/location/4/status?range=latest');
 
@@ -354,7 +356,9 @@ describe('LocationStatusView', () => {
       { variant: 'warning' },
     );
   });
+});
 
+describe('LocationStatusView - measurement request', () => {
   it('offers the measurement request for the devices of the shown tab, no device picker - the admin links are in the portal header', async () => {
     hooks.staff = true;
     hooks.permissions = new Set([
@@ -403,7 +407,9 @@ describe('LocationStatusView', () => {
 
     expect(byTestId('status-request-measurement')).toBeNull();
   });
+});
 
+describe('LocationStatusView - demo and permissions', () => {
   it('offers no request or admin links to the demo user', async () => {
     hooks.staff = true;
     hooks.permissions = new Set(['module_locations_django_edit']);
@@ -413,36 +419,6 @@ describe('LocationStatusView', () => {
 
     expect(byTestId('status-header')).toBeNull();
     expect(api.get.mock.calls.some(([url]) => String(url).includes('request-measurement'))).toBe(false);
-  });
-
-  it('shows the climate panels of a smartex io object instead', async () => {
-    await render('/location/4/status', { location: location({ project_type: 10 }) });
-
-    expect(byTestId('stub-climate')).not.toBeNull();
-    expect(byTestId('status-kpis')).toBeNull();
-    expect(byTestId('status-switches')).toBeNull();
-    // smartex io has no samples - no history, clusters or measurement range.
-    expect(api.get.mock.calls.map(([url]) => String(url))).toEqual([]);
-  });
-
-  it('shows a pure leak object without tabs, asking as before (no ?kind=)', async () => {
-    hooks.permissions = new Set(['module_locations_enabled', 'module_measurements_enabled']);
-    await render('/location/4/status', { location: location({ device_kinds: ['leak'] }) });
-
-    expect(byTestId('status-tabs-tab-leak')).toBeNull();
-    expect(byTestId('stub-climate')).toBeNull();
-    expect(api.get.mock.calls.some(([url]) => String(url).includes('kind='))).toBe(false);
-    expect(live.kinds).toEqual(['leak']);
-  });
-
-  it('a pure smartex io object: no tabs, no live updates', async () => {
-    await render('/location/4/status', {
-      location: location({ project_type: 10, device_kinds: ['climate'] }),
-    });
-
-    expect(byTestId('status-tabs-tab-climate')).toBeNull();
-    expect(byTestId('stub-climate')).not.toBeNull();
-    expect(live.kinds).toEqual([]);
   });
 
   it('shows neither the Zeitreihe nor the Verdachtsstellen without their permissions', async () => {
@@ -479,10 +455,42 @@ describe('LocationStatusView', () => {
   });
 });
 
-describe('LocationStatusView - leak and climate in one object', () => {
-  const mixed = () => location({ device_kinds: ['leak', 'climate'] });
-  const PERMS = ['module_locations_enabled', 'module_measurements_enabled'];
+describe('LocationStatusView - object kinds', () => {
+  it('shows the climate panels of a smartex io object instead', async () => {
+    await render('/location/4/status', { location: location({ project_type: 10 }) });
 
+    expect(byTestId('stub-climate')).not.toBeNull();
+    expect(byTestId('status-kpis')).toBeNull();
+    expect(byTestId('status-switches')).toBeNull();
+    // smartex io has no samples - no history, clusters or measurement range.
+    expect(api.get.mock.calls.map(([url]) => String(url))).toEqual([]);
+  });
+
+  it('shows a pure leak object without tabs, asking as before (no ?kind=)', async () => {
+    hooks.permissions = new Set(['module_locations_enabled', 'module_measurements_enabled']);
+    await render('/location/4/status', { location: location({ device_kinds: ['leak'] }) });
+
+    expect(byTestId('status-tabs-tab-leak')).toBeNull();
+    expect(byTestId('stub-climate')).toBeNull();
+    expect(api.get.mock.calls.some(([url]) => String(url).includes('kind='))).toBe(false);
+    expect(live.kinds).toEqual(['leak']);
+  });
+
+  it('a pure smartex io object: no tabs, no live updates', async () => {
+    await render('/location/4/status', {
+      location: location({ project_type: 10, device_kinds: ['climate'] }),
+    });
+
+    expect(byTestId('status-tabs-tab-climate')).toBeNull();
+    expect(byTestId('stub-climate')).not.toBeNull();
+    expect(live.kinds).toEqual([]);
+  });
+});
+
+const mixed = () => location({ device_kinds: ['leak', 'climate'] });
+const PERMS = ['module_locations_enabled', 'module_measurements_enabled'];
+
+describe('LocationStatusView - leak and climate in one object', () => {
   it('shows the tabs, leak first - the climate tab loads hidden once the leak history is there', async () => {
     hooks.permissions = new Set(PERMS);
     api.hold = true;
@@ -523,7 +531,9 @@ describe('LocationStatusView - leak and climate in one object', () => {
     });
     expect(currentStatusView(4)?.tab).toBe('climate');
   });
+});
 
+describe('LocationStatusView - news in leak and climate tabs', () => {
   it('opens the tab the URL asks for', async () => {
     hooks.permissions = new Set(PERMS);
     await render('/location/4/status?tab=climate', { location: mixed() });

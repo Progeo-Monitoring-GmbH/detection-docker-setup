@@ -42,8 +42,13 @@ const useNoiseRatings = (
   profiles: NoiseProfile[],
   draft: NoiseProfileState['shownDraft'],
   measurements: MeasurementCompareRow[],
-  thresholdOf: (pair: number) => number | null,
+  sensorThresholds: ReadonlyMap<number, number>,
+  alarmThreshold: number | null,
 ) => {
+  const thresholdOf = useCallback(
+    (pair: number) => sensorThresholds.get(pair) ?? alarmThreshold ?? null,
+    [sensorThresholds, alarmThreshold],
+  );
   const ratings = useMemo(
     () =>
       new Map(
@@ -65,34 +70,54 @@ const useNoiseRatings = (
 };
 
 /**
- * Staff: the Störungsprofil panel of the Analyse page - the profiles of the
- * shown device, the draft's editor and the thresholds panel. The thresholds
- * panel works on the data loaded here - no request, no period of its own:
- * the heatmap's points and thresholds, the maxima of the shown device's
- * measurements cleaned by the profile being rated (the draft, else the
- * picked or active one), the other devices' from the heatmap.
+ * The thresholds panel's data: the heatmap's points and thresholds, the
+ * shown device's maxima cleaned by `ratedProfile`.
  */
-const AnalyseNoisePanel = ({
+const useThresholdData = (
+  heatmap: SensorHeatmapResponse | null,
+  measurements: MeasurementCompareRow[],
+  ratedProfile: Parameters<typeof thresholdDataOf>[1]['ratedProfile'],
+  shownDevice: number | null,
+  range: TimeRange,
+) => {
+  const { t } = useTranslation();
+  return useMemo(
+    () =>
+      heatmap
+        ? thresholdDataOf(t, {
+            heatmap,
+            measurements,
+            ratedProfile,
+            shownDevice,
+            range,
+          })
+        : null,
+    [heatmap, measurements, ratedProfile, shownDevice, range, t],
+  );
+};
+
+/**
+ * The panel's data: the picked profile, the profile actions, the ratings,
+ * the frame's raw measurement for the editor and the thresholds panel's data.
+ */
+const useNoisePanelData = ({
   locationId,
   projectId,
   noise,
-  shownDeviceName,
   shownDevice,
   measurements,
   heatmap,
   range,
   frameTime,
   profileRange,
-  onProfileRangeChange,
   alarmThreshold,
   sensorThresholds,
   onChanged,
 }: AnalyseNoisePanelProps) => {
-  const { t } = useTranslation();
   const [selectedProfileId, setSelectedProfileId] = useState<number | null>(
     null,
   );
-  const { deviceProfiles, shownDraft, testedProfile } = noise;
+  const { deviceProfiles, shownDraft } = noise;
   const actions = useNoiseProfileActions({
     locationId,
     projectId,
@@ -106,43 +131,57 @@ const AnalyseNoisePanel = ({
   const selectedProfile =
     deviceProfiles.find((profile) => profile.id === selectedProfileId) ??
     noise.activeProfile;
-  const thresholdOf = useCallback(
-    (pair: number) => sensorThresholds.get(pair) ?? alarmThreshold ?? null,
-    [sensorThresholds, alarmThreshold],
-  );
   const { ratings, draftRating } = useNoiseRatings(
     deviceProfiles,
     shownDraft,
     measurements,
-    thresholdOf,
+    sensorThresholds,
+    alarmThreshold,
   );
   // The raw measurement of the slider's frame - faint lines in the profile plot.
   const referenceSamples = useMemo(
     () => (shownDraft ? referenceSamplesOf(measurements, frameTime) : null),
     [shownDraft, measurements, frameTime],
   );
-  const ratedProfile = shownDraft ?? selectedProfile;
-  const thresholdData = useMemo(
-    () =>
-      heatmap
-        ? thresholdDataOf(t, {
-            heatmap,
-            measurements,
-            ratedProfile,
-            shownDevice,
-            range,
-          })
-        : null,
-    [heatmap, measurements, ratedProfile, shownDevice, range, t],
+  const thresholdData = useThresholdData(
+    heatmap,
+    measurements,
+    shownDraft ?? selectedProfile,
+    shownDevice,
+    range,
   );
+  return {
+    setSelectedProfileId,
+    actions,
+    selectedProfile,
+    ratings,
+    draftRating,
+    referenceSamples,
+    thresholdData,
+  };
+};
+
+/**
+ * Staff: the Störungsprofil panel of the Analyse page - the profiles of the
+ * shown device, the draft's editor and the thresholds panel. The thresholds
+ * panel works on the data loaded here - no request, no period of its own:
+ * the heatmap's points and thresholds, the maxima of the shown device's
+ * measurements cleaned by the profile being rated (the draft, else the
+ * picked or active one), the other devices' from the heatmap.
+ */
+const AnalyseNoisePanel = (props: AnalyseNoisePanelProps) => {
+  const { noise, profileRange, onProfileRangeChange } = props;
+  const { deviceProfiles, shownDraft, testedProfile } = noise;
+  const data = useNoisePanelData(props);
+  const { actions } = data;
 
   return (
     <NoiseProfilePanel
-      deviceName={shownDeviceName}
+      deviceName={props.shownDeviceName}
       profiles={deviceProfiles}
-      ratings={ratings}
-      selectedId={selectedProfile?.id ?? null}
-      onSelect={setSelectedProfileId}
+      ratings={data.ratings}
+      selectedId={data.selectedProfile?.id ?? null}
+      onSelect={data.setSelectedProfileId}
       testedId={testedProfile?.id ?? null}
       onTest={noise.setTestedProfileId}
       view={noise.noiseView}
@@ -161,7 +200,7 @@ const AnalyseNoisePanel = ({
       onDelete={actions.deleteNoiseProfile}
       onDownload={actions.downloadNoiseProfile}
       draftName={shownDraft ? shownDraft.name : null}
-      draftRating={draftRating}
+      draftRating={data.draftRating}
       editor={
         shownDraft ? (
           <NoiseProfileEditor
@@ -172,16 +211,16 @@ const AnalyseNoisePanel = ({
             saving={actions.noiseBusy}
             preview={noise.draftPreview}
             onPreviewChange={noise.setDraftPreview}
-            reference={referenceSamples}
+            reference={data.referenceSamples}
           />
         ) : null
       }
       thresholds={
         <ThresholdMixerToggle
-          locationId={locationId}
-          initialObjectThreshold={alarmThreshold}
-          onSaved={onChanged}
-          loaded={thresholdData}
+          locationId={props.locationId}
+          initialObjectThreshold={props.alarmThreshold}
+          onSaved={props.onChanged}
+          loaded={data.thresholdData}
         />
       }
     />

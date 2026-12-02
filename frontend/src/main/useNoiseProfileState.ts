@@ -14,21 +14,8 @@ import {
   shownProfilesOf,
 } from './analyseNoiseView';
 
-/**
- * Staff: the Störungsprofile of the location's devices (noiseProfiles.ts)
- * and what the shown values are cleaned with (analyseNoiseView.ts) - the
- * active profile, the one tried out ("Anwenden") or the draft being edited.
- * Only while `offer` (staff, not smartex io).
- */
-const useNoiseProfileState = ({
-  locationId,
-  offer,
-  shownDevice,
-}: {
-  locationId: number;
-  offer: boolean;
-  shownDevice: number | null;
-}) => {
+/** The location's Störungsprofile (only while `offer`), with the location they were loaded for. */
+const useLoadedNoiseProfiles = (locationId: number, offer: boolean) => {
   const auth = useAuth();
   const { enqueueSnackbar } = useSnackbar();
   const { t } = useTranslation();
@@ -36,9 +23,6 @@ const useNoiseProfileState = ({
     locationId: unknown;
     profiles: NoiseProfile[];
   } | null>(null);
-  const [testedProfileId, setTestedProfileId] = useState<number | null>(null);
-  const [draft, setDraft] = useState<NoiseProfileDraft | null>(null);
-  const [draftPreview, setDraftPreview] = useState(true);
 
   const loadNoiseProfiles = useCallback(() => {
     if (!offer) {
@@ -61,6 +45,29 @@ const useNoiseProfileState = ({
   useEffect(() => {
     loadNoiseProfiles();
   }, [loadNoiseProfiles]);
+
+  return { load, loadNoiseProfiles };
+};
+
+/**
+ * Staff: the Störungsprofile of the location's devices (noiseProfiles.ts)
+ * and what the shown values are cleaned with (analyseNoiseView.ts) - the
+ * active profile, the one tried out ("Anwenden") or the draft being edited.
+ * Only while `offer` (staff, not smartex io).
+ */
+const useNoiseProfileState = ({
+  locationId,
+  offer,
+  shownDevice,
+}: {
+  locationId: number;
+  offer: boolean;
+  shownDevice: number | null;
+}) => {
+  const { load, loadNoiseProfiles } = useLoadedNoiseProfiles(locationId, offer);
+  const [testedProfileId, setTestedProfileId] = useState<number | null>(null);
+  const [draft, setDraft] = useState<NoiseProfileDraft | null>(null);
+  const [draftPreview, setDraftPreview] = useState(true);
 
   // Those of the shown device - a profile belongs to one device.
   const deviceProfiles = useMemo(

@@ -95,6 +95,8 @@ const SensorHeatmap2D = (rawProps: SensorHeatmap2DProps) => {
   );
 };
 
+type Heatmap = ReturnType<typeof useSensorHeatmap2D>;
+
 /** The plot: the canvas with the marks, the display controls, the zoom
  * buttons and the pointer's overlays over it - dimmed while `busy`. */
 const HeatmapPlot = ({
@@ -102,18 +104,13 @@ const HeatmapPlot = ({
   scene,
   testId,
 }: {
-  heatmap: ReturnType<typeof useSensorHeatmap2D>;
-  scene: NonNullable<ReturnType<typeof useSensorHeatmap2D>['data']['scene']>;
+  heatmap: Heatmap;
+  scene: NonNullable<Heatmap['data']['scene']>;
   testId: string;
 }) => {
-  const { t } = useTranslation();
-  const { props, data, viewport, gestures, overlay } = heatmap;
-  const { display, settings } = data;
-  const { width, canvasHeight, view, setView, zoomBy } = viewport;
+  const { props, data, viewport, overlay } = heatmap;
+  const { width, canvasHeight, view } = viewport;
   const { busy } = props;
-  const partIds = ownPartTestIds(testId);
-  // The staff's heat controls - not for the readings' field.
-  const heatControls = props.heat && !data.fieldMode;
   return (
     <div
       className="heatmap2d-plot-wrap"
@@ -124,24 +121,7 @@ const HeatmapPlot = ({
         width: width > 0 ? width : undefined,
       }}
     >
-      <canvas
-        ref={gestures.canvasRef}
-        role="img"
-        aria-label={t('heatmap_canvas_hint')}
-        data-testid={childTestId(testId, 'canvas')}
-        className={`heatmap2d-canvas heatmap2d-canvas--${canvasCursor({
-          areaMode: display.areaMode,
-          overSensor: overlay.hovered != null,
-          grabbing: gestures.grabbing,
-        })}`}
-        style={{
-          height: canvasHeight,
-          // Selecting an area: one finger is the tool.
-          touchAction: display.areaMode ? 'none' : TWO_FINGER_TOUCH_ACTION,
-        }}
-        {...gestures.handlers}
-        onDoubleClick={() => setView(null)}
-      />
+      <PlotCanvas heatmap={heatmap} testId={testId} />
 
       <WheelZoomHint
         visible={heatmap.wheelHint}
@@ -155,29 +135,9 @@ const HeatmapPlot = ({
         view={view}
         width={width}
         height={canvasHeight}
-        areaRectTestId={partIds.areaRect}
+        areaRectTestId={ownPartTestIds(testId).areaRect}
       />
-      <PlotDisplayControls
-        state={display}
-        areaSelectable={Boolean(props.onAreaSelect)}
-        hasLines={data.hasLines}
-        hasNames={data.hasNames}
-        heatOptions={heatControls && settings.staff}
-        // Staff only - everyone else's heatmap applies the plan's.
-        exponentControl={heatControls ? (settings.exponentControl ?? null) : null}
-        normalizeForced={data.normalizeForced}
-        profile={props.profile}
-        onProfileChange={props.onProfileChange}
-        profileLoading={props.profileLoading}
-        testId={partIds.display}
-      />
-      <ZoomControls
-        onZoomIn={() => zoomBy(ZOOM_STEP)}
-        onZoomOut={() => zoomBy(1 / ZOOM_STEP)}
-        onReset={() => setView(null)}
-        resetDisabled={!viewport.isZoomed}
-        testId={childTestId(testId, 'zoom')}
-      />
+      <PlotControls heatmap={heatmap} testId={testId} />
 
       <PlotPointerOverlays
         scene={scene}
@@ -192,6 +152,67 @@ const HeatmapPlot = ({
         testId={testId}
       />
     </div>
+  );
+};
+
+/** The canvas itself, its cursor following the pointer's target and gesture. */
+const PlotCanvas = ({ heatmap, testId }: { heatmap: Heatmap; testId: string }) => {
+  const { t } = useTranslation();
+  const { data, viewport, gestures, overlay } = heatmap;
+  const { display } = data;
+  return (
+    <canvas
+      ref={gestures.canvasRef}
+      role="img"
+      aria-label={t('heatmap_canvas_hint')}
+      data-testid={childTestId(testId, 'canvas')}
+      className={`heatmap2d-canvas heatmap2d-canvas--${canvasCursor({
+        areaMode: display.areaMode,
+        overSensor: overlay.hovered != null,
+        grabbing: gestures.grabbing,
+      })}`}
+      style={{
+        height: viewport.canvasHeight,
+        // Selecting an area: one finger is the tool.
+        touchAction: display.areaMode ? 'none' : TWO_FINGER_TOUCH_ACTION,
+      }}
+      {...gestures.handlers}
+      onDoubleClick={() => viewport.setView(null)}
+    />
+  );
+};
+
+/** The floating controls over the plot: what it shows and the zoom buttons. */
+const PlotControls = ({ heatmap, testId }: { heatmap: Heatmap; testId: string }) => {
+  const { props, data, viewport } = heatmap;
+  const { settings } = data;
+  const { setView, zoomBy } = viewport;
+  // The staff's heat controls - not for the readings' field.
+  const heatControls = props.heat && !data.fieldMode;
+  return (
+    <>
+      <PlotDisplayControls
+        state={data.display}
+        areaSelectable={Boolean(props.onAreaSelect)}
+        hasLines={data.hasLines}
+        hasNames={data.hasNames}
+        heatOptions={heatControls && settings.staff}
+        // Staff only - everyone else's heatmap applies the plan's.
+        exponentControl={heatControls ? (settings.exponentControl ?? null) : null}
+        normalizeForced={data.normalizeForced}
+        profile={props.profile}
+        onProfileChange={props.onProfileChange}
+        profileLoading={props.profileLoading}
+        testId={ownPartTestIds(testId).display}
+      />
+      <ZoomControls
+        onZoomIn={() => zoomBy(ZOOM_STEP)}
+        onZoomOut={() => zoomBy(1 / ZOOM_STEP)}
+        onReset={() => setView(null)}
+        resetDisabled={!viewport.isZoomed}
+        testId={childTestId(testId, 'zoom')}
+      />
+    </>
   );
 };
 

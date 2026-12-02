@@ -45,6 +45,48 @@ const MuxBox = ({ mux, check, missing }: { mux: number; check?: TestCheck; missi
   );
 };
 
+type HeaderProps = {
+  tested: number;
+  muxCount: number;
+  collapsed: boolean;
+  onToggleCollapsed: () => void;
+  onClose: () => void;
+};
+
+/** Title, how many MUX are tested, minimize and close. */
+const MuxPanelHeader = ({ tested, muxCount, collapsed, onToggleCollapsed, onClose }: HeaderProps) => (
+  <div className="provision-mux-header">
+    <strong className="provision-mux-title">
+      MUX test status
+    </strong>
+    <span className="provision-mux-count" data-testid="mux-status-count">
+      {tested}/{muxCount} tested
+    </span>
+    <div className="provision-mux-header-actions">
+      <button
+        type="button"
+        title={collapsed ? 'Expand' : 'Minimize'}
+        aria-label={collapsed ? 'Expand MUX status' : 'Minimize MUX status'}
+        onClick={onToggleCollapsed}
+        className="provision-mux-header-button"
+        data-testid="mux-status-collapse"
+      >
+        {collapsed ? <ChevronDown size={14} /> : <DashLg size={14} />}
+      </button>
+      <button
+        type="button"
+        title="Close"
+        aria-label="Close MUX status"
+        onClick={onClose}
+        className="provision-mux-header-button"
+        data-testid="mux-status-close"
+      >
+        <X size={14} />
+      </button>
+    </div>
+  </div>
+);
+
 /** Floating status board of a running measurement-test session: one 100x100
  * box per MUX, coloured by its newest test measurement. */
 const MuxStatusPanel = ({
@@ -83,36 +125,13 @@ const MuxStatusPanel = ({
       data-testid="mux-status-panel"
       className="provision-mux-panel"
     >
-      <div className="provision-mux-header">
-        <strong className="provision-mux-title">
-          MUX test status
-        </strong>
-        <span className="provision-mux-count" data-testid="mux-status-count">
-          {newest.size}/{muxCount} tested
-        </span>
-        <div className="provision-mux-header-actions">
-          <button
-            type="button"
-            title={collapsed ? 'Expand' : 'Minimize'}
-            aria-label={collapsed ? 'Expand MUX status' : 'Minimize MUX status'}
-            onClick={() => setCollapsed((value) => !value)}
-            className="provision-mux-header-button"
-            data-testid="mux-status-collapse"
-          >
-            {collapsed ? <ChevronDown size={14} /> : <DashLg size={14} />}
-          </button>
-          <button
-            type="button"
-            title="Close"
-            aria-label="Close MUX status"
-            onClick={() => setClosed(true)}
-            className="provision-mux-header-button"
-            data-testid="mux-status-close"
-          >
-            <X size={14} />
-          </button>
-        </div>
-      </div>
+      <MuxPanelHeader
+        tested={newest.size}
+        muxCount={muxCount}
+        collapsed={collapsed}
+        onToggleCollapsed={() => setCollapsed((value) => !value)}
+        onClose={() => setClosed(true)}
+      />
       {!collapsed && (
         <div className="provision-mux-boxes">
           {Array.from({ length: muxCount }, (_, index) => (

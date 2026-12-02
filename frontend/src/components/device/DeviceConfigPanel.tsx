@@ -1,139 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
-import { useSnackbar } from 'notistack';
 import { useTranslation } from 'react-i18next';
-import axiosConfig from '../../axiosConfig';
-import { showRequestError, showSuccessBar } from '../ui/Snackbar.jsx';
-import PillButton from '../ui/kit/PillButton';
-import LabeledInput from '../ui/kit/LabeledInput';
-import SegmentedControl from '../ui/kit/SegmentedControl';
-import { INTERVAL_OPTIONS, paramOptionsFor } from './deviceParams';
 import { childTestId } from '../../testIds';
+import { type ConfigDevice, toLuaConfig } from './deviceConfigLua';
+import useDeviceConfig from './useDeviceConfig';
+import {
+  DeviceConfigActions,
+  DeviceConfigGrid,
+  PeSwitchedRow,
+} from './DeviceConfigFields';
 import './DeviceConfigPanel.css';
 
-/** The ProgeoDevice fields the config file is seeded from. */
-export type ConfigDevice = {
-  id: number;
-  raw_hash?: string | null;
-  project_id?: number | string | null;
-  device_ip?: string | null;
-  data_interval?: number | null;
-  pull_resistance?: number | null;
-  /** The model - "M5 AIN4" has no pulldown 8 (off). */
-  hardware?: string | null;
-  is_m5?: boolean;
-};
-
-type DeviceConfigForm = {
-  wifi_ssid: string;
-  wifi_pwd: string;
-  device_model: string;
-  device_version: string;
-  device_project_id: string;
-  device_hash: string;
-  measurement_interval_sec: number;
-  measurement_sensors: number;
-  measurement_protective_earth: number;
-  measurement_pulldown_resistance: number;
-};
-
-const CONFIG_PATH = 'config/device_config.lua';
-
-const initialForm = (
-  device: ConfigDevice,
-  peSwitched: boolean,
-): DeviceConfigForm => ({
-  wifi_ssid: '',
-  wifi_pwd: '',
-  device_model: 'smart',
-  device_version: '',
-  device_project_id: device.project_id != null ? String(device.project_id) : '',
-  device_hash: device.raw_hash || '',
-  measurement_interval_sec: device.data_interval || 3600,
-  measurement_sensors: 16,
-  measurement_protective_earth: peSwitched ? 1 : 0,
-  measurement_pulldown_resistance: device.pull_resistance ?? 136,
-});
-
-const sectionContent = (lua: string, section: string) => {
-  const match = lua.match(
-    new RegExp(`${section}\\s*=\\s*\\{([\\s\\S]*?)\\}`, 'i'),
-  );
-  return match ? match[1] : '';
-};
-
-const getStringField = (sectionBody: string, key: string) => {
-  const match = sectionBody.match(new RegExp(`${key}\\s*=\\s*"([^"]*)"`, 'i'));
-  return match ? match[1] : '';
-};
-
-const getNumberField = (sectionBody: string, key: string, fallback = 0) => {
-  const match = sectionBody.match(new RegExp(`${key}\\s*=\\s*(-?\\d+)`, 'i'));
-  if (!match) {
-    return fallback;
-  }
-  const parsed = Number(match[1]);
-  return Number.isFinite(parsed) ? parsed : fallback;
-};
-
-const parseConfigContent = (
-  lua: string,
-  current: DeviceConfigForm,
-): DeviceConfigForm => {
-  const wifi = sectionContent(lua, 'wifi');
-  const device = sectionContent(lua, 'device');
-  const measurement = sectionContent(lua, 'measurement');
-
-  return {
-    wifi_ssid: getStringField(wifi, 'ssid') || current.wifi_ssid,
-    wifi_pwd: getStringField(wifi, 'pwd') || current.wifi_pwd,
-    device_model: getStringField(device, 'model') || current.device_model,
-    device_version: getStringField(device, 'version') || current.device_version,
-    device_project_id:
-      getStringField(device, 'project_id') || current.device_project_id,
-    device_hash: getStringField(device, 'device_hash') || current.device_hash,
-    measurement_interval_sec: getNumberField(
-      measurement,
-      'interval_sec',
-      current.measurement_interval_sec,
-    ),
-    measurement_sensors: getNumberField(
-      measurement,
-      'sensors',
-      current.measurement_sensors,
-    ),
-    measurement_protective_earth: getNumberField(
-      measurement,
-      'protective_earth',
-      current.measurement_protective_earth,
-    ),
-    measurement_pulldown_resistance: getNumberField(
-      measurement,
-      'pulldown_resistance',
-      current.measurement_pulldown_resistance,
-    ),
-  };
-};
-
-const toLuaConfig = (config: DeviceConfigForm) => `return {
-  wifi = {
-    ssid = "${config.wifi_ssid}",
-    pwd = "${config.wifi_pwd}"
-  },
-  device = {
-    model = "${config.device_model}",
-    version = "${config.device_version}",
-    project_id = "${config.device_project_id}",
-    device_hash = "${config.device_hash}"
-  },
-  measurement = {
-    pulldown_resistance = ${config.measurement_pulldown_resistance},
-    interval_sec = ${config.measurement_interval_sec},
-    sensors = ${config.measurement_sensors},
-    protective_earth = ${config.measurement_protective_earth}
-  }
-}
-`;
+export type { ConfigDevice } from './deviceConfigLua';
 
 type DeviceConfigPanelProps = {
   device: ConfigDevice;
@@ -171,276 +47,37 @@ const DeviceConfigPanel = ({
   onPeSwitchedSaved,
   testId = 'device-config',
 }: DeviceConfigPanelProps) => {
-  const { enqueueSnackbar } = useSnackbar();
   const { t } = useTranslation();
-  const [form, setForm] = useState<DeviceConfigForm>(() =>
-    initialForm(device, peSwitched),
-  );
-  const isM5 = device.is_m5 === true || device.hardware === 'M5 AIN4';
-  const resistanceOptions = paramOptionsFor('pulldown_resistance', isM5) as {
-    value: number;
-    labelKey: string;
-  }[];
-  const [loading, setLoading] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const content = toLuaConfig(form);
-
-  const setField = (name: keyof DeviceConfigForm, value: string | number) =>
-    setForm((previous) => ({ ...previous, [name]: value }));
-
-  // `announce` is off for the automatic load on open: a success toast every
-  // time the panel is expanded would be noise. Failures are always shown.
-  const handleLoad = async (announce = true) => {
-    try {
-      setLoading(true);
-      axiosConfig.updateToken();
-      const response = await axiosConfig.holder.get(
-        `/v1/device/${device.id}/config/download/`,
-        // location: device ids are only unique within one project database.
-        { params: { path: CONFIG_PATH, location: locationId } },
-      );
-      setForm((previous) =>
-        parseConfigContent(response?.data?.content || '', previous),
-      );
-      setLoaded(true);
-      if (announce) {
-        showSuccessBar(enqueueSnackbar, t('devcfg_loaded'));
-      }
-    } catch (error: any) {
-      showRequestError(enqueueSnackbar, 'Could not load config', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // The panel is mounted when "show device configuration" is clicked, so
-  // this reads the file from the device on every open. The ref keeps
-  // StrictMode's double effect run from asking the device twice.
-  const autoLoaded = useRef(false);
-  useEffect(() => {
-    if (autoLoaded.current) {
-      return;
-    }
-    autoLoaded.current = true;
-    void handleLoad(false);
-    // Only on open - not when the device prop refreshes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const uploadConfig = async (config: DeviceConfigForm) => {
-    try {
-      setSaving(true);
-      axiosConfig.updateToken();
-      // ?location=: device ids are only unique within one project database.
-      await axiosConfig.holder.post(`/v1/device/${device.id}/config/upload/?location=${locationId}`, {
-        path: CONFIG_PATH,
-        content: toLuaConfig(config),
-      });
-      showSuccessBar(enqueueSnackbar, t('devcfg_saved'));
-    } catch (error: any) {
-      showRequestError(enqueueSnackbar, 'Could not save config', error);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleSave = () => uploadConfig(form);
-
-  // Saves the database field, then pushes the changed config to the device.
-  const changeStoredSetting = async (
-    patch: Partial<DeviceConfigForm>,
-    saveField: () => Promise<unknown>,
-    onSaved: () => void,
-  ) => {
-    const previous = form;
-    const next = { ...form, ...patch };
-    setForm(next);
-    try {
-      setSaving(true);
-      axiosConfig.updateToken();
-      await saveField();
-      onSaved();
-    } catch (error: any) {
-      setForm(previous);
-      showRequestError(enqueueSnackbar, 'Could not save', error);
-      return;
-    } finally {
-      setSaving(false);
-    }
-    if (loaded) {
-      await uploadConfig(next);
-    } else {
-      showSuccessBar(enqueueSnackbar, t('devcfg_saved_not_sent'));
-    }
-  };
-
-  const changePullResistance = (value: number) =>
-    changeStoredSetting(
-      { measurement_pulldown_resistance: value },
-      () =>
-        axiosConfig.holder.patch(`/v1/device/${device.id}/`, {
-          pull_resistance: value,
-        }),
-      () => onPullResistanceSaved?.(value),
-    );
-
-  const changePeSwitched = (value: boolean) =>
-    changeStoredSetting(
-      { measurement_protective_earth: value ? 1 : 0 },
-      () =>
-        axiosConfig.holder.patch(`/v1/location/${locationId}/`, {
-          pe_geschaltet: value,
-        }),
-      () => onPeSwitchedSaved?.(value),
-    );
-
-  const busy = loading || saving;
-
-  const textField = (name: keyof DeviceConfigForm, labelKey: string) => (
-    <LabeledInput
-      label={t(labelKey)}
-      value={String(form[name])}
-      readOnly={!canEdit}
-      onChange={(value) => setField(name, value)}
-      testId={childTestId(testId, name)}
-    />
-  );
-
-  const numberField = (name: keyof DeviceConfigForm, labelKey: string) => (
-    <LabeledInput
-      type="number"
-      label={t(labelKey)}
-      value={String(form[name])}
-      readOnly={!canEdit}
-      onChange={(value) => setField(name, Number(value) || 0)}
-      testId={childTestId(testId, name)}
-    />
-  );
+  const config = useDeviceConfig({
+    device,
+    locationId,
+    peSwitched,
+    onPullResistanceSaved,
+    onPeSwitchedSaved,
+  });
+  const fieldProps = { config, canEdit, testId };
 
   return (
-    <div className="device-config" data-testid={testId} data-test-key={device.id}>
-      <div className="device-config-grid">
-        <LabeledInput
-          label={t('devcfg_device_ip')}
-          value={device.device_ip || ''}
-          readOnly
-          testId={childTestId(testId, 'device-ip')}
-        />
-        {textField('wifi_ssid', 'devcfg_wifi_ssid')}
-        {textField('wifi_pwd', 'devcfg_wifi_pwd')}
-        {textField('device_model', 'devcfg_model')}
-        {textField('device_version', 'devcfg_version')}
-        {textField('device_project_id', 'devcfg_project_id')}
-        {textField('device_hash', 'devcfg_hash')}
-        <label className="device-config-field">
-          <span className="progeo-field-label">{t('devcfg_interval')}</span>
-          <select
-            value={form.measurement_interval_sec}
-            disabled={!canEdit}
-            onChange={(event) =>
-              setField('measurement_interval_sec', Number(event.target.value))
-            }
-            className="progeo-control"
-            data-testid={childTestId(testId, 'interval')}
-          >
-            {INTERVAL_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        {numberField('measurement_sensors', 'devcfg_sensors')}
-        <label className="device-config-field">
-          <span className="progeo-field-label">{t('einstell_resistance')}</span>
-          <select
-            value={form.measurement_pulldown_resistance}
-            disabled={!canEdit || busy}
-            onChange={(event) =>
-              void changePullResistance(Number(event.target.value))
-            }
-            className="progeo-control"
-            data-testid={childTestId(testId, 'resistance')}
-          >
-            {/* A value on the device outside the known choices stays visible. */}
-            {!resistanceOptions.some(
-              (option) => option.value === form.measurement_pulldown_resistance,
-            ) && (
-              <option value={form.measurement_pulldown_resistance}>
-                {form.measurement_pulldown_resistance}
-              </option>
-            )}
-            {resistanceOptions.map((option) => (
-              <option key={option.value} value={option.value}>
-                {t(option.labelKey)}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      <div className="device-config-switch">
-        <div className="device-config-switch-text">
-          <div className="device-config-switch-title">
-            {t('einstell_pe_geschaltet')}
-          </div>
-          <div className="device-config-switch-hint">
-            {t('einstell_pe_geschaltet_hint')}
-          </div>
-        </div>
-        <SegmentedControl
-          options={[
-            { value: 'ja', label: t('einstell_yes') },
-            { value: 'nein', label: t('einstell_no') },
-          ]}
-          value={form.measurement_protective_earth ? 'ja' : 'nein'}
-          onChange={
-            canEdit && !busy
-              ? (value) => void changePeSwitched(value === 'ja')
-              : () => {}
-          }
-          testId={childTestId(testId, 'pe-switched')}
-        />
-      </div>
+    <div
+      className="device-config"
+      data-testid={testId}
+      data-test-key={device.id}
+    >
+      <DeviceConfigGrid device={device} {...fieldProps} />
+      <PeSwitchedRow {...fieldProps} />
 
       <label className="device-config-field">
         <span className="progeo-field-label">{t('devcfg_preview')}</span>
         <textarea
           rows={14}
-          value={content}
+          value={toLuaConfig(config.form)}
           readOnly
           className="device-config-preview"
           data-testid={childTestId(testId, 'preview')}
         />
       </label>
 
-      <div className="device-config-actions">
-        <PillButton
-          variant="ghost"
-          label={loading ? t('devcfg_loading') : t('devcfg_load')}
-          onClick={() => handleLoad()}
-          disabled={busy}
-          testId={childTestId(testId, 'load')}
-        />
-        {canEdit && (
-          <PillButton
-            label={saving ? t('devcfg_saving') : t('devcfg_save')}
-            onClick={handleSave}
-            disabled={busy}
-            testId={childTestId(testId, 'save')}
-          />
-        )}
-        <Link
-          to="/setup/controller/qrcodes/"
-          target="_blank"
-          rel="noopener"
-          className="device-config-qr-link"
-          data-testid={childTestId(testId, 'qr-link')}
-        >
-          {t('devcfg_qrcodes')}
-        </Link>
-      </div>
+      <DeviceConfigActions {...fieldProps} />
     </div>
   );
 };

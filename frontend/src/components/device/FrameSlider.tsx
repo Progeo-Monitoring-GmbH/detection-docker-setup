@@ -70,6 +70,9 @@ type FrameSliderProps = {
   testId?: string;
 };
 
+/** A band's place on the track (0..1). */
+type Band = { left: number; right: number };
+
 /** The lane under the pointer (or focused) - its tooltip - of the
  * Verdachtsstellen (reported to `onAlarmHover`) and of the measure events. */
 const useLaneHover = (
@@ -90,14 +93,10 @@ const useLaneHover = (
 /** "3/168" - the frame shown of all. */
 const positionText = (index: number, count: number) => (count ? `${index + 1}/${count}` : 'Timestamp');
 
-/**
- * The frame of the heatmap / plan: "3/168: date" above a slider over the
- * frames, evenly spread time labels below it. "Start Animation" (or the space bar)
- * steps through the frames - from the start again when it is at the end -
- * and stops at the last one.
- */
-const FrameSlider = (props: FrameSliderProps) => {
-  const { timestamps, index, onChange, disabled = false, playKey = true, testId = 'frame-slider' } = props;
+/** The slider's state: the animation, the marks on and below the track, the
+ * hovered lane and the selection being dragged. */
+const useFrameSlider = (props: FrameSliderProps) => {
+  const { timestamps, index, onChange, disabled = false, playKey = true } = props;
   const count = timestamps.length;
   const timeAt = useCallback((fraction: number) => frameTimeAt(timestamps, fraction), [timestamps]);
   const canPlay = count > 1 && !disabled;
@@ -121,21 +120,27 @@ const FrameSlider = (props: FrameSliderProps) => {
     disabled,
   });
   const jump = (ms: number) => onChange(frameAt(timestamps, ms));
+  return { count, timeAt, canPlay, rootRef, playing, toggle, hiddenEvents, marks, hover, selection, jump };
+};
+
+type FrameSliderState = ReturnType<typeof useFrameSlider>;
+
+/**
+ * The frame of the heatmap / plan: "3/168: date" above a slider over the
+ * frames, evenly spread time labels below it. "Start Animation" (or the space bar)
+ * steps through the frames - from the start again when it is at the end -
+ * and stops at the last one.
+ */
+const FrameSlider = (props: FrameSliderProps) => {
+  const { timestamps, index, onChange, disabled = false, playKey = true, testId = 'frame-slider' } = props;
+  const slider = useFrameSlider(props);
+  const { count, marks, selection } = slider;
 
   return (
-    <div ref={rootRef} className="frame-slider pb-2 pt-2" data-testid={testId}>
+    <div ref={slider.rootRef} className="frame-slider pb-2 pt-2" data-testid={testId}>
       <div className="d-flex flex-wrap align-items-center gap-2">
-        <PlayButton playing={playing} onToggle={toggle} canPlay={canPlay} playKey={playKey} testId={testId} />
-        <label
-          htmlFor={props.id}
-          className="form-label small text-muted mb-0 frame-slider__position"
-          // As wide as "count/count": the toolbar after it never moves while
-          // the frame changes (the only inline value: the digits).
-          style={{ minWidth: `${String(count).length * 2 + 1}ch` }}
-          data-testid={childTestId(testId, 'position')}
-        >
-          {positionText(index, count)}
-        </label>
+        <PlayButton playing={slider.playing} onToggle={slider.toggle} canPlay={slider.canPlay} playKey={playKey} testId={testId} />
+        <PositionLabel id={props.id} index={index} count={count} testId={testId} />
         {props.toolbar}
         <FrameTime timestamps={timestamps} index={index} testId={testId} />
         {props.end}
@@ -150,55 +155,21 @@ const FrameSlider = (props: FrameSliderProps) => {
         style={{ '--fill-ratio': count > 1 ? index / (count - 1) : 0 } as CSSProperties}
       >
         <OfflineLayer offlineAt={marks.offlineAt} testId={testId} />
-        <div className="frame-slider__layer">
-          <input
-            id={props.id}
-            type="range"
-            className="form-range d-block frame-slider__input"
-            min={0}
-            max={Math.max(count - 1, 0)}
-            step={1}
-            value={index}
-            onChange={(event) => onChange(Number(event.target.value))}
-            disabled={disabled}
-            data-testid={childTestId(testId, 'input')}
-          />
-          <TrackBand at={marks.visibleAt} className="frame-slider__visible" testId={childTestId(testId, 'visible-range')} />
-          <TrackBand at={selection.selectionAt} className="frame-slider__selection-shade" />
-        </div>
-        {props.onSelectionChange && count > 1 && (
-          <SelectionStrip
-            drag={selection}
-            selection={props.selection}
-            label={props.selectionLabel}
-            testId={testId}
-          />
-        )}
-        <SliderAxis timestamps={timestamps} timeAt={timeAt} testId={testId} />
-        {/* Empty (no lanes): hidden by CSS. */}
-        <div className="frame-slider__lanes-box">
-          <AlarmLanes
-            marks={marks}
-            highlighted={hover.highlighted}
-            onHover={hover.hoverAlarm}
-            onJump={jump}
-            testId={testId}
-          />
-          <EventLaneRow
-            marks={marks}
-            hovered={hover.hoveredEvent}
-            onHover={hover.setHoveredEvent}
-            onJump={jump}
-            onOpen={props.events?.onOpen}
-            testId={testId}
-          />
-        </div>
-        <HoveredLaneTooltip
-          marks={marks}
-          hoveredAlarm={hover.hoveredAlarm}
-          hoveredEvent={hover.hoveredEvent}
+        <TrackLayer
+          id={props.id}
+          index={index}
+          count={count}
+          onChange={onChange}
+          disabled={disabled}
+          visibleAt={marks.visibleAt}
+          selectionAt={selection.selectionAt}
           testId={testId}
         />
+        {props.onSelectionChange && count > 1 && (
+          <SelectionStrip drag={selection} selection={props.selection} label={props.selectionLabel} testId={testId} />
+        )}
+        <SliderAxis timestamps={timestamps} timeAt={slider.timeAt} testId={testId} />
+        <SliderLanes slider={slider} onOpen={props.events?.onOpen} testId={testId} />
       </div>
       {/* At the very bottom: what the lanes and bands mean (the measure
           events' entries are switches). Empty: hidden by CSS. */}
@@ -206,12 +177,107 @@ const FrameSlider = (props: FrameSliderProps) => {
         <SliderLegends
           marks={marks}
           events={props.events}
-          hiddenEvents={hiddenEvents}
+          hiddenEvents={slider.hiddenEvents}
           offlineLabel={props.offlineLabel}
           testId={testId}
         />
       </div>
     </div>
+  );
+};
+
+/** "3/168" before the toolbar. */
+const PositionLabel = ({ id, index, count, testId }: { id: string; index: number; count: number; testId: string }) => (
+  <label
+    htmlFor={id}
+    className="form-label small text-muted mb-0 frame-slider__position"
+    // As wide as "count/count": the toolbar after it never moves while
+    // the frame changes (the only inline value: the digits).
+    style={{ minWidth: `${String(count).length * 2 + 1}ch` }}
+    data-testid={childTestId(testId, 'position')}
+  >
+    {positionText(index, count)}
+  </label>
+);
+
+/** The range input over the frames, with the bands on its track: the range
+ * shown elsewhere and the selection. */
+const TrackLayer = ({
+  id,
+  index,
+  count,
+  onChange,
+  disabled,
+  visibleAt,
+  selectionAt,
+  testId,
+}: {
+  id: string;
+  index: number;
+  count: number;
+  onChange: (index: number) => void;
+  disabled: boolean;
+  visibleAt: Band | null;
+  selectionAt: Band | null;
+  testId: string;
+}) => (
+  <div className="frame-slider__layer">
+    <input
+      id={id}
+      type="range"
+      className="form-range d-block frame-slider__input"
+      min={0}
+      max={Math.max(count - 1, 0)}
+      step={1}
+      value={index}
+      onChange={(event) => onChange(Number(event.target.value))}
+      disabled={disabled}
+      data-testid={childTestId(testId, 'input')}
+    />
+    <TrackBand at={visibleAt} className="frame-slider__visible" testId={childTestId(testId, 'visible-range')} />
+    <TrackBand at={selectionAt} className="frame-slider__selection-shade" />
+  </div>
+);
+
+/** The lanes of the Verdachtsstellen and the measure events and the hovered
+ * lane's tooltip. */
+const SliderLanes = ({
+  slider,
+  onOpen,
+  testId,
+}: {
+  slider: FrameSliderState;
+  onOpen?: (openId: number) => void;
+  testId: string;
+}) => {
+  const { marks, hover, jump } = slider;
+  return (
+    <>
+      {/* Empty (no lanes): hidden by CSS. */}
+      <div className="frame-slider__lanes-box">
+        <AlarmLanes
+          marks={marks}
+          highlighted={hover.highlighted}
+          onHover={hover.hoverAlarm}
+          onJump={jump}
+          testId={testId}
+        />
+        <EventLaneRow
+          marks={marks}
+          hovered={hover.hoveredEvent}
+          onHover={hover.setHoveredEvent}
+          onJump={jump}
+          onOpen={onOpen}
+          testId={testId}
+        />
+      </div>
+      <HoveredLaneTooltip
+        marks={marks}
+        hoveredAlarm={hover.hoveredAlarm}
+        hoveredEvent={hover.hoveredEvent}
+        testId={testId}
+      />
+    </>
   );
 };
 
@@ -321,7 +387,7 @@ const TrackBand = ({
   className,
   testId,
 }: {
-  at: { left: number; right: number } | null;
+  at: Band | null;
   className: string;
   testId?: string;
 }) =>

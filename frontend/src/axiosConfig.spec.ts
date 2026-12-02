@@ -69,6 +69,36 @@ describe('perform_get', () => {
     expect(auth.navigate).not.toHaveBeenCalled();
   });
 
+  it('returns the success callback result', async () => {
+    vi.spyOn(axiosConfig.holder, 'get').mockResolvedValue(okResponse('ok'));
+    await expect(
+      axiosConfig.perform_get(makeAuth(), '/x', (response) => response.data),
+    ).resolves.toBe('ok');
+  });
+
+  it('uses the default error callback (console.error) when none is given', async () => {
+    vi.spyOn(axiosConfig.holder, 'get').mockRejectedValue(httpError(500));
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await axiosConfig.perform_get(makeAuth(), '/x', vi.fn());
+
+    expect(consoleError).toHaveBeenCalledWith({ reason: 'nope' });
+  });
+
+  it('handles errors without a response (network errors)', async () => {
+    const error = new Error('Network Error');
+    vi.spyOn(axiosConfig.holder, 'get').mockRejectedValue(error);
+    const onError = vi.fn();
+    const auth = makeAuth();
+
+    await axiosConfig.perform_get(auth, '/x', vi.fn(), onError);
+
+    expect(onError).toHaveBeenCalledWith(error);
+    expect(auth.navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('perform_get redirects', () => {
   it('redirects to the login page with a forward on 401', async () => {
     vi.spyOn(axiosConfig.holder, 'get').mockRejectedValue(httpError(401));
     const onError = vi.fn();
@@ -125,35 +155,9 @@ describe('perform_get', () => {
     ).resolves.toBeUndefined();
     expect(onError).toHaveBeenCalledTimes(1);
   });
+});
 
-  it('handles errors without a response (network errors)', async () => {
-    const error = new Error('Network Error');
-    vi.spyOn(axiosConfig.holder, 'get').mockRejectedValue(error);
-    const onError = vi.fn();
-    const auth = makeAuth();
-
-    await axiosConfig.perform_get(auth, '/x', vi.fn(), onError);
-
-    expect(onError).toHaveBeenCalledWith(error);
-    expect(auth.navigate).not.toHaveBeenCalled();
-  });
-
-  it('uses the default error callback (console.error) when none is given', async () => {
-    vi.spyOn(axiosConfig.holder, 'get').mockRejectedValue(httpError(500));
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    await axiosConfig.perform_get(makeAuth(), '/x', vi.fn());
-
-    expect(consoleError).toHaveBeenCalledWith({ reason: 'nope' });
-  });
-
-  it('returns the success callback result', async () => {
-    vi.spyOn(axiosConfig.holder, 'get').mockResolvedValue(okResponse('ok'));
-    await expect(
-      axiosConfig.perform_get(makeAuth(), '/x', (response) => response.data),
-    ).resolves.toBe('ok');
-  });
-
+describe('perform_get Authorization header', () => {
   it('sets a Bearer header from localStorage authToken', async () => {
     localStorage.setItem('authToken', 'jwt-abc');
     vi.spyOn(axiosConfig.holder, 'get').mockResolvedValue(okResponse(null));
@@ -172,10 +176,10 @@ describe('perform_get', () => {
   });
 });
 
-describe('403 - logged in, but not allowed', () => {
-  const forbidden = (data: Record<string, unknown> = { success: false, reason: 'Missing required permissions' }) =>
-    Object.assign(new Error('Request failed with status code 403'), { response: { status: 403, data } });
+const forbidden = (data: Record<string, unknown> = { success: false, reason: 'Missing required permissions' }) =>
+  Object.assign(new Error('Request failed with status code 403'), { response: { status: 403, data } });
 
+describe('403 - logged in, but not allowed', () => {
   it('keeps the user on the page and shows one error toast', async () => {
     const error = forbidden();
     vi.spyOn(axiosConfig.holder, 'get').mockRejectedValue(error);
@@ -221,7 +225,9 @@ describe('403 - logged in, but not allowed', () => {
     expect(keys).toEqual([PERMISSION_DENIED_TOAST_KEY, PERMISSION_DENIED_TOAST_KEY]);
     expect(enqueueSnackbar.mock.calls.every(([, options]) => options.preventDuplicate)).toBe(true);
   });
+});
 
+describe("403 - the toast's text and callbacks", () => {
   it("names the server's reason when it says something", async () => {
     vi.spyOn(axiosConfig.holder, 'post').mockRejectedValue(forbidden({ reason: 'Staff access required' }));
 
@@ -252,7 +258,9 @@ describe('403 - logged in, but not allowed', () => {
 
     expect(enqueueSnackbar).toHaveBeenCalledTimes(1);
   });
+});
 
+describe('403 - hints instead of the toast', () => {
   it("keeps a demo user's 403 to the caller (no toast, no login)", async () => {
     vi.spyOn(axiosConfig.holder, 'get').mockRejectedValue(forbidden());
     const onError = vi.fn();

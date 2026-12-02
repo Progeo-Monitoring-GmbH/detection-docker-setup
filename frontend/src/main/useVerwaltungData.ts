@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from 'react';
 import { useSnackbar } from 'notistack';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../hooks/CoreAuthProvider.tsx';
@@ -17,19 +24,30 @@ import {
   pickableUsers,
   VERWALTUNG_CHUNK_SIZE,
   verwaltungRowKey,
-  type AccessRule,
+  type VerwaltungAccess,
   type AccessUser,
   type InviteStatus,
   type VerwaltungRow,
 } from './locationVerwaltungModel';
 
-/**
- * Every location of every account (admin_overview), in chunks: the first
- * VERWALTUNG_CHUNK_SIZE rows show at once (each chunk's alarm rollup covers
- * only its own locations), the rest follows. `reload` loads the list again
- * (the Airtable sync changed locations).
- */
-export const useVerwaltungRows = () => {
+type OverviewChunk = {
+  objects?: VerwaltungRow[];
+  count?: unknown;
+  next_offset?: unknown;
+};
+
+/** One admin_overview chunk: its rows (keyed), the total and the next offset. */
+const parseOverviewChunk = (data: OverviewChunk | undefined) => ({
+  objects: (data?.objects || []).map((row) => ({
+    ...row,
+    key: verwaltungRowKey(row),
+  })),
+  count: typeof data?.count === 'number' ? data.count : null,
+  next: typeof data?.next_offset === 'number' ? data.next_offset : null,
+});
+
+/** The admin_overview chunks, requested one after the other; again on a new `reloadKey`. */
+const useOverviewChunks = (reloadKey: number) => {
   const auth = useAuth();
   const { enqueueSnackbar } = useSnackbar();
   const [rows, setRows] = useState<VerwaltungRow[]>([]);
@@ -38,8 +56,6 @@ export const useVerwaltungRows = () => {
   const [total, setTotal] = useState<number | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [denied, setDenied] = useState(false);
-  // Bumped to load the list again (the Airtable sync changed locations).
-  const [reloadKey, setReloadKey] = useState(0);
 
   // The chunks are requested one after the other - with the newest auth.
   const authRef = useLatestRef(auth);
@@ -54,26 +70,16 @@ export const useVerwaltungRows = () => {
           if (cancelled) {
             return;
           }
-          const objects = (
-            (response?.data?.objects || []) as VerwaltungRow[]
-          ).map((row) => ({
-            ...row,
-            key: verwaltungRowKey(row),
-          }));
+          const { objects, count, next } = parseOverviewChunk(response?.data);
           // The flags came with the rows - no /v1/location/flags/ round trips.
           seedLocationFlags(objects.filter((row) => 'purgeable' in row));
           setRows((previous) =>
             offset === 0 ? objects : [...previous, ...objects],
           );
-          setTotal(
-            typeof response?.data?.count === 'number'
-              ? response.data.count
-              : null,
-          );
+          setTotal(count);
           setLoading(false);
-          const next = response?.data?.next_offset;
-          setLoadingMore(typeof next === 'number');
-          if (typeof next === 'number') {
+          setLoadingMore(next !== null);
+          if (next !== null) {
             loadChunk(next);
           }
         },
@@ -81,10 +87,8 @@ export const useVerwaltungRows = () => {
           if (cancelled) {
             return;
           }
-          if (
-            error?.response?.status === 400 ||
-            error?.response?.status === 403
-          ) {
+          const status = error?.response?.status;
+          if (status === 400 || status === 403) {
             setDenied(true);
           } else {
             showRequestError(enqueueSnackbar, 'Could not load objects', error);
@@ -100,13 +104,20 @@ export const useVerwaltungRows = () => {
     };
   }, [enqueueSnackbar, reloadKey, authRef]);
 
+  return { rows, setRows, loading, total, loadingMore, denied };
+};
+
+/**
+ * Every location of every account (admin_overview), in chunks: the first
+ * VERWALTUNG_CHUNK_SIZE rows show at once (each chunk's alarm rollup covers
+ * only its own locations), the rest follows. `reload` loads the list again
+ * (the Airtable sync changed locations).
+ */
+export const useVerwaltungRows = () => {
+  // Bumped to load the list again (the Airtable sync changed locations).
+  const [reloadKey, setReloadKey] = useState(0);
   return {
-    rows,
-    setRows,
-    loading,
-    total,
-    loadingMore,
-    denied,
+    ...useOverviewChunks(reloadKey),
     reload: () => setReloadKey((key) => key + 1),
   };
 };
@@ -192,37 +203,26 @@ const useInviteForm = () => {
   };
 };
 
-/**
- * The permissions dialog of one location: its access rules (staff left
- * out), the users to pick from, adding / revoking one, and inviting by mail.
- */
-export const useLocationPermissions = () => {
+type SetRules = Dispatch<SetStateAction<VerwaltungAccess[]>>;
+
+/** The access rules (staff left out) and pickable users of the opened location; `onOpen` resets the form. */
+const useAccessData = (onOpen: () => void) => {
   const auth = useAuth();
   const { enqueueSnackbar } = useSnackbar();
-  const { t } = useTranslation();
   const [permsFor, setPermsFor] = useState<VerwaltungRow | null>(null);
-  const [rules, setRules] = useState<AccessRule[]>([]);
-  // The rule whose revoke waits for the confirmation.
-  const [revokeTarget, setRevokeTarget] = useState<AccessRule | null>(null);
-  const [revoking, setRevoking] = useState(false);
+  const [rules, setRules] = useState<VerwaltungAccess[]>([]);
   const [accessUsers, setAccessUsers] = useState<AccessUser[]>([]);
   const [permsLoading, setPermsLoading] = useState(false);
-  const [newUserId, setNewUserId] = useState('');
-  const [userFilter, setUserFilter] = useState('');
-  const invite = useInviteForm();
-  const [inviting, setInviting] = useState(false);
 
   const loadPerms = useCallback((row: VerwaltungRow) => {
     setPermsFor(row);
     setPermsLoading(true);
-    setNewUserId('');
-    setUserFilter('');
-    invite.clear();
+    onOpen();
     void axiosConfig.perform_get(
       auth,
       `/v1/location/${row.id}/access/`,
       (response) => {
-        const allRules = (response?.data?.access || []) as AccessRule[];
+        const allRules = (response?.data?.access || []) as VerwaltungAccess[];
         setRules(allRules.filter((rule) => !rule.is_staff));
         setAccessUsers((response?.data?.users || []) as AccessUser[]);
         setPermsLoading(false);
@@ -235,7 +235,29 @@ export const useLocationPermissions = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const addUser = () => {
+  return {
+    permsFor,
+    setPermsFor,
+    rules,
+    setRules,
+    accessUsers,
+    permsLoading,
+    loadPerms,
+  };
+};
+
+/** Adds the picked user (`newUserId`) to the location's access rules. */
+const useAddUser = (
+  permsFor: VerwaltungRow | null,
+  setRules: SetRules,
+  newUserId: string,
+  setNewUserId: (id: string) => void,
+) => {
+  const auth = useAuth();
+  const { enqueueSnackbar } = useSnackbar();
+  const { t } = useTranslation();
+
+  return () => {
     if (!permsFor || !newUserId) {
       return;
     }
@@ -244,7 +266,7 @@ export const useLocationPermissions = () => {
       `/v1/location/${permsFor.id}/access/`,
       { user_id: Number(newUserId), transport: 1, type: 1 },
       (response) => {
-        const saved = response?.data?.access as AccessRule | undefined;
+        const saved = response?.data?.access as VerwaltungAccess | undefined;
         if (saved) {
           setRules((prev) => [...prev, saved]);
         }
@@ -256,6 +278,16 @@ export const useLocationPermissions = () => {
       },
     );
   };
+};
+
+/** Revoking an access rule after the confirmation. */
+const useRevokeRule = (permsFor: VerwaltungRow | null, setRules: SetRules) => {
+  const auth = useAuth();
+  const { enqueueSnackbar } = useSnackbar();
+  const { t } = useTranslation();
+  // The rule whose revoke waits for the confirmation.
+  const [revokeTarget, setRevokeTarget] = useState<VerwaltungAccess | null>(null);
+  const [revoking, setRevoking] = useState(false);
 
   const removeRule = () => {
     if (!permsFor || !revokeTarget) {
@@ -279,6 +311,20 @@ export const useLocationPermissions = () => {
       },
     );
   };
+
+  return { revokeTarget, setRevokeTarget, revoking, removeRule };
+};
+
+/** Sends the invitation of the form, then loads the location's rules again. */
+const useInviteSend = (
+  permsFor: VerwaltungRow | null,
+  invite: ReturnType<typeof useInviteForm>,
+  loadPerms: (row: VerwaltungRow) => void,
+) => {
+  const auth = useAuth();
+  const { enqueueSnackbar } = useSnackbar();
+  const { t } = useTranslation();
+  const [inviting, setInviting] = useState(false);
 
   /** A new address gets an invitation, a known one access plus a notice (access/invite). */
   const inviteUser = () => {
@@ -320,6 +366,27 @@ export const useLocationPermissions = () => {
     );
   };
 
+  return { inviting, inviteUser };
+};
+
+/**
+ * The permissions dialog of one location: its access rules (staff left
+ * out), the users to pick from, adding / revoking one, and inviting by mail.
+ */
+export const useLocationPermissions = () => {
+  const [newUserId, setNewUserId] = useState('');
+  const [userFilter, setUserFilter] = useState('');
+  const invite = useInviteForm();
+  const data = useAccessData(() => {
+    setNewUserId('');
+    setUserFilter('');
+    invite.clear();
+  });
+  const { permsFor, setPermsFor, rules, setRules, accessUsers } = data;
+  const addUser = useAddUser(permsFor, setRules, newUserId, setNewUserId);
+  const revoke = useRevokeRule(permsFor, setRules);
+  const sender = useInviteSend(permsFor, invite, data.loadPerms);
+
   const availableUsers = useMemo(
     () => pickableUsers(accessUsers, rules, userFilter),
     [accessUsers, rules, userFilter],
@@ -329,21 +396,17 @@ export const useLocationPermissions = () => {
     permsFor,
     close: () => setPermsFor(null),
     rules,
-    permsLoading,
-    revokeTarget,
-    setRevokeTarget,
-    revoking,
+    permsLoading: data.permsLoading,
+    ...revoke,
     newUserId,
     setNewUserId,
     userFilter,
     setUserFilter,
     availableUsers,
     invite,
-    inviting,
-    loadPerms,
+    ...sender,
+    loadPerms: data.loadPerms,
     addUser,
-    removeRule,
-    inviteUser,
   };
 };
 

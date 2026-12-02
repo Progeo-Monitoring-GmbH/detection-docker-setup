@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import type { useAuth } from '../../../hooks/CoreAuthProvider.tsx';
 import axiosConfig from '../../axiosConfig';
 import { getWsBaseUrl } from '../../backendUrl';
@@ -36,42 +44,35 @@ const parseMessage = (raw: unknown): JobMessage | null => {
   }
 };
 
-/**
- * Follows an import job: the websocket /ws/cad_import/<job_id>/ (snapshot,
- * then each new log line), measure_points/cad_job over HTTP while the socket
- * is down. `onFinished` gets the job once it is done or failed.
- */
-const useCadImportJob = (
-  auth: ReturnType<typeof useAuth>,
-  onFinished: (job: CadImportJob) => void,
+/** A cad_log line appended to the job - a line the snapshot already had comes again. */
+const withLogLine = (
+  current: CadImportJob | null,
+  seq: number,
+  line: string,
+): CadImportJob | null => {
+  if (!current || seq < current.log.length) {
+    return current;
+  }
+  return {
+    ...current,
+    status: current.status === 'queued' ? 'running' : current.status,
+    log: [...current.log, line],
+  };
+};
+
+type JobState = {
+  receiveJob: (next: CadImportJob) => void;
+  setJob: Dispatch<SetStateAction<CadImportJob | null>>;
+  setSocketDown: (down: boolean) => void;
+  /** The id of the job reported finished. */
+  finishedRef: RefObject<string | null>;
+};
+
+/** The job's websocket: snapshot, log lines, done - marked down when it closes early. */
+const useJobSocket = (
+  jobId: string | null,
+  { receiveJob, setJob, setSocketDown, finishedRef }: JobState,
 ) => {
-  const [jobId, setJobId] = useState<string | null>(null);
-  const [job, setJob] = useState<CadImportJob | null>(null);
-  const [socketDown, setSocketDown] = useState(false);
-
-  const latest = useLatestRef({ auth, onFinished });
-  const finishedRef = useRef<string | null>(null);
-
-  const receiveJob = useCallback((next: CadImportJob) => {
-    setJob(next);
-    if (isFinished(next) && finishedRef.current !== next.job_id) {
-      finishedRef.current = next.job_id;
-      latest.current.onFinished(next);
-    }
-  }, [latest]);
-
-  const follow = useCallback((id: string) => {
-    finishedRef.current = null;
-    setSocketDown(false);
-    setJob({ job_id: id, status: 'queued', log: [], result: null, error: null });
-    setJobId(id);
-  }, []);
-
-  const reset = useCallback(() => {
-    setJobId(null);
-    setJob(null);
-  }, []);
-
   useEffect(() => {
     if (!jobId) {
       return undefined;
@@ -98,17 +99,7 @@ const useCadImportJob = (
         }
       } else if (data.type === 'cad_log') {
         const seq = Number(data.seq);
-        setJob((current) => {
-          // A line the snapshot already had comes again.
-          if (!current || seq < current.log.length) {
-            return current;
-          }
-          return {
-            ...current,
-            status: current.status === 'queued' ? 'running' : current.status,
-            log: [...current.log, String(data.line ?? '')],
-          };
-        });
+        setJob((current) => withLogLine(current, seq, String(data.line ?? '')));
       }
     };
     ws.onclose = () => {
@@ -123,16 +114,23 @@ const useCadImportJob = (
       ws.onclose = null;
       ws.close();
     };
-  }, [jobId, receiveJob]);
+  }, [jobId, receiveJob, setJob, setSocketDown, finishedRef]);
+};
 
-  // Socket down: poll until the job is finished.
+/** Socket down: poll until the job is finished. */
+const useJobPolling = (
+  jobId: string | null,
+  socketDown: boolean,
+  auth: () => ReturnType<typeof useAuth>,
+  { receiveJob, finishedRef }: Pick<JobState, 'receiveJob' | 'finishedRef'>,
+) => {
   useEffect(() => {
     if (!jobId || !socketDown) {
       return undefined;
     }
     const poll = () => {
       void axiosConfig.perform_get(
-        latest.current.auth,
+        auth(),
         `/v1/status/measure_points/cad_job/?job_id=${encodeURIComponent(jobId)}`,
         (response) => {
           const next = response?.data?.job as CadImportJob | undefined;
@@ -152,7 +150,48 @@ const useCadImportJob = (
       poll();
     }, HTTP_POLL_MS);
     return () => clearInterval(timer);
-  }, [jobId, socketDown, receiveJob, latest]);
+  }, [jobId, socketDown, receiveJob, auth, finishedRef]);
+};
+
+/**
+ * Follows an import job: the websocket /ws/cad_import/<job_id>/ (snapshot,
+ * then each new log line), measure_points/cad_job over HTTP while the socket
+ * is down. `onFinished` gets the job once it is done or failed.
+ */
+const useCadImportJob = (
+  auth: ReturnType<typeof useAuth>,
+  onFinished: (job: CadImportJob) => void,
+) => {
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [job, setJob] = useState<CadImportJob | null>(null);
+  const [socketDown, setSocketDown] = useState(false);
+
+  const latest = useLatestRef({ auth, onFinished });
+  const finishedRef = useRef<string | null>(null);
+  const latestAuth = useCallback(() => latest.current.auth, [latest]);
+
+  const receiveJob = useCallback((next: CadImportJob) => {
+    setJob(next);
+    if (isFinished(next) && finishedRef.current !== next.job_id) {
+      finishedRef.current = next.job_id;
+      latest.current.onFinished(next);
+    }
+  }, [latest]);
+
+  const follow = useCallback((id: string) => {
+    finishedRef.current = null;
+    setSocketDown(false);
+    setJob({ job_id: id, status: 'queued', log: [], result: null, error: null });
+    setJobId(id);
+  }, []);
+
+  const reset = useCallback(() => {
+    setJobId(null);
+    setJob(null);
+  }, []);
+
+  useJobSocket(jobId, { receiveJob, setJob, setSocketDown, finishedRef });
+  useJobPolling(jobId, socketDown, latestAuth, { receiveJob, finishedRef });
 
   return { job, follow, reset, running: !!job && !isFinished(job) };
 };

@@ -105,6 +105,122 @@ const walk = (first: number, to: number, next: (ms: number) => number) => {
   return times;
 };
 
+/** The ticks of both rows, chosen for the span: times of day / days, days / months, or months / years. */
+type AxisRows = {
+  minorTimes: number[];
+  minorLabel: (ms: number) => string;
+  boundaryTimes: number[];
+  nextBoundary: (ms: number) => number;
+  /** The coarse row's label formats, longest first. */
+  spanFormats: Array<(ms: number) => string>;
+};
+
+/** What the row choice needs: the span and how wide a fine-row label is (gap included). */
+type RowContext = {
+  from: number;
+  to: number;
+  width: number;
+  locale?: string;
+  minorWidth: (sample: string) => number;
+};
+
+/** Times of day in the fine row, the days below - or null if even the largest step is too tight. */
+const hourRows = ({ from, to, width, locale, minorWidth }: RowContext): AxisRows | null => {
+  const span = to - from;
+  const timeLabel = format(locale, { hour: '2-digit', minute: '2-digit' });
+  const timeStep = TIME_STEPS.find((step) => (step / span) * width >= minorWidth(timeLabel(from)));
+  if (!timeStep) {
+    return null;
+  }
+  const dayStart = startOfDay(from);
+  const nextBoundary = (ms: number) => addDays(ms, 1);
+  return {
+    minorTimes: walk(dayStart, to, (ms) => ms + timeStep).filter((ms) => ms >= from),
+    minorLabel: timeLabel,
+    nextBoundary,
+    boundaryTimes: walk(dayStart, to, nextBoundary),
+    spanFormats: [
+      format(locale, { weekday: 'short', day: '2-digit', month: '2-digit' }),
+      format(locale, { day: '2-digit', month: '2-digit' }),
+      format(locale, { day: 'numeric' }),
+    ],
+  };
+};
+
+/** Days in the fine row, the months below - or null if even the largest step is too tight. */
+const dayRows = ({ from, to, width, locale, minorWidth }: RowContext): AxisRows | null => {
+  const span = to - from;
+  const dayStep = DAY_STEPS.find((step) => ((step * DAY) / span) * width >= minorWidth('00'));
+  if (!dayStep) {
+    return null;
+  }
+  const nextBoundary = (ms: number) => addMonths(ms, 1);
+  return {
+    // Every day / every 2nd day of the month (1, 3, 5, ...) / the 1st, 8th,
+    // 15th, 22nd / the 1st and 15th - restarting on each 1st, without a
+    // tick right before it (the 31st next to the 1st).
+    minorTimes: walk(startOfMonth(from), to, (ms) => addDays(ms, 1)).filter((ms) => {
+      const date = new Date(ms);
+      const day = date.getDate();
+      const daysInMonth = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+      return ms >= from && (day - 1) % dayStep === 0 && (day === 1 || day + dayStep <= daysInMonth + 1);
+    }),
+    minorLabel: format(locale, { day: 'numeric' }),
+    nextBoundary,
+    boundaryTimes: walk(startOfMonth(from), to, nextBoundary),
+    spanFormats: [
+      format(locale, { month: 'long', year: 'numeric' }),
+      format(locale, { month: 'short', year: '2-digit' }),
+      format(locale, { month: 'short' }),
+    ],
+  };
+};
+
+/** Months in the fine row (at least one per year), the years below. */
+const monthRows = ({ from, to, width, locale, minorWidth }: RowContext): AxisRows => {
+  const span = to - from;
+  const monthShort = format(locale, { month: 'short' });
+  const monthStep =
+    MONTH_STEPS.find((step) => ((step * 30.4 * DAY) / span) * width >= minorWidth(monthShort(from))) ?? 12;
+  const nextBoundary = (ms: number) => addMonths(ms, 12);
+  return {
+    minorTimes: walk(startOfYear(from), to, (ms) => addMonths(ms, 1)).filter(
+      (ms) => ms >= from && new Date(ms).getMonth() % monthStep === 0,
+    ),
+    minorLabel: monthShort,
+    nextBoundary,
+    boundaryTimes: walk(startOfYear(from), to, nextBoundary),
+    spanFormats: [format(locale, { year: 'numeric' })],
+  };
+};
+
+/**
+ * The coarse row's labels: one centred on the visible part of each period -
+ * the longest format that fits it.
+ */
+const spanLabels = (
+  { boundaryTimes, nextBoundary, spanFormats }: AxisRows,
+  from: number,
+  to: number,
+  toX: (ms: number) => number,
+  fitsRoom: (text: string, room: number) => boolean,
+): AxisSpanLabel[] => {
+  const spans: AxisSpanLabel[] = [];
+  boundaryTimes.forEach((start) => {
+    const visibleFrom = Math.max(start, from);
+    const visibleTo = Math.min(nextBoundary(start), to);
+    if (visibleTo <= visibleFrom) {
+      return;
+    }
+    const room = toX(visibleTo) - toX(visibleFrom);
+    const label = spanFormats.map((formatter) => formatter(visibleFrom)).find((text) => fitsRoom(text, room));
+    if (label) {
+      spans.push({ x: (toX(visibleFrom) + toX(visibleTo)) / 2, label });
+    }
+  });
+  return spans;
+};
+
 /**
  * The axis from `from` to `to` (ms). A zero span (one point in time) gets a
  * single label in the middle.
@@ -119,92 +235,28 @@ export const trendTimeAxis = (
     const label = format(locale, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })(from);
     return { minor: [{ x: (x0 + x1) / 2, ms: from, label }], boundaries: [], spans: [] };
   }
-  const span = to - from;
-  const toX = (ms: number) => x0 + ((ms - from) / span) * width;
+  const toX = (ms: number) => x0 + ((ms - from) / (to - from)) * width;
   const fits = (label: string, x: number) => {
     const half = (label.length * charWidth) / 2;
     return x - half >= x0 - overhang - 30 && x + half <= x1 + overhang;
   };
 
   // The fine row: the smallest step whose labels don't touch.
-  const minorWidth = (sample: string) => sample.length * charWidth + gap;
-  const timeLabel = format(locale, { hour: '2-digit', minute: '2-digit' });
-  const dayNumber = format(locale, { day: 'numeric' });
-  const monthShort = format(locale, { month: 'short' });
+  const context: RowContext = { from, to, width, locale, minorWidth: (sample) => sample.length * charWidth + gap };
+  const rows = hourRows(context) ?? dayRows(context) ?? monthRows(context);
 
-  let minorTimes: number[];
-  let minorLabel: (ms: number) => string;
-  let boundaryTimes: number[];
-  let nextBoundary: (ms: number) => number;
-  let spanFormats: Array<(ms: number) => string>;
-
-  const timeStep = TIME_STEPS.find((step) => (step / span) * width >= minorWidth(timeLabel(from)));
-  if (timeStep) {
-    const dayStart = startOfDay(from);
-    minorTimes = walk(dayStart, to, (ms) => ms + timeStep).filter((ms) => ms >= from);
-    minorLabel = timeLabel;
-    nextBoundary = (ms) => addDays(ms, 1);
-    boundaryTimes = walk(dayStart, to, nextBoundary);
-    spanFormats = [
-      format(locale, { weekday: 'short', day: '2-digit', month: '2-digit' }),
-      format(locale, { day: '2-digit', month: '2-digit' }),
-      dayNumber,
-    ];
-  } else {
-    const dayStep = DAY_STEPS.find((step) => ((step * DAY) / span) * width >= minorWidth('00'));
-    if (dayStep) {
-      // Every day / every 2nd day of the month (1, 3, 5, ...) / the 1st, 8th,
-      // 15th, 22nd / the 1st and 15th - restarting on each 1st, without a
-      // tick right before it (the 31st next to the 1st).
-      minorTimes = walk(startOfMonth(from), to, (ms) => addDays(ms, 1)).filter((ms) => {
-        const date = new Date(ms);
-        const day = date.getDate();
-        const daysInMonth = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
-        return ms >= from && (day - 1) % dayStep === 0 && (day === 1 || day + dayStep <= daysInMonth + 1);
-      });
-      minorLabel = dayNumber;
-      nextBoundary = (ms) => addMonths(ms, 1);
-      boundaryTimes = walk(startOfMonth(from), to, nextBoundary);
-      spanFormats = [format(locale, { month: 'long', year: 'numeric' }), format(locale, { month: 'short', year: '2-digit' }), monthShort];
-    } else {
-      const monthStep =
-        MONTH_STEPS.find((step) => ((step * 30.4 * DAY) / span) * width >= minorWidth(monthShort(from))) ?? 12;
-      minorTimes = walk(startOfYear(from), to, (ms) => addMonths(ms, 1)).filter(
-        (ms) => ms >= from && new Date(ms).getMonth() % monthStep === 0,
-      );
-      minorLabel = monthShort;
-      nextBoundary = (ms) => addMonths(ms, 12);
-      boundaryTimes = walk(startOfYear(from), to, nextBoundary);
-      spanFormats = [format(locale, { year: 'numeric' })];
-    }
-  }
-
-  const minor = minorTimes.map((ms) => {
+  const minor = rows.minorTimes.map((ms) => {
     const x = toX(ms);
-    const label = minorLabel(ms);
+    const label = rows.minorLabel(ms);
     return { x, ms, label: fits(label, x) ? label : null };
   });
 
   // The coarse row: a line at each boundary inside the span, a label centred
   // on the visible part of each period - the longest format that fits it.
-  const boundaries = boundaryTimes
+  const boundaries = rows.boundaryTimes
     .filter((ms) => ms > from && ms < to)
     .map((ms) => ({ x: toX(ms), ms, label: null }));
-  const spans: AxisSpanLabel[] = [];
-  boundaryTimes.forEach((start) => {
-    const visibleFrom = Math.max(start, from);
-    const visibleTo = Math.min(nextBoundary(start), to);
-    if (visibleTo <= visibleFrom) {
-      return;
-    }
-    const room = toX(visibleTo) - toX(visibleFrom);
-    const label = spanFormats.map((formatter) => formatter(visibleFrom)).find(
-      (text) => text.length * charWidth + gap / 2 <= room,
-    );
-    if (label) {
-      spans.push({ x: (toX(visibleFrom) + toX(visibleTo)) / 2, label });
-    }
-  });
+  const spans = spanLabels(rows, from, to, toX, (text, room) => text.length * charWidth + gap / 2 <= room);
 
   return { minor, boundaries, spans };
 };

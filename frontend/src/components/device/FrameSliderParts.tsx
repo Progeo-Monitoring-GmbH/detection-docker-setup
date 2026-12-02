@@ -117,50 +117,70 @@ const EventLegend = ({
         {hidden.all ? <EyeSlash aria-hidden="true" /> : <Eye aria-hidden="true" />}
         {title}
       </button>
-      {marks.eventKinds.map((kind) => {
-        const off = isEventHidden(hidden, kind.key);
-        const toggleText = t('frame_slider_event_kind_toggle', { kind: kind.label });
-        const button = (
-          <button
-            key={kind.key}
-            type="button"
-            className={`frame-slider__lane-legend-item frame-slider__legend-toggle${off ? ' is-off' : ''}`}
-            aria-pressed={!off}
-            aria-label={toggleText}
-            // With an explanation (its popover) no title - it would cover it.
-            title={kind.help ? undefined : toggleText}
-            data-testid={childTestId(testId, 'event-kind-toggle')}
-            data-test-key={kind.key}
-            onClick={() => toggleKind(kind.key)}
-          >
-            <span
-              className="frame-slider__lane-swatch"
-              // The class's colour - the only inline value.
-              style={{ background: kind.color }}
-              aria-hidden="true"
-            />
-            {kind.label}
-          </button>
-        );
-        return kind.help ? (
-          <OverlayTrigger
-            key={kind.key}
-            trigger={['hover', 'focus']}
-            placement="top"
-            delay={{ show: 250, hide: 0 }}
-            overlay={
-              <Popover id={`frame-slider-kind-help-${kind.key}`} className="frame-slider__help-popover">
-                <Popover.Body>{kind.help}</Popover.Body>
-              </Popover>
-            }
-          >
-            {button}
-          </OverlayTrigger>
-        ) : (
-          button
-        );
-      })}
+      {marks.eventKinds.map((kind) => (
+        <EventKindToggle
+          key={kind.key}
+          kind={kind}
+          off={isEventHidden(hidden, kind.key)}
+          onToggle={() => toggleKind(kind.key)}
+          testId={testId}
+        />
+      ))}
     </span>
+  );
+};
+
+/** A measure event class's switch in the legend - with its explanation
+ * (`help`) in a popover. */
+const EventKindToggle = ({
+  kind,
+  off,
+  onToggle,
+  testId,
+}: {
+  kind: Marks['eventKinds'][number];
+  off: boolean;
+  onToggle: () => void;
+  testId: string;
+}) => {
+  const { t } = useTranslation();
+  const toggleText = t('frame_slider_event_kind_toggle', { kind: kind.label });
+  const button = (
+    <button
+      type="button"
+      className={`frame-slider__lane-legend-item frame-slider__legend-toggle${off ? ' is-off' : ''}`}
+      aria-pressed={!off}
+      aria-label={toggleText}
+      // With an explanation (its popover) no title - it would cover it.
+      title={kind.help ? undefined : toggleText}
+      data-testid={childTestId(testId, 'event-kind-toggle')}
+      data-test-key={kind.key}
+      onClick={onToggle}
+    >
+      <span
+        className="frame-slider__lane-swatch"
+        // The class's colour - the only inline value.
+        style={{ background: kind.color }}
+        aria-hidden="true"
+      />
+      {kind.label}
+    </button>
+  );
+  return kind.help ? (
+    <OverlayTrigger
+      trigger={['hover', 'focus']}
+      placement="top"
+      delay={{ show: 250, hide: 0 }}
+      overlay={
+        <Popover id={`frame-slider-kind-help-${kind.key}`} className="frame-slider__help-popover">
+          <Popover.Body>{kind.help}</Popover.Body>
+        </Popover>
+      }
+    >
+      {button}
+    </OverlayTrigger>
+  ) : (
+    button
   );
 };
 
@@ -277,27 +297,27 @@ export const EventLaneRow = ({
     </div>
   ) : null;
 
-/** The selection: a band to drag (move) with grips at its edges (resize);
- * on the empty strip a drag draws a new one (useSelectionDrag). */
-export const SelectionStrip = ({
-  drag,
-  selection,
-  label,
-  testId,
-}: {
-  drag: {
-    stripRef: RefObject<HTMLDivElement | null>;
-    selectionAt: Band | null;
-    dragging: boolean;
-    start: (event: ReactPointerEvent<HTMLElement>, mode: SelectionDrag['mode']) => void;
-    move: (event: ReactPointerEvent<HTMLDivElement>) => void;
-    end: () => void;
-    onKey: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
-  };
+/** The selection's drag (useSelectionDrag). */
+type SelectionStripDrag = {
+  stripRef: RefObject<HTMLDivElement | null>;
+  selectionAt: Band | null;
+  dragging: boolean;
+  start: (event: ReactPointerEvent<HTMLElement>, mode: SelectionDrag['mode']) => void;
+  move: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  end: () => void;
+  onKey: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
+};
+
+type SelectionProps = {
+  drag: SelectionStripDrag;
   selection?: TimeSpan | null;
   label?: string;
   testId: string;
-}) => {
+};
+
+/** The selection: a band to drag (move) with grips at its edges (resize);
+ * on the empty strip a drag draws a new one (useSelectionDrag). */
+export const SelectionStrip =({ drag, selection, label, testId }: SelectionProps) => {
   const { selectionAt } = drag;
   return (
     <div
@@ -311,37 +331,48 @@ export const SelectionStrip = ({
       onPointerCancel={drag.end}
     >
       {selectionAt && (
-        <div
-          role="slider"
-          tabIndex={0}
-          aria-label={label}
-          aria-valuetext={
-            selection
-              ? `${formatDate(selection.from, 'dateTime')} - ${formatDate(selection.to, 'dateTime')}`
-              : undefined
-          }
-          className={`frame-slider__selection${drag.dragging ? ' frame-slider__selection--dragging' : ''}`}
-          data-testid={childTestId(testId, 'selection')}
-          title={label}
-          style={bandStyle(selectionAt)}
-          onPointerDown={(event) => drag.start(event, 'move')}
-          onKeyDown={drag.onKey}
-        >
-          <span
-            className="frame-slider__selection-grip frame-slider__selection-grip--start"
-            data-testid={childTestId(testId, 'selection-start')}
-            onPointerDown={(event) => drag.start(event, 'start')}
-          />
-          <span
-            className="frame-slider__selection-grip frame-slider__selection-grip--end"
-            data-testid={childTestId(testId, 'selection-end')}
-            onPointerDown={(event) => drag.start(event, 'end')}
-          />
-        </div>
+        <SelectionBand
+          at={selectionAt}
+          drag={drag}
+          selection={selection}
+          label={label}
+          testId={testId}
+        />
       )}
     </div>
   );
 };
+
+/** The selected span's band: dragged it moves, its grips resize it. */
+const SelectionBand = ({ at, drag, selection, label, testId }: SelectionProps & { at: Band }) => (
+  <div
+    role="slider"
+    tabIndex={0}
+    aria-label={label}
+    aria-valuetext={
+      selection
+        ? `${formatDate(selection.from, 'dateTime')} - ${formatDate(selection.to, 'dateTime')}`
+        : undefined
+    }
+    className={`frame-slider__selection${drag.dragging ? ' frame-slider__selection--dragging' : ''}`}
+    data-testid={childTestId(testId, 'selection')}
+    title={label}
+    style={bandStyle(at)}
+    onPointerDown={(event) => drag.start(event, 'move')}
+    onKeyDown={drag.onKey}
+  >
+    <span
+      className="frame-slider__selection-grip frame-slider__selection-grip--start"
+      data-testid={childTestId(testId, 'selection-start')}
+      onPointerDown={(event) => drag.start(event, 'start')}
+    />
+    <span
+      className="frame-slider__selection-grip frame-slider__selection-grip--end"
+      data-testid={childTestId(testId, 'selection-end')}
+      onPointerDown={(event) => drag.start(event, 'end')}
+    />
+  </div>
+);
 
 /** A lane's tooltip - the app's alarm tooltip card (AlarmTooltip.css): its
  * name, `badge` (e.g. a state), its period and duration, its details and
@@ -365,15 +396,11 @@ const LaneTooltip = ({
   to: number;
   /** Still running: "since <from>". */
   active?: boolean;
-  details?: Array<{ label: string; value: string }>;
+  details?: LaneDetails;
   hint: string;
   style: CSSProperties;
   testId?: string;
 }) => {
-  const { t } = useTranslation();
-  const period = active
-    ? t('frame_slider_lane_since', { from: formatDate(from, 'dayMonthTime') })
-    : `${formatDate(from, 'dayMonthTime')} – ${formatDate(to, 'dayMonthTime')}`;
   // The lane's colour - the only inline value.
   const dot = { background: color, borderColor: color };
   return (
@@ -393,20 +420,44 @@ const LaneTooltip = ({
         </span>
         {badge}
       </div>
-      <div className="alarm-tooltip-body">
-        <TooltipRow label={t('frame_slider_lane_period')}>{period}</TooltipRow>
-        <TooltipRow label={t('frame_slider_lane_duration')}>
-          {formatDuration(Math.max(0, Math.round((to - from) / 1000)))}
-        </TooltipRow>
-        {details?.map((detail) => (
-          <TooltipRow key={detail.label} label={detail.label}>
-            {detail.value}
-          </TooltipRow>
-        ))}
-      </div>
+      <LaneTooltipRows from={from} to={to} active={active} details={details} />
       <div className="alarm-tooltip-actions frame-slider__lane-tooltip-hint">
         {hint}
       </div>
+    </div>
+  );
+};
+
+type LaneDetails = Array<{ label: string; value: string }>;
+
+/** The lane tooltip's rows: its period ("since <from>" while `active`), its
+ * duration and its details. */
+const LaneTooltipRows = ({
+  from,
+  to,
+  active,
+  details,
+}: {
+  from: number;
+  to: number;
+  active: boolean;
+  details?: LaneDetails;
+}) => {
+  const { t } = useTranslation();
+  const period = active
+    ? t('frame_slider_lane_since', { from: formatDate(from, 'dayMonthTime') })
+    : `${formatDate(from, 'dayMonthTime')} – ${formatDate(to, 'dayMonthTime')}`;
+  return (
+    <div className="alarm-tooltip-body">
+      <TooltipRow label={t('frame_slider_lane_period')}>{period}</TooltipRow>
+      <TooltipRow label={t('frame_slider_lane_duration')}>
+        {formatDuration(Math.max(0, Math.round((to - from) / 1000)))}
+      </TooltipRow>
+      {details?.map((detail) => (
+        <TooltipRow key={detail.label} label={detail.label}>
+          {detail.value}
+        </TooltipRow>
+      ))}
     </div>
   );
 };

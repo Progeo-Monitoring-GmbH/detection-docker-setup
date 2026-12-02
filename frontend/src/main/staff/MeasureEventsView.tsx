@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Spinner } from 'react-bootstrap';
 import { Trash } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
@@ -62,6 +62,67 @@ const DetailPanel = ({
   );
 };
 
+type ListPanelProps = {
+  state: ReturnType<typeof useMeasureEventsPage>;
+  /** The class the list is filtered to - its pie slice pulled out. */
+  pieClass: EventClass | null;
+  projectLabel: string | null | undefined;
+  /** "Random" resets the table's sort indicator (a new key mounts it afresh). */
+  randomEpoch: number;
+  toolbar: ReactNode;
+};
+
+/** The pie of the filtered events by class and the list, page by page. */
+const ListPanel = ({
+  state,
+  pieClass,
+  projectLabel,
+  randomEpoch,
+  toolbar,
+}: ListPanelProps) => {
+  const { t } = useTranslation();
+  const { params, update, list } = state;
+  return (
+    <PanelCard
+      title={t('me_list_title')}
+      testId="measure-events-panel"
+      foldable={false}
+    >
+      <MeasureEventsPie
+        summary={state.figures.summary}
+        selected={pieClass}
+        onSelect={(cls: EventClass | null) =>
+          update({ predicted: cls, page: null })
+        }
+      />
+      {list.loading && list.data === null ? (
+        <Spinner size="sm" />
+      ) : (
+        <MeasureEventsTable
+          key={randomEpoch}
+          rows={list.rows}
+          total={list.total}
+          params={params}
+          update={update}
+          selection={state.selection}
+          toolbar={toolbar}
+          empty={
+            <MeasureEventsEmpty
+              activeFilters={activeFilterLabels(
+                t,
+                params,
+                projectLabel,
+                pieClass,
+              )}
+              onReset={state.resetFilters}
+            />
+          }
+        />
+      )}
+    </PanelCard>
+  );
+};
+
 /**
  * /staff/measure-events/ - the detected disturbance / leak events of the
  * measurement series, to be rated by staff. The list comes page by page in
@@ -80,11 +141,10 @@ const MeasureEventsView = () => {
   const state = useMeasureEventsPage(isSuperuser);
   const { params, update, list, navigation, deletion } = state;
   const { project, predicted, eventId } = params;
-  const { rows, total } = list;
 
   const pieClass = EVENT_CLASSES.find((cls) => cls === predicted) ?? null;
   // Active filters the toolbar's controls do not show (the project comes from a link).
-  const projectLabel = projectLabelOf(project, rows);
+  const projectLabel = projectLabelOf(project, list.rows);
 
   const toolbar = (
     <MeasureEventsToolbar
@@ -107,43 +167,13 @@ const MeasureEventsView = () => {
       <div
         className={`me-layout${eventId !== null ? ' me-layout--detail' : ''}`}
       >
-        <PanelCard
-          title={t('me_list_title')}
-          testId="measure-events-panel"
-          foldable={false}
-        >
-          <MeasureEventsPie
-            summary={state.figures.summary}
-            selected={pieClass}
-            onSelect={(cls: EventClass | null) =>
-              update({ predicted: cls, page: null })
-            }
-          />
-          {list.loading && list.data === null ? (
-            <Spinner size="sm" />
-          ) : (
-            <MeasureEventsTable
-              key={randomEpoch}
-              rows={rows}
-              total={total}
-              params={params}
-              update={update}
-              selection={state.selection}
-              toolbar={toolbar}
-              empty={
-                <MeasureEventsEmpty
-                  activeFilters={activeFilterLabels(
-                    t,
-                    params,
-                    projectLabel,
-                    pieClass,
-                  )}
-                  onReset={state.resetFilters}
-                />
-              }
-            />
-          )}
-        </PanelCard>
+        <ListPanel
+          state={state}
+          pieClass={pieClass}
+          projectLabel={projectLabel}
+          randomEpoch={randomEpoch}
+          toolbar={toolbar}
+        />
         {eventId !== null && (
           <DetailPanel
             eventId={eventId}

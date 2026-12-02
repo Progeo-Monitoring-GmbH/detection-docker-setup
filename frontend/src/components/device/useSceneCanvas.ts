@@ -109,6 +109,17 @@ export const useDrawnScene = (
   ]);
 };
 
+type SceneVideoExportOptions = {
+  scene: Scene | null;
+  frame: ChartFrame | null;
+  view: View | null;
+  width: number;
+  height: number;
+  timestamps: number[];
+  frameIndex: number;
+  setFrameIndex: (index: number) => void;
+};
+
 /**
  * The video export of the heatmap (useHeatmapFrameExport) with its frames
  * drawn from the scene in the current view (renderSceneFrame). The export
@@ -125,16 +136,7 @@ export const useSceneVideoExport = ({
   timestamps,
   frameIndex,
   setFrameIndex,
-}: {
-  scene: Scene | null;
-  frame: ChartFrame | null;
-  view: View | null;
-  width: number;
-  height: number;
-  timestamps: number[];
-  frameIndex: number;
-  setFrameIndex: (index: number) => void;
-}) => {
+}: SceneVideoExportOptions) => {
   const exportRef = useRef<{
     renderFrame: (width: number, height: number) => HTMLCanvasElement | null;
     afterDraw: (() => void) | null;

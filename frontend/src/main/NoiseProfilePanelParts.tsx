@@ -231,27 +231,24 @@ export const NoiseProfileHeader = ({
   );
 };
 
-/** The buttons of the picked profile: try, switch active, edit, download, delete. */
-const SelectedProfileButtons = ({
+type ProfileButtonsProps = {
+  selected: NoiseProfile;
+  /** Busy or editing: only the download stays. */
+  locked: boolean;
+};
+
+/** Try the picked profile out (or end that) - and switch it active for everyone. */
+const ProfileUseButtons = ({
   selected,
   tried,
   locked,
   onTest,
   onActivate,
-  onEdit,
-  onDownload,
-  onDelete,
-}: {
-  selected: NoiseProfile;
+}: ProfileButtonsProps & {
   /** It is the profile tried out right now. */
   tried: boolean;
-  /** Busy or editing: only the download stays. */
-  locked: boolean;
   onTest: (id: number | null) => void;
   onActivate: (profile: NoiseProfile) => void;
-  onEdit: (profile: NoiseProfile) => void;
-  onDownload: (profile: NoiseProfile) => void;
-  onDelete: (profile: NoiseProfile) => void;
 }) => {
   const { t } = useTranslation();
   return (
@@ -281,6 +278,25 @@ const SelectedProfileButtons = ({
           {t('noise_profile_activate')}
         </Button>
       )}
+    </>
+  );
+};
+
+/** Edit, download (as CSV) and delete the picked profile. */
+const ProfileFileButtons = ({
+  selected,
+  locked,
+  onEdit,
+  onDownload,
+  onDelete,
+}: ProfileButtonsProps & {
+  onEdit: (profile: NoiseProfile) => void;
+  onDownload: (profile: NoiseProfile) => void;
+  onDelete: (profile: NoiseProfile) => void;
+}) => {
+  const { t } = useTranslation();
+  return (
+    <>
       <Button
         size="sm"
         variant="outline-secondary"
@@ -331,22 +347,7 @@ const optionLabel = (
     .join(' · ');
 };
 
-/** Pick, try, switch active, edit, download, delete. */
-export const NoiseProfileControls = ({
-  profiles,
-  ratings,
-  selected,
-  active,
-  testedId,
-  locked,
-  onSelect,
-  onTest,
-  onActivate,
-  onDeactivate,
-  onEdit,
-  onDownload,
-  onDelete,
-}: {
+type ControlsProps = {
   profiles: NoiseProfile[];
   ratings: ReadonlyMap<number, NoiseRating | null>;
   selected: NoiseProfile | null;
@@ -361,7 +362,45 @@ export const NoiseProfileControls = ({
   onEdit: (profile: NoiseProfile) => void;
   onDownload: (profile: NoiseProfile) => void;
   onDelete: (profile: NoiseProfile) => void;
+};
+
+/** Switches the active profile off - for everyone. */
+const DeactivateButton = ({
+  active,
+  locked,
+  onDeactivate,
+}: {
+  active: NoiseProfile;
+  locked: boolean;
+  onDeactivate: () => void;
 }) => {
+  const { t } = useTranslation();
+  return (
+    <Button
+      size="sm"
+      variant="outline-warning"
+      className={BUTTON_CLASS}
+      title={t('noise_profile_deactivate_hint', { name: active.name })}
+      disabled={locked}
+      onClick={onDeactivate}
+      data-testid="noise-profile-deactivate"
+    >
+      {t('noise_profile_deactivate')}
+    </Button>
+  );
+};
+
+/** Pick, try, switch active, edit, download, delete. */
+export const NoiseProfileControls = ({
+  profiles,
+  ratings,
+  selected,
+  active,
+  testedId,
+  locked,
+  onSelect,
+  ...buttons
+}: ControlsProps) => {
   const { t } = useTranslation();
   return (
     <div className="d-flex flex-wrap align-items-center gap-2" data-testid="noise-profile-controls">
@@ -377,30 +416,12 @@ export const NoiseProfileControls = ({
         onChange={(value) => onSelect(value ? Number(value) : null)}
       />
       {selected && (
-        <SelectedProfileButtons
-          selected={selected}
-          tried={testedId === selected.id}
-          locked={locked}
-          onTest={onTest}
-          onActivate={onActivate}
-          onEdit={onEdit}
-          onDownload={onDownload}
-          onDelete={onDelete}
-        />
+        <>
+          <ProfileUseButtons selected={selected} tried={testedId === selected.id} locked={locked} {...buttons} />
+          <ProfileFileButtons selected={selected} locked={locked} {...buttons} />
+        </>
       )}
-      {active && (
-        <Button
-          size="sm"
-          variant="outline-warning"
-          className={BUTTON_CLASS}
-          title={t('noise_profile_deactivate_hint', { name: active.name })}
-          disabled={locked}
-          onClick={onDeactivate}
-          data-testid="noise-profile-deactivate"
-        >
-          {t('noise_profile_deactivate')}
-        </Button>
-      )}
+      {active && <DeactivateButton active={active} locked={locked} onDeactivate={buttons.onDeactivate} />}
     </div>
   );
 };
@@ -434,6 +455,40 @@ const RangeSpan = ({ range, onClear }: { range: ProfileRange; onClear: () => voi
   );
 };
 
+/** The quick spans ("Letzte 7 Tage"): the last days up to now - pressed while picked. */
+const QuickRangeButtons = ({
+  range,
+  locked,
+  onPickRange,
+}: {
+  range: ProfileRange | null;
+  locked: boolean;
+  onPickRange: (range: ProfileRange) => void;
+}) => {
+  const { t } = useTranslation();
+  return QUICK_RANGE_DAYS.map((days) => {
+    const picked = isQuickRange(range, days);
+    return (
+      <Button
+        key={days}
+        size="sm"
+        variant={picked ? 'primary' : 'outline-primary'}
+        aria-pressed={picked}
+        className={BUTTON_CLASS}
+        title={t('noise_profile_range_last_days_hint', { count: days })}
+        disabled={locked}
+        data-testid={`noise-profile-range-last-${days}`}
+        onClick={() => {
+          const to = Date.now();
+          onPickRange({ from: to - days * DAY_MS, to });
+        }}
+      >
+        {t('noise_profile_range_last_days', { count: days })}
+      </Button>
+    );
+  });
+};
+
 /** The span a new profile is made from - and how long it is. */
 export const NoiseProfileRangeBar = ({
   range,
@@ -463,27 +518,7 @@ export const NoiseProfileRangeBar = ({
         </span>
       )}
       <div className="d-flex flex-wrap gap-2 ms-auto">
-        {QUICK_RANGE_DAYS.map((days) => {
-          const picked = isQuickRange(range, days);
-          return (
-            <Button
-              key={days}
-              size="sm"
-              variant={picked ? 'primary' : 'outline-primary'}
-              aria-pressed={picked}
-              className={BUTTON_CLASS}
-              title={t('noise_profile_range_last_days_hint', { count: days })}
-              disabled={locked}
-              data-testid={`noise-profile-range-last-${days}`}
-              onClick={() => {
-                const to = Date.now();
-                onPickRange({ from: to - days * DAY_MS, to });
-              }}
-            >
-              {t('noise_profile_range_last_days', { count: days })}
-            </Button>
-          );
-        })}
+        <QuickRangeButtons range={range} locked={locked} onPickRange={onPickRange} />
         <Button
           size="sm"
           variant="primary"

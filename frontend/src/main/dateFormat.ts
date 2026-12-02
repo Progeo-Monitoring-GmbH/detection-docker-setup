@@ -91,62 +91,64 @@ export const formatRelativeTime = (
     return NO_DATE;
   }
   const seconds = Math.max(0, Math.floor((now - ms) / 1000));
-  const relative = (key: string, options: Record<string, number>, fallback: string) => {
-    if (!i18next.isInitialized) {
-      return fallback.replace(/\{\{(\w+)\}\}/g, (_, name: string) =>
-        String(options[name] ?? ''),
-      );
-    }
-    return i18next.t(key, { ...options, defaultValue: fallback });
-  };
+  return translateRelative(...relativeAge(seconds));
+};
 
+type RelativeAge = [key: string, options: Record<string, number>, fallback: string];
+
+/** The age in its two largest units: the i18n key, its values and the English fallback. */
+const relativeAge = (seconds: number): RelativeAge => {
   if (seconds < 10) {
-    return relative('device_stats_relative_now', {}, 'just now');
+    return ['device_stats_relative_now', {}, 'just now'];
   }
   if (seconds < 60) {
-    return relative(
-      'device_stats_relative_seconds',
-      { seconds },
-      '{{seconds}}s ago',
-    );
+    return ['device_stats_relative_seconds', { seconds }, '{{seconds}}s ago'];
   }
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) {
-    return relative(
+    return [
       'device_stats_relative_minutes',
       { minutes, seconds: seconds % 60 },
       '{{minutes}}min, {{seconds}}s ago',
-    );
+    ];
   }
   const hours = Math.floor(minutes / 60);
   if (hours < 24) {
-    return relative(
+    return [
       'device_stats_relative_hours',
       { hours, minutes: minutes % 60 },
       '{{hours}}h, {{minutes}}min ago',
-    );
+    ];
   }
-  const days = Math.floor(hours / 24);
+  return relativeDays(Math.floor(hours / 24), hours % 24);
+};
+
+/** A day or more: days and hours, months and days, years and months. */
+const relativeDays = (days: number, hours: number): RelativeAge => {
   if (days < 30) {
-    return relative(
-      'device_stats_relative_days',
-      { days, hours: hours % 24 },
-      '{{days}}d, {{hours}}h ago',
-    );
+    return ['device_stats_relative_days', { days, hours }, '{{days}}d, {{hours}}h ago'];
   }
   const months = Math.floor(days / 30);
   if (months < 12) {
-    return relative(
+    return [
       'device_stats_relative_months',
       { months, days: days % 30 },
       '{{months}}mo, {{days}}d ago',
-    );
+    ];
   }
-  return relative(
+  return [
     'device_stats_relative_years',
     { years: Math.floor(months / 12), months: months % 12 },
     '{{years}}y, {{months}}mo ago',
-  );
+  ];
+};
+
+/** The text through i18next - before it is initialised, the fallback with its values. */
+const translateRelative = (key: string, options: Record<string, number>, fallback: string) => {
+  if (!i18next.isInitialized) {
+    return fallback.replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(options[name] ?? ''));
+  }
+  return i18next.t(key, { ...options, defaultValue: fallback });
 };
 
 /** ms -> naive local ISO string (matches the backend from/to params). */

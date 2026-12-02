@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Form, Spinner } from 'react-bootstrap';
 import { useTranslation } from 'react-i18next';
 import MeasureEventChart from './MeasureEventChart';
@@ -14,17 +13,7 @@ import {
   RateTarget,
   RatingGrid,
 } from './MeasureEventDetailParts';
-import {
-  useDetailRequest,
-  useMarkRegion,
-  useRatingForm,
-  useReviewSave,
-  useSensorSelection,
-  type MarkRegion,
-  type SensorSelection,
-} from './measureEventDetailHooks';
-import { useDetailKeys } from './measureEventDetailKeys';
-import { detailSeed } from './measureEventDetailSelection';
+import type { MarkRegion, SensorSelection } from './measureEventDetailHooks';
 import {
   sensorLines,
   viewSpan,
@@ -32,6 +21,10 @@ import {
   type MeasureEventDetail as MeasureEventDetailData,
   type MeasureEventRow,
 } from './measureEvents';
+import {
+  useMeasureEventDetail,
+  type MeasureEventDetailState,
+} from './useMeasureEventDetail';
 
 type MeasureEventDetailProps = {
   id: number;
@@ -64,55 +57,9 @@ const MeasureEventDetail = ({
   onNext,
   onMarked,
 }: MeasureEventDetailProps) => {
-  const { t } = useTranslation();
-  const form = useRatingForm();
-  // All sensors shown, not only the first SENSOR_DISPLAY_CAP - the one source: selecting
-  // a hidden sensor sets it, collapsing replaces hidden selected ones.
-  const [expanded, setExpanded] = useState(false);
-  const request = useDetailRequest(id, (detail) => {
-    // The form shows my rating of the sensor selected first (the strongest);
-    // a strongest sensor beyond the cap: all rows shown.
-    const { mine, expand } = detailSeed(detail);
-    if (expand) {
-      setExpanded(true);
-    }
-    form.load(mine);
-  });
-  const { data, loading, eventSensors, myReviews, rated } = request;
-  const sensors = useSensorSelection(data, myReviews, form, {
-    expanded,
-    setExpanded,
-  });
-  // The chart: zoomed to the event or the whole window.
-  const [view, setView] = useState<ChartView>('event');
-  const mark = useMarkRegion(data, eventSensors, onMarked);
-  const { save, saving, canSave } = useReviewSave({
-    id,
-    request,
-    form,
-    sensors,
-    onReviewed,
-  });
-
-  const goNext = () => {
-    if (data) {
-      onNext?.(data.index);
-    }
-  };
-
-  useDetailKeys({
-    activeClass: form.activeClass,
-    ratings: form.ratings,
-    setRatings: form.setRatings,
-    setActiveClass: form.setActiveClass,
-    marking: mark.marking,
-    markOpen: mark.open,
-    stopMarking: mark.stop,
-    confirmMark: mark.confirm,
-    save,
-    step: sensors.step,
-    goNext,
-  });
+  const state = useMeasureEventDetail(id, { onReviewed, onNext, onMarked });
+  const { request, sensors, view, setView, mark } = state;
+  const { data, loading, rated } = request;
 
   if (!data) {
     return loading ? (
@@ -124,13 +71,49 @@ const MeasureEventDetail = ({
     ) : null;
   }
 
-  const { index, event, series, reviews } = data;
-  const selected = sensors.selection.sensors;
-  // A manual event is complete: the reviewer set its end.
-  const complete = event.complete || event.origin === 'manual';
-
   return (
     <div className="me-detail" data-testid="measure-events-detail-body">
+      <DetailOverview
+        detail={data}
+        selected={sensors.selection.sensors}
+        onSelect={sensors.select}
+      />
+      <EventCharts
+        detail={data}
+        view={view}
+        onViewChange={setView}
+        sensors={sensors}
+        rated={rated}
+        mark={mark}
+      />
+      <EventScores scores={data.event.scores} />
+      <DetailRating
+        detail={data}
+        state={state}
+        onNext={onNext && state.goNext}
+      />
+    </div>
+  );
+};
+
+type DetailOverviewProps = {
+  detail: MeasureEventDetailData;
+  /** The sensors being rated. */
+  selected: number[];
+  onSelect: SensorSelection['select'];
+};
+
+/** The head, a hint on an incomplete event, the feature cards and the minimap. */
+const DetailOverview = ({
+  detail: { index, event, series },
+  selected,
+  onSelect,
+}: DetailOverviewProps) => {
+  const { t } = useTranslation();
+  // A manual event is complete: the reviewer set its end.
+  const complete = event.complete || event.origin === 'manual';
+  return (
+    <>
       <DetailHead index={index} event={event} />
 
       {!complete && (
@@ -157,20 +140,28 @@ const MeasureEventDetail = ({
         plan={series.plan}
         sensors={series.sensors}
         selected={selected}
-        onSelect={sensors.select}
+        onSelect={onSelect}
       />
+    </>
+  );
+};
 
-      <EventCharts
-        detail={data}
-        view={view}
-        onViewChange={setView}
-        sensors={sensors}
-        rated={rated}
-        mark={mark}
-      />
+type DetailRatingProps = {
+  detail: MeasureEventDetailData;
+  state: MeasureEventDetailState;
+  /** "Next event" - no button without it. */
+  onNext: (() => void) | undefined;
+};
 
-      <EventScores scores={event.scores} />
-
+/** The rating of the selected sensors: target, grid, comment, save - and the others' ratings. */
+const DetailRating = ({
+  detail: { index, reviews },
+  state: { form, request, sensors, review },
+  onNext,
+}: DetailRatingProps) => {
+  const { t } = useTranslation();
+  return (
+    <>
       <div
         className="me-review-count"
         data-testid="measure-events-review-count"
@@ -179,9 +170,9 @@ const MeasureEventDetail = ({
       </div>
 
       <RateTarget
-        selected={selected}
-        ratedCount={rated.length}
-        total={eventSensors.length}
+        selected={sensors.selection.sensors}
+        ratedCount={request.rated.length}
+        total={request.eventSensors.length}
       />
       <RatingGrid
         value={form.ratings}
@@ -201,20 +192,37 @@ const MeasureEventDetail = ({
         data-testid="measure-events-comment"
       />
       <DetailActions
-        canSave={canSave}
-        saving={saving}
-        onSave={save}
-        onNext={onNext && goNext}
+        canSave={review.canSave}
+        saving={review.saving}
+        onSave={review.save}
+        onNext={onNext}
       />
 
       <OtherReviews
         reviews={reviews}
-        myReviewCount={myReviews.length}
+        myReviewCount={request.myReviews.length}
         reviewCount={index.review_count}
       />
-    </div>
+    </>
   );
 };
+
+/** The selection as the combined chart takes it. */
+const chartSelection = (sensors: SensorSelection) => ({
+  sensors: sensors.selection.sensors,
+  focus: sensors.selection.focus,
+  pinned: sensors.pinned,
+  onSelect: sensors.select,
+  onUnpin: sensors.unpin,
+});
+
+/** "Mark a region" as the combined chart takes it. */
+const chartRegion = (mark: MarkRegion) => ({
+  marking: mark.marking,
+  onMarkingChange: mark.changeMarking,
+  draft: mark.draft,
+  onMark: mark.setDraft,
+});
 
 type EventChartsProps = {
   detail: MeasureEventDetailData;
@@ -249,22 +257,11 @@ const EventCharts = ({
         series={series}
         rows={sensors.rows}
         marks={marks}
-        selection={{
-          sensors: sensors.selection.sensors,
-          focus: sensors.selection.focus,
-          pinned: sensors.pinned,
-          onSelect: sensors.select,
-          onUnpin: sensors.unpin,
-        }}
+        selection={chartSelection(sensors)}
         rated={rated}
         view={view}
         onViewChange={onViewChange}
-        region={{
-          marking: mark.marking,
-          onMarkingChange: mark.changeMarking,
-          draft: mark.draft,
-          onMark: mark.setDraft,
-        }}
+        region={chartRegion(mark)}
       />
       {mark.open && mark.draft && (
         <MarkPanel

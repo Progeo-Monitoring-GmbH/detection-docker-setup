@@ -135,14 +135,7 @@ export const zeitreiheColumns = ({
     selector: (sensor) => (readingUnit === 'ratio' ? sensor.rangeRatio : sensor.range),
     sortable: true,
     right: true,
-    cell: (sensor) => (
-      <span data-tag="allowRowEvents" className="zeitreihe-number">
-        {/* A span of resistances isn't linear - staff's Ω mode shows it in mV. */}
-        {readingUnit === 'ratio'
-          ? formatRatio(sensor.threshold != null ? sensor.rangeRatio : null)
-          : formatMv(sensor.range)}
-      </span>
-    ),
+    cell: (sensor) => <RangeCell sensor={sensor} readingUnit={readingUnit} />,
   },
   {
     id: 'trend',
@@ -150,14 +143,19 @@ export const zeitreiheColumns = ({
     selector: (sensor) => sensor.trend ?? 0,
     sortable: true,
     right: true,
-    cell: (sensor) => (
-      <PercentCell
-        percent={sensor.trend}
-        change={sensor.max - sensor.min}
-      />
-    ),
+    cell: (sensor) => <PercentCell percent={sensor.trend} change={sensor.max - sensor.min} />,
   },
 ];
+
+/** The sensor's span (max − min) in the chosen unit. */
+const RangeCell = ({ sensor, readingUnit }: { sensor: ZeitreiheSensor; readingUnit: ReadingUnit }) => (
+  <span data-tag="allowRowEvents" className="zeitreihe-number">
+    {/* A span of resistances isn't linear - staff's Ω mode shows it in mV. */}
+    {readingUnit === 'ratio'
+      ? formatRatio(sensor.threshold != null ? sensor.rangeRatio : null)
+      : formatMv(sensor.range)}
+  </span>
+);
 
 /**
  * The plotted series: the shown sensors in their colours - and a hovered

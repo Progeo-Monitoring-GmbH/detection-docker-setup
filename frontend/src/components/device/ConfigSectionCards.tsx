@@ -1,9 +1,8 @@
 import { type ReactNode, useState } from 'react';
 import { Form } from 'react-bootstrap';
-import { Pencil, PlusLg, Trash } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
 import ConfirmDialog from '../ui/kit/ConfirmDialog';
-import { childTestId, repeatedTestId } from '../../testIds';
+import { AddSectionTile, SectionCard, SectionFieldInput, numberValid } from './ConfigSectionParts';
 import './ConfigSectionCards.css';
 
 /** The colours of the staff admin's permission groups (StaffAdmin.css). */
@@ -15,7 +14,7 @@ export type SectionValues = Record<string, string | boolean>;
 /** `label`: the translated name shown instead of `key`. */
 /** `showWhen`: the key of a switch in the same dialog - the field shows (and counts) only while it is on. */
 /** `hint`: a translated explanation under the field; `optional`: a number field that may stay empty. */
-type SectionField = {
+export type SectionField = {
   key: string;
   label?: string;
   testId?: string;
@@ -53,39 +52,8 @@ export type ConfigSection = {
 /** A secret as a card shows it. */
 export const maskedSecret = (value: string) => (value ? '••••••' : '');
 
-const numberValid = (field: SectionField, value: string | boolean) => {
-  if (field.kind !== 'number') {
-    return true;
-  }
-  const number = Number(value);
-  if (field.optional && String(value ?? '').trim() === '') {
-    return true;
-  }
-  return (
-    String(value).trim() !== '' &&
-    Number.isInteger(number) &&
-    (field.min == null || number >= field.min) &&
-    (field.max == null || number <= field.max)
-  );
-};
-
-/**
- * The sections of a device config as cards: each shows the section's values,
- * its pencil opens a minimal dialog to change them. `addable` sections are
- * not in the config yet - a dashed tile adds them through the same dialog.
- */
-const ConfigSectionCards = ({
-  sections,
-  addable = [],
-  disabled = false,
-  testId = 'config-sections',
-}: {
-  sections: ConfigSection[];
-  addable?: ConfigSection[];
-  disabled?: boolean;
-  testId?: string;
-}) => {
-  const { t } = useTranslation();
+/** The section whose dialog is open, and the dialog's draft values. */
+const useSectionEditor = (sections: ConfigSection[], addable: ConfigSection[]) => {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<SectionValues>({});
 
@@ -114,119 +82,40 @@ const ConfigSectionCards = ({
     setEditing(null);
   };
 
-  const input = (field: SectionField, index: number) => {
-    const id = `${testId}-${edited?.name}-${field.key}`;
-    const fieldTestId = field.testId ?? childTestId(testId, 'field', field.key);
-    if (field.kind === 'switch') {
-      return (
-        <Form.Check
-          key={field.key}
-          type="switch"
-          id={id}
-          label={field.label ?? field.key}
-          checked={draft[field.key] === true}
-          onChange={(event) => set(field.key, event.target.checked)}
-          data-testid={fieldTestId}
-        />
-      );
-    }
-    return (
-      <Form.Group key={field.key} controlId={id}>
-        <Form.Label className="config-section-label mb-0">{field.label ?? field.key}</Form.Label>
-        {field.kind === 'select' ? (
-          <Form.Select
-            size="sm"
-            autoFocus={index === 0}
-            value={String(draft[field.key] ?? '')}
-            onChange={(event) => set(field.key, event.target.value)}
-            data-testid={fieldTestId}
-          >
-            {field.options.map((option) => (
-              <option key={option.value} value={option.value} title={option.title}>
-                {option.label}
-              </option>
-            ))}
-          </Form.Select>
-        ) : (
-          <Form.Control
-            size="sm"
-            autoFocus={index === 0}
-            type={field.kind}
-            autoComplete={field.kind === 'password' ? 'new-password' : 'off'}
-            min={field.kind === 'number' ? field.min : undefined}
-            max={field.kind === 'number' ? field.max : undefined}
-            isInvalid={!numberValid(field, draft[field.key])}
-            value={String(draft[field.key] ?? '')}
-            onChange={(event) => set(field.key, event.target.value)}
-            data-testid={fieldTestId}
-          />
-        )}
-        {field.hint ? <Form.Text className="config-section-hint">{field.hint}</Form.Text> : null}
-      </Form.Group>
-    );
-  };
+  return { draft, isNew, edited, open, close: () => setEditing(null), set, visibleFields, draftValid, save };
+};
+
+type ConfigSectionCardsProps = {
+  sections: ConfigSection[];
+  addable?: ConfigSection[];
+  disabled?: boolean;
+  testId?: string;
+};
+
+/**
+ * The sections of a device config as cards: each shows the section's values,
+ * its pencil opens a minimal dialog to change them. `addable` sections are
+ * not in the config yet - a dashed tile adds them through the same dialog.
+ */
+const ConfigSectionCards = ({
+  sections,
+  addable = [],
+  disabled = false,
+  testId = 'config-sections',
+}: ConfigSectionCardsProps) => {
+  const { t } = useTranslation();
+  const editor = useSectionEditor(sections, addable);
+  const { draft, edited, save } = editor;
+  const cardProps = { disabled, testId, onEdit: editor.open };
 
   return (
     <>
       <div className="config-sections" data-testid={testId}>
         {sections.map((section) => (
-          <section
-            key={section.name}
-            className={`config-section config-section--${section.tone}`}
-            {...repeatedTestId(`${testId}-card`, section.name)}
-          >
-            <header className="config-section-head">
-              <span className="config-section-name">{section.title ?? section.name}</span>
-              {section.onRemove && (
-                <button
-                  type="button"
-                  className="config-section-action"
-                  onClick={section.onRemove}
-                  disabled={disabled}
-                  title={t('provision_section_remove', { section: section.title ?? section.name })}
-                  aria-label={t('provision_section_remove', { section: section.title ?? section.name })}
-                  {...repeatedTestId(`${testId}-remove`, section.name)}
-                >
-                  <Trash size={13} aria-hidden="true" />
-                </button>
-              )}
-              {section.fields && section.fields.length > 0 && (
-                <button
-                  type="button"
-                  className="config-section-action"
-                  onClick={() => open(section)}
-                  disabled={disabled}
-                  title={t('provision_section_edit', { section: section.title ?? section.name })}
-                  aria-label={t('provision_section_edit', { section: section.title ?? section.name })}
-                  {...repeatedTestId(`${testId}-edit`, section.name)}
-                >
-                  <Pencil size={13} aria-hidden="true" />
-                </button>
-              )}
-            </header>
-            <dl className="config-section-rows">
-              {section.rows.map((row) => (
-                <div key={row.key} className="config-section-row">
-                  <dt>{row.label ?? row.key}</dt>
-                  <dd data-testid={row.testId}>{row.value === '' || row.value == null ? '–' : row.value}</dd>
-                </div>
-              ))}
-            </dl>
-            {section.body}
-          </section>
+          <SectionCard key={section.name} section={section} {...cardProps} />
         ))}
         {addable.map((section) => (
-          <button
-            key={section.name}
-            type="button"
-            className={`config-section config-section--add config-section--${section.tone}`}
-            onClick={() => open(section)}
-            disabled={disabled}
-            {...repeatedTestId(`${testId}-add`, section.name)}
-          >
-            <PlusLg size={15} aria-hidden="true" />
-            {t('provision_section_add', { section: section.title ?? section.name })}
-          </button>
+          <AddSectionTile key={section.name} section={section} {...cardProps} />
         ))}
       </div>
 
@@ -234,11 +123,11 @@ const ConfigSectionCards = ({
         testId={`${testId}-dialog`}
         show={!!edited}
         danger={false}
-        title={t(isNew ? 'provision_section_add' : 'provision_section_edit', { section: edited?.title ?? edited?.name })}
+        title={t(editor.isNew ? 'provision_section_add' : 'provision_section_edit', { section: edited?.title ?? edited?.name })}
         confirmLabel={t('provision_section_save')}
         cancelLabel={t('provision_section_cancel')}
-        confirmDisabled={!draftValid}
-        onCancel={() => setEditing(null)}
+        confirmDisabled={!editor.draftValid}
+        onCancel={editor.close}
         onConfirm={save}
         message={
           <Form
@@ -248,7 +137,17 @@ const ConfigSectionCards = ({
               save();
             }}
           >
-            {visibleFields.map(input)}
+            {editor.visibleFields.map((field, index) => (
+              <SectionFieldInput
+                key={field.key}
+                field={field}
+                index={index}
+                value={draft[field.key]}
+                id={`${testId}-${edited?.name}-${field.key}`}
+                testId={testId}
+                set={editor.set}
+              />
+            ))}
             {/* Enter saves. */}
             <button type="submit" hidden />
           </Form>

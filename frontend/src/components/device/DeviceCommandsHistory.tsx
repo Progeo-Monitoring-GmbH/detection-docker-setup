@@ -170,36 +170,74 @@ const StatusChip = ({ testId, command }: { testId: string; command: DeviceComman
   );
 };
 
-const HistoryRow = ({
+type RowProps = { testId: string; command: DeviceCommand };
+
+/** The command's name and id, its redacted payload summary and its error. */
+const CommandCell = ({ testId, command }: RowProps) => {
+  const { t } = useTranslation();
+  const summary = summaryText(t, command);
+  return (
+    <td className="device-commands-cell">
+      <div className="device-commands-name">
+        {t(`device_command_${command.command}`)}{' '}
+        <span className="device-commands-id">#{command.id}</span>
+      </div>
+      {summary && (
+        <div className="device-commands-hint font-monospace">{summary}</div>
+      )}
+      {command.error && (
+        <div
+          className="device-commands-error"
+          data-testid={childTestId(testId, 'error')}
+          data-test-key={command.id}
+        >
+          {command.error}
+        </div>
+      )}
+    </td>
+  );
+};
+
+/** Cancel (pending, editors) and show result (superusers). */
+const RowActionsCell = ({
   testId,
   command,
   canEdit,
   isSuperuser,
   onCancel,
   onShowResult,
-}: HistoryActions & { testId: string; command: DeviceCommand }) => {
+}: HistoryActions & RowProps) => {
   const { t } = useTranslation();
-  const summary = summaryText(t, command);
+  return (
+    <td className="device-commands-cell device-commands-cell--nowrap device-commands-cell--end">
+      {command.status === 'pending' && canEdit && (
+        <PillButton
+          variant="ghost"
+          label={t('device_commands_cancel')}
+          onClick={() => onCancel(command)}
+          testId={childTestId(testId, 'cancel')}
+          testKey={String(command.id)}
+        />
+      )}
+      {command.has_result && isSuperuser && (
+        <PillButton
+          variant="ghost"
+          label={t('device_commands_show_result')}
+          onClick={() => onShowResult(command)}
+          testId={childTestId(testId, 'show-result')}
+          testKey={String(command.id)}
+        />
+      )}
+    </td>
+  );
+};
+
+const HistoryRow = (props: HistoryActions & RowProps) => {
+  const { testId, command } = props;
+  const { t } = useTranslation();
   return (
     <tr {...repeatedTestId(`${testId}-history-row`, command.id)}>
-      <td className="device-commands-cell">
-        <div className="device-commands-name">
-          {t(`device_command_${command.command}`)}{' '}
-          <span className="device-commands-id">#{command.id}</span>
-        </div>
-        {summary && (
-          <div className="device-commands-hint font-monospace">{summary}</div>
-        )}
-        {command.error && (
-          <div
-            className="device-commands-error"
-            data-testid={childTestId(testId, 'error')}
-            data-test-key={command.id}
-          >
-            {command.error}
-          </div>
-        )}
-      </td>
+      <CommandCell testId={testId} command={command} />
       <td className="device-commands-cell">
         <StatusChip testId={testId} command={command} />
       </td>
@@ -212,26 +250,7 @@ const HistoryRow = ({
       <td className="device-commands-cell device-commands-cell--nowrap">
         {finishedText(t, command)}
       </td>
-      <td className="device-commands-cell device-commands-cell--nowrap device-commands-cell--end">
-        {command.status === 'pending' && canEdit && (
-          <PillButton
-            variant="ghost"
-            label={t('device_commands_cancel')}
-            onClick={() => onCancel(command)}
-            testId={childTestId(testId, 'cancel')}
-            testKey={String(command.id)}
-          />
-        )}
-        {command.has_result && isSuperuser && (
-          <PillButton
-            variant="ghost"
-            label={t('device_commands_show_result')}
-            onClick={() => onShowResult(command)}
-            testId={childTestId(testId, 'show-result')}
-            testKey={String(command.id)}
-          />
-        )}
-      </td>
+      <RowActionsCell {...props} />
     </tr>
   );
 };

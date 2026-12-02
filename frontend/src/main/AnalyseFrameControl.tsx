@@ -2,9 +2,7 @@ import { type ReactNode } from 'react';
 import { Button, Spinner } from 'react-bootstrap';
 import { XLg } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
-import FrameSlider, {
-  type EventLanes,
-} from '../components/device/FrameSlider';
+import FrameSlider, { type EventLanes } from '../components/device/FrameSlider';
 import type { KeyHint } from '../components/ui/KeyHints';
 import UsageHelp from '../components/ui/UsageHelp';
 import PillSelect from '../components/ui/kit/PillSelect';
@@ -48,12 +46,8 @@ type AnalyseFrameControlProps = {
   tips: string[];
 };
 
-const AnalyseFrameControl = ({
-  mobile,
-  isSmartexIo,
-  rangeOptions,
-  range,
-  onRangeChange,
+/** The leak data's settings: the heatmap resolution, the moving mean and the comparison. */
+const LeakSettings = ({
   resolution,
   onResolutionChange,
   meanWindow,
@@ -61,88 +55,102 @@ const AnalyseFrameControl = ({
   compareOptions,
   compare,
   onCompareChange,
-  loading,
-  hasLoadedData,
-  noiseBadge,
-  frameSeconds,
-  frameIndex,
-  onTimeChange,
-  events = null,
-  chartZoom,
-  offlineSpans,
-  selection,
-  onSelectionChange,
-  keyHints,
-  tips,
 }: AnalyseFrameControlProps) => {
   const { t } = useTranslation();
-  const rangeToolbar = (
+  return (
+    <>
+      <PillSelect
+        testId="analyse-resolution"
+        label={t('analyse_resolution')}
+        title={t('analyse_resolution_hint')}
+        options={RESOLUTIONS.map((value) => ({
+          value: String(value),
+          label: t('analyse_resolution_option', { count: value }),
+        }))}
+        value={String(resolution)}
+        onChange={(value) => onResolutionChange(Number(value))}
+      />
+      <PillSelect
+        testId="analyse-mean"
+        label={t('analyse_mean')}
+        title={t('analyse_mean_hint')}
+        options={MEAN_WINDOWS.map((value) => ({
+          value: String(value),
+          label:
+            value === 1
+              ? t('analyse_mean_off')
+              : t('analyse_mean_option', { count: value }),
+        }))}
+        value={String(meanWindow)}
+        onChange={(value) => onMeanWindowChange(Number(value))}
+      />
+      <CompareSelect
+        compareOptions={compareOptions}
+        compare={compare}
+        onCompareChange={onCompareChange}
+      />
+    </>
+  );
+};
+
+/** The period to compare with - and ending the comparison. */
+const CompareSelect = ({
+  compareOptions,
+  compare,
+  onCompareChange,
+}: Pick<
+  AnalyseFrameControlProps,
+  'compareOptions' | 'compare' | 'onCompareChange'
+>) => {
+  const { t } = useTranslation();
+  return (
+    <>
+      <PillSelect
+        testId="analyse-compare-select"
+        label={t('analyse_compare')}
+        title={
+          compareOptions.length
+            ? t('analyse_compare_hint')
+            : t('analyse_compare_unavailable')
+        }
+        options={[
+          { value: '', label: t('analyse_compare_none') },
+          ...compareOptions.map((offset) => ({
+            value: String(offset.days),
+            label: t(`analyse_compare_${offset.key}`),
+          })),
+        ]}
+        value={compare ? String(compare.days) : ''}
+        onChange={(value) => onCompareChange(value ? Number(value) : null)}
+      />
+      {compare && (
+        <Button
+          size="sm"
+          variant="outline-secondary"
+          className="d-inline-flex align-items-center gap-1 py-0 analyse-compare-end"
+          onClick={() => onCompareChange(null)}
+          data-testid="analyse-compare-end"
+        >
+          <XLg size={11} />
+          {t('analyse_compare_end')}
+        </Button>
+      )}
+    </>
+  );
+};
+
+/** The period and its settings, the loading spinner, the noise badge and the usage help. */
+const RangeToolbar = (props: AnalyseFrameControlProps) => {
+  const { isSmartexIo, loading, hasLoadedData, frameSeconds } = props;
+  return (
     <div className="d-flex flex-wrap align-items-center gap-2">
       <TimeRangeSelect
         testId="analyse-range"
-        ranges={rangeOptions}
-        value={range}
-        onChange={onRangeChange}
+        ranges={props.rangeOptions}
+        value={props.range}
+        onChange={props.onRangeChange}
       />
-      {!isSmartexIo && (
-        <>
-          <PillSelect
-            testId="analyse-resolution"
-            label={t('analyse_resolution')}
-            title={t('analyse_resolution_hint')}
-            options={RESOLUTIONS.map((value) => ({
-              value: String(value),
-              label: t('analyse_resolution_option', { count: value }),
-            }))}
-            value={String(resolution)}
-            onChange={(value) => onResolutionChange(Number(value))}
-          />
-          <PillSelect
-            testId="analyse-mean"
-            label={t('analyse_mean')}
-            title={t('analyse_mean_hint')}
-            options={MEAN_WINDOWS.map((value) => ({
-              value: String(value),
-              label:
-                value === 1
-                  ? t('analyse_mean_off')
-                  : t('analyse_mean_option', { count: value }),
-            }))}
-            value={String(meanWindow)}
-            onChange={(value) => onMeanWindowChange(Number(value))}
-          />
-          <PillSelect
-            testId="analyse-compare-select"
-            label={t('analyse_compare')}
-            title={
-              compareOptions.length
-                ? t('analyse_compare_hint')
-                : t('analyse_compare_unavailable')
-            }
-            options={[
-              { value: '', label: t('analyse_compare_none') },
-              ...compareOptions.map((offset) => ({
-                value: String(offset.days),
-                label: t(`analyse_compare_${offset.key}`),
-              })),
-            ]}
-            value={compare ? String(compare.days) : ''}
-            onChange={(value) => onCompareChange(value ? Number(value) : null)}
-          />
-          {compare && (
-            <Button
-              size="sm"
-              variant="outline-secondary"
-              className="d-inline-flex align-items-center gap-1 py-0 analyse-compare-end"
-              onClick={() => onCompareChange(null)}
-              data-testid="analyse-compare-end"
-            >
-              <XLg size={11} />
-              {t('analyse_compare_end')}
-            </Button>
-          )}
-        </>
-      )}
+      {!isSmartexIo && <LeakSettings {...props} />}
       {!isSmartexIo && loading && hasLoadedData && (
         <Spinner
           size="sm"
@@ -151,19 +159,26 @@ const AnalyseFrameControl = ({
           data-testid="analyse-range-loading"
         />
       )}
-      {noiseBadge}
+      {props.noiseBadge}
       {frameSeconds.length > 0 && (
         <span className="ms-auto">
           <UsageHelp
             id="analyse-usage-help"
-            hints={keyHints}
-            tips={tips}
+            hints={props.keyHints}
+            tips={props.tips}
             testId="analyse-usage-help"
           />
         </span>
       )}
     </div>
   );
+};
+
+const AnalyseFrameControl = (props: AnalyseFrameControlProps) => {
+  const { t } = useTranslation();
+  const { mobile, isSmartexIo, frameSeconds, selection, onSelectionChange } =
+    props;
+  const rangeToolbar = <RangeToolbar {...props} />;
   return (
     <div
       data-testid="analyse-frame-slider"
@@ -174,10 +189,10 @@ const AnalyseFrameControl = ({
         <FrameSlider
           id="analyse-frame"
           timestamps={frameSeconds}
-          index={frameIndex}
-          onChange={(index) => onTimeChange(frameSeconds[index] * 1000)}
-          events={events}
-          visibleRange={isSmartexIo ? null : chartZoom}
+          index={props.frameIndex}
+          onChange={(index) => props.onTimeChange(frameSeconds[index] * 1000)}
+          events={props.events ?? null}
+          visibleRange={isSmartexIo ? null : props.chartZoom}
           toolbar={rangeToolbar}
           selection={selection}
           onSelectionChange={
@@ -186,7 +201,7 @@ const AnalyseFrameControl = ({
               : undefined
           }
           selectionLabel={t('noise_profile_range_band')}
-          offlineSpans={offlineSpans}
+          offlineSpans={props.offlineSpans}
           offlineLabel={t('analyse_offline_span')}
         />
       ) : (

@@ -1,24 +1,18 @@
-import { useState, type ComponentProps } from 'react';
+import type { ComponentProps } from 'react';
 import { Button, Spinner } from 'react-bootstrap';
 import { Magic } from 'react-bootstrap-icons';
 import { childTestId } from '../../testIds';
 import CanvasKeyLegend from '../ui/CanvasKeyLegend';
 import FloatingActionBar from '../ui/kit/FloatingActionBar';
-import { TWO_FINGER_TOUCH_ACTION, useWheelHint, WheelZoomHint } from '../ui/wheelZoom';
+import { TWO_FINGER_TOUCH_ACTION, WheelZoomHint } from '../ui/wheelZoom';
 import type { WorldSize } from './heatmapCanvas';
 import { HeatLimitationBar, HeatLimitationLayer, useHeatLimitationEditor } from './HeatLimitationEditor';
-import { useStageCanvas } from './heatLimitationStageDraw';
 import { stageLegendGroups } from './heatLimitationStageLegend';
 import { kindOf } from './heatLimitations';
 import type { HeatLimitation, SensorHeatmapLageplanData } from './sensorHeatmapTypes';
-import { type AreaRect, useHeatmapViewport } from './useHeatmapViewport';
-import {
-  type Proposal,
-  useDrawKeys,
-  useHeatLimitationProposal,
-  useStageGestures,
-  useStagePlanImage,
-} from './useHeatLimitationStage';
+import type { AreaRect, useHeatmapViewport } from './useHeatmapViewport';
+import type { Proposal, useHeatLimitationProposal, useStageGestures } from './useHeatLimitationStage';
+import { useHeatLimitationStageState } from './useHeatLimitationStageState';
 import ZoomControls from './ZoomControls';
 import './SensorHeatmap2D.css';
 
@@ -55,45 +49,8 @@ const HeatLimitationStage = ({
   height?: number;
   testId?: string;
 }) => {
-  const { image, pending, world, bounds } = useStagePlanImage(plan);
-  const editor = useHeatLimitationEditor({ plans, plan, editable: editable && image != null, onChange });
-  const { dHeld, removing, canRectangle } = useDrawKeys(editor.draft);
-  const [removeRect, setRemoveRect] = useState<AreaRect | null>(null);
-
-  const detection = useHeatLimitationProposal(plan, editor.replaceAreas);
-  const viewport = useHeatmapViewport({
-    bounds,
-    height,
-    fitPlan: true,
-    // As wide as the plan needs, left-aligned (like the heatmap and step 5) - no colour scale here.
-    compact: true,
-    reservedRight: 0,
-  });
-  const { view, width, canvasHeight, setView, zoomBy } = viewport;
-
-  const [wheelHint, showWheelHint] = useWheelHint();
-  const gestures = useStageGestures({
-    editor,
-    view,
-    world,
-    setView,
-    zoomBy,
-    dHeld,
-    canRectangle,
-    onRect: setRemoveRect,
-    onPlainWheel: showWheelHint,
-  });
-  useStageCanvas(gestures.canvasRef, {
-    image,
-    world,
-    view,
-    width,
-    height: canvasHeight,
-    plan,
-    points,
-    shownAreas: editor.shownAreas,
-    proposed: detection.proposal?.areas,
-  });
+  const { image, pending, world, editor, removing, canRectangle, removeRect, detection, viewport, wheelHint, gestures } =
+    useHeatLimitationStageState({ plan, plans, points, editable, onChange, height });
 
   const proposing = detection.proposal != null;
   if (pending || !image || !world) {
@@ -151,6 +108,36 @@ const cursorOf = (drawing: boolean, grabbing: boolean) => {
   return grabbing ? 'grabbing' : 'grab';
 };
 
+/** The plan canvas: the pointer's gestures, its cursor and touch action. */
+const StageCanvas = ({
+  gestures,
+  drawing,
+  removing,
+  height,
+  onReset,
+  testId,
+}: {
+  gestures: ReturnType<typeof useStageGestures>;
+  drawing: boolean;
+  removing: boolean;
+  height: number;
+  onReset: () => void;
+  testId: string;
+}) => (
+  <canvas
+    ref={gestures.canvasRef}
+    role="img"
+    aria-label="Lageplan with its heat limitations"
+    data-testid={childTestId(testId, 'canvas')}
+    className={`heatmap2d-canvas heatmap2d-canvas--${cursorOf(drawing, gestures.grabbing)}`}
+    data-removing={removing || undefined}
+    style={{ height, touchAction: drawing ? 'none' : TWO_FINGER_TOUCH_ACTION }}
+    {...gestures.handlers}
+    // While drawing, double clicks are two points - not a reset.
+    onDoubleClick={() => !drawing && onReset()}
+  />
+);
+
 /** The plan: the canvas, the editor's layer over it (not while areas are
  * proposed), the dragged rectangle, the wheel hint and the zoom buttons. */
 const StagePlot = ({
@@ -182,17 +169,13 @@ const StagePlot = ({
       data-testid={childTestId(testId, 'plot')}
       style={{ height: canvasHeight, width: width > 0 ? width : undefined }}
     >
-      <canvas
-        ref={gestures.canvasRef}
-        role="img"
-        aria-label="Lageplan with its heat limitations"
-        data-testid={childTestId(testId, 'canvas')}
-        className={`heatmap2d-canvas heatmap2d-canvas--${cursorOf(drawing, gestures.grabbing)}`}
-        data-removing={removing || undefined}
-        style={{ height: canvasHeight, touchAction: drawing ? 'none' : TWO_FINGER_TOUCH_ACTION }}
-        {...gestures.handlers}
-        // While drawing, double clicks are two points - not a reset.
-        onDoubleClick={() => !drawing && setView(null)}
+      <StageCanvas
+        gestures={gestures}
+        drawing={drawing}
+        removing={removing}
+        height={canvasHeight}
+        onReset={() => setView(null)}
+        testId={testId}
       />
       {view && !proposing && (
         <HeatLimitationLayer

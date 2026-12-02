@@ -169,6 +169,18 @@ describe('the config sections of "Gerät hinzufügen"', () => {
     expect(duplicateTestIds(document.body)).toEqual([]);
   });
 
+  it('shows the whole config only on request', () => {
+    click(one('device-provision-generate'));
+
+    expect(one('device-provision-config')).toBeNull();
+
+    click(one('device-provision-show-config'));
+
+    expect(one('device-provision-config')?.textContent).toBe('return {}');
+  });
+});
+
+describe('the config sections of "Gerät hinzufügen": router and device types', () => {
   it('adds the optional router section, masks its password and removes it again', () => {
     click(one('device-provision-sections-add', 'router'));
 
@@ -217,229 +229,227 @@ describe('the config sections of "Gerät hinzufügen"', () => {
     choose('device-provision-model', 'smartex mx');
     expect(api.previews[1]).toMatchObject({ model: 'smartex mx' });
   });
+});
 
-  it('shows the whole config only on request', () => {
+const pickM5 = () => choose('device-provision-model', 'M5 AIN4');
+
+const selectValue = choose;
+
+describe('M5 AIN4', () => {
+  it('shows the m5 config type, sends threshold and poll, hides wifi/portal/firmware', () => {
+    pickM5();
+
+    expect(one('device-provision-config-format')?.textContent).toContain('m5');
+    expect(card('wifi')).toBeNull();
+    expect(card('firmware')).toBeNull();
+    expect(one('device-provision-threshold')).not.toBeNull();
+    expect(one('device-provision-threshold-mismatch')?.textContent).toContain('provision_threshold_mismatch');
+
     click(one('device-provision-generate'));
 
-    expect(one('device-provision-config')).toBeNull();
-
-    click(one('device-provision-show-config'));
-
-    expect(one('device-provision-config')?.textContent).toBe('return {}');
+    expect(api.previews[0]).toMatchObject({
+      config_format: 'm5',
+      threshold_mv: 891,
+      poll_sec: 300,
+      model: 'M5 AIN4',
+    });
+    expect(card('portal')).toBeNull();
   });
 
-  describe('M5 AIN4', () => {
-    const pickM5 = () => choose('device-provision-model', 'M5 AIN4');
+  it('shows the m5 config QR code with the flasher app hint', () => {
+    pickM5();
+    click(one('device-provision-generate'));
+    click(one('device-provision-show-config-qr'));
 
-    it('shows the m5 config type, sends threshold and poll, hides wifi/portal/firmware', () => {
-      pickM5();
+    expect(one('device-provision-config-qr')?.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,QQ==');
+    expect(one('device-provision-config-qr-m5-hint')?.textContent).toBe('provision_m5_qr_caption');
+  });
 
-      expect(one('device-provision-config-format')?.textContent).toContain('m5');
-      expect(card('wifi')).toBeNull();
-      expect(card('firmware')).toBeNull();
-      expect(one('device-provision-threshold')).not.toBeNull();
-      expect(one('device-provision-threshold-mismatch')?.textContent).toContain('provision_threshold_mismatch');
+  it('labels the M5 rows through t(), not raw keys', () => {
+    pickM5();
 
-      click(one('device-provision-generate'));
+    expect(card('device')?.textContent).toContain('provision_config_format');
+    expect(card('measurement')?.textContent).toContain('provision_threshold_mv');
+    expect(card('measurement')?.textContent).toContain('provision_poll_sec');
+    const labels = [...(card('measurement')?.querySelectorAll('dt') ?? [])].map((dt) => dt.textContent);
+    expect(labels).not.toContain('threshold_mv');
+    expect(labels).not.toContain('poll_sec');
+  });
 
-      expect(api.previews[0]).toMatchObject({
-        config_format: 'm5',
-        threshold_mv: 891,
-        poll_sec: 300,
-        model: 'M5 AIN4',
-      });
-      expect(card('portal')).toBeNull();
+  it('offers the M5 to staff only', () => {
+    expect(modelOptions()).toContain('M5 AIN4');
+    click(one('device-provision-sections-edit', 'device'));
+    expect([...(one('device-provision-config-format-select') as HTMLSelectElement).options].map((o) => o.value)).toContain('m5');
+    click(one('device-provision-sections-dialog-cancel'));
+
+    act(() => root.unmount());
+    hooks.auth = { user: { is_staff: false } };
+    root = createRoot(container);
+    act(() => root.render(<DeviceProvisionPanel locationId={7} onCreated={() => undefined} onClose={() => undefined} />));
+    expect(modelOptions()).not.toContain('M5 AIN4');
+    click(one('device-provision-sections-edit', 'device'));
+    expect([...(one('device-provision-config-format-select') as HTMLSelectElement).options].map((o) => o.value)).toEqual(['lua']);
+  });
+});
+
+describe('M5 AIN4 RS485', () => {
+  it('shows the RS485 card for M5 only, the project field once enabled, and sends both values', () => {
+    expect(card('rs485')).toBeNull();
+    pickM5();
+
+    expect(card('rs485')?.textContent).toContain('provision_rs485_title');
+    click(one('device-provision-sections-edit', 'rs485'));
+    expect(one('device-provision-rs485-project')).toBeNull();
+    click(one('device-provision-rs485-enabled'));
+    expect(one('device-provision-rs485-project')).not.toBeNull();
+    type('device-provision-rs485-project', '2001');
+    // No interval of its own: the climate sensors send at the M5's.
+    expect(one('device-provision-rs485-interval')).toBeNull();
+    save();
+    click(one('device-provision-generate'));
+
+    expect(api.previews[0]).toMatchObject({
+      rs485_enabled: true,
+      rs485_project_id: 2001,
+    });
+    expect(api.previews[0]).not.toHaveProperty('rs485_interval_sec');
+  });
+
+  it('RS485 without a project number: the M5 project, explained under the field', () => {
+    pickM5();
+    click(one('device-provision-sections-edit', 'rs485'));
+    click(one('device-provision-rs485-enabled'));
+    expect(document.body.textContent).toContain('provision_rs485_project_hint');
+    type('device-provision-rs485-project', '0');
+    expect((one('device-provision-sections-dialog-confirm') as HTMLButtonElement).disabled).toBe(true);
+    type('device-provision-rs485-project', '');
+    save();
+    // The card names where the values go instead of "–".
+    expect(card('rs485')?.textContent).toContain('provision_rs485_project_default');
+    click(one('device-provision-generate'));
+
+    expect(api.previews[0]).toMatchObject({ rs485_enabled: true });
+    expect(api.previews[0]).not.toHaveProperty('rs485_project_id');
+  });
+
+  it('sends RS485 disabled and no project by default', () => {
+    pickM5();
+    click(one('device-provision-generate'));
+
+    expect(api.previews[0]).toMatchObject({ rs485_enabled: false });
+    expect(api.previews[0]).not.toHaveProperty('rs485_project_id');
+  });
+});
+
+describe('M5 AIN4 config type', () => {
+  it('switches the config type: m5 sets the M5 model, lua restores the location model', () => {
+    click(one('device-provision-sections-edit', 'device'));
+    selectValue('device-provision-config-format-select', 'm5');
+    save();
+    click(one('device-provision-generate'));
+
+    expect(api.previews[0]).toMatchObject({ config_format: 'm5', model: 'M5 AIN4', threshold_mv: 891 });
+
+    click(one('device-provision-sections-edit', 'device'));
+    selectValue('device-provision-config-format-select', 'lua');
+    save();
+    click(one('device-provision-generate'));
+
+    expect(api.previews[1]).toMatchObject({ config_format: 'lua', model: 'smartex mx' });
+  });
+
+  it('Lua after M5 sends the location defaults again, not the M5 ones', () => {
+    pickM5();
+    click(one('device-provision-sections-edit', 'device'));
+    selectValue('device-provision-config-format-select', 'lua');
+    save();
+    click(one('device-provision-generate'));
+
+    expect(api.previews[0]).toMatchObject({
+      config_format: 'lua',
+      model: 'smartex mx',
+      sensors: 32,
+      interval_sec: 1800,
+      pulldown_resistance: 136,
+      protective_earth: 0,
+      rpi: false,
+    });
+  });
+
+  it('Lua after M5 by model keeps the location defaults too', () => {
+    pickM5();
+    selectValue('device-provision-model', 'smartex vt');
+    click(one('device-provision-generate'));
+
+    expect(api.previews[0]).toMatchObject({ config_format: 'lua', model: 'smartex vt', sensors: 32, interval_sec: 1800 });
+    for (const key of ['rs485_enabled', 'rs485_project_id', 'rs485_interval_sec']) {
+      expect(api.previews[0]).not.toHaveProperty(key);
+    }
+  });
+});
+
+describe('M5 AIN4 threshold', () => {
+  it('blocks generate for an empty or out-of-range threshold', () => {
+    pickM5();
+    click(one('device-provision-sections-edit', 'measurement'));
+    type('device-provision-threshold-input', '');
+
+    expect((one('device-provision-sections-dialog-confirm') as HTMLButtonElement).disabled).toBe(true);
+
+    type('device-provision-threshold-input', '0');
+
+    expect((one('device-provision-sections-dialog-confirm') as HTMLButtonElement).disabled).toBe(true);
+    click(one('device-provision-sections-dialog-cancel'));
+    click(one('device-provision-generate'));
+
+    expect(api.previews[0]).toMatchObject({ threshold_mv: 891 });
+  });
+
+  it('keeps a hand-edited threshold when the pulldown changes', () => {
+    pickM5();
+    click(one('device-provision-sections-edit', 'measurement'));
+    type('device-provision-threshold-input', '500');
+    save();
+    click(one('device-provision-sections-edit', 'measurement'));
+    selectValue('device-provision-resistance', '72');
+    save();
+    click(one('device-provision-generate'));
+
+    expect(api.previews[0]).toMatchObject({ pulldown_resistance: 72, threshold_mv: 500 });
+  });
+
+  it('follows the pulldown default threshold until edited by hand', () => {
+    pickM5();
+    click(one('device-provision-sections-edit', 'measurement'));
+    const select = one('device-provision-resistance') as HTMLSelectElement;
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
+      setter.call(select, '72');
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    save();
+    click(one('device-provision-generate'));
+
+    expect(api.previews[0]).toMatchObject({ pulldown_resistance: 72, threshold_mv: 450 });
+  });
+});
+
+describe('M5 AIN4 download', () => {
+  it('offers the config as a download named config.py (MicroPython)', () => {
+    pickM5();
+    click(one('device-provision-generate'));
+    const create = vi.fn(() => 'blob:x');
+    const revoke = vi.fn();
+    Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke });
+    const names: string[] = [];
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      names.push(this.download);
     });
 
-    it('shows the m5 config QR code with the flasher app hint', () => {
-      pickM5();
-      click(one('device-provision-generate'));
-      click(one('device-provision-show-config-qr'));
+    click(one('device-provision-download-config'));
 
-      expect(one('device-provision-config-qr')?.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,QQ==');
-      expect(one('device-provision-config-qr-m5-hint')?.textContent).toBe('provision_m5_qr_caption');
-    });
-
-    const selectValue = choose;
-
-    it('shows the RS485 card for M5 only, the project field once enabled, and sends both values', () => {
-      expect(card('rs485')).toBeNull();
-      pickM5();
-
-      expect(card('rs485')?.textContent).toContain('provision_rs485_title');
-      click(one('device-provision-sections-edit', 'rs485'));
-      expect(one('device-provision-rs485-project')).toBeNull();
-      click(one('device-provision-rs485-enabled'));
-      expect(one('device-provision-rs485-project')).not.toBeNull();
-      type('device-provision-rs485-project', '2001');
-      // No interval of its own: the climate sensors send at the M5's.
-      expect(one('device-provision-rs485-interval')).toBeNull();
-      save();
-      click(one('device-provision-generate'));
-
-      expect(api.previews[0]).toMatchObject({
-        rs485_enabled: true,
-        rs485_project_id: 2001,
-      });
-      expect(api.previews[0]).not.toHaveProperty('rs485_interval_sec');
-    });
-
-    it('RS485 without a project number: the M5 project, explained under the field', () => {
-      pickM5();
-      click(one('device-provision-sections-edit', 'rs485'));
-      click(one('device-provision-rs485-enabled'));
-      expect(document.body.textContent).toContain('provision_rs485_project_hint');
-      type('device-provision-rs485-project', '0');
-      expect((one('device-provision-sections-dialog-confirm') as HTMLButtonElement).disabled).toBe(true);
-      type('device-provision-rs485-project', '');
-      save();
-      // The card names where the values go instead of "–".
-      expect(card('rs485')?.textContent).toContain('provision_rs485_project_default');
-      click(one('device-provision-generate'));
-
-      expect(api.previews[0]).toMatchObject({ rs485_enabled: true });
-      expect(api.previews[0]).not.toHaveProperty('rs485_project_id');
-    });
-
-    it('sends RS485 disabled and no project by default', () => {
-      pickM5();
-      click(one('device-provision-generate'));
-
-      expect(api.previews[0]).toMatchObject({ rs485_enabled: false });
-      expect(api.previews[0]).not.toHaveProperty('rs485_project_id');
-    });
-
-    it('labels the M5 rows through t(), not raw keys', () => {
-      pickM5();
-
-      expect(card('device')?.textContent).toContain('provision_config_format');
-      expect(card('measurement')?.textContent).toContain('provision_threshold_mv');
-      expect(card('measurement')?.textContent).toContain('provision_poll_sec');
-      const labels = [...(card('measurement')?.querySelectorAll('dt') ?? [])].map((dt) => dt.textContent);
-      expect(labels).not.toContain('threshold_mv');
-      expect(labels).not.toContain('poll_sec');
-    });
-
-    it('switches the config type: m5 sets the M5 model, lua restores the location model', () => {
-      click(one('device-provision-sections-edit', 'device'));
-      selectValue('device-provision-config-format-select', 'm5');
-      save();
-      click(one('device-provision-generate'));
-
-      expect(api.previews[0]).toMatchObject({ config_format: 'm5', model: 'M5 AIN4', threshold_mv: 891 });
-
-      click(one('device-provision-sections-edit', 'device'));
-      selectValue('device-provision-config-format-select', 'lua');
-      save();
-      click(one('device-provision-generate'));
-
-      expect(api.previews[1]).toMatchObject({ config_format: 'lua', model: 'smartex mx' });
-    });
-
-    it('Lua after M5 sends the location defaults again, not the M5 ones', () => {
-      pickM5();
-      click(one('device-provision-sections-edit', 'device'));
-      selectValue('device-provision-config-format-select', 'lua');
-      save();
-      click(one('device-provision-generate'));
-
-      expect(api.previews[0]).toMatchObject({
-        config_format: 'lua',
-        model: 'smartex mx',
-        sensors: 32,
-        interval_sec: 1800,
-        pulldown_resistance: 136,
-        protective_earth: 0,
-        rpi: false,
-      });
-    });
-
-    it('Lua after M5 by model keeps the location defaults too', () => {
-      pickM5();
-      selectValue('device-provision-model', 'smartex vt');
-      click(one('device-provision-generate'));
-
-      expect(api.previews[0]).toMatchObject({ config_format: 'lua', model: 'smartex vt', sensors: 32, interval_sec: 1800 });
-      for (const key of ['rs485_enabled', 'rs485_project_id', 'rs485_interval_sec']) {
-        expect(api.previews[0]).not.toHaveProperty(key);
-      }
-    });
-
-    it('offers the M5 to staff only', () => {
-      expect(modelOptions()).toContain('M5 AIN4');
-      click(one('device-provision-sections-edit', 'device'));
-      expect([...(one('device-provision-config-format-select') as HTMLSelectElement).options].map((o) => o.value)).toContain('m5');
-      click(one('device-provision-sections-dialog-cancel'));
-
-      act(() => root.unmount());
-      hooks.auth = { user: { is_staff: false } };
-      root = createRoot(container);
-      act(() => root.render(<DeviceProvisionPanel locationId={7} onCreated={() => undefined} onClose={() => undefined} />));
-      expect(modelOptions()).not.toContain('M5 AIN4');
-      click(one('device-provision-sections-edit', 'device'));
-      expect([...(one('device-provision-config-format-select') as HTMLSelectElement).options].map((o) => o.value)).toEqual(['lua']);
-    });
-
-    it('blocks generate for an empty or out-of-range threshold', () => {
-      pickM5();
-      click(one('device-provision-sections-edit', 'measurement'));
-      type('device-provision-threshold-input', '');
-
-      expect((one('device-provision-sections-dialog-confirm') as HTMLButtonElement).disabled).toBe(true);
-
-      type('device-provision-threshold-input', '0');
-
-      expect((one('device-provision-sections-dialog-confirm') as HTMLButtonElement).disabled).toBe(true);
-      click(one('device-provision-sections-dialog-cancel'));
-      click(one('device-provision-generate'));
-
-      expect(api.previews[0]).toMatchObject({ threshold_mv: 891 });
-    });
-
-    it('keeps a hand-edited threshold when the pulldown changes', () => {
-      pickM5();
-      click(one('device-provision-sections-edit', 'measurement'));
-      type('device-provision-threshold-input', '500');
-      save();
-      click(one('device-provision-sections-edit', 'measurement'));
-      selectValue('device-provision-resistance', '72');
-      save();
-      click(one('device-provision-generate'));
-
-      expect(api.previews[0]).toMatchObject({ pulldown_resistance: 72, threshold_mv: 500 });
-    });
-
-    it('follows the pulldown default threshold until edited by hand', () => {
-      pickM5();
-      click(one('device-provision-sections-edit', 'measurement'));
-      const select = one('device-provision-resistance') as HTMLSelectElement;
-      act(() => {
-        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
-        setter.call(select, '72');
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-      });
-      save();
-      click(one('device-provision-generate'));
-
-      expect(api.previews[0]).toMatchObject({ pulldown_resistance: 72, threshold_mv: 450 });
-    });
-
-    it('offers the config as a download named config.py (MicroPython)', () => {
-      pickM5();
-      click(one('device-provision-generate'));
-      const create = vi.fn(() => 'blob:x');
-      const revoke = vi.fn();
-      Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke });
-      const names: string[] = [];
-      const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
-        names.push(this.download);
-      });
-
-      click(one('device-provision-download-config'));
-
-      expect(create).toHaveBeenCalled();
-      expect(names).toEqual(['config.py']);
-      clickSpy.mockRestore();
-    });
+    expect(create).toHaveBeenCalled();
+    expect(names).toEqual(['config.py']);
+    clickSpy.mockRestore();
   });
 });

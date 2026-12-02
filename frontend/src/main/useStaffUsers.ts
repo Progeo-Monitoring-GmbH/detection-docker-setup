@@ -24,21 +24,19 @@ import {
 
 const USERS_URL = '/api/auth-support/staff/users/';
 
-/** The users (loaded while `canManageUsers`), saving them and the row actions. */
-export const useStaffUsers = (canManageUsers: boolean) => {
+type PasswordResult = { username: string; password: string };
+type Notify = {
+  enqueueSnackbar: ReturnType<typeof useSnackbar>['enqueueSnackbar'];
+  t: ReturnType<typeof useTranslation>['t'];
+};
+
+/** The users of USERS_URL, loaded while `canManageUsers`. */
+const useUserList = (canManageUsers: boolean) => {
   const { t } = useTranslation();
   const auth = useAuth();
   const { enqueueSnackbar } = useSnackbar();
-
   const [response, setResponse] = useState<UsersResponse>(EMPTY_RESPONSE);
   const [loading, setLoading] = useState(true);
-  const [busyId, setBusyId] = useState<number | null>(null);
-  const [showCreate, setShowCreate] = useState(false);
-  const [editUser, setEditUser] = useState<StaffUser | null>(null);
-  const [passwordResult, setPasswordResult] = useState<{
-    username: string;
-    password: string;
-  } | null>(null);
 
   const fetchUsers = useCallback(() => {
     setLoading(true);
@@ -64,26 +62,45 @@ export const useStaffUsers = (canManageUsers: boolean) => {
     }
   }, [canManageUsers, fetchUsers]);
 
-  /** What the server says besides "saved": refused permissions, a sent invitation, a generated password. */
-  const reportSaved = (data: Record<string, unknown> | undefined) => {
-    const denied = (data?.denied_permissions || []) as string[];
-    const generated = (data?.generated_password || null) as string | null;
-    if (denied.length > 0) {
-      showInfoBar(
-        enqueueSnackbar,
-        t('staff_denied_permissions', { codes: denied.join(', ') }),
-      );
-    }
-    if (data?.invite_sent) {
-      showInfoBar(enqueueSnackbar, t('staff_invite_sent'));
-    }
-    if (generated) {
-      setPasswordResult({
-        username: (data?.user as { username?: string } | undefined)?.username || '',
-        password: generated,
-      });
-    }
-  };
+  return { response, loading, fetchUsers };
+};
+
+/** What the server says besides "saved": refused permissions, a sent invitation, a generated password. */
+const reportSaved = (
+  data: Record<string, unknown> | undefined,
+  { enqueueSnackbar, t }: Notify,
+  setPasswordResult: (result: PasswordResult) => void,
+) => {
+  const denied = (data?.denied_permissions || []) as string[];
+  const generated = (data?.generated_password || null) as string | null;
+  if (denied.length > 0) {
+    showInfoBar(
+      enqueueSnackbar,
+      t('staff_denied_permissions', { codes: denied.join(', ') }),
+    );
+  }
+  if (data?.invite_sent) {
+    showInfoBar(enqueueSnackbar, t('staff_invite_sent'));
+  }
+  if (generated) {
+    setPasswordResult({
+      username: (data?.user as { username?: string } | undefined)?.username || '',
+      password: generated,
+    });
+  }
+};
+
+/** The create / edit dialogs and saving them. */
+const useUserSave = (
+  fetchUsers: () => void,
+  setBusyId: (id: number | null) => void,
+  setPasswordResult: (result: PasswordResult) => void,
+) => {
+  const { t } = useTranslation();
+  const auth = useAuth();
+  const { enqueueSnackbar } = useSnackbar();
+  const [showCreate, setShowCreate] = useState(false);
+  const [editUser, setEditUser] = useState<StaffUser | null>(null);
 
   const handleSave =
     (user: StaffUser | null, isNew: boolean) =>
@@ -95,7 +112,7 @@ export const useStaffUsers = (canManageUsers: boolean) => {
         url,
         data,
         (result) => {
-          reportSaved(result?.data);
+          reportSaved(result?.data, { enqueueSnackbar, t }, setPasswordResult);
           showSuccessBar(
             enqueueSnackbar,
             isNew ? t('staff_user_created') : t('staff_user_updated'),
@@ -117,6 +134,16 @@ export const useStaffUsers = (canManageUsers: boolean) => {
         },
       );
     };
+
+  return { showCreate, setShowCreate, editUser, setEditUser, handleSave };
+};
+
+/** The user whose request runs (`busyId`) and posting for one user. */
+const useUserPost = () => {
+  const { t } = useTranslation();
+  const auth = useAuth();
+  const { enqueueSnackbar } = useSnackbar();
+  const [busyId, setBusyId] = useState<number | null>(null);
 
   /**
    * POST `path` of the user (busy meanwhile) - `done` with the answer's
@@ -145,6 +172,16 @@ export const useStaffUsers = (canManageUsers: boolean) => {
     );
   };
 
+  return { busyId, setBusyId, postForUser };
+};
+type PostForUser = ReturnType<typeof useUserPost>['postForUser'];
+
+/** A generated password, shown once in a dialog. */
+const useGeneratedPassword = (postForUser: PostForUser) => {
+  const [passwordResult, setPasswordResult] = useState<PasswordResult | null>(
+    null,
+  );
+
   const handleGeneratePassword = (user: StaffUser) =>
     postForUser(user, 'password/', {}, 'staff_password_error', (data) =>
       setPasswordResult({
@@ -152,6 +189,19 @@ export const useStaffUsers = (canManageUsers: boolean) => {
         password: (data?.new_password as string) || '',
       }),
     );
+
+  return { passwordResult, setPasswordResult, handleGeneratePassword };
+};
+
+/** The confirmed row actions (USER_ACTIONS). */
+const useUserActions = (
+  postForUser: PostForUser,
+  fetchUsers: () => void,
+  handleGeneratePassword: (user: StaffUser) => void,
+) => {
+  const { t } = useTranslation();
+  const auth = useAuth();
+  const { enqueueSnackbar } = useSnackbar();
 
   const handleInvite = (user: StaffUser) =>
     postForUser(user, 'invite/', {}, 'staff_invite_error', () =>
@@ -192,7 +242,6 @@ export const useStaffUsers = (canManageUsers: boolean) => {
       fetchUsers();
     });
 
-  /** The confirmed row actions (USER_ACTIONS). */
   const runAction: Record<UserAction, (user: StaffUser) => void> = {
     password: handleGeneratePassword,
     invite: handleInvite,
@@ -200,20 +249,28 @@ export const useStaffUsers = (canManageUsers: boolean) => {
     impersonate: handleImpersonate,
     delete: handleDelete,
   };
+  return runAction;
+};
+
+/** The users (loaded while `canManageUsers`), saving them and the row actions. */
+export const useStaffUsers = (canManageUsers: boolean) => {
+  const { response, loading, fetchUsers } = useUserList(canManageUsers);
+  const { busyId, setBusyId, postForUser } = useUserPost();
+  const password = useGeneratedPassword(postForUser);
+  const save = useUserSave(fetchUsers, setBusyId, password.setPasswordResult);
+  const runAction = useUserActions(
+    postForUser,
+    fetchUsers,
+    password.handleGeneratePassword,
+  );
 
   return {
     response,
     loading,
     busyId,
     fetchUsers,
-    showCreate,
-    setShowCreate,
-    editUser,
-    setEditUser,
-    passwordResult,
-    setPasswordResult,
-    handleSave,
-    handleGeneratePassword,
+    ...save,
+    ...password,
     runAction,
   };
 };

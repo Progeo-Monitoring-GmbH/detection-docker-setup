@@ -1,8 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from 'react';
 import type { useAuth } from '../../../hooks/CoreAuthProvider.tsx';
 import axiosConfig from '../../axiosConfig';
-import { getWsBaseUrl } from '../../backendUrl';
 import { useLatestRef } from '../../components/ui/useLatestRef';
+import { keepLogSocketConnected, type LogMessage, type LogStreamStatus } from './logSocket';
+
+export type { LogStreamStatus } from './logSocket';
 
 /** One file of the file list (log_files_helper.summarize_log_files). */
 type LogFileItem = {
@@ -12,22 +23,10 @@ type LogFileItem = {
   modified_at: string;
 };
 
-export type LogStreamStatus = 'connecting' | 'live' | 'reconnecting' | 'denied';
-
-type LogMessage = Record<string, unknown>;
-
-const WS_PATH = '/ws/logs/stream/';
-const RECONNECT_MIN_MS = 1000;
-const RECONNECT_MAX_MS = 15000;
-// The server sends at least a heartbeat every 20 s - silence beyond this
-// means a dead connection the browser hasn't noticed (sleep, proxy).
-const WATCHDOG_MS = 45000;
 // While the socket is down the selected file is read over HTTP instead.
 const HTTP_POLL_MS = 5000;
 // Appended lines kept in the viewer beyond the requested tail.
 const MAX_BUFFER_LINES = 5000;
-// Close code of the consumer for users without access.
-const DENIED_CODE = 4403;
 
 const keepLastLines = (text: string, count: number) => {
   let index = text.length;
@@ -38,14 +37,6 @@ const keepLastLines = (text: string, count: number) => {
     }
   }
   return text.slice(index + 1);
-};
-
-const parseMessage = (raw: unknown): LogMessage | null => {
-  try {
-    return JSON.parse(String(raw)) as LogMessage;
-  } catch {
-    return null;
-  }
 };
 
 /** The viewer's text after a log_content (replaces it) or a log_append
@@ -66,128 +57,51 @@ const streamedMeta = (data: LogMessage, current: LogFileItem | null): LogFileIte
 const streamFileMessage = (file: string, lines: number) =>
   JSON.stringify({ action: 'stream_file', file, lines });
 
-/**
- * Keeps the log socket connected: reconnects with backoff - at once when the
- * browser is back online or the tab visible again - and closes a dead
- * connection (no message within WATCHDOG_MS). A denied connection
- * (DENIED_CODE) isn't retried. Returns the cleanup.
- */
-const keepLogSocketConnected = ({
-  onSocket,
-  onStatus,
-  onOpen,
-  onMessage,
-}: {
-  /** The current socket; null once closed for good. */
-  onSocket: (ws: WebSocket | null) => void;
-  onStatus: (status: LogStreamStatus) => void;
-  onOpen: (ws: WebSocket) => void;
-  onMessage: (data: LogMessage, ws: WebSocket) => void;
-}) => {
-  let disposed = false;
-  let attempt = 0;
-  let socket: WebSocket | null = null;
-  let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
-  let watchdog: ReturnType<typeof setTimeout> | undefined;
+type Latest = RefObject<{ lines: number; auth: ReturnType<typeof useAuth> }>;
 
-  const armWatchdog = (ws: WebSocket) => {
-    clearTimeout(watchdog);
-    watchdog = setTimeout(() => ws.close(), WATCHDOG_MS);
-  };
-
-  const onClose = (event: CloseEvent) => {
-    clearTimeout(watchdog);
-    if (disposed) {
-      return;
-    }
-    if (event.code === DENIED_CODE) {
-      onStatus('denied');
-      return;
-    }
-    onStatus('reconnecting');
-    const delay = Math.min(RECONNECT_MIN_MS * 2 ** attempt, RECONNECT_MAX_MS);
-    attempt += 1;
-    reconnectTimer = setTimeout(connect, delay);
-  };
-
-  function connect() {
-    if (disposed) {
-      return;
-    }
-    const ws = new WebSocket(getWsBaseUrl().concat(WS_PATH));
-    socket = ws;
-    onSocket(ws);
-    ws.onopen = () => {
-      attempt = 0;
-      onStatus('live');
-      armWatchdog(ws);
-      onOpen(ws);
-    };
-    ws.onmessage = (event) => {
-      armWatchdog(ws);
-      const data = parseMessage(event.data);
-      if (data) {
-        onMessage(data, ws);
-      }
-    };
-    ws.onclose = onClose;
-  }
-
-  // Back online / tab visible again: don't wait for the backoff.
-  const reconnectNow = () => {
-    if (!disposed && (!socket || socket.readyState === WebSocket.CLOSED)) {
-      clearTimeout(reconnectTimer);
-      attempt = 0;
-      connect();
-    }
-  };
-
-  connect();
-  window.addEventListener('online', reconnectNow);
-  document.addEventListener('visibilitychange', reconnectNow);
-  return () => {
-    disposed = true;
-    clearTimeout(reconnectTimer);
-    clearTimeout(watchdog);
-    window.removeEventListener('online', reconnectNow);
-    document.removeEventListener('visibilitychange', reconnectNow);
-    onSocket(null);
-    if (socket) {
-      socket.onclose = null;
-      socket.close();
-    }
-  };
-};
-
-/**
- * The Admin Panel's live log (progeo.consumer.LogStreamConsumer): own
- * websocket, reconnected with backoff for as long as the panel is open; the
- * selected file is streamed again after every reconnect, and read over HTTP
- * while the socket is down. Messages are handled as they arrive (no state
- * hand-over that could swallow one), appends are added to the content.
- */
-const useLogStream = (auth: ReturnType<typeof useAuth>, lines: number) => {
-  const [status, setStatus] = useState<LogStreamStatus>('connecting');
-  const [files, setFiles] = useState<LogFileItem[] | null>(null);
-  const [selected, setSelected] = useState('');
+/** The viewer: the selected file's text and details, when it last changed and the last error. */
+const useLogViewer = () => {
   const [content, setContent] = useState<string | null>(null);
   const [meta, setMeta] = useState<LogFileItem | null>(null);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Setters only - stable for the callbacks and effects using them.
+  const actions = useMemo(
+    () => ({
+      setError,
+      /** Another file selected: nothing shown until its content arrives. */
+      clear: () => {
+        setContent(null);
+        setError(null);
+      },
+      /** The file as read over HTTP. */
+      showRead: (data: Record<string, unknown>) => {
+        setContent(String(data.content || ''));
+        setMeta(data as LogFileItem);
+        setUpdatedAt(new Date());
+      },
+      /** A log_content / log_append message of the selected file. */
+      receive: (data: LogMessage) => {
+        setContent((current) => nextContent(data, current));
+        setMeta((current) => streamedMeta(data, current));
+        setUpdatedAt(new Date());
+        setError(null);
+      },
+    }),
+    [],
+  );
+  return { content, meta, updatedAt, error, actions };
+};
 
-  const wsRef = useRef<WebSocket | null>(null);
-  const selectedRef = useRef('');
-  const latest = useLatestRef({ lines, auth });
+type ViewerActions = ReturnType<typeof useLogViewer>['actions'];
 
-  const send = useCallback((payload: object) => {
-    const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(payload));
-      return true;
-    }
-    return false;
-  }, []);
-
+/** The file list and the selected file over HTTP (while the socket is down). */
+const useLogHttp = (
+  latest: Latest,
+  selectedRef: RefObject<string>,
+  setFiles: Dispatch<SetStateAction<LogFileItem[] | null>>,
+  viewer: ViewerActions,
+) => {
   const loadOverHttp = useCallback((file: string) => {
     void axiosConfig.perform_get(
       latest.current.auth,
@@ -197,15 +111,13 @@ const useLogStream = (auth: ReturnType<typeof useAuth>, lines: number) => {
         if (file !== selectedRef.current) {
           return;
         }
-        setContent(data.content || '');
-        setMeta(data as LogFileItem);
-        setUpdatedAt(new Date());
+        viewer.showRead(data);
       },
       (requestError) => {
-        setError(String(requestError?.response?.data?.reason || requestError?.message || requestError));
+        viewer.setError(String(requestError?.response?.data?.reason || requestError?.message || requestError));
       },
     );
-  }, [latest]);
+  }, [latest, selectedRef, viewer]);
 
   const listOverHttp = useCallback(() => {
     void axiosConfig.perform_get(
@@ -214,34 +126,33 @@ const useLogStream = (auth: ReturnType<typeof useAuth>, lines: number) => {
       (response) => setFiles((response?.data?.files || []) as LogFileItem[]),
       () => setFiles((current) => current ?? []),
     );
-  }, [latest]);
+  }, [latest, setFiles]);
 
-  const select = useCallback(
-    (file: string) => {
-      selectedRef.current = file;
-      setSelected(file);
-      setContent(null);
-      setError(null);
-      if (!send({ action: 'stream_file', file, lines: latest.current.lines })) {
-        loadOverHttp(file);
-      }
-    },
-    [loadOverHttp, send, latest],
-  );
+  return { loadOverHttp, listOverHttp };
+};
 
-  const refreshFiles = useCallback(() => {
-    if (!send({ action: 'list_files' })) {
-      listOverHttp();
-    }
-  }, [listOverHttp, send]);
-
-  // A new tail length: stream the file again with it.
-  useEffect(() => {
-    if (selectedRef.current) {
-      select(selectedRef.current);
-    }
-  }, [lines, select]);
-
+/**
+ * The socket for as long as the panel is open: on (re)connect the file list
+ * and the selected file are requested again; the first listed file is
+ * streamed when none is selected.
+ */
+const useLogSocket = ({
+  latest,
+  wsRef,
+  selectedRef,
+  setStatus,
+  setFiles,
+  setSelected,
+  viewer,
+}: {
+  latest: Latest;
+  wsRef: RefObject<WebSocket | null>;
+  selectedRef: RefObject<string>;
+  setStatus: (status: LogStreamStatus) => void;
+  setFiles: (files: LogFileItem[]) => void;
+  setSelected: (file: string) => void;
+  viewer: ViewerActions;
+}) => {
   useEffect(() => {
     /** The file list; without a selection its first file is streamed. */
     const receiveFiles = (list: LogFileItem[], ws: WebSocket) => {
@@ -254,19 +165,15 @@ const useLogStream = (auth: ReturnType<typeof useAuth>, lines: number) => {
     };
     /** Content of the selected file - messages of a file switched away from are dropped. */
     const receiveLog = (data: LogMessage) => {
-      if (data.file !== selectedRef.current) {
-        return;
+      if (data.file === selectedRef.current) {
+        viewer.receive(data);
       }
-      setContent((current) => nextContent(data, current));
-      setMeta((current) => streamedMeta(data, current));
-      setUpdatedAt(new Date());
-      setError(null);
     };
     const handlers: Record<string, (data: LogMessage, ws: WebSocket) => void> = {
       file_list: (data, ws) => receiveFiles((data.files || []) as LogFileItem[], ws),
       log_content: receiveLog,
       log_append: receiveLog,
-      error: (data) => setError(String(data.message ?? 'Error')),
+      error: (data) => viewer.setError(String(data.message ?? 'Error')),
     };
 
     return keepLogSocketConnected({
@@ -275,7 +182,7 @@ const useLogStream = (auth: ReturnType<typeof useAuth>, lines: number) => {
       },
       onStatus: setStatus,
       onOpen: (ws) => {
-        setError(null);
+        viewer.setError(null);
         ws.send(JSON.stringify({ action: 'list_files' }));
         if (selectedRef.current) {
           ws.send(streamFileMessage(selectedRef.current, latest.current.lines));
@@ -283,10 +190,27 @@ const useLogStream = (auth: ReturnType<typeof useAuth>, lines: number) => {
       },
       onMessage: (data, ws) => handlers[String(data.type)]?.(data, ws),
     });
-  }, [latest]);
+  }, [latest, wsRef, selectedRef, setStatus, setFiles, setSelected, viewer]);
+};
 
-  // Socket down (or never up): the file list and the selected file over HTTP.
-  const socketDown = status === 'reconnecting' || status === 'denied';
+/** Socket down (or never up): the file list and the selected file over HTTP. */
+const useHttpFallback = ({
+  socketDown,
+  files,
+  selected,
+  selectedRef,
+  listOverHttp,
+  loadOverHttp,
+  select,
+}: {
+  socketDown: boolean;
+  files: LogFileItem[] | null;
+  selected: string;
+  selectedRef: RefObject<string>;
+  listOverHttp: () => void;
+  loadOverHttp: (file: string) => void;
+  select: (file: string) => void;
+}) => {
   useEffect(() => {
     if (!socketDown) {
       return undefined;
@@ -307,7 +231,66 @@ const useLogStream = (auth: ReturnType<typeof useAuth>, lines: number) => {
     if (socketDown && !selectedRef.current && files && files.length > 0) {
       select(files[0].file);
     }
-  }, [socketDown, files, select]);
+  }, [socketDown, files, select, selectedRef]);
+};
+
+/**
+ * The Admin Panel's live log (progeo.consumer.LogStreamConsumer): own
+ * websocket, reconnected with backoff for as long as the panel is open; the
+ * selected file is streamed again after every reconnect, and read over HTTP
+ * while the socket is down. Messages are handled as they arrive (no state
+ * hand-over that could swallow one), appends are added to the content.
+ */
+const useLogStream = (auth: ReturnType<typeof useAuth>, lines: number) => {
+  const [status, setStatus] = useState<LogStreamStatus>('connecting');
+  const [files, setFiles] = useState<LogFileItem[] | null>(null);
+  const [selected, setSelected] = useState('');
+  const { content, meta, updatedAt, error, actions: viewer } = useLogViewer();
+
+  const wsRef = useRef<WebSocket | null>(null);
+  const selectedRef = useRef('');
+  const latest = useLatestRef({ lines, auth });
+
+  const send = useCallback((payload: object) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(payload));
+      return true;
+    }
+    return false;
+  }, []);
+
+  const { loadOverHttp, listOverHttp } = useLogHttp(latest, selectedRef, setFiles, viewer);
+
+  const select = useCallback(
+    (file: string) => {
+      selectedRef.current = file;
+      setSelected(file);
+      viewer.clear();
+      if (!send({ action: 'stream_file', file, lines: latest.current.lines })) {
+        loadOverHttp(file);
+      }
+    },
+    [loadOverHttp, send, latest, viewer],
+  );
+
+  const refreshFiles = useCallback(() => {
+    if (!send({ action: 'list_files' })) {
+      listOverHttp();
+    }
+  }, [listOverHttp, send]);
+
+  // A new tail length: stream the file again with it.
+  useEffect(() => {
+    if (selectedRef.current) {
+      select(selectedRef.current);
+    }
+  }, [lines, select]);
+
+  useLogSocket({ latest, wsRef, selectedRef, setStatus, setFiles, setSelected, viewer });
+
+  const socketDown = status === 'reconnecting' || status === 'denied';
+  useHttpFallback({ socketDown, files, selected, selectedRef, listOverHttp, loadOverHttp, select });
 
   return { status, files, selected, select, refreshFiles, content, meta, updatedAt, error };
 };

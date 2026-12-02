@@ -1,30 +1,20 @@
 import {
-  useEffect,
   useId,
-  useRef,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ACTION_COLORS,
-  MIN_DRAG,
-  NOTE_ACTIONS,
-  areaBetween,
-  imagePointOf,
-  isArea,
-  isArrow,
   sliceHeightOf,
   slicesOf,
   type DraftShape,
-  type NoteAction,
   type ScreenImage,
   type ScreenNote,
   type Slice,
 } from './screenReview';
-import { useLatestRef } from '../components/ui/useLatestRef';
+import { PartShapes, shapesOf } from './StitchedShapes';
+import { useStitchedDraw } from './useStitchedDraw';
 import './StitchedScreenshot.css';
-
-type Point = { x: number; y: number };
 
 type StitchedScreenshotProps = {
   /** The image (an object URL); null while it loads. */
@@ -46,17 +36,61 @@ type StitchedScreenshotProps = {
   testId?: string;
 };
 
-const shapeOf = (
-  tool: 'arrow' | 'area',
-  start: Point,
-  end: Point,
-): DraftShape =>
-  tool === 'arrow'
-    ? {
-        kind: 'arrow',
-        geometry: { x1: start.x, y1: start.y, x2: end.x, y2: end.y },
-      }
-    : { kind: 'area', geometry: areaBetween(start, end) };
+/** One part: a window onto the image with the notes over it, and its number. */
+const StitchedPart = ({
+  slice,
+  src,
+  image,
+  scale,
+  active,
+  onPointerDown,
+  children,
+}: {
+  slice: Slice;
+  src: string | null;
+  image: ScreenImage;
+  scale: number;
+  active: boolean;
+  onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  children: ReactNode;
+}) => {
+  const { t } = useTranslation();
+  const partWidth = image.width * scale;
+  return (
+    <div
+      className={`stitched-part${active ? ' stitched-part--active' : ''}`}
+      data-part-index={slice.index}
+    >
+      <div
+        className="stitched-slice"
+        data-slice-index={slice.index}
+        style={{
+          width: `${partWidth}px`,
+          height: `${slice.height * scale}px`,
+          backgroundImage: src ? `url(${src})` : undefined,
+          backgroundSize: `${partWidth}px ${image.height * scale}px`,
+          backgroundPosition: `0 ${-slice.top * scale}px`,
+        }}
+        onPointerDown={onPointerDown}
+      >
+        <svg
+          className="stitched-overlay"
+          viewBox={`0 ${slice.top} ${image.width} ${slice.height}`}
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          {children}
+        </svg>
+      </div>
+      <span
+        className="stitched-part-number"
+        title={t('screens_part', { number: slice.index + 1 })}
+      >
+        {slice.index + 1}
+      </span>
+    </div>
+  );
+};
 
 /**
  * A long screenshot cut into parts of a window's height, side by side -
@@ -79,169 +113,19 @@ const StitchedScreenshot = ({
   onDraft,
   testId = 'stitched-screenshot',
 }: StitchedScreenshotProps) => {
-  const { t } = useTranslation();
   const markerId = useId().replace(/:/g, '');
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const dragRef = useRef<{ start: Point; end: Point } | null>(null);
   const sliceHeight = sliceHeightOf(image);
   const slices = slicesOf(image.height, sliceHeight);
   const scale = partHeight / sliceHeight;
-  const partWidth = image.width * scale;
-
-  // The point of the image under the pointer - on whichever part it is.
-  const pointAt = (clientX: number, clientY: number): Point | null => {
-    const element = document
-      .elementFromPoint(clientX, clientY)
-      ?.closest<HTMLElement>('[data-slice-index]');
-    if (!element || !rootRef.current?.contains(element)) {
-      return null;
-    }
-    const slice = slices[Number(element.dataset.sliceIndex)];
-    return slice
-      ? imagePointOf(
-          slice,
-          element.getBoundingClientRect(),
-          image.width,
-          clientX,
-          clientY,
-        )
-      : null;
-  };
-
-  const startDrag = (
-    event: ReactPointerEvent<HTMLDivElement>,
-    slice: Slice,
-  ) => {
-    if (!tool || !onDraft || event.button !== 0) {
-      return;
-    }
-    event.preventDefault();
-    const start = imagePointOf(
-      slice,
-      event.currentTarget.getBoundingClientRect(),
-      image.width,
-      event.clientX,
-      event.clientY,
-    );
-    dragRef.current = { start, end: start };
-    onDraft(shapeOf(tool, start, start), false);
-  };
-
-  // While drawing: the pointer anywhere (also over other parts) and its release.
-  const onDraftRef = useLatestRef(onDraft);
-  useEffect(() => {
-    if (!tool) {
-      return undefined;
-    }
-    const move = (event: PointerEvent) => {
-      const drag = dragRef.current;
-      const point = drag ? pointAt(event.clientX, event.clientY) : null;
-      if (drag && point) {
-        drag.end = point;
-        onDraftRef.current?.(shapeOf(tool, drag.start, point), false);
-      }
-    };
-    const up = () => {
-      const drag = dragRef.current;
-      if (!drag) {
-        return;
-      }
-      dragRef.current = null;
-      const length = Math.hypot(
-        drag.end.x - drag.start.x,
-        drag.end.y - drag.start.y,
-      );
-      onDraftRef.current?.(
-        length * scale < MIN_DRAG ? null : shapeOf(tool, drag.start, drag.end),
-        true,
-      );
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    return () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-    };
-    // pointAt reads the current slices through its closure - renewed with them.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tool, scale, image.width, image.height, sliceHeight]);
-
-  // Screen sizes in image pixels (the overlay is in image pixels).
-  const badge = 11 / scale;
-  const shapes = [
-    ...notes.map((note, index) => ({
-      key: `note-${note.id}`,
-      number: index + 1,
-      note,
-      draft: false,
-    })),
-    ...(draft && draft.kind !== 'note'
-      ? [
-          {
-            key: 'draft',
-            number: notes.length + 1,
-            note: { ...draft, action: 'select' as NoteAction, id: -1 },
-            draft: true,
-          },
-        ]
-      : []),
-  ];
-
-  const renderShape = ({
-    key,
-    number,
-    note,
-    draft: isDraft,
-  }: (typeof shapes)[number]) => {
-    const color = isDraft ? '#094b81' : ACTION_COLORS[note.action];
-    const selected = !isDraft && note.id === selectedNoteId;
-    const isDone = !isDraft && 'done' in note && Boolean(note.done);
-    const select =
-      !isDraft && onSelectNote && !tool
-        ? () => onSelectNote(note.id)
-        : undefined;
-    const className = `stitched-shape${selected ? ' stitched-shape--selected' : ''}${isDraft ? ' stitched-shape--draft' : ''}${isDone ? ' stitched-shape--done' : ''}${select ? ' stitched-shape--clickable' : ''}`;
-    if (isArea(note.geometry)) {
-      const { x, y, w, h } = note.geometry;
-      return (
-        <g key={key} className={className} onClick={select}>
-          <rect
-            x={x}
-            y={y}
-            width={w}
-            height={h}
-            fill={color}
-            fillOpacity={0.12}
-            stroke={color}
-          />
-          <circle cx={x} cy={y} r={badge} fill={color} />
-          <text x={x} y={y} fontSize={badge * 1.2}>
-            {number}
-          </text>
-        </g>
-      );
-    }
-    if (isArrow(note.geometry)) {
-      const { x1, y1, x2, y2 } = note.geometry;
-      return (
-        <g key={key} className={className} onClick={select}>
-          <line
-            x1={x1}
-            y1={y1}
-            x2={x2}
-            y2={y2}
-            stroke={color}
-            markerEnd={`url(#${markerId}-${isDraft ? 'draft' : note.action})`}
-          />
-          <circle cx={x1} cy={y1} r={badge} fill={color} />
-          <text x={x1} y={y1} fontSize={badge * 1.2}>
-            {number}
-          </text>
-        </g>
-      );
-    }
-    return null;
-  };
+  const { rootRef, startDrag } = useStitchedDraw({
+    tool,
+    onDraft,
+    image,
+    slices,
+    sliceHeight,
+    scale,
+  });
+  const shapes = shapesOf(notes, draft);
 
   return (
     <div
@@ -250,64 +134,27 @@ const StitchedScreenshot = ({
       data-testid={testId}
     >
       {slices.map((slice) => (
-        <div
+        <StitchedPart
           key={slice.index}
-          className={`stitched-part${slice.index === activePart ? ' stitched-part--active' : ''}`}
-          data-part-index={slice.index}
+          slice={slice}
+          src={src}
+          image={image}
+          scale={scale}
+          active={slice.index === activePart}
+          onPointerDown={(event) => startDrag(event, slice)}
         >
-          <div
-            className="stitched-slice"
-            data-slice-index={slice.index}
-            style={{
-              width: `${partWidth}px`,
-              height: `${slice.height * scale}px`,
-              backgroundImage: src ? `url(${src})` : undefined,
-              backgroundSize: `${partWidth}px ${image.height * scale}px`,
-              backgroundPosition: `0 ${-slice.top * scale}px`,
-            }}
-            onPointerDown={(event) => startDrag(event, slice)}
-          >
-            <svg
-              className="stitched-overlay"
-              viewBox={`0 ${slice.top} ${image.width} ${slice.height}`}
-              preserveAspectRatio="none"
-              aria-hidden="true"
-            >
-              <defs>
-                {[...NOTE_ACTIONS, 'draft'].map((action) => (
-                  <marker
-                    key={action}
-                    id={`${markerId}-${action}`}
-                    viewBox="0 0 10 10"
-                    refX="8"
-                    refY="5"
-                    // In image pixels, ~14 px on screen whatever the zoom.
-                    markerUnits="userSpaceOnUse"
-                    markerWidth={14 / scale}
-                    markerHeight={14 / scale}
-                    orient="auto-start-reverse"
-                  >
-                    <path
-                      d="M0,0 L10,5 L0,10 z"
-                      fill={
-                        action === 'draft'
-                          ? '#094b81'
-                          : ACTION_COLORS[action as NoteAction]
-                      }
-                    />
-                  </marker>
-                ))}
-              </defs>
-              {shapes.map(renderShape)}
-            </svg>
-          </div>
-          <span
-            className="stitched-part-number"
-            title={t('screens_part', { number: slice.index + 1 })}
-          >
-            {slice.index + 1}
-          </span>
-        </div>
+          <PartShapes
+            shapes={shapes}
+            markerId={markerId}
+            scale={scale}
+            selectedNoteId={selectedNoteId}
+            selectOf={({ note, draft: isDraft }) =>
+              !isDraft && onSelectNote && !tool
+                ? () => onSelectNote(note.id)
+                : undefined
+            }
+          />
+        </StitchedPart>
       ))}
     </div>
   );

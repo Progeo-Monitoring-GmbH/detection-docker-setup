@@ -70,178 +70,210 @@ type AnalyseDeviceSectionProps = {
   onNoiseChanged: () => void;
 };
 
+/** The location heatmap - with the selection, the frame time and the plan switcher. */
+const SectionHeatmap = ({
+  locationId,
+  planId,
+  isStaff,
+  heatmapFullscreen,
+  heatmap,
+  heatmapOpen,
+  onToggleHeatmap,
+  comparison,
+  shown,
+  plans,
+  planHotkeys,
+  onPlanChange,
+  selection,
+  frameTime,
+  onFrameTimeChange,
+  heatProfile,
+  onHeatProfileChange,
+  heatSpread,
+}: AnalyseDeviceSectionProps) => (
+  <AnalyseHeatmapCard
+    locationId={locationId}
+    planId={planId}
+    isStaff={isStaff}
+    state={heatmapFullscreen}
+    heatmapLoading={heatmap.heatmapLoading}
+    heatmapOpen={heatmapOpen}
+    onToggleOpen={onToggleHeatmap}
+    compare={comparison.compare != null}
+    compareLabel={comparison.compareLabel}
+    shownHeatmap={shown.shownHeatmap}
+    changeHeatmap={comparison.changeHeatmap}
+    switchingPlan={shown.switchingPlan}
+    planSwitcher={planSwitcherOf(plans, planId, planHotkeys, onPlanChange)}
+    selectedPositions={selection.selectedPositions}
+    focusedPosition={selection.focusedPosition}
+    onAreaSelect={selection.selectPlanArea}
+    onSensorClick={selection.selectPlanSensor}
+    time={frameTime}
+    onTimeChange={onFrameTimeChange}
+    profile={heatProfile}
+    onProfileChange={onHeatProfileChange}
+    onPlanChange={onPlanChange}
+    heatSpread={heatSpread}
+  />
+);
+
+/** The shown measurements next to the compared period's. */
+const SectionComparePlot = ({
+  comparison,
+  shown,
+  selection,
+  frameTime,
+  alarmThreshold,
+  sensorThresholds,
+}: AnalyseDeviceSectionProps) => {
+  const { sensors, changeSensors } = selection;
+  return (
+    <MeasurementComparePlot
+      rows={shown.shownMeasurements}
+      pastRows={comparison.compareRowsShown ?? []}
+      time={frameTime}
+      offsetMs={comparison.compareOffsetMs}
+      label={comparison.compareLabel}
+      loading={comparison.compareLoading}
+      onClose={() => comparison.setCompareDays(null)}
+      selectedSensors={sensors}
+      onSensorSelect={(sensor) => changeSensors(toggledSensor(sensors, sensor))}
+      threshold={alarmThreshold}
+      sensorThresholds={sensorThresholds}
+    />
+  );
+};
+
+/** The staff's Störungsprofil panel of the shown device. */
+const SectionNoisePanel = ({
+  locationId,
+  projectId,
+  noise,
+  loads,
+  heatmap,
+  range,
+  frameTime,
+  profileRange,
+  onProfileRangeChange,
+  alarmThreshold,
+  sensorThresholds,
+  onNoiseChanged,
+}: AnalyseDeviceSectionProps) => (
+  <AnalyseNoisePanel
+    locationId={locationId}
+    projectId={projectId}
+    noise={noise}
+    shownDeviceName={loads.shownDeviceName}
+    shownDevice={loads.shownDevice}
+    measurements={loads.measurements}
+    heatmap={heatmap.heatmap}
+    range={range}
+    frameTime={frameTime}
+    profileRange={profileRange}
+    onProfileRangeChange={onProfileRangeChange}
+    alarmThreshold={alarmThreshold}
+    sensorThresholds={sensorThresholds}
+    onChanged={onNoiseChanged}
+  />
+);
+
+/** Staff: the picked span and sensors of one device as a manual measure event. */
+const markActionOf = ({
+  isStaff,
+  allDevices,
+  projectId,
+  loads,
+  profileRange,
+  selection,
+  heatmap,
+}: AnalyseDeviceSectionProps) => {
+  const shownDevice = loads.shownDevice;
+  const { sensors } = selection;
+  // isStaff: staff OR superuser (useAnalyseAccess - staffFlags().isStaffOrSuperuser).
+  const markable =
+    isStaff && !allDevices && projectId != null && shownDevice != null;
+  return (
+    markable &&
+    projectId != null &&
+    shownDevice != null && (
+      <MarkMeasureEventButton
+        projectId={projectId}
+        deviceId={shownDevice}
+        deviceName={loads.shownDeviceName}
+        range={profileRange}
+        pairIndices={sensors}
+        sensorNumbers={sensorNumbersOf(
+          heatmap.heatmap?.sensor_points ?? [],
+          sensors,
+          shownDevice,
+        )}
+      />
+    )
+  );
+};
+
+/** The measurements of the shown device (or all devices) with switching sensors and their history. */
+const SectionMeasurements = (props: AnalyseDeviceSectionProps) => {
+  const { loads, shown, selection, sensorSwitch, sensorHistory } = props;
+  return (
+    <AnalyseMeasurementsCard
+      devices={loads.devices}
+      shownDevice={loads.shownDevice}
+      onDeviceChange={props.onDeviceChange}
+      allDevices={props.allDevices}
+      onAllDevicesChange={props.onAllDevicesChange}
+      sensorNaming={props.sensorNaming}
+      offlineSpans={loads.offline}
+      canSwitchSensors={props.canSwitchSensors}
+      sensors={selection.sensors}
+      selectedEnabled={sensorSwitch.selectedEnabled}
+      selectedDisabled={sensorSwitch.selectedDisabled}
+      switchingSensors={sensorSwitch.switchingSensors}
+      onRequestDisable={() => sensorSwitch.setConfirmDisable(true)}
+      onEnable={() => sensorSwitch.switchSensors(false)}
+      measurementTotal={loads.measurementTotal}
+      measurements={loads.measurements}
+      measurementsLoading={loads.measurementsLoading}
+      shownMeasurements={shown.shownMeasurements}
+      onChartZoom={props.onChartZoom}
+      frameTime={props.frameTime}
+      onFrameTimeChange={props.onFrameTimeChange}
+      onSensorsChange={selection.changeSensors}
+      offerSensorHistory={props.offerSensorHistory}
+      shownSensorHistory={shown.shownSensorHistory}
+      sensorHistoryLoading={sensorHistory.loading}
+      onToggleSensorHistory={sensorHistory.toggle}
+      threshold={props.alarmThreshold}
+      sensorThresholds={props.sensorThresholds}
+      disabledSensors={sensorSwitch.disabledSensors}
+      maskLines={props.noise.maskLines}
+      offerNoiseProfiles={props.offerNoiseProfiles}
+      profileRange={props.profileRange}
+      onProfileRangeChange={props.onProfileRangeChange}
+      markAction={markActionOf(props)}
+    />
+  );
+};
+
 /**
  * The Analyse page of a sample-measuring object: the location heatmap, the
  * comparison with the past, the staff's Störungsprofil panel and the
  * measurements of the shown device.
  */
-const AnalyseDeviceSection = ({
-  locationId,
-  projectId,
-  isStaff,
-  canSwitchSensors,
-  offerNoiseProfiles,
-  range,
-  heatmapFullscreen,
-  heatmapOpen,
-  onToggleHeatmap,
-  plans,
-  planId,
-  planHotkeys,
-  onPlanChange,
-  heatProfile,
-  onHeatProfileChange,
-  heatSpread,
-  heatmap,
-  loads,
-  shown,
-  comparison,
-  noise,
-  selection,
-  sensorSwitch,
-  sensorHistory,
-  offerSensorHistory,
-  alarmThreshold,
-  sensorThresholds,
-  frameTime,
-  onFrameTimeChange,
-  onChartZoom,
-  profileRange,
-  onProfileRangeChange,
-  onDeviceChange,
-  allDevices,
-  onAllDevicesChange,
-  sensorNaming,
-  onNoiseChanged,
-}: AnalyseDeviceSectionProps) => {
-  const { compare, compareLabel } = comparison;
-  const { sensors, changeSensors } = selection;
-  // Staff: the picked span and sensors of one device as a manual measure event.
-  const shownDevice = loads.shownDevice;
-  // isStaff: staff OR superuser (useAnalyseAccess - staffFlags().isStaffOrSuperuser).
-  const markable =
-    isStaff && !allDevices && projectId != null && shownDevice != null;
-  return (
-    <>
-      <AnalyseHeatmapCard
-        locationId={locationId}
-        planId={planId}
-        isStaff={isStaff}
-        state={heatmapFullscreen}
-        heatmapLoading={heatmap.heatmapLoading}
-        heatmapOpen={heatmapOpen}
-        onToggleOpen={onToggleHeatmap}
-        compare={compare != null}
-        compareLabel={compareLabel}
-        shownHeatmap={shown.shownHeatmap}
-        changeHeatmap={comparison.changeHeatmap}
-        switchingPlan={shown.switchingPlan}
-        planSwitcher={planSwitcherOf(plans, planId, planHotkeys, onPlanChange)}
-        selectedPositions={selection.selectedPositions}
-        focusedPosition={selection.focusedPosition}
-        onAreaSelect={selection.selectPlanArea}
-        onSensorClick={selection.selectPlanSensor}
-        time={frameTime}
-        onTimeChange={onFrameTimeChange}
-        profile={heatProfile}
-        onProfileChange={onHeatProfileChange}
-        onPlanChange={onPlanChange}
-        heatSpread={heatSpread}
-      />
+const AnalyseDeviceSection = (props: AnalyseDeviceSectionProps) => (
+  <>
+    <SectionHeatmap {...props} />
 
-      {compare && (
-        <MeasurementComparePlot
-          rows={shown.shownMeasurements}
-          pastRows={comparison.compareRowsShown ?? []}
-          time={frameTime}
-          offsetMs={comparison.compareOffsetMs}
-          label={compareLabel}
-          loading={comparison.compareLoading}
-          onClose={() => comparison.setCompareDays(null)}
-          selectedSensors={sensors}
-          onSensorSelect={(sensor) =>
-            changeSensors(toggledSensor(sensors, sensor))
-          }
-          threshold={alarmThreshold}
-          sensorThresholds={sensorThresholds}
-        />
-      )}
+    {props.comparison.compare && <SectionComparePlot {...props} />}
 
-      {/* A Störungsprofil is one device's - not with all of them. */}
-      {offerNoiseProfiles && !allDevices && (
-        <AnalyseNoisePanel
-          locationId={locationId}
-          projectId={projectId}
-          noise={noise}
-          shownDeviceName={loads.shownDeviceName}
-          shownDevice={loads.shownDevice}
-          measurements={loads.measurements}
-          heatmap={heatmap.heatmap}
-          range={range}
-          frameTime={frameTime}
-          profileRange={profileRange}
-          onProfileRangeChange={onProfileRangeChange}
-          alarmThreshold={alarmThreshold}
-          sensorThresholds={sensorThresholds}
-          onChanged={onNoiseChanged}
-        />
-      )}
+    {/* A Störungsprofil is one device's - not with all of them. */}
+    {props.offerNoiseProfiles && !props.allDevices && (
+      <SectionNoisePanel {...props} />
+    )}
 
-      <AnalyseMeasurementsCard
-        devices={loads.devices}
-        shownDevice={loads.shownDevice}
-        onDeviceChange={onDeviceChange}
-        allDevices={allDevices}
-        onAllDevicesChange={onAllDevicesChange}
-        sensorNaming={sensorNaming}
-        offlineSpans={loads.offline}
-        canSwitchSensors={canSwitchSensors}
-        sensors={sensors}
-        selectedEnabled={sensorSwitch.selectedEnabled}
-        selectedDisabled={sensorSwitch.selectedDisabled}
-        switchingSensors={sensorSwitch.switchingSensors}
-        onRequestDisable={() => sensorSwitch.setConfirmDisable(true)}
-        onEnable={() => sensorSwitch.switchSensors(false)}
-        measurementTotal={loads.measurementTotal}
-        measurements={loads.measurements}
-        measurementsLoading={loads.measurementsLoading}
-        shownMeasurements={shown.shownMeasurements}
-        onChartZoom={onChartZoom}
-        frameTime={frameTime}
-        onFrameTimeChange={onFrameTimeChange}
-        onSensorsChange={changeSensors}
-        offerSensorHistory={offerSensorHistory}
-        shownSensorHistory={shown.shownSensorHistory}
-        sensorHistoryLoading={sensorHistory.loading}
-        onToggleSensorHistory={sensorHistory.toggle}
-        threshold={alarmThreshold}
-        sensorThresholds={sensorThresholds}
-        disabledSensors={sensorSwitch.disabledSensors}
-        maskLines={noise.maskLines}
-        offerNoiseProfiles={offerNoiseProfiles}
-        profileRange={profileRange}
-        onProfileRangeChange={onProfileRangeChange}
-        markAction={
-          markable &&
-          projectId != null &&
-          shownDevice != null && (
-            <MarkMeasureEventButton
-              projectId={projectId}
-              deviceId={shownDevice}
-              deviceName={loads.shownDeviceName}
-              range={profileRange}
-              pairIndices={sensors}
-              sensorNumbers={sensorNumbersOf(
-                heatmap.heatmap?.sensor_points ?? [],
-                sensors,
-                shownDevice,
-              )}
-            />
-          )
-        }
-      />
-    </>
-  );
-};
+    <SectionMeasurements {...props} />
+  </>
+);
 
 export default AnalyseDeviceSection;

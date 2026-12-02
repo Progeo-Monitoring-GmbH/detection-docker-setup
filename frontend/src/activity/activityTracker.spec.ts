@@ -116,17 +116,18 @@ describe('startsNewSession', () => {
   });
 });
 
-describe('createActivityTracker', () => {
-  let sent: ActivityBatch[];
-  let created: ReturnType<typeof createActivityTracker>[] = [];
-  // Without the session's "client" event (tested on its own below).
-  const events = () => sent.flatMap((batch) => batch.events).filter((event) => event.kind !== 'client');
-  const tracker = () => {
-    const activity = createActivityTracker({ send: (batch) => sent.push(batch) });
-    created.push(activity);
-    return activity;
-  };
+let sent: ActivityBatch[];
+let created: ReturnType<typeof createActivityTracker>[] = [];
+// Without the session's "client" event (tested on its own below).
+const events = () => sent.flatMap((batch) => batch.events).filter((event) => event.kind !== 'client');
+const tracker = () => {
+  const activity = createActivityTracker({ send: (batch) => sent.push(batch) });
+  created.push(activity);
+  return activity;
+};
 
+/** The hooks of every createActivityTracker block: fake time, a visible page with one button. */
+const useTrackerPage = () => {
   beforeEach(() => {
     sent = [];
     localStorage.clear();
@@ -143,6 +144,10 @@ describe('createActivityTracker', () => {
     vi.useRealTimers();
     document.body.innerHTML = '';
   });
+};
+
+describe('createActivityTracker', () => {
+  useTrackerPage();
 
   it('sends nothing while it is off', () => {
     writeConsent({ externalMaps: false, statistics: true });
@@ -175,22 +180,6 @@ describe('createActivityTracker', () => {
     expect(sent[0].session).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
   });
 
-  it('leaves the hidden time out of the duration', () => {
-    const activity = tracker();
-    activity.pageChanged('/alarms/');
-    activity.setActive(true);
-    vi.advanceTimersByTime(3000);
-    setVisibility('hidden');
-    vi.advanceTimersByTime(60_000);
-    setVisibility('visible');
-    vi.advanceTimersByTime(2000);
-    window.dispatchEvent(new Event('pagehide'));
-
-    expect(events()).toEqual([
-      { kind: 'page', path: '/alarms/', duration_ms: 5000, at: Date.parse('2026-11-13T10:00:00Z') },
-    ]);
-  });
-
   it('flushes when the tab is hidden', () => {
     const activity = tracker();
     activity.setActive(true);
@@ -199,6 +188,10 @@ describe('createActivityTracker', () => {
 
     expect(events().map((event) => event.kind)).toEqual(['click']);
   });
+});
+
+describe('createActivityTracker sessions', () => {
+  useTrackerPage();
 
   it('drops everything and stops when switched off (consent withdrawn)', () => {
     const activity = tracker();
@@ -232,18 +225,6 @@ describe('createActivityTracker', () => {
     ]);
   });
 
-  it(`sends at most ${MAX_BATCH} events per request`, () => {
-    const activity = tracker();
-    activity.setActive(true);
-    for (let index = 0; index < MAX_BATCH + 5; index += 1) {
-      document.getElementById('b')!.click();
-    }
-    vi.advanceTimersByTime(FLUSH_MS);
-
-    // The clicks and the session's client event.
-    expect(sent.map((batch) => batch.events.length)).toEqual([MAX_BATCH, 6]);
-  });
-
   it('says once per session what the portal is opened with', () => {
     const activity = tracker();
     activity.pageChanged('/alarms/7');
@@ -263,6 +244,38 @@ describe('createActivityTracker', () => {
     ]);
     // Classes only - the user agent stays in the browser.
     expect(JSON.stringify(sent)).not.toContain(window.navigator.userAgent);
+  });
+});
+
+describe('createActivityTracker batches', () => {
+  useTrackerPage();
+
+  it('leaves the hidden time out of the duration', () => {
+    const activity = tracker();
+    activity.pageChanged('/alarms/');
+    activity.setActive(true);
+    vi.advanceTimersByTime(3000);
+    setVisibility('hidden');
+    vi.advanceTimersByTime(60_000);
+    setVisibility('visible');
+    vi.advanceTimersByTime(2000);
+    window.dispatchEvent(new Event('pagehide'));
+
+    expect(events()).toEqual([
+      { kind: 'page', path: '/alarms/', duration_ms: 5000, at: Date.parse('2026-11-13T10:00:00Z') },
+    ]);
+  });
+
+  it(`sends at most ${MAX_BATCH} events per request`, () => {
+    const activity = tracker();
+    activity.setActive(true);
+    for (let index = 0; index < MAX_BATCH + 5; index += 1) {
+      document.getElementById('b')!.click();
+    }
+    vi.advanceTimersByTime(FLUSH_MS);
+
+    // The clicks and the session's client event.
+    expect(sent.map((batch) => batch.events.length)).toEqual([MAX_BATCH, 6]);
   });
 });
 

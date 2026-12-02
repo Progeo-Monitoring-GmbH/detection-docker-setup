@@ -1,46 +1,129 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Button, Form, Modal, Spinner } from 'react-bootstrap';
 import { Copy } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
-import { useSnackbar } from 'notistack';
-import { useAuth } from '../../../hooks/CoreAuthProvider';
-import axiosConfig from '../../axiosConfig';
-import LocationPicker, { type PickableLocation } from '../location/LocationPicker';
+import LocationPicker from '../location/LocationPicker';
 import usePickableLocations from '../location/usePickableLocations';
-import { showRequestError } from '../ui/Snackbar.jsx';
 import { childTestId, repeatedTestId } from '../../testIds';
-import { isComplete, limitationLabel } from './heatLimitations';
+import { limitationLabel } from './heatLimitations';
 import type { HeatLimitation } from './sensorHeatmapTypes';
+import { useHeatLimitationCopySource } from './useHeatLimitationCopySource';
 
-/** One Lageplan of GET /v1/location/<pk>/heat-limitations/ with its areas. */
-type HeatLimitationSourcePlan = {
-  id: number;
-  name?: string | null;
-  is_active?: boolean;
-  url?: string | null;
-  heat_limitations?: HeatLimitation[] | null;
+type CopySource = ReturnType<typeof useHeatLimitationCopySource>;
+
+/** The source plan, when the project has more than one. */
+const CopyPlanSelect = ({ copy, disabled, testId }: { copy: CopySource; disabled: boolean; testId: string }) => {
+  const { t } = useTranslation();
+  return (
+    <Form.Group>
+      <Form.Label htmlFor="heat-limit-copy-plan">{t('heat_limit_copy_plan')}</Form.Label>
+      <Form.Select
+        id="heat-limit-copy-plan"
+        value={copy.planId ?? ''}
+        disabled={disabled}
+        onChange={(event) => copy.selectPlan(Number(event.target.value))}
+        data-testid={childTestId(testId, 'plan')}
+      >
+        {copy.sourcePlans.map((plan) => (
+          <option key={plan.id} value={plan.id}>
+            {plan.name || `#${plan.id}`}
+          </option>
+        ))}
+      </Form.Select>
+    </Form.Group>
+  );
 };
 
-/** GET /v1/location/<pk>/heat-limitations/: the location's plans and the
- * target plan's areas - the payload the copy picks from. */
-type HeatLimitationSource = {
-  location_id?: number;
-  lageplan_id?: number | null;
-  plans?: HeatLimitationSourcePlan[];
-  heat_limitations?: HeatLimitation[] | null;
+/** The source plan's areas with name and point count, to (un)check. */
+const CopyAreaChecks = ({ copy, disabled, testId }: { copy: CopySource; disabled: boolean; testId: string }) => {
+  const { t } = useTranslation();
+  const { areas } = copy;
+  return (
+    <div>
+      <div className="small text-muted mb-1">{t('heat_limit_copy_areas')}</div>
+      {areas.length === 0 ? (
+        <div className="small text-muted" data-testid={childTestId(testId, 'empty')}>
+          {t('heat_limit_copy_empty')}
+        </div>
+      ) : (
+        <div className="d-flex flex-column gap-2">
+          {areas.map((area) => (
+            <Form.Check
+              key={area.id}
+              type="checkbox"
+              id={`heat-limit-copy-area-${area.id}`}
+              checked={copy.selected.includes(area.id)}
+              disabled={disabled}
+              onChange={(event) => copy.toggle(area.id, event.target.checked)}
+              {...repeatedTestId(`${testId}-area`, area.id)}
+              label={
+                <span>
+                  {limitationLabel(areas, area, t)}
+                  <span className="text-muted small ms-2">
+                    {t('heat_limit_copy_points', { count: area.points.length })}
+                  </span>
+                </span>
+              }
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
 };
 
-/** The copyable areas of one plan: its own list, falling back to the
- * response's target list (a plan without one). Areas too small to store are
- * left out, like the backend does. */
-const planAreas = (source: HeatLimitationSource | null, planId: number | null): HeatLimitation[] => {
-  if (!source) {
-    return [];
-  }
-  const plan = (source.plans ?? []).find((entry) => entry.id === planId);
-  const listed =
-    plan?.heat_limitations ?? (planId == null || planId === source.lageplan_id ? source.heat_limitations : null);
-  return (listed ?? []).filter(isComplete);
+/** The project to copy from (the shared searchable LocationPicker). */
+const CopySourcePicker = ({ copy, disabled, testId }: { copy: CopySource; disabled: boolean; testId: string }) => {
+  const { t } = useTranslation();
+  // Once per opening - the modal is mounted for one copy.
+  const { locations, locationsLoading } = usePickableLocations('heat_limit_copy_locations_failed');
+  return (
+    <Form.Group>
+      <Form.Label htmlFor="heat-limit-copy-source">{t('heat_limit_copy_source')}</Form.Label>
+      <LocationPicker
+        id="heat-limit-copy-source"
+        locations={locations}
+        value={copy.sourceId}
+        onChange={copy.selectSource}
+        loading={locationsLoading}
+        disabled={disabled}
+        testId={childTestId(testId, 'source')}
+      />
+    </Form.Group>
+  );
+};
+
+/** Cancel and "Copy" (with the number of picked areas). */
+const CopyPickerFooter = ({
+  copying,
+  count,
+  onCancel,
+  onConfirm,
+  testId,
+}: {
+  copying: boolean;
+  count: number;
+  onCancel: () => void;
+  onConfirm: () => void;
+  testId: string;
+}) => {
+  const { t } = useTranslation();
+  return (
+    <Modal.Footer>
+      <Button variant="outline-secondary" onClick={onCancel} disabled={copying} data-testid={childTestId(testId, 'cancel')}>
+        {t('heat_limit_cancel')}
+      </Button>
+      <Button
+        variant="primary"
+        onClick={onConfirm}
+        disabled={copying || count === 0}
+        data-testid={childTestId(testId, 'confirm')}
+      >
+        {copying ? <Spinner size="sm" animation="border" className="me-1" /> : <Copy className="me-1" />}
+        {t('heat_limit_copy_confirm', { count })}
+      </Button>
+    </Modal.Footer>
+  );
 };
 
 type HeatLimitationCopyPickerProps = {
@@ -62,72 +145,9 @@ type HeatLimitationCopyPickerProps = {
  */
 const HeatLimitationCopyPicker = ({ onClose, onCopy, testId = 'heat-limit-copy-dialog' }: HeatLimitationCopyPickerProps) => {
   const { t } = useTranslation();
-  const auth = useAuth();
-  const { enqueueSnackbar } = useSnackbar();
-  // Once per opening - the modal is mounted for one copy.
-  const { locations, locationsLoading } = usePickableLocations('heat_limit_copy_locations_failed');
-  const [sourceId, setSourceId] = useState<number | null>(null);
-  const [source, setSource] = useState<HeatLimitationSource | null>(null);
-  const [sourceLoading, setSourceLoading] = useState(false);
-  const [planId, setPlanId] = useState<number | null>(null);
-  const [selected, setSelected] = useState<string[]>([]);
+  const copy = useHeatLimitationCopySource();
+  const { source, sourceLoading, chosen } = copy;
   const [copying, setCopying] = useState(false);
-  // Answers of an older source selection are dropped.
-  const requestRef = useRef(0);
-
-  const sourcePlans = source?.plans ?? [];
-  const areas = planAreas(source, planId);
-  const chosen = areas.filter((area) => selected.includes(area.id));
-
-  const selectSource = (location: PickableLocation | null) => {
-    const request = ++requestRef.current;
-    const locationId = location?.id ?? null;
-    setSourceId(locationId);
-    setSource(null);
-    setPlanId(null);
-    setSelected([]);
-    if (locationId == null) {
-      setSourceLoading(false);
-      return;
-    }
-    setSourceLoading(true);
-    void axiosConfig.perform_get(
-      auth,
-      `/v1/location/${locationId}/heat-limitations/`,
-      (response) => {
-        if (request !== requestRef.current) {
-          return;
-        }
-        const data = (response?.data ?? null) as HeatLimitationSource | null;
-        const nextPlanId = data?.lageplan_id ?? data?.plans?.[0]?.id ?? null;
-        setSource(data);
-        setPlanId(nextPlanId);
-        setSelected(planAreas(data, nextPlanId).map((area) => area.id));
-        setSourceLoading(false);
-      },
-      (error) => {
-        if (request !== requestRef.current) {
-          return;
-        }
-        showRequestError(enqueueSnackbar, t('heat_limit_copy_load_failed'), error);
-        setSourceLoading(false);
-      },
-    );
-  };
-
-  const selectPlan = (next: number | null) => {
-    setPlanId(next);
-    setSelected(planAreas(source, next).map((area) => area.id));
-  };
-
-  const toggle = (id: string, checked: boolean) =>
-    setSelected((current) =>
-      checked
-        ? current.includes(id)
-          ? current
-          : [...current, id]
-        : current.filter((entry) => entry !== id),
-    );
 
   const close = () => {
     if (!copying) {
@@ -153,18 +173,7 @@ const HeatLimitationCopyPicker = ({ onClose, onCopy, testId = 'heat-limit-copy-d
         <Modal.Title>{t('heat_limit_copy')}</Modal.Title>
       </Modal.Header>
       <Modal.Body className="d-flex flex-column gap-3">
-        <Form.Group>
-          <Form.Label htmlFor="heat-limit-copy-source">{t('heat_limit_copy_source')}</Form.Label>
-          <LocationPicker
-            id="heat-limit-copy-source"
-            locations={locations}
-            value={sourceId}
-            onChange={selectSource}
-            loading={locationsLoading}
-            disabled={copying}
-            testId={childTestId(testId, 'source')}
-          />
-        </Form.Group>
+        <CopySourcePicker copy={copy} disabled={copying} testId={testId} />
 
         {sourceLoading && (
           <div className="text-center py-2" data-testid={childTestId(testId, 'loading')}>
@@ -172,72 +181,19 @@ const HeatLimitationCopyPicker = ({ onClose, onCopy, testId = 'heat-limit-copy-d
           </div>
         )}
 
-        {!sourceLoading && source && sourcePlans.length > 1 && (
-          <Form.Group>
-            <Form.Label htmlFor="heat-limit-copy-plan">{t('heat_limit_copy_plan')}</Form.Label>
-            <Form.Select
-              id="heat-limit-copy-plan"
-              value={planId ?? ''}
-              disabled={copying}
-              onChange={(event) => selectPlan(Number(event.target.value))}
-              data-testid={childTestId(testId, 'plan')}
-            >
-              {sourcePlans.map((plan) => (
-                <option key={plan.id} value={plan.id}>
-                  {plan.name || `#${plan.id}`}
-                </option>
-              ))}
-            </Form.Select>
-          </Form.Group>
+        {!sourceLoading && source && copy.sourcePlans.length > 1 && (
+          <CopyPlanSelect copy={copy} disabled={copying} testId={testId} />
         )}
 
-        {!sourceLoading && source && (
-          <div>
-            <div className="small text-muted mb-1">{t('heat_limit_copy_areas')}</div>
-            {areas.length === 0 ? (
-              <div className="small text-muted" data-testid={childTestId(testId, 'empty')}>
-                {t('heat_limit_copy_empty')}
-              </div>
-            ) : (
-              <div className="d-flex flex-column gap-2">
-                {areas.map((area) => (
-                  <Form.Check
-                    key={area.id}
-                    type="checkbox"
-                    id={`heat-limit-copy-area-${area.id}`}
-                    checked={selected.includes(area.id)}
-                    disabled={copying}
-                    onChange={(event) => toggle(area.id, event.target.checked)}
-                    {...repeatedTestId(`${testId}-area`, area.id)}
-                    label={
-                      <span>
-                        {limitationLabel(areas, area, t)}
-                        <span className="text-muted small ms-2">
-                          {t('heat_limit_copy_points', { count: area.points.length })}
-                        </span>
-                      </span>
-                    }
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+        {!sourceLoading && source && <CopyAreaChecks copy={copy} disabled={copying} testId={testId} />}
       </Modal.Body>
-      <Modal.Footer>
-        <Button variant="outline-secondary" onClick={close} disabled={copying} data-testid={childTestId(testId, 'cancel')}>
-          {t('heat_limit_cancel')}
-        </Button>
-        <Button
-          variant="primary"
-          onClick={() => void submit()}
-          disabled={copying || chosen.length === 0}
-          data-testid={childTestId(testId, 'confirm')}
-        >
-          {copying ? <Spinner size="sm" animation="border" className="me-1" /> : <Copy className="me-1" />}
-          {t('heat_limit_copy_confirm', { count: chosen.length })}
-        </Button>
-      </Modal.Footer>
+      <CopyPickerFooter
+        copying={copying}
+        count={chosen.length}
+        onCancel={close}
+        onConfirm={() => void submit()}
+        testId={testId}
+      />
     </Modal>
   );
 };

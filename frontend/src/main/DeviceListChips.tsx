@@ -206,17 +206,41 @@ export const DeviceActions = ({
   projectExample: string;
 }) => {
   const { t } = useTranslation();
-  const navigate = useNavigate();
-  const { canCommands, canEdit, isSuperuser, isStaff, canProvision, canDelete } = rights;
-  // Settings, wizard and test measurements belong to a location.
-  const located = Boolean(device.location);
   return (
     <div className="device-list-actions">
-      {canCommands && (
+      {rights.canCommands && (
         <CommandsButton device={device} projectExample={projectExample} onOpen={() => handlers.onCommands(device)} />
       )}
+      {Boolean(device.location) && <LocationActions device={device} rights={rights} handlers={handlers} />}
+      {rights.canDelete && (
+        <DeleteIconButton
+          label={t('devices_action_delete')}
+          onClick={() => handlers.onDelete(device)}
+          testId="device-list-delete"
+          testKey={device.id}
+        />
+      )}
+    </div>
+  );
+};
+
+/** Settings, Lageplan wizard and test measurements - they belong to a location. */
+const LocationActions = ({
+  device,
+  rights,
+  handlers,
+}: {
+  device: OverviewDevice;
+  rights: ActionRights;
+  handlers: ActionHandlers;
+}) => {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { canEdit, isSuperuser, isStaff, canProvision } = rights;
+  return (
+    <>
       {/* "Einstellungen" is a superuser-only portal page. */}
-      {canEdit && isSuperuser && located && (
+      {canEdit && isSuperuser && (
         <ActionButton
           label={t('devices_action_settings')}
           testId="device-list-settings"
@@ -227,7 +251,7 @@ export const DeviceActions = ({
         </ActionButton>
       )}
       {/* Sensors are placed in the Lageplan wizard (staff, access.ts). */}
-      {isStaff && located && (
+      {isStaff && (
         <ActionButton
           label={t('devices_action_editor')}
           testId="device-list-editor"
@@ -237,7 +261,7 @@ export const DeviceActions = ({
           <Image size={14} />
         </ActionButton>
       )}
-      {canProvision && located && (
+      {canProvision && (
         <ActionButton
           label={t('devices_action_test_measurements')}
           testId="device-list-test-measurements"
@@ -247,14 +271,6 @@ export const DeviceActions = ({
           <Activity size={14} />
         </ActionButton>
       )}
-      {canDelete && (
-        <DeleteIconButton
-          label={t('devices_action_delete')}
-          onClick={() => handlers.onDelete(device)}
-          testId="device-list-delete"
-          testKey={device.id}
-        />
-      )}
-    </div>
+    </>
   );
 };

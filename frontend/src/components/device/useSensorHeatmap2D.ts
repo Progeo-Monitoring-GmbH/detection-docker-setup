@@ -217,28 +217,24 @@ const useHeatmapData = (props: ReturnType<typeof withDefaults>) => {
   return { display, frames, plan, settings, ...scene };
 };
 
-/**
- * Everything SensorHeatmap2D shows and does: its data (useHeatmapData), the
- * viewport, the pointer (hover, clicks, area selection), pan and zoom, the
- * drawing and the video export.
- */
-export const useSensorHeatmap2D = (rawProps: SensorHeatmap2DProps) => {
-  const props = withDefaults(rawProps);
-  const data = useHeatmapData(props);
-  const { display, frames, plan, scene } = data;
+type HeatmapProps = ReturnType<typeof withDefaults>;
+type HeatmapData = ReturnType<typeof useHeatmapData>;
 
-  const viewport = useHeatmapViewport({
-    bounds: scene?.layout.bounds ?? null,
-    height: props.height,
-    fitPlan: props.fitPlan,
-    compact: props.compact,
-  });
-  const { view, width, canvasHeight, setView, zoomBy } = viewport;
+/**
+ * The pointer over the plot: what it points at (hover, clicks, area
+ * selection), pan and zoom, the zoom hint - and the height the placeholder
+ * keeps while a plan image loads.
+ */
+const useHeatmapInput = (
+  props: HeatmapProps,
+  { display, plan, scene, imageSize }: HeatmapData,
+  { view, width, canvasHeight, setView, zoomBy }: ReturnType<typeof useHeatmapViewport>,
+) => {
   const pointer = useHeatmapPointer({
     scene,
     view,
     location: plan.location,
-    imageSize: data.imageSize,
+    imageSize,
     onHoverDevice: props.onHoverDevice,
     onSensorClick: props.onSensorClick,
     onAreaSelect: props.onAreaSelect,
@@ -263,6 +259,27 @@ export const useSensorHeatmap2D = (rawProps: SensorHeatmap2DProps) => {
     oneFingerPans: display.areaMode,
     onOneFingerTouch: () => showWheelHint('touch'),
   });
+  return { pointer, wheelHint, heldHeight, gestures };
+};
+
+/**
+ * Everything SensorHeatmap2D shows and does: its data (useHeatmapData), the
+ * viewport, the pointer (hover, clicks, area selection), pan and zoom, the
+ * drawing and the video export.
+ */
+export const useSensorHeatmap2D = (rawProps: SensorHeatmap2DProps) => {
+  const props = withDefaults(rawProps);
+  const data = useHeatmapData(props);
+  const { frames, scene } = data;
+
+  const viewport = useHeatmapViewport({
+    bounds: scene?.layout.bounds ?? null,
+    height: props.height,
+    fitPlan: props.fitPlan,
+    compact: props.compact,
+  });
+  const { view, width, canvasHeight } = viewport;
+  const { pointer, wheelHint, heldHeight, gestures } = useHeatmapInput(props, data, viewport);
 
   const overlay = useSceneOverlay(scene, pointer.hover, {
     highlightedDevice: props.highlightedDevice,

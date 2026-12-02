@@ -134,6 +134,35 @@ describe('ThresholdMixerPanel', () => {
     expect(changesText()).toContain('100 mV → 124 mV');
   });
 
+  it('outlines the hovered bar', () => {
+    render();
+    pointer('pointermove', 10, 200);
+    expect(bar(1).getAttribute('stroke')).toBe('#0b3659');
+    expect(bar(3).getAttribute('stroke')).toBe('none');
+  });
+
+  it('hides the quiet sensors on request', () => {
+    render();
+    expect(container.querySelector('[data-sensor="5"]')).not.toBeNull();
+    act(() => button('einstell_mixer_hide_quiet').click());
+    expect(container.querySelector('[data-sensor="5"]')).toBeNull();
+    expect(container.textContent).toContain('einstell_mixer_quiet_hidden:{"count":1}');
+  });
+
+  it('scrolls with the arrow keys', () => {
+    render();
+    const scroller = plot().parentElement!;
+    const scrollBy = vi.fn();
+    Object.defineProperty(scroller, 'scrollBy', { value: scrollBy, configurable: true });
+    act(() => {
+      scroller.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    });
+    // Five 64 px columns.
+    expect(scrollBy).toHaveBeenCalledWith({ left: 320, behavior: 'smooth' });
+  });
+});
+
+describe('ThresholdMixerPanel markers', () => {
   it('places a marker where the plot is clicked - not the object line', () => {
     render();
     // Sensor 3 inherits; the click is right on the object line (y 140 = 100).
@@ -168,33 +197,27 @@ describe('ThresholdMixerPanel', () => {
     expect(changesText()).toContain('140 mV');
   });
 
-  it('outlines the hovered bar', () => {
+  it('removes a marker that is clicked - a slight jitter still counts as a click', () => {
     render();
-    pointer('pointermove', 10, 200);
-    expect(bar(1).getAttribute('stroke')).toBe('#0b3659');
-    expect(bar(3).getAttribute('stroke')).toBe('none');
+    // Sensor 2's marker at y 90 (150): pressed and released 2 px lower.
+    pointer('pointerdown', 70, 90);
+    pointer('pointermove', 70, 92);
+    pointer('pointerup', 70, 92);
+    expect(changesText()).toContain('Dach');
+    expect(changesText()).toContain('150 mV → einstell_mixer_inherits');
+    expect(container.querySelector('[data-handle="2"]')).toBeNull();
   });
 
-  it('hides the quiet sensors on request', () => {
+  it('drags a new marker out of a bar', () => {
     render();
-    expect(container.querySelector('[data-sensor="5"]')).not.toBeNull();
-    act(() => button('einstell_mixer_hide_quiet').click());
-    expect(container.querySelector('[data-sensor="5"]')).toBeNull();
-    expect(container.textContent).toContain('einstell_mixer_quiet_hidden:{"count":1}');
+    drag(150, 200, 120);
+    expect(container.querySelector('[data-sensor="3"]')!.getAttribute('data-disabled')).toBeNull();
+    expect(changesText()).toContain('einstell_mixer_changes:{"count":1}');
+    expect(changesText()).toContain('→ 120 mV');
   });
+});
 
-  it('scrolls with the arrow keys', () => {
-    render();
-    const scroller = plot().parentElement!;
-    const scrollBy = vi.fn();
-    Object.defineProperty(scroller, 'scrollBy', { value: scrollBy, configurable: true });
-    act(() => {
-      scroller.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    });
-    // Five 64 px columns.
-    expect(scrollBy).toHaveBeenCalledWith({ left: 320, behavior: 'smooth' });
-  });
-
+describe('ThresholdMixerPanel saving', () => {
   it('saves only the changes', async () => {
     render();
     dragObject(140, 116); // object 100 -> 124
@@ -243,7 +266,9 @@ describe('ThresholdMixerPanel', () => {
       points: [{ sensor_order: 2, disabled: true }],
     });
   });
+});
 
+describe('ThresholdMixerPanel switching sensors off', () => {
   it('shows a disabled sensor gray and enables it again', async () => {
     api.sensors[1] = { ...api.sensors[1], disabled: true };
     render();
@@ -258,17 +283,6 @@ describe('ThresholdMixerPanel', () => {
     expect(api.post).toHaveBeenCalledWith('/v1/location/7/measurepoints/', {
       points: [{ sensor_order: 2, disabled: false }],
     });
-  });
-
-  it('removes a marker that is clicked - a slight jitter still counts as a click', () => {
-    render();
-    // Sensor 2's marker at y 90 (150): pressed and released 2 px lower.
-    pointer('pointerdown', 70, 90);
-    pointer('pointermove', 70, 92);
-    pointer('pointerup', 70, 92);
-    expect(changesText()).toContain('Dach');
-    expect(changesText()).toContain('150 mV → einstell_mixer_inherits');
-    expect(container.querySelector('[data-handle="2"]')).toBeNull();
   });
 
   it('switches a sensor off and on again by clicking its bar - no marker', async () => {
@@ -310,15 +324,9 @@ describe('ThresholdMixerPanel', () => {
     expect(bar(3).getAttribute('fill')).toBe('#A9BCCF');
     expect(changesText()).toContain('einstell_mixer_change_enabled');
   });
+});
 
-  it('drags a new marker out of a bar', () => {
-    render();
-    drag(150, 200, 120);
-    expect(container.querySelector('[data-sensor="3"]')!.getAttribute('data-disabled')).toBeNull();
-    expect(changesText()).toContain('einstell_mixer_changes:{"count":1}');
-    expect(changesText()).toContain('→ 120 mV');
-  });
-
+describe('ThresholdMixerPanel object line and permissions', () => {
   it('tells editors in the tooltip that a bar click switches the sensor off', () => {
     render();
     pointer('pointermove', 150, 200);
@@ -348,6 +356,19 @@ describe('ThresholdMixerPanel', () => {
     expect(changesText()).not.toContain('einstell_mixer_object');
   });
 
+  it('is read-only without the edit permission', () => {
+    render(false);
+    drag(150, 120, 100);
+    dragObject(140, 116);
+    pointer('pointerdown', 150, 200); // a bar click switches nothing off either
+    pointer('pointerup', 150, 200);
+    expect(container.querySelector('[data-disabled]')).toBeNull();
+    expect(container.querySelector('[data-testid="threshold-changes"]')).toBeNull();
+    expect(container.textContent).not.toContain('einstell_mixer_selected');
+  });
+});
+
+describe("ThresholdMixerPanel with the page's data", () => {
   it('works on the page\'s loaded data - no request, no period to pick', async () => {
     const sensors: MixerSensor[] = [
       { sensor_order: 1, id: null, name: null, threshold: null, max: 50 },
@@ -383,16 +404,5 @@ describe('ThresholdMixerPanel', () => {
     expect(changesText()).toContain('einstell_mixer_no_changes');
     // The saved 180 stays until the page's data has it (y = 240 - 180, the handle 3 px above).
     expect(Number(container.querySelector('[data-handle="2"]')!.getAttribute('y'))).toBeCloseTo(240 - 180 - 3);
-  });
-
-  it('is read-only without the edit permission', () => {
-    render(false);
-    drag(150, 120, 100);
-    dragObject(140, 116);
-    pointer('pointerdown', 150, 200); // a bar click switches nothing off either
-    pointer('pointerup', 150, 200);
-    expect(container.querySelector('[data-disabled]')).toBeNull();
-    expect(container.querySelector('[data-testid="threshold-changes"]')).toBeNull();
-    expect(container.textContent).not.toContain('einstell_mixer_selected');
   });
 });

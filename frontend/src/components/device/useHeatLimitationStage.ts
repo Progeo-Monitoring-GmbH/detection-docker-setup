@@ -119,6 +119,39 @@ const isDragged = ([x0, y0, x1, y1]: AreaRect) => Math.abs(x1 - x0) > 2 && Math.
 const onPlan = ([wx, wy]: [number, number], world: WorldSize) =>
   wx >= 0 && wy >= 0 && wx <= world.width && wy <= world.height;
 
+/** A finished drag while drawing: the rectangle becomes the draft's shape
+ * (Shift + drag, `rectangle`) or removes the draft's points in it (D + drag). */
+const applyDraggedRect = (
+  editor: ReturnType<typeof useHeatLimitationEditor>,
+  rect: AreaRect,
+  view: View,
+  world: WorldSize,
+  rectangle: boolean,
+) => {
+  if (rectangle) {
+    if (isDragged(rect)) {
+      editor.setRectangle(planPointAt(rect[0], rect[1], view, world), planPointAt(rect[2], rect[3], view, world));
+    }
+    return;
+  }
+  const inside = pointsInScreenRect(editor.draft?.points ?? [], rect, view, world);
+  if (inside.length) {
+    editor.removePoints(inside);
+  }
+};
+
+type StageGestureOptions = {
+  editor: ReturnType<typeof useHeatLimitationEditor>;
+  view: View | null;
+  world: WorldSize | null;
+  setView: (view: View) => void;
+  zoomBy: (factor: number, sx?: number, sy?: number, from?: View) => void;
+  dHeld: boolean;
+  canRectangle: boolean;
+  onRect: (rect: AreaRect | null) => void;
+  onPlainWheel: (source?: 'touch') => void;
+};
+
 /**
  * Pointer input of the stage (usePanZoomGestures): while drawing a click
  * adds a point to the draft, D + drag removes the draft's points in the
@@ -135,37 +168,18 @@ export const useStageGestures = ({
   canRectangle,
   onRect,
   onPlainWheel,
-}: {
-  editor: ReturnType<typeof useHeatLimitationEditor>;
-  view: View | null;
-  world: WorldSize | null;
-  setView: (view: View) => void;
-  zoomBy: (factor: number, sx?: number, sy?: number, from?: View) => void;
-  dHeld: boolean;
-  canRectangle: boolean;
-  onRect: (rect: AreaRect | null) => void;
-  onPlainWheel: (source?: 'touch') => void;
-}) => {
+}: StageGestureOptions) => {
   const drawing = editor.draft != null;
   const removing = drawing && dHeld;
   const rectangling = useRef(false);
 
   const onSelect = (rect: AreaRect) => {
-    const draft = editor.draft;
-    if (!draft || !view || !world) {
+    if (!editor.draft || !view || !world) {
       return;
     }
-    if (rectangling.current) {
-      rectangling.current = false;
-      if (isDragged(rect)) {
-        editor.setRectangle(planPointAt(rect[0], rect[1], view, world), planPointAt(rect[2], rect[3], view, world));
-      }
-      return;
-    }
-    const inside = pointsInScreenRect(draft.points, rect, view, world);
-    if (inside.length) {
-      editor.removePoints(inside);
-    }
+    const rectangle = rectangling.current;
+    rectangling.current = false;
+    applyDraggedRect(editor, rect, view, world, rectangle);
   };
 
   return usePanZoomGestures({

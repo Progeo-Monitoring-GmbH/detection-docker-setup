@@ -85,6 +85,26 @@ export const useFramePlayback = ({
     setPlaying(true);
   }, [count, latest]);
 
+  useAnimationTimer({ playing, setPlaying, count, latest });
+  usePlayKey({ enabled: canPlay && playKey, rootRef, toggle });
+
+  return { playing, toggle };
+};
+
+/** While `playing`: a step to the next frame every ANIMATION_FRAME_MS -
+ * stopped at the last one. */
+const useAnimationTimer = ({
+  playing,
+  setPlaying,
+  count,
+  latest,
+}: {
+  playing: boolean;
+  setPlaying: (playing: boolean) => void;
+  count: number;
+  /** The frame shown and its change - the latest, read by each tick. */
+  latest: RefObject<{ index: number; onChange: (index: number) => void }>;
+}) => {
   useEffect(() => {
     if (!playing) {
       return undefined;
@@ -102,10 +122,22 @@ export const useFramePlayback = ({
       }
     }, ANIMATION_FRAME_MS);
     return () => window.clearInterval(timer);
-  }, [playing, count, latest]);
+  }, [playing, setPlaying, count, latest]);
+};
 
+/** The space bar calls `toggle` while `enabled` - not while the slider
+ * (`rootRef`) is inside a hidden part of the page. */
+const usePlayKey = ({
+  enabled,
+  rootRef,
+  toggle,
+}: {
+  enabled: boolean;
+  rootRef: RefObject<HTMLElement | null>;
+  toggle: () => void;
+}) => {
   useEffect(() => {
-    if (!canPlay || !playKey) {
+    if (!enabled) {
       return undefined;
     }
     const onKey = (event: KeyboardEvent) => {
@@ -117,7 +149,5 @@ export const useFramePlayback = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [canPlay, playKey, rootRef, toggle]);
-
-  return { playing, toggle };
+  }, [enabled, rootRef, toggle]);
 };

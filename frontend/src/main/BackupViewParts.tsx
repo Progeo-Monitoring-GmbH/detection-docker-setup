@@ -91,34 +91,7 @@ const ProjectFilterInput = ({
   title: string | null;
 }) => {
   const { t } = useTranslation();
-  const { projectFilter, changeFilters } = filters;
-  // Typed text of the project field - applied on Enter/blur or when it
-  // matches a project, so half-typed ids don't trigger requests.
-  const [projectInput, setProjectInput] = useState<string>(projectFilter);
-  // A changed URL filter resets the typed text (adjusted during render, no effect).
-  const [inputFilter, setInputFilter] = useState(projectFilter);
-  if (inputFilter !== projectFilter) {
-    setInputFilter(projectFilter);
-    setProjectInput(projectFilter);
-  }
-
-  const applyProjectInput = (value: string) => {
-    const next = parseProjectFilter(value.trim());
-    // Unparseable text (e.g. a half-typed name) keeps the current filter.
-    if (next !== projectFilter && (next || !value.trim())) {
-      changeFilters({ project: next });
-    } else {
-      setProjectInput(projectFilter);
-    }
-  };
-
-  const onProjectInputChange = (value: string) => {
-    setProjectInput(value);
-    // Picked from the suggestions (or typed out in full) - apply right away.
-    if (projects.some((option) => filterValueOf(option.project) === value)) {
-      changeFilters({ project: value });
-    }
-  };
+  const { projectInput, applyProjectInput, onProjectInputChange } = useProjectInput(filters, projects);
 
   return (
     <>
@@ -149,6 +122,70 @@ const ProjectFilterInput = ({
   );
 };
 
+/** The project field's typed text and when it becomes the filter. */
+const useProjectInput = (filters: BackupFilterState, projects: BackupProjectOption[]) => {
+  const { projectFilter, changeFilters } = filters;
+  // Typed text of the project field - applied on Enter/blur or when it
+  // matches a project, so half-typed ids don't trigger requests.
+  const [projectInput, setProjectInput] = useState<string>(projectFilter);
+  // A changed URL filter resets the typed text (adjusted during render, no effect).
+  const [inputFilter, setInputFilter] = useState(projectFilter);
+  if (inputFilter !== projectFilter) {
+    setInputFilter(projectFilter);
+    setProjectInput(projectFilter);
+  }
+
+  const applyProjectInput = (value: string) => {
+    const next = parseProjectFilter(value.trim());
+    // Unparseable text (e.g. a half-typed name) keeps the current filter.
+    if (next !== projectFilter && (next || !value.trim())) {
+      changeFilters({ project: next });
+    } else {
+      setProjectInput(projectFilter);
+    }
+  };
+
+  const onProjectInputChange = (value: string) => {
+    setProjectInput(value);
+    // Picked from the suggestions (or typed out in full) - apply right away.
+    if (projects.some((option) => filterValueOf(option.project) === value)) {
+      changeFilters({ project: value });
+    }
+  };
+  return { projectInput, applyProjectInput, onProjectInputChange };
+};
+
+/** The day field and "latest only". */
+const DayFilters = ({ filters }: { filters: BackupFilterState }) => {
+  const { t } = useTranslation();
+  const { changeFilters } = filters;
+  return (
+    <>
+      <label htmlFor="backup-date-filter" className="backup-filter-label backup-filter-label--spaced">
+        {t('backup_filter_date')}
+      </label>
+      <input
+        id="backup-date-filter"
+        type="date"
+        className="form-control form-control-sm backup-date-input"
+        data-testid="backup-filter-date"
+        value={filters.dateFilter}
+        onChange={(event) => changeFilters({ date: parseDateFilter(event.target.value) })}
+      />
+      <label className="backup-latest">
+        <input
+          type="checkbox"
+          className="form-check-input backup-latest-check"
+          data-testid="backup-filter-latest"
+          checked={filters.latestOnly}
+          onChange={(event) => changeFilters({ latest: event.target.checked ? '1' : null })}
+        />
+        {t('backup_filter_latest')}
+      </label>
+    </>
+  );
+};
+
 /** Project, day and "latest only" - and downloading the selected (else the shown) backups. */
 export const BackupFilters = ({
   filters,
@@ -175,27 +212,7 @@ export const BackupFilters = ({
       {/* Type a project id (or pick from the suggestions, which also
           match location names) instead of scrolling a long dropdown. */}
       <ProjectFilterInput filters={filters} projects={projects} title={projectTitle} />
-      <label htmlFor="backup-date-filter" className="backup-filter-label backup-filter-label--spaced">
-        {t('backup_filter_date')}
-      </label>
-      <input
-        id="backup-date-filter"
-        type="date"
-        className="form-control form-control-sm backup-date-input"
-        data-testid="backup-filter-date"
-        value={filters.dateFilter}
-        onChange={(event) => changeFilters({ date: parseDateFilter(event.target.value) })}
-      />
-      <label className="backup-latest">
-        <input
-          type="checkbox"
-          className="form-check-input backup-latest-check"
-          data-testid="backup-filter-latest"
-          checked={filters.latestOnly}
-          onChange={(event) => changeFilters({ latest: event.target.checked ? '1' : null })}
-        />
-        {t('backup_filter_latest')}
-      </label>
+      <DayFilters filters={filters} />
       {filters.hasFilter && (
         <button
           type="button"

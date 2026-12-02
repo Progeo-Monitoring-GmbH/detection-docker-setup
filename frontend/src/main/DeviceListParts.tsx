@@ -134,20 +134,45 @@ export const DeviceListHeader = ({
         />
       }
     >
+      <DeviceLocationPicker
+        locationId={locationId}
+        onSelect={onSelect}
+        locations={locations}
+        loading={locationsLoading}
+      />
+    </PanelCard>
+  );
+};
+
+/** The LocationPicker - and a hint while no location is picked. */
+const DeviceLocationPicker = ({
+  locationId,
+  onSelect,
+  locations,
+  loading,
+}: {
+  locationId: number | null;
+  onSelect: ComponentProps<typeof LocationPicker>['onChange'];
+  locations: ComponentProps<typeof LocationPicker>['locations'];
+  loading: boolean;
+}) => {
+  const { t } = useTranslation();
+  return (
+    <>
       <div className="device-list-picker">
         <LocationPicker
           id="device-overview-location"
           locations={locations}
           value={locationId}
           onChange={onSelect}
-          loading={locationsLoading}
+          loading={loading}
           testId="device-list-location"
         />
       </div>
-      {!located && (
+      {locationId === null && (
         <div className="device-list-hint device-list-hint--pick" data-testid="device-list-pick-hint">{t('devices_pick_location')}</div>
       )}
-    </PanelCard>
+    </>
   );
 };
 

@@ -18,9 +18,14 @@ function ts() {
   return new Date().toISOString().slice(11, 23);
 }
 
+/** A panel's log, one line per entry - or `empty` while there is none. */
+const logText = (log: LogEntry[], empty: string) =>
+  log.length === 0
+    ? empty
+    : log.map((e) => `[${e.time}] [${e.tag.toUpperCase().padEnd(5)}] ${e.text}`).join('\n');
+
 // ─── Native WS panel ─────────────────────────────────────────────────────────
-function NativePanel() {
-  const wsUrl = `${getWsBaseUrl()}/ws/commands/list`;
+function useNativeSocket(wsUrl: string) {
   const [log, setLog] = useState<LogEntry[]>([]);
   const [nativeState, setNativeState] = useState<string>('idle');
   const wsRef = useRef<WebSocket | null>(null);
@@ -72,6 +77,13 @@ function NativePanel() {
 
   useEffect(() => () => { wsRef.current?.close(); }, []);
 
+  return { log, clear: () => setLog([]), nativeState, connect, disconnect, sendPing };
+}
+
+function NativePanel() {
+  const wsUrl = `${getWsBaseUrl()}/ws/commands/list`;
+  const { log, clear, nativeState, connect, disconnect, sendPing } = useNativeSocket(wsUrl);
+
   // The colours per state: .ws-debug-state--<state> in WsDebugView.css (idle / closed: grey).
   return (
     <div className="ws-debug-panel ws-debug-panel--spaced" data-testid="ws-debug-native">
@@ -89,25 +101,24 @@ function NativePanel() {
         <button className="btn btn-sm btn-primary" onClick={connect} data-testid="ws-debug-native-connect">Connect</button>
         <button className="btn btn-sm btn-secondary" onClick={disconnect} data-testid="ws-debug-native-disconnect">Disconnect</button>
         <button className="btn btn-sm btn-outline-success" onClick={sendPing} data-testid="ws-debug-native-ping">Send ping</button>
-        <button className="btn btn-sm btn-outline-danger" onClick={() => setLog([])} data-testid="ws-debug-native-clear">Clear</button>
+        <button className="btn btn-sm btn-outline-danger" onClick={clear} data-testid="ws-debug-native-clear">Clear</button>
       </div>
       <pre className="ws-debug-log ws-debug-log--native" data-testid="ws-debug-native-log">
-        {log.length === 0
-          ? '— press Connect to start —'
-          : log.map((e) => `[${e.time}] [${e.tag.toUpperCase().padEnd(5)}] ${e.text}`).join('\n')}
+        {logText(log, '— press Connect to start —')}
       </pre>
     </div>
   );
 }
 
 // ─── Context panel ────────────────────────────────────────────────────────────
-function ContextPanel() {
-  const ctx = useContext(WebsocketContext) as {
-    wsMessage: unknown;
-    readyState: number;
-    sendMessage: (msg: string) => void;
-  } | null;
+type SocketContext = {
+  wsMessage: unknown;
+  readyState: number;
+  sendMessage: (msg: string) => void;
+} | null;
 
+/** Every new wsMessage of the context, logged. */
+function useContextLog(ctx: SocketContext) {
   const [log, setLog] = useState<LogEntry[]>([]);
   const prevMsg = useRef<unknown>(null);
 
@@ -126,16 +137,25 @@ function ContextPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ctx?.wsMessage]);
 
+  return { log, setLog };
+}
+
+const ContextMissing = () => (
+  <div className="ws-debug-panel" data-testid="ws-debug-context">
+    <h5 className="ws-debug-panel-title">WebsocketContext</h5>
+    <div className="text-danger" data-testid="ws-debug-context-missing">
+      Context is <strong>null</strong> — this view is not wrapped in{' '}
+      <code>{'<WebSocketProvider>'}</code>.
+    </div>
+  </div>
+);
+
+function ContextPanel() {
+  const ctx = useContext(WebsocketContext) as SocketContext;
+  const { log, setLog } = useContextLog(ctx);
+
   if (!ctx) {
-    return (
-      <div className="ws-debug-panel" data-testid="ws-debug-context">
-        <h5 className="ws-debug-panel-title">WebsocketContext</h5>
-        <div className="text-danger" data-testid="ws-debug-context-missing">
-          Context is <strong>null</strong> — this view is not wrapped in{' '}
-          <code>{'<WebSocketProvider>'}</code>.
-        </div>
-      </div>
-    );
+    return <ContextMissing />;
   }
 
   const stateLabel = READY_STATE_LABEL[ctx.readyState] ?? String(ctx.readyState);
@@ -171,9 +191,7 @@ function ContextPanel() {
       </pre>
       <div className="ws-debug-caption">Message log:</div>
       <pre className="ws-debug-log ws-debug-log--context" data-testid="ws-debug-context-log">
-        {log.length === 0
-          ? '— waiting for messages —'
-          : log.map((e) => `[${e.time}] [${e.tag.toUpperCase().padEnd(5)}] ${e.text}`).join('\n')}
+        {logText(log, '— waiting for messages —')}
       </pre>
     </div>
   );

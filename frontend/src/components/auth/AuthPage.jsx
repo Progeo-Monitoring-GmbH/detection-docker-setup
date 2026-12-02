@@ -28,6 +28,39 @@ export const AuthLinks = ({ children }) => (
   <div className="auth-links" data-testid="auth-links">{children}</div>
 );
 
+/** The company's address and contact under the card. */
+const CompanyAddress = () => {
+  const { t } = useTranslation();
+  return (
+    <address className="auth-address" data-testid="auth-address">
+      <div>
+        <div className="auth-caption auth-caption--label">
+          {t('login_company')}
+        </div>
+        <strong className="auth-company">
+          {COMPANY.name}
+        </strong>
+        <br />
+        {COMPANY.street}
+        <br />
+        {COMPANY.postalCity}
+      </div>
+      <div>
+        <div className="auth-caption auth-caption--label">
+          {t('login_contact')}
+        </div>
+        {t('login_phone')}:{' '}
+        <a href={telHref(COMPANY.phone)} data-testid="auth-contact-phone">{COMPANY.phone}</a>
+        <br />
+        {t('login_fax')}: {COMPANY.fax}
+        <br />
+        {t('login_email')}:{' '}
+        <a href={`mailto:${COMPANY.email}`} data-testid="auth-contact-email">{COMPANY.email}</a>
+      </div>
+    </address>
+  );
+};
+
 /**
  * The public auth pages' frame (login, magic link, access request): a card
  * with the ProGeo logo, title and intro, the company's address and contact
@@ -61,32 +94,7 @@ const AuthPage = ({ title, intro, children, testId = 'page-auth' }) => {
         {children}
       </main>
 
-      <address className="auth-address" data-testid="auth-address">
-        <div>
-          <div className="auth-caption auth-caption--label">
-            {t('login_company')}
-          </div>
-          <strong className="auth-company">
-            {COMPANY.name}
-          </strong>
-          <br />
-          {COMPANY.street}
-          <br />
-          {COMPANY.postalCity}
-        </div>
-        <div>
-          <div className="auth-caption auth-caption--label">
-            {t('login_contact')}
-          </div>
-          {t('login_phone')}:{' '}
-          <a href={telHref(COMPANY.phone)} data-testid="auth-contact-phone">{COMPANY.phone}</a>
-          <br />
-          {t('login_fax')}: {COMPANY.fax}
-          <br />
-          {t('login_email')}:{' '}
-          <a href={`mailto:${COMPANY.email}`} data-testid="auth-contact-email">{COMPANY.email}</a>
-        </div>
-      </address>
+      <CompanyAddress />
 
       <footer className="auth-footer" data-testid="auth-footer">
         <span>

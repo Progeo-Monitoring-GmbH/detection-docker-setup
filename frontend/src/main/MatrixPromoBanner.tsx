@@ -28,19 +28,12 @@ const useMatrixPromoAudience = () => {
   return !isLoading && (staffFlags(auth?.user).isStaff || hasPermission('module_customer_admin_enabled'));
 };
 
-/**
- * "Alarme sofort aufs Handy": recommends the ProGeo chat (Matrix) on the
- * notifications tab - to staff and customer admins, until the user made it
- * the primary channel or closed the banner (remembered in this browser).
- * Opens the setup dialog (MatrixSetupModal).
- */
-const MatrixPromoBanner = () => {
+/** The user's Matrix account (once the banner may show at all) and the
+ * dismissal of the banner, remembered in this browser. */
+const useMatrixPromoState = (audience: boolean) => {
   const auth = useAuth();
-  const { t } = useTranslation();
-  const audience = useMatrixPromoAudience();
   const [account, setAccount] = useState<MatrixAccount | null>(null);
   const [hidden, setHidden] = useState(dismissed);
-  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     if (hidden || !audience) {
@@ -54,10 +47,6 @@ const MatrixPromoBanner = () => {
     );
   }, [auth, hidden, audience]);
 
-  if (!audience || hidden || !account || account.primary) {
-    return null;
-  }
-
   const dismiss = () => {
     try {
       window.localStorage.setItem(DISMISS_KEY, '1');
@@ -66,6 +55,25 @@ const MatrixPromoBanner = () => {
     }
     setHidden(true);
   };
+
+  return { account, setAccount, hidden, dismiss };
+};
+
+/**
+ * "Alarme sofort aufs Handy": recommends the ProGeo chat (Matrix) on the
+ * notifications tab - to staff and customer admins, until the user made it
+ * the primary channel or closed the banner (remembered in this browser).
+ * Opens the setup dialog (MatrixSetupModal).
+ */
+const MatrixPromoBanner = () => {
+  const { t } = useTranslation();
+  const audience = useMatrixPromoAudience();
+  const { account, setAccount, hidden, dismiss } = useMatrixPromoState(audience);
+  const [open, setOpen] = useState(false);
+
+  if (!audience || hidden || !account || account.primary) {
+    return null;
+  }
 
   return (
     <div className="matrix-promo" data-testid="matrix-promo">

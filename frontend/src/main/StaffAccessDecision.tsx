@@ -324,6 +324,42 @@ const ApprovalGrants = ({
   );
 };
 
+/** The mail to the requester: its language and a note. */
+const DecisionMessage = ({ form, approve }: { form: DecisionState; approve: boolean }) => {
+  const { t } = useTranslation();
+  return (
+    <>
+      <Form.Group className="mb-3">
+        <Form.Label>{t('staff_requests_language')}</Form.Label>
+        <Form.Select
+          value={form.language}
+          onChange={(event) => form.setLanguage(event.target.value as 'de' | 'en')}
+          data-testid="staff-requests-decision-language"
+        >
+          <option value="de">Deutsch</option>
+          <option value="en">English</option>
+        </Form.Select>
+        <Form.Text muted>
+          {approve
+            ? t('staff_requests_language_hint_approve')
+            : t('staff_requests_language_hint_reject')}
+        </Form.Text>
+      </Form.Group>
+      <Form.Group>
+        <Form.Label>{t('staff_requests_note')}</Form.Label>
+        <Form.Control
+          as="textarea"
+          rows={2}
+          value={form.note}
+          onChange={(event) => form.setNote(event.target.value)}
+          data-testid="staff-requests-decision-note"
+        />
+        <Form.Text muted>{t('staff_requests_note_hint')}</Form.Text>
+      </Form.Group>
+    </>
+  );
+};
+
 /**
  * Approve or reject a request: the projects and accounts (approval), the
  * mail language and a note for the requester.
@@ -346,33 +382,7 @@ export const DecisionModal = ({ form }: { form: DecisionState }) => {
           })}
         </p>
         {approve && decision && <ApprovalGrants form={form} request={decision.request} />}
-        <Form.Group className="mb-3">
-          <Form.Label>{t('staff_requests_language')}</Form.Label>
-          <Form.Select
-            value={form.language}
-            onChange={(event) => form.setLanguage(event.target.value as 'de' | 'en')}
-            data-testid="staff-requests-decision-language"
-          >
-            <option value="de">Deutsch</option>
-            <option value="en">English</option>
-          </Form.Select>
-          <Form.Text muted>
-            {approve
-              ? t('staff_requests_language_hint_approve')
-              : t('staff_requests_language_hint_reject')}
-          </Form.Text>
-        </Form.Group>
-        <Form.Group>
-          <Form.Label>{t('staff_requests_note')}</Form.Label>
-          <Form.Control
-            as="textarea"
-            rows={2}
-            value={form.note}
-            onChange={(event) => form.setNote(event.target.value)}
-            data-testid="staff-requests-decision-note"
-          />
-          <Form.Text muted>{t('staff_requests_note_hint')}</Form.Text>
-        </Form.Group>
+        <DecisionMessage form={form} approve={approve} />
       </Modal.Body>
       <Modal.Footer>
         <Button variant="secondary" onClick={form.close} data-testid="staff-requests-decision-cancel">

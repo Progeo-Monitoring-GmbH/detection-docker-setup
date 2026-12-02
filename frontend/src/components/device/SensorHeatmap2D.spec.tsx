@@ -160,6 +160,23 @@ describe('SensorHeatmap2D', () => {
     expect(onTimestampChange).toHaveBeenLastCalledWith(2);
   });
 
+  it('scopes the parts under another testId', () => {
+    render({ testId: 'plan', onAreaSelect: vi.fn() });
+    expect(byId('plan')).not.toBeNull();
+    expect(byId('plan-canvas')).not.toBeNull();
+    expect(byId('plan-display')).not.toBeNull();
+    expect(byId('plan-display-area')).not.toBeNull();
+    expect(byId('heatmap-display-controls')).toBeNull();
+  });
+
+  it('dims the plot while busy', () => {
+    render({ busy: true });
+    expect(byId('sensor-heatmap-busy')).not.toBeNull();
+    expect(byId('sensor-heatmap-plot')?.getAttribute('aria-busy')).toBe('true');
+  });
+});
+
+describe('SensorHeatmap2D staff controls', () => {
   it("offers no Potenzierungsfaktor to non-staff - they get the plan's", () => {
     render();
     expect(byId('heatmap-display-controls-exponent')).toBeNull();
@@ -178,89 +195,6 @@ describe('SensorHeatmap2D', () => {
       slider.dispatchEvent(new Event('input', { bubbles: true }));
     });
     expect(byId('heatmap-display-controls-exponent-value')?.textContent).toBe('Exponent 6.6');
-  });
-
-  it('shows only the plan, its sensors and the suspicion points without the heat', () => {
-    const onTimestampChange = vi.fn();
-    render({ heat: false, onTimestampChange });
-    expect(byId('sensor-heatmap-plot')).not.toBeNull();
-    // No frames to step through, no export, no heat options - the newest frame.
-    expect(byId('sensor-heatmap-frame-slider')).toBeNull();
-    expect(byId('sensor-heatmap-toolbar-video-export')).toBeNull();
-    expect(byId('heatmap-display-controls-exponent')).toBeNull();
-    expect(byId('heatmap-display-controls-dots')).not.toBeNull();
-    expect(onTimestampChange).toHaveBeenLastCalledWith(2);
-  });
-
-  it('reads no heat under the cursor without the heat', () => {
-    render({ heat: false });
-    const [x, y] = findSensor(1);
-    pointer(canvas(), 'pointermove', x + 40, y);
-    expect(byId('sensor-heatmap-readout')?.textContent ?? '').not.toMatch(/threshold/);
-  });
-
-  it('starts at the frame holding focusTime', () => {
-    const onTimestampChange = vi.fn();
-    render({ onTimestampChange, focusTime: 1_700_000_600 * 1000 });
-    expect(onTimestampChange).toHaveBeenLastCalledWith(1);
-  });
-
-  it('shows the frame holding `time` when coupled', () => {
-    const onTimestampChange = vi.fn();
-    render({
-      onTimestampChange,
-      onTimeChange: vi.fn(),
-      time: 1_700_000_000 * 1000,
-    });
-    expect(onTimestampChange).toHaveBeenLastCalledWith(0);
-  });
-
-  it('scopes the parts under another testId', () => {
-    render({ testId: 'plan', onAreaSelect: vi.fn() });
-    expect(byId('plan')).not.toBeNull();
-    expect(byId('plan-canvas')).not.toBeNull();
-    expect(byId('plan-display')).not.toBeNull();
-    expect(byId('plan-display-area')).not.toBeNull();
-    expect(byId('heatmap-display-controls')).toBeNull();
-  });
-
-  it('dims the plot while busy', () => {
-    render({ busy: true });
-    expect(byId('sensor-heatmap-busy')).not.toBeNull();
-    expect(byId('sensor-heatmap-plot')?.getAttribute('aria-busy')).toBe('true');
-  });
-
-  it('shows a sensor tooltip on hover, reports its device and clicks it', () => {
-    const onHoverDevice = vi.fn();
-    const onSensorClick = vi.fn();
-    render({ onHoverDevice, onSensorClick });
-    const [x, y] = findSensor(1);
-    expect(onHoverDevice).toHaveBeenLastCalledWith(11);
-    expect(canvas().className).toContain('heatmap2d-canvas--pointer');
-    const tooltip = byId('sensor-heatmap-sensor-tooltip')!.textContent;
-    // The sensor's own name (e.g. from the Klemmliste), not just its number.
-    expect(tooltip).toContain('Nord (#1)');
-    // The reading (30) as its ratio to the threshold (40).
-    expect(tooltip).toContain('0.75x');
-
-    pointer(canvas(), 'pointerdown', x, y);
-    pointer(canvas(), 'pointerup', x, y);
-    expect(onSensorClick).toHaveBeenCalledWith(1);
-
-    pointer(canvas(), 'pointerout', x, y);
-    expect(byId('sensor-heatmap-sensor-tooltip')).toBeNull();
-    expect(onHoverDevice).toHaveBeenLastCalledWith(null);
-  });
-
-  it('falls back to the number in the tooltip of a sensor without a name', () => {
-    render({
-      response: {
-        ...RESPONSE,
-        sensor_points: RESPONSE.sensor_points!.map((point) => ({ ...point, name: null })),
-      },
-    });
-    findSensor(1);
-    expect(byId('sensor-heatmap-sensor-tooltip')!.textContent).toContain('Sensor #1');
   });
 
   it('offers staff a toggle for the sensor names', () => {
@@ -298,13 +232,42 @@ describe('SensorHeatmap2D', () => {
     render({ field: { unit: '%', decimals: 1 } });
     expect(byId('heatmap-display-controls-names')).toBeNull();
   });
+});
 
-  it('marks a disabled sensor in its tooltip', () => {
-    render();
-    findSensor(2);
-    expect(byId('sensor-heatmap-sensor-tooltip')!.textContent).toContain(
-      'disabled',
-    );
+describe('SensorHeatmap2D frames and heat', () => {
+  it('shows only the plan, its sensors and the suspicion points without the heat', () => {
+    const onTimestampChange = vi.fn();
+    render({ heat: false, onTimestampChange });
+    expect(byId('sensor-heatmap-plot')).not.toBeNull();
+    // No frames to step through, no export, no heat options - the newest frame.
+    expect(byId('sensor-heatmap-frame-slider')).toBeNull();
+    expect(byId('sensor-heatmap-toolbar-video-export')).toBeNull();
+    expect(byId('heatmap-display-controls-exponent')).toBeNull();
+    expect(byId('heatmap-display-controls-dots')).not.toBeNull();
+    expect(onTimestampChange).toHaveBeenLastCalledWith(2);
+  });
+
+  it('reads no heat under the cursor without the heat', () => {
+    render({ heat: false });
+    const [x, y] = findSensor(1);
+    pointer(canvas(), 'pointermove', x + 40, y);
+    expect(byId('sensor-heatmap-readout')?.textContent ?? '').not.toMatch(/threshold/);
+  });
+
+  it('starts at the frame holding focusTime', () => {
+    const onTimestampChange = vi.fn();
+    render({ onTimestampChange, focusTime: 1_700_000_600 * 1000 });
+    expect(onTimestampChange).toHaveBeenLastCalledWith(1);
+  });
+
+  it('shows the frame holding `time` when coupled', () => {
+    const onTimestampChange = vi.fn();
+    render({
+      onTimestampChange,
+      onTimeChange: vi.fn(),
+      time: 1_700_000_000 * 1000,
+    });
+    expect(onTimestampChange).toHaveBeenLastCalledWith(0);
   });
 
   it('reads the heat under the cursor off a sensor', () => {
@@ -315,6 +278,49 @@ describe('SensorHeatmap2D', () => {
     expect(byId('sensor-heatmap-sensor-tooltip')).toBeNull();
     expect(byId('sensor-heatmap-readout')?.textContent).toMatch(
       /^\d+\.\d{2}x the threshold$/,
+    );
+  });
+});
+
+describe('SensorHeatmap2D sensor tooltips', () => {
+  it('shows a sensor tooltip on hover, reports its device and clicks it', () => {
+    const onHoverDevice = vi.fn();
+    const onSensorClick = vi.fn();
+    render({ onHoverDevice, onSensorClick });
+    const [x, y] = findSensor(1);
+    expect(onHoverDevice).toHaveBeenLastCalledWith(11);
+    expect(canvas().className).toContain('heatmap2d-canvas--pointer');
+    const tooltip = byId('sensor-heatmap-sensor-tooltip')!.textContent;
+    // The sensor's own name (e.g. from the Klemmliste), not just its number.
+    expect(tooltip).toContain('Nord (#1)');
+    // The reading (30) as its ratio to the threshold (40).
+    expect(tooltip).toContain('0.75x');
+
+    pointer(canvas(), 'pointerdown', x, y);
+    pointer(canvas(), 'pointerup', x, y);
+    expect(onSensorClick).toHaveBeenCalledWith(1);
+
+    pointer(canvas(), 'pointerout', x, y);
+    expect(byId('sensor-heatmap-sensor-tooltip')).toBeNull();
+    expect(onHoverDevice).toHaveBeenLastCalledWith(null);
+  });
+
+  it('falls back to the number in the tooltip of a sensor without a name', () => {
+    render({
+      response: {
+        ...RESPONSE,
+        sensor_points: RESPONSE.sensor_points!.map((point) => ({ ...point, name: null })),
+      },
+    });
+    findSensor(1);
+    expect(byId('sensor-heatmap-sensor-tooltip')!.textContent).toContain('Sensor #1');
+  });
+
+  it('marks a disabled sensor in its tooltip', () => {
+    render();
+    findSensor(2);
+    expect(byId('sensor-heatmap-sensor-tooltip')!.textContent).toContain(
+      'disabled',
     );
   });
 
@@ -330,7 +336,9 @@ describe('SensorHeatmap2D', () => {
     pointer(canvas(), 'pointermove', x + 40, y);
     expect(byId('sensor-heatmap-readout')?.textContent).toMatch(/^\d+\.\d %$/);
   });
+});
 
+describe('SensorHeatmap2D selection and zoom', () => {
   it('selects the sensors in a Shift-dragged area', () => {
     const onAreaSelect = vi.fn();
     render({ onAreaSelect });

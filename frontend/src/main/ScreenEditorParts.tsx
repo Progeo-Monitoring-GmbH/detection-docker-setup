@@ -331,6 +331,25 @@ type NoteListProps = {
   onAskDelete: (note: ScreenNote) => void;
 };
 
+/** A comment's text: its action and kind, where it applies (when not just this screen), the comment. */
+const NoteText = ({ note, device }: { note: ScreenNote; device: ScreenDevice }) => {
+  const { t } = useTranslation();
+  const scopeLabel = useScopeLabel();
+  const scope = scopeOf(note);
+  return (
+    <span className="screen-note-text">
+      <strong>{t(`screens_action_${note.action}`)}</strong>
+      <span className="text-muted"> · {t(`screens_kind_${note.kind}`)}</span>
+      {scope !== 'screen' && (
+        <Badge bg="info" className="ms-1" data-testid="screen-note-scope-badge">
+          {scopeLabel(scope, device)}
+        </Badge>
+      )}
+      <span className="d-block">{note.comment || '–'}</span>
+    </span>
+  );
+};
+
 /** One comment: number in its action's colour, text, author, done state. */
 const NoteItem = ({
   note,
@@ -342,8 +361,6 @@ const NoteItem = ({
   onAskDelete,
 }: Omit<NoteListProps, 'notes'> & { note: ScreenNote; index: number }) => {
   const { t } = useTranslation();
-  const scopeLabel = useScopeLabel();
-  const scope = scopeOf(note);
   return (
     <li
       className={`screen-note${note.id === editingId ? ' screen-note--selected' : ''}${note.done ? ' screen-note--done' : ''}`}
@@ -362,20 +379,7 @@ const NoteItem = ({
           {index + 1}
         </span>
         <span>
-          <span className="screen-note-text">
-            <strong>{t(`screens_action_${note.action}`)}</strong>
-            <span className="text-muted"> · {t(`screens_kind_${note.kind}`)}</span>
-            {scope !== 'screen' && (
-              <Badge
-                bg="info"
-                className="ms-1"
-                data-testid="screen-note-scope-badge"
-              >
-                {scopeLabel(scope, device)}
-              </Badge>
-            )}
-            <span className="d-block">{note.comment || '–'}</span>
-          </span>
+          <NoteText note={note} device={device} />
           <span className="d-block small text-muted">
             {note.author_name ?? '–'} · {formatDate(note.created)}
           </span>

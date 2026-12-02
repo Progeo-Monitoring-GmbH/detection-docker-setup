@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSnackbar } from 'notistack';
-import { useAuth } from '../../hooks/CoreAuthProvider.tsx';
+import {
+  type AuthContextType,
+  useAuth,
+} from '../../hooks/CoreAuthProvider.tsx';
 import axiosConfig from '../axiosConfig';
 import { useLatestRef } from '../components/ui/useLatestRef';
 import { showRequestError } from '../components/ui/Snackbar.jsx';
@@ -48,74 +51,122 @@ type HeatmapOptions = {
   revision: number;
 };
 
+/** One period's load: from the cache (at once, cut to the period), else
+ * requested and kept (analyseLoads.ts). */
+type PeriodGet<T> = {
+  auth: AuthContextType;
+  cache: LoadCache<T>;
+  key: string;
+  days: number;
+  limit: number;
+  url: string;
+  cut: (value: T, fromMs: number) => T;
+  parse: (data: unknown) => T | null;
+  complete: (value: T) => boolean;
+  /** Not in the cache: the request starts. */
+  onRequest?: () => void;
+  /** null: the answer had no data. */
+  done: (value: T | null) => void;
+  failed: (error: unknown) => void;
+};
+
+const getPeriodLoad = <T>(get: PeriodGet<T>) => {
+  const { cache, key, days, limit } = get;
+  const cached = recallLoad(cache, key, days, limit, get.cut);
+  if (cached) {
+    get.done(cached);
+    return;
+  }
+  get.onRequest?.();
+  void axiosConfig.perform_get(
+    get.auth,
+    get.url,
+    (response) => {
+      const value = get.parse(response?.data);
+      if (value) {
+        rememberLoad(cache, key, {
+          days,
+          limit,
+          complete: get.complete(value),
+          value,
+        });
+      }
+      get.done(value);
+    },
+    get.failed,
+  );
+};
+
+/** Only the newest request may set the data: `start()` begins one and
+ * returns whether it is still the newest. */
+const useNewestRequest = () => {
+  const request = useRef(0);
+  return useCallback(() => {
+    const current = ++request.current;
+    return () => current === request.current;
+  }, []);
+};
+
+/** The loads kept by period (analyseLoads.ts) - cleared when a profile
+ * changed. */
+const useLoadCache = <T>() => {
+  const cache = useRef<LoadCache<T>>(new Map());
+  const clearCache = useCallback(() => cache.current.clear(), []);
+  return { cache, clearCache };
+};
+
+/** How heatmap loads are read, judged complete and cut to a shorter period. */
+const HEATMAP_LOADS = {
+  cut: (value: SensorHeatmapResponse, fromMs: number) =>
+    cutHeatmap(value, fromMs) ?? value,
+  parse: (data: unknown) => (data || null) as SensorHeatmapResponse | null,
+  complete: heatmapComplete,
+};
+
 /**
  * The location heatmap of the period. Loads by period are kept - switching
  * back, or to a shorter period inside a complete longer load, needs no
  * request (analyseCache). Only the newest request may set the data -
  * switching periods quickly must not let a slower, older response win.
  */
-export const useAnalyseHeatmap = ({
-  locationId,
-  enabled,
-  days,
-  resolution,
-  planQuery,
-  heatProfile,
-  heatNoiseQuery,
-  revision,
-}: HeatmapOptions) => {
+export const useAnalyseHeatmap = (options: HeatmapOptions) => {
+  const { locationId, enabled, days, resolution } = options;
+  const { planQuery, heatProfile, heatNoiseQuery, revision } = options;
   const auth = useAuth();
   const { enqueueSnackbar } = useSnackbar();
   const [heatmap, setHeatmap] = useState<SensorHeatmapResponse | null>(null);
   const [heatmapLoading, setHeatmapLoading] = useState(true);
-  const request = useRef(0);
-  const cache = useRef<LoadCache<SensorHeatmapResponse>>(new Map());
+  const startRequest = useNewestRequest();
+  const { cache, clearCache: clearHeatmapCache } =
+    useLoadCache<SensorHeatmapResponse>();
 
   const loadHeatmap = useCallback(() => {
     if (!enabled) {
       return;
     }
-    const cacheKey = `${locationId}:${planQuery}:${heatProfile}:${heatNoiseQuery}`;
-    const cached = recallLoad(
-      cache.current,
-      cacheKey,
-      days,
-      resolution,
-      (value, fromMs) => cutHeatmap(value, fromMs) ?? value,
-    );
-    const current = ++request.current;
-    if (cached) {
-      setHeatmap(cached);
-      setHeatmapLoading(false);
-      return;
-    }
-    setHeatmapLoading(true);
-    const isCurrent = () => current === request.current;
-    void axiosConfig.perform_get(
+    const isCurrent = startRequest();
+    getPeriodLoad({
+      ...HEATMAP_LOADS,
       auth,
-      `/v1/location/${locationId}/heatmap/?days=${days}&limit=${resolution}${planQuery}${heatProfileQuery(heatProfile)}${heatNoiseQuery}`,
-      (response) => {
-        const data = (response?.data || null) as SensorHeatmapResponse | null;
-        if (data) {
-          rememberLoad(cache.current, cacheKey, {
-            days,
-            limit: resolution,
-            complete: heatmapComplete(data),
-            value: data,
-          });
-        }
+      cache: cache.current,
+      key: `${locationId}:${planQuery}:${heatProfile}:${heatNoiseQuery}`,
+      days,
+      limit: resolution,
+      url: `/v1/location/${locationId}/heatmap/?days=${days}&limit=${resolution}${planQuery}${heatProfileQuery(heatProfile)}${heatNoiseQuery}`,
+      onRequest: () => setHeatmapLoading(true),
+      done: (data) => {
         if (isCurrent()) {
           setHeatmap(data);
           setHeatmapLoading(false);
         }
       },
-      (error) => {
+      failed: (error) => {
         if (isCurrent()) {
           showRequestError(enqueueSnackbar, 'Could not load heatmap', error);
           setHeatmapLoading(false);
         }
       },
-    );
+    });
     // revision: a changed profile - the cache was cleared, load again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -129,13 +180,12 @@ export const useAnalyseHeatmap = ({
     revision,
     planQuery,
     resolution,
+    startRequest,
   ]);
 
   useEffect(() => {
     loadHeatmap();
   }, [loadHeatmap]);
-
-  const clearHeatmapCache = useCallback(() => cache.current.clear(), []);
 
   return { heatmap, heatmapLoading, loadHeatmap, clearHeatmapCache };
 };
@@ -169,135 +219,175 @@ const EMPTY_LOAD: ShownLoad = {
   layout: null,
 };
 
+/** How measurement loads are read, judged complete and cut to a shorter
+ * period. measurementsLoadOf always gives a load. */
+const MEASUREMENT_LOADS = {
+  cut: cutMeasurements,
+  parse: (data: unknown) =>
+    measurementsLoadOf(data as Parameters<typeof measurementsLoadOf>[0]),
+  complete: (loaded: MeasurementsLoad) => loaded.total <= loaded.rows.length,
+};
+
+type DeviceLoad = (
+  device: number | null,
+  query: string,
+  done: (load: MeasurementsLoad) => void,
+  failed: (error: unknown) => void,
+) => void;
+
+/** One device's measurements of the period: from the cache (at once), else
+ * requested - kept by period and device like the heatmap. */
+const useDeviceLoad = ({
+  locationId,
+  days,
+  resolution,
+}: Pick<MeasurementsOptions, 'locationId' | 'days' | 'resolution'>) => {
+  const auth = useAuth();
+  const { cache, clearCache } = useLoadCache<MeasurementsLoad>();
+  const deviceLoad: DeviceLoad = useCallback(
+    (device, query, done, failed) =>
+      getPeriodLoad({
+        ...MEASUREMENT_LOADS,
+        auth,
+        cache: cache.current,
+        key: `${locationId}:${device ?? 'default'}:${query}`,
+        days,
+        limit: resolution,
+        url: `/v1/location/${locationId}/measurements/?days=${days}&limit=${resolution}${deviceQuery(device)}${query}`,
+        done: (loaded) => done(loaded as MeasurementsLoad),
+        failed,
+      }),
+    [auth, cache, days, locationId, resolution],
+  );
+  return { deviceLoad, clearCache };
+};
+
+/** Every device's load (one request each, from the same cache), shown as
+ * one set of rows once all are there. Cleaned by the backend (its active
+ * profiles) - a staff's draft or tried-out profile is one device's. */
+const loadAllDevices = (
+  devices: MeasurementsLoad['devices'],
+  deviceLoad: DeviceLoad,
+  show: (load: ShownLoad) => void,
+  failed: (error: unknown) => void,
+) => {
+  const loads: (MeasurementsLoad | null)[] = devices.map(() => null);
+  let missing = devices.length;
+  devices.forEach((device, index) =>
+    deviceLoad(
+      device.id,
+      '',
+      (loaded) => {
+        loads[index] = loaded;
+        missing -= 1;
+        if (missing > 0) {
+          return;
+        }
+        const combined = combinedLoad(
+          devices.map((entry, slot) => ({
+            device: entry.id,
+            name: entry.display_name,
+            rows: loads[slot]?.rows ?? [],
+            total: loads[slot]?.total ?? 0,
+            offline: loads[slot]?.offline ?? [],
+          })),
+        );
+        show({ ...combined, devices, device: null });
+      },
+      failed,
+    ),
+  );
+};
+
+/** The handlers of one measurements load: the first answer settles it,
+ * and only while it is the newest request. */
+const settlingHandlers = (
+  isCurrent: () => boolean,
+  setLoad: (next: ShownLoad) => void,
+  setLoading: (loading: boolean) => void,
+  showError: (error: unknown) => void,
+) => {
+  let settled = false;
+  return {
+    show: (next: ShownLoad) => {
+      if (isCurrent()) {
+        settled = true;
+        setLoad(next);
+        setLoading(false);
+      }
+    },
+    failed: (error: unknown) => {
+      if (isCurrent() && !settled) {
+        settled = true;
+        showError(error);
+        setLoading(false);
+      }
+    },
+    /** Still waiting for a response (not all from the cache): loading. */
+    awaitAnswer: () => {
+      if (!settled && isCurrent()) {
+        setLoading(true);
+      }
+    },
+  };
+};
+
+/** What useAnalyseMeasurements hands out of the shown load. */
+const shownMeasurements = (load: ShownLoad) => ({
+  measurements: load.rows,
+  measurementTotal: load.total,
+  devices: load.devices as AnalyseDevice[],
+  shownDevice: load.device,
+  shownDeviceName:
+    load.devices.find((device) => device.id === load.device)?.display_name ??
+    null,
+  /** All devices: where each one's pairs sit (analyseDevices.ts). */
+  layout: load.layout,
+  /** Spans without a measurement for over 24 h (all devices: of any). */
+  offline: load.offline,
+});
+
 /**
  * The measurements of one device over the period, with the location's
  * devices and the one shown - kept by period and device like the heatmap.
  * Switching the device reloads only these. `allDevices`: every device's,
  * one request each (from the same cache), as one set of rows.
  */
-export const useAnalyseMeasurements = ({
-  locationId,
-  enabled,
-  days,
-  resolution,
-  deviceId,
-  allDevices,
-  rawQuery,
-}: MeasurementsOptions) => {
-  const auth = useAuth();
+export const useAnalyseMeasurements = (options: MeasurementsOptions) => {
+  const { enabled, deviceId, allDevices, rawQuery } = options;
   const { enqueueSnackbar } = useSnackbar();
   const [load, setLoad] = useState<ShownLoad>(EMPTY_LOAD);
   const [measurementsLoading, setMeasurementsLoading] = useState(true);
-  const request = useRef(0);
-  const cache = useRef<LoadCache<MeasurementsLoad>>(new Map());
+  const startRequest = useNewestRequest();
+  const { deviceLoad, clearCache } = useDeviceLoad(options);
   // The devices to combine - known from the load before (the button is
   // offered only then). A key, so a new load of them doesn't load again.
   const devicesKey = load.devices.map((device) => device.id).join(',');
   const combineKey = allDevices && load.devices.length > 1 ? devicesKey : '';
   const devicesRef = useLatestRef(load.devices);
 
-  // One device's load: from the cache (at once), else requested.
-  const deviceLoad = useCallback(
-    (
-      device: number | null,
-      query: string,
-      done: (load: MeasurementsLoad) => void,
-      failed: (error: unknown) => void,
-    ) => {
-      const cacheKey = `${locationId}:${device ?? 'default'}:${query}`;
-      const cached = recallLoad(
-        cache.current,
-        cacheKey,
-        days,
-        resolution,
-        cutMeasurements,
-      );
-      if (cached) {
-        done(cached);
-        return;
-      }
-      void axiosConfig.perform_get(
-        auth,
-        `/v1/location/${locationId}/measurements/?days=${days}&limit=${resolution}${deviceQuery(device)}${query}`,
-        (response) => {
-          const loaded = measurementsLoadOf(response?.data);
-          rememberLoad(cache.current, cacheKey, {
-            days,
-            limit: resolution,
-            complete: loaded.total <= loaded.rows.length,
-            value: loaded,
-          });
-          done(loaded);
-        },
-        failed,
-      );
-    },
-    [auth, days, locationId, resolution],
-  );
-
   const loadMeasurements = useCallback(() => {
     if (!enabled) {
       return;
     }
-    const current = ++request.current;
-    const isCurrent = () => current === request.current;
-    let settled = false;
-    const failed = (error: unknown) => {
-      if (isCurrent() && !settled) {
-        settled = true;
-        showRequestError(enqueueSnackbar, 'Could not load measurements', error);
-        setMeasurementsLoading(false);
-      }
-    };
-    const show = (next: ShownLoad) => {
-      if (isCurrent()) {
-        settled = true;
-        setLoad(next);
-        setMeasurementsLoading(false);
-      }
-    };
-    if (!combineKey) {
+    const { show, failed, awaitAnswer } = settlingHandlers(
+      startRequest(),
+      setLoad,
+      setMeasurementsLoading,
+      (error) =>
+        showRequestError(enqueueSnackbar, 'Could not load measurements', error),
+    );
+    if (combineKey) {
+      loadAllDevices(devicesRef.current, deviceLoad, show, failed);
+    } else {
       deviceLoad(
         deviceId,
         rawQuery,
         (loaded) => show({ ...loaded, layout: null }),
         failed,
       );
-    } else {
-      // Every device's, cleaned by the backend (its active profiles) - a
-      // staff's draft or tried-out profile is one device's.
-      const devices = devicesRef.current;
-      const loads: (MeasurementsLoad | null)[] = devices.map(() => null);
-      let missing = devices.length;
-      devices.forEach((device, index) =>
-        deviceLoad(
-          device.id,
-          '',
-          (loaded) => {
-            loads[index] = loaded;
-            missing -= 1;
-            if (missing > 0) {
-              return;
-            }
-            const combined = combinedLoad(
-              devices.map((entry, slot) => ({
-                device: entry.id,
-                name: entry.display_name,
-                rows: loads[slot]?.rows ?? [],
-                total: loads[slot]?.total ?? 0,
-                offline: loads[slot]?.offline ?? [],
-              })),
-            );
-            show({ ...combined, devices, device: null });
-          },
-          failed,
-        ),
-      );
     }
-    // Still waiting for a response (not all from the cache).
-    if (!settled && isCurrent()) {
-      setMeasurementsLoading(true);
-    }
+    awaitAnswer();
   }, [
     enabled,
     enqueueSnackbar,
@@ -306,29 +396,18 @@ export const useAnalyseMeasurements = ({
     deviceLoad,
     deviceId,
     rawQuery,
+    startRequest,
   ]);
 
   useEffect(() => {
     loadMeasurements();
   }, [loadMeasurements]);
 
-  const clearMeasurementsCache = useCallback(() => cache.current.clear(), []);
-
   return {
-    measurements: load.rows,
-    measurementTotal: load.total,
-    devices: load.devices as AnalyseDevice[],
-    shownDevice: load.device,
-    shownDeviceName:
-      load.devices.find((device) => device.id === load.device)?.display_name ??
-      null,
-    /** All devices: where each one's pairs sit (analyseDevices.ts). */
-    layout: load.layout,
-    /** Spans without a measurement for over 24 h (all devices: of any). */
-    offline: load.offline,
+    ...shownMeasurements(load),
     measurementsLoading,
     loadMeasurements,
-    clearMeasurementsCache,
+    clearMeasurementsCache: clearCache,
   };
 };
 

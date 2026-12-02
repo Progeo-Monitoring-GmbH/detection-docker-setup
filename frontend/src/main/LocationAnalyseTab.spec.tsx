@@ -159,6 +159,83 @@ const render = () =>
 
 const urls = () => perform.get.mock.calls.map((call) => call[1] as string);
 
+/** Lets the browser go idle - the deferred requests start. */
+const idle = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+/** One measure event of the period on top of the usual answers. */
+const answerTimeline = () => {
+  const base = perform.get.getMockImplementation()!;
+  perform.get.mockImplementation(
+    (auth: unknown, url: string, done: (response: unknown) => void) => {
+      if (url.includes('/measure-events/timeline/')) {
+        done({
+          data: {
+            project_id: 7001,
+            truncated: false,
+            events: [
+              {
+                id: 41, event_id: 7, device_id: 3,
+                onset_at: '1970-01-01T00:00:00', peak_at: '1970-01-01T00:01:00', end_at: null,
+                complete: true, predicted: 'box', predicted_score: 0.5, sensor_orders: [2],
+                origin: 'detected', review_count: 0,
+              },
+            ],
+          },
+        });
+        return Promise.resolve();
+      }
+      return base(auth, url, done);
+    },
+  );
+};
+
+const TWO_DEVICES = [
+  { id: 3, display_name: 'Box 3' },
+  { id: 4, display_name: 'Box 4' },
+];
+const ROWS_OF: Record<string, unknown[]> = {
+  // Box 3: two pairs, box 4 one - measured a minute later.
+  '3': [{ id: 31, last_fetched: '2026-11-20T10:00:00Z', samples: [0, 1, 0, 2] }],
+  '4': [{ id: 41, last_fetched: '2026-11-20T10:01:00Z', samples: [0, 5] }],
+};
+/** Two devices: box 4 has a sensor on the plan and was offline for a while. */
+const answerTwoDevices = () =>
+  perform.get.mockImplementation(
+    (_auth: unknown, url: string, done: (response: unknown) => void) => {
+      if (url.includes('/heatmap/')) {
+        done({
+          data: {
+            ...HEATMAP,
+            sensor_points: [
+              ...HEATMAP.sensor_points,
+              { pos: 9, x: 0, y: 0, device: 4, pair: 1 },
+            ],
+          },
+        });
+      } else if (url.includes('/measurements/')) {
+        const device = /&device=(\d+)/.exec(url)?.[1] ?? '3';
+        done({
+          data: {
+            measurements: ROWS_OF[device],
+            total: 1,
+            devices: TWO_DEVICES,
+            device: Number(device),
+            offline:
+              device === '4'
+                ? [{ from: '2026-11-18T00:00:00Z', to: '2026-11-19T12:00:00Z' }]
+                : [],
+          },
+        });
+      } else if (url.includes('/noise-profiles/')) {
+        done({ data: { profiles: [] } });
+      }
+      return Promise.resolve();
+    },
+  );
+
 describe('LocationAnalyseTab', () => {
   it('loads the heatmap of the first plan and the measurements', () => {
     render();
@@ -190,11 +267,33 @@ describe('LocationAnalyseTab', () => {
     expect(props.compare).toBeUndefined();
   });
 
+  it('selects sensors clicked on the plan for the second plot', () => {
+    render();
+    act(() => (props.heatmap.onSensorClick as (pos: number) => void)(2));
+    expect(props.measurements.sensors).toEqual([1]);
+    expect(props.heatmap.selectedPositions).toEqual([2]);
+    expect(props.heatmap.focusedPosition).toBe(2);
+  });
+
+  it('steps the frames with the arrow keys and picks plans with 1-9', () => {
+    render();
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    });
+    expect(props.frames.frameIndex).toBe(0);
+    expect(props.heatmap.time).toBe(100_000);
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: '2' }));
+    });
+    expect(props.heatmap.planId).toBe(12);
+    expect(urls()).toContain(
+      '/v1/location/5/heatmap/?days=7&limit=300&lageplan=12',
+    );
+  });
+});
+
+describe('LocationAnalyseTab - staff', () => {
   it('shows staff the measure events of the period on the slider - nobody else', async () => {
-    const idle = () =>
-      act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      });
     render();
     await idle();
     expect(urls().some((url) => url.includes('/measure-events/'))).toBe(false);
@@ -203,29 +302,7 @@ describe('LocationAnalyseTab', () => {
     act(() => root.unmount());
     root = createRoot(container);
     user.auth = { user: { is_staff: true } };
-    const base = perform.get.getMockImplementation()!;
-    perform.get.mockImplementation(
-      (auth: unknown, url: string, done: (response: unknown) => void) => {
-        if (url.includes('/measure-events/timeline/')) {
-          done({
-            data: {
-              project_id: 7001,
-              truncated: false,
-              events: [
-                {
-                  id: 41, event_id: 7, device_id: 3,
-                  onset_at: '1970-01-01T00:00:00', peak_at: '1970-01-01T00:01:00', end_at: null,
-                  complete: true, predicted: 'box', predicted_score: 0.5, sensor_orders: [2],
-                  origin: 'detected', review_count: 0,
-                },
-              ],
-            },
-          });
-          return Promise.resolve();
-        }
-        return base(auth, url, done);
-      },
-    );
+    answerTimeline();
     render();
     // Deferred: the heatmap and the measurements first, the events once the browser is idle.
     expect(urls().some((url) => url.includes('/measure-events/'))).toBe(false);
@@ -240,63 +317,25 @@ describe('LocationAnalyseTab', () => {
     expect(typeof events.onOpen).toBe('function');
   });
 
-  it('lets the heat of a smartex® dm object only glow along its bands - a field for the others', () => {
+  it('gives staff raw measurements, the profiles and the history', () => {
+    user.auth = { user: { is_staff: true } };
     render();
-    expect(props.heatmap.heatSpread).toBe('glow');
-
-    act(() => root.unmount());
-    root = createRoot(container);
-    outlet.value = {
-      ...outlet.value,
-      location: { ...(outlet.value.location as object), project_type: 7 },
-    };
-    render();
-    expect(props.heatmap.heatSpread).toBe('field');
+    expect(urls()).toContain(
+      '/v1/location/5/measurements/?days=7&limit=300&raw=1',
+    );
+    expect(urls()).toContain('/v1/location/5/noise-profiles/');
+    expect(props.noise).toBeDefined();
+    expect(props.measurements.offerSensorHistory).toBe(true);
+    expect(
+      (props.frames.keyHints as { id?: string }[]).map((hint) => hint.id),
+    ).toContain('range-clear');
   });
+});
 
+describe('LocationAnalyseTab - all devices', () => {
   it('shows all devices at once - and one again when picked', () => {
     user.auth = { user: { is_staff: true } };
-    const devices = [
-      { id: 3, display_name: 'Box 3' },
-      { id: 4, display_name: 'Box 4' },
-    ];
-    const rowsOf: Record<string, unknown[]> = {
-      // Box 3: two pairs, box 4 one - measured a minute later.
-      '3': [{ id: 31, last_fetched: '2026-11-20T10:00:00Z', samples: [0, 1, 0, 2] }],
-      '4': [{ id: 41, last_fetched: '2026-11-20T10:01:00Z', samples: [0, 5] }],
-    };
-    perform.get.mockImplementation(
-      (_auth: unknown, url: string, done: (response: unknown) => void) => {
-        if (url.includes('/heatmap/')) {
-          done({
-            data: {
-              ...HEATMAP,
-              sensor_points: [
-                ...HEATMAP.sensor_points,
-                { pos: 9, x: 0, y: 0, device: 4, pair: 1 },
-              ],
-            },
-          });
-        } else if (url.includes('/measurements/')) {
-          const device = /&device=(\d+)/.exec(url)?.[1] ?? '3';
-          done({
-            data: {
-              measurements: rowsOf[device],
-              total: 1,
-              devices,
-              device: Number(device),
-              offline:
-                device === '4'
-                  ? [{ from: '2026-11-18T00:00:00Z', to: '2026-11-19T12:00:00Z' }]
-                  : [],
-            },
-          });
-        } else if (url.includes('/noise-profiles/')) {
-          done({ data: { profiles: [] } });
-        }
-        return Promise.resolve();
-      },
-    );
+    answerTwoDevices();
     render();
     expect(props.measurements.allDevices).toBe(false);
     expect(props.noise).toBeDefined();
@@ -331,29 +370,21 @@ describe('LocationAnalyseTab', () => {
     expect(props.measurements.sensorNaming).toBeNull();
     expect(props.measurements.sensors).toEqual([]);
   });
+});
 
-  it('selects sensors clicked on the plan for the second plot', () => {
+describe('LocationAnalyseTab - object kinds and comparison', () => {
+  it('lets the heat of a smartex® dm object only glow along its bands - a field for the others', () => {
     render();
-    act(() => (props.heatmap.onSensorClick as (pos: number) => void)(2));
-    expect(props.measurements.sensors).toEqual([1]);
-    expect(props.heatmap.selectedPositions).toEqual([2]);
-    expect(props.heatmap.focusedPosition).toBe(2);
-  });
+    expect(props.heatmap.heatSpread).toBe('glow');
 
-  it('steps the frames with the arrow keys and picks plans with 1-9', () => {
+    act(() => root.unmount());
+    root = createRoot(container);
+    outlet.value = {
+      ...outlet.value,
+      location: { ...(outlet.value.location as object), project_type: 7 },
+    };
     render();
-    act(() => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
-    });
-    expect(props.frames.frameIndex).toBe(0);
-    expect(props.heatmap.time).toBe(100_000);
-    act(() => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: '2' }));
-    });
-    expect(props.heatmap.planId).toBe(12);
-    expect(urls()).toContain(
-      '/v1/location/5/heatmap/?days=7&limit=300&lageplan=12',
-    );
+    expect(props.heatmap.heatSpread).toBe('field');
   });
 
   it('loads the comparison of an earlier period', () => {
@@ -365,20 +396,6 @@ describe('LocationAnalyseTab', () => {
     expect(props.compare).toBeDefined();
     expect(props.compare.loading).toBe(false);
     expect(urls().filter((url) => url.includes('&to=')).length).toBe(2);
-  });
-
-  it('gives staff raw measurements, the profiles and the history', () => {
-    user.auth = { user: { is_staff: true } };
-    render();
-    expect(urls()).toContain(
-      '/v1/location/5/measurements/?days=7&limit=300&raw=1',
-    );
-    expect(urls()).toContain('/v1/location/5/noise-profiles/');
-    expect(props.noise).toBeDefined();
-    expect(props.measurements.offerSensorHistory).toBe(true);
-    expect(
-      (props.frames.keyHints as { id?: string }[]).map((hint) => hint.id),
-    ).toContain('range-clear');
   });
 
   it('shows the climate heatmap and charts of smartex io objects', () => {
@@ -401,19 +418,19 @@ describe('LocationAnalyseTab', () => {
   });
 });
 
-describe('LocationAnalyseTab - leak and climate in one object', () => {
-  const mixedLocation = {
-    project_id: 7003,
-    project_type: 1,
-    alarm_threshold: 30,
-    lageplans: [{ id: 11, name: 'EG' }],
-    device_kinds: ['leak', 'climate'],
-  };
-  const inPanel = (kind: string, stubName: string) =>
-    container.querySelector(
-      `[data-testid="analyse-tabs-panel-${kind}"] [data-testid="stub-${stubName}"]`,
-    );
+const mixedLocation = {
+  project_id: 7003,
+  project_type: 1,
+  alarm_threshold: 30,
+  lageplans: [{ id: 11, name: 'EG' }],
+  device_kinds: ['leak', 'climate'],
+};
+const inPanel = (kind: string, stubName: string) =>
+  container.querySelector(
+    `[data-testid="analyse-tabs-panel-${kind}"] [data-testid="stub-${stubName}"]`,
+  );
 
+describe('LocationAnalyseTab - leak and climate in one object', () => {
   it('shows the tabs - the leak controls only on the leak tab, no climate heatmap', () => {
     outlet.value = { location: mixedLocation, locationId: 5 };
     render();
@@ -430,6 +447,18 @@ describe('LocationAnalyseTab - leak and climate in one object', () => {
     expect(urls()).toContain('/v1/location/5/heatmap/?days=7&limit=300&lageplan=11&kind=leak');
   });
 
+  it('a pure leak object shows no tabs', () => {
+    outlet.value = {
+      location: { ...mixedLocation, device_kinds: ['leak'] },
+      locationId: 5,
+    };
+    render();
+    expect(container.querySelector('[data-testid="analyse-tabs-tab-leak"]')).toBeNull();
+    expect(urls().some((url) => url.includes('kind='))).toBe(false);
+  });
+});
+
+describe('LocationAnalyseTab - periods of leak and climate', () => {
   it('a new period: the hidden climate tab loads it after the leak tab', () => {
     outlet.value = { location: mixedLocation, locationId: 5 };
     const held: (() => void)[] = [];
@@ -477,15 +506,5 @@ describe('LocationAnalyseTab - leak and climate in one object', () => {
     rangeCalls.length = 0;
     render();
     expect(new Set(asked())).toEqual(new Set(['all']));
-  });
-
-  it('a pure leak object shows no tabs', () => {
-    outlet.value = {
-      location: { ...mixedLocation, device_kinds: ['leak'] },
-      locationId: 5,
-    };
-    render();
-    expect(container.querySelector('[data-testid="analyse-tabs-tab-leak"]')).toBeNull();
-    expect(urls().some((url) => url.includes('kind='))).toBe(false);
   });
 });

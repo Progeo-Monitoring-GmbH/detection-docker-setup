@@ -47,26 +47,28 @@ type DeleteContext = {
   onFinished: () => void;
 };
 
-export const useMeasureEventsDelete = ({
-  rows,
-  filters,
-  eventId,
-  update,
-  onFinished,
-}: DeleteContext) => {
-  const auth = useAuth();
+type SetPending = (pending: PendingDelete | null) => void;
+
+/** The error bar of a failed delete (or of the count before it). */
+const useDeleteFailedBar = () => {
   const { t } = useTranslation();
   const { enqueueSnackbar } = useSnackbar();
-  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(
-    null,
-  );
-  const [deleting, setDeleting] = useState(false);
-
-  const deleteFailed = (error: RequestError) =>
+  return (error: RequestError) =>
     showErrorBar(
       enqueueSnackbar,
       t('me_delete_failed', { reason: errorReason(error) }),
     );
+};
+
+/** The questions before a delete: the ticked rows, one event, or all of the filters. */
+const useDeleteQuestions = (
+  { rows, filters }: Pick<DeleteContext, 'rows' | 'filters'>,
+  setPendingDelete: SetPending,
+) => {
+  const auth = useAuth();
+  const { t } = useTranslation();
+  const { enqueueSnackbar } = useSnackbar();
+  const deleteFailed = useDeleteFailedBar();
 
   const askDeleteRows = (picked: MeasureEventRow[]) =>
     setPendingDelete(rowsDelete(picked));
@@ -116,6 +118,26 @@ export const useMeasureEventsDelete = ({
       deleteFailed,
     );
 
+  return { askDeleteRows, askDeleteOne, askDeleteMatching };
+};
+
+type OutcomeArgs = Pick<DeleteContext, 'eventId' | 'update' | 'onFinished'> & {
+  setPendingDelete: SetPending;
+  setDeleting: (deleting: boolean) => void;
+};
+
+/** After a delete: the counts (the opened event closes if it went along) - or, stale, the question again. */
+const useDeleteOutcome = ({
+  eventId,
+  update,
+  onFinished,
+  setPendingDelete,
+  setDeleting,
+}: OutcomeArgs) => {
+  const { t } = useTranslation();
+  const { enqueueSnackbar } = useSnackbar();
+  const deleteFailed = useDeleteFailedBar();
+
   const finished = () => {
     setDeleting(false);
     setPendingDelete(null);
@@ -151,6 +173,23 @@ export const useMeasureEventsDelete = ({
     }
   };
 
+  return { deleted, failed };
+};
+
+export const useMeasureEventsDelete = (context: DeleteContext) => {
+  const auth = useAuth();
+  const { filters } = context;
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(
+    null,
+  );
+  const [deleting, setDeleting] = useState(false);
+  const questions = useDeleteQuestions(context, setPendingDelete);
+  const { deleted, failed } = useDeleteOutcome({
+    ...context,
+    setPendingDelete,
+    setDeleting,
+  });
+
   const confirmDelete = () => {
     if (!pendingDelete) {
       return;
@@ -169,9 +208,7 @@ export const useMeasureEventsDelete = ({
   return {
     pendingDelete,
     deleting,
-    askDeleteRows,
-    askDeleteOne,
-    askDeleteMatching,
+    ...questions,
     confirmDelete,
     cancelDelete: () => setPendingDelete(null),
   };

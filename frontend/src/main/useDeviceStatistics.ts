@@ -1,32 +1,34 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSnackbar } from 'notistack';
+import type { TFunction } from 'i18next';
+import { useSnackbar, type EnqueueSnackbar } from 'notistack';
 
 import { useAuth } from '../../hooks/CoreAuthProvider';
 import axiosConfig from '../axiosConfig';
-import { showRequestError, showSuccessBar } from '../components/ui/Snackbar.jsx';
+import {
+  showRequestError,
+  showSuccessBar,
+} from '../components/ui/Snackbar.jsx';
 import { setLocationFlags } from '../components/location/locationFlags';
 import { announcePurgeableQa, type PurgeableQa } from './qaScoreboardData';
-import { runChunkedBuild, runLatestRequest, useQueryGet } from './chunkedBuild';
+import { useQueryGet } from './chunkedBuild';
 import {
-  addChunkProgress,
-  EMPTY_TOTALS,
-  normalizeSection,
   REQUEST_SECTION,
-  type BuildProgress,
   type DeviceStatisticsSection,
   type SelectedRow,
   type StatisticsDevice,
   type StatisticsLocation,
-  type StatisticsRequestSection,
   type StatsSection,
 } from './deviceStatisticsData';
+import {
+  STATISTICS_URL,
+  type StatisticsSections,
+  useExclusiveRequest,
+  useSectionLoad,
+  useSnapshotLoad,
+} from './useDeviceStatisticsLoads';
 
 /* State, loading and actions of the device statistics page (DeviceStatisticsView.tsx). */
-
-const STATISTICS_URL = '/v1/status/device_statistics/';
-// Chunk requests at a time - each already queries its databases in parallel.
-const CHUNK_CONCURRENCY = 2;
 
 /**
  * One response per requested API section. The base UI renders before any of
@@ -36,103 +38,11 @@ export const useStatisticsSections = (
   isStaff: boolean,
   section: StatsSection,
 ) => {
-  const [sections, setSections] = useState<
-    Partial<Record<StatisticsRequestSection, DeviceStatisticsSection>>
-  >({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  // The running chunked build (null otherwise): progress and counts so far.
-  const [progress, setProgress] = useState<BuildProgress | null>(null);
-  const requestRef = useRef(0);
-  const inFlight = useRef(false);
+  const [sections, setSections] = useState<StatisticsSections>({});
   const get = useQueryGet(STATISTICS_URL);
-
-  /**
-   * The overview: from the server's cached snapshot, else built chunk by
-   * chunk (a few project databases per request) - the KPI tiles and the
-   * charts fill up with every chunk, the lists follow when all are scanned.
-   */
-  const loadSnapshot = useCallback(
-    async (refresh = false) => {
-      if (!isStaff || inFlight.current) {
-        return;
-      }
-      inFlight.current = true;
-      setLoading(true);
-      setError(null);
-      setProgress(null);
-      const showOverview = (data: Record<string, unknown>) =>
-        setSections({ overview: normalizeSection(data) });
-      await runLatestRequest(
-        requestRef,
-        (stale) =>
-          runChunkedBuild(get, refresh, CHUNK_CONCURRENCY, stale, {
-            onCached: showOverview,
-            onStart: (chunks, databases) =>
-              setProgress({
-                chunks,
-                chunksDone: 0,
-                databases,
-                databasesDone: 0,
-                totals: EMPTY_TOTALS,
-                byType: [],
-              }),
-            onChunk: (chunk) =>
-              setProgress((current) => current && addChunkProgress(current, chunk)),
-            onFinish: showOverview,
-          }),
-        setError,
-        () => {
-          inFlight.current = false;
-          setLoading(false);
-          setProgress(null);
-        },
-      );
-    },
-    [isStaff, get],
-  );
-
-  /** One tab's lists - from the cached snapshot; expired: build it again. */
-  const loadSection = useCallback(
-    async (key: StatisticsRequestSection) => {
-      if (!isStaff || inFlight.current) {
-        return;
-      }
-      inFlight.current = true;
-      setLoading(true);
-      setError(null);
-      let expired = false;
-      await runLatestRequest(
-        requestRef,
-        async (stale) => {
-          const data = await get(`section=${key}&cached_only=1`);
-          if (stale()) {
-            return;
-          }
-          if (data.missing) {
-            expired = true;
-          } else {
-            setSections((current) => ({
-              ...current,
-              [key]: normalizeSection(data),
-            }));
-          }
-        },
-        setError,
-        () => {
-          inFlight.current = false;
-          setLoading(false);
-        },
-      );
-      if (expired) {
-        // The snapshot expired on the server: rebuild it (with progress);
-        // the tab effect then asks for this section again.
-        setSections({});
-        void loadSnapshot(false);
-      }
-    },
-    [isStaff, get, loadSnapshot],
-  );
+  const { loading, error, inFlight, run } = useExclusiveRequest(isStaff);
+  const { progress, loadSnapshot } = useSnapshotLoad(get, run, setSections);
+  const loadSection = useSectionLoad(get, run, setSections, loadSnapshot);
 
   useEffect(() => {
     if (!isStaff) {
@@ -196,18 +106,13 @@ export const useScrollToType = (
   return setScrollToType;
 };
 
-/** The selected rows of all tables and their bulk deletion. */
-export const useSelectionDelete = (onDeleted: () => void) => {
-  const auth = useAuth();
-  const { t } = useTranslation();
-  const { enqueueSnackbar } = useSnackbar();
+/** The selected rows of all tables. */
+const useTableSelection = () => {
   const [selections, setSelections] = useState<Record<string, SelectedRow[]>>(
     {},
   );
   // Remounts the tables after a tab switch/delete, clearing their own checkboxes.
   const [selectionEpoch, setSelectionEpoch] = useState(0);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [deleting, setDeleting] = useState(false);
 
   const clearSelection = () => {
     setSelections({});
@@ -227,8 +132,47 @@ export const useSelectionDelete = (onDeleted: () => void) => {
       }));
 
   const selected = Object.values(selections).flat();
-  const selectedDevices = selected.filter((row) => row.kind === 'device');
-  const selectedLocations = selected.filter((row) => row.kind === 'location');
+  return {
+    selectionEpoch,
+    clearSelection,
+    selectionHandler,
+    selected,
+    selectedDevices: selected.filter((row) => row.kind === 'device'),
+    selectedLocations: selected.filter((row) => row.kind === 'location'),
+  };
+};
+
+/** The toasts after a bulk deletion: what was deleted, what was skipped. */
+const announceDeleted = (
+  data: Record<string, unknown>,
+  t: TFunction,
+  enqueueSnackbar: EnqueueSnackbar,
+) => {
+  const skipped = Array.isArray(data.skipped) ? data.skipped : [];
+  showSuccessBar(
+    enqueueSnackbar,
+    t('device_stats_deleted', {
+      devices: Number(data.deleted_devices ?? 0),
+      locations: Number(data.deleted_locations ?? 0),
+    }),
+  );
+  if (skipped.length) {
+    enqueueSnackbar(
+      t('device_stats_delete_skipped', { count: skipped.length }),
+      { variant: 'warning' },
+    );
+  }
+};
+
+/** The selected rows of all tables and their bulk deletion. */
+export const useSelectionDelete = (onDeleted: () => void) => {
+  const auth = useAuth();
+  const { t } = useTranslation();
+  const { enqueueSnackbar } = useSnackbar();
+  const selection = useTableSelection();
+  const { selectedDevices, selectedLocations } = selection;
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const performDelete = () => {
     if (deleting) {
@@ -246,24 +190,10 @@ export const useSelectionDelete = (onDeleted: () => void) => {
         })),
       },
       (response) => {
-        const data = response?.data || {};
-        const skipped = Array.isArray(data.skipped) ? data.skipped : [];
         setDeleting(false);
         setConfirmDelete(false);
-        clearSelection();
-        showSuccessBar(
-          enqueueSnackbar,
-          t('device_stats_deleted', {
-            devices: Number(data.deleted_devices ?? 0),
-            locations: Number(data.deleted_locations ?? 0),
-          }),
-        );
-        if (skipped.length) {
-          enqueueSnackbar(
-            t('device_stats_delete_skipped', { count: skipped.length }),
-            { variant: 'warning' },
-          );
-        }
+        selection.clearSelection();
+        announceDeleted(response?.data || {}, t, enqueueSnackbar);
         // Drop the cached snapshot and reload the current tab.
         onDeleted();
       },
@@ -279,12 +209,7 @@ export const useSelectionDelete = (onDeleted: () => void) => {
   };
 
   return {
-    selectionEpoch,
-    clearSelection,
-    selectionHandler,
-    selected,
-    selectedDevices,
-    selectedLocations,
+    ...selection,
     confirmDelete,
     setConfirmDelete,
     deleting,

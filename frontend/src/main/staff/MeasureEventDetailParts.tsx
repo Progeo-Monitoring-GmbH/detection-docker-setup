@@ -136,6 +136,87 @@ type MarkPanelProps = {
   onCancel: () => void;
 };
 
+type MarkSensorsProps = Pick<
+  MarkPanelProps,
+  'sensors' | 'onSensorsChange' | 'available'
+>;
+
+/** The marked region's sensors: badges, a search among the device's sensors, pasted lists. */
+const MarkSensors = ({
+  sensors,
+  onSensorsChange,
+  available,
+}: MarkSensorsProps) => {
+  const { t } = useTranslation();
+  const toSensors = (text: string) =>
+    text
+      .split(/[,;\s]+/)
+      .map(Number)
+      .filter((order) => available.includes(order));
+  return (
+    <BadgePicker<number>
+      selected={sensors}
+      onChange={(next) => onSensorsChange(next.slice(0, MANUAL_MAX_SENSORS))}
+      keyOf={(order) => order}
+      badgeLabel={(order) => <b>{order}</b>}
+      optionLabel={(order) => t('me_chart_sensor', { order })}
+      search={(text) =>
+        available.filter(
+          (order) => String(order).includes(text) && !sensors.includes(order),
+        )
+      }
+      fromText={toSensors}
+      placeholder={t('me_extra_search')}
+      emptyLabel={t('me_extra_none')}
+      delay={0}
+      testId="measure-events-mark-sensors"
+    />
+  );
+};
+
+type MarkActionsProps = Pick<
+  MarkPanelProps,
+  'saving' | 'onConfirm' | 'onCancel'
+> & {
+  /** Why the region cannot be created yet - null: it can. */
+  problem: string | null;
+};
+
+/** "Create" (while the region is fine) and "cancel". */
+const MarkActions = ({
+  problem,
+  saving,
+  onConfirm,
+  onCancel,
+}: MarkActionsProps) => {
+  const { t } = useTranslation();
+  return (
+    <div className="me-actions">
+      <Button
+        variant="primary"
+        size="sm"
+        disabled={problem !== null || saving}
+        onClick={onConfirm}
+        data-testid="measure-events-mark-confirm"
+      >
+        {saving ? (
+          <Spinner size="sm" animation="border" />
+        ) : (
+          t('me_mark_confirm')
+        )}
+      </Button>
+      <Button
+        variant="outline-secondary"
+        size="sm"
+        onClick={onCancel}
+        data-testid="measure-events-mark-cancel"
+      >
+        {t('me_cancel')}
+      </Button>
+    </div>
+  );
+};
+
 /** The region dragged on the chart: from, to and its sensors (editable), then "create". */
 export const MarkPanel = ({
   range,
@@ -148,11 +229,6 @@ export const MarkPanel = ({
 }: MarkPanelProps) => {
   const { t } = useTranslation();
   const problem = manualRegionProblem(range, sensors.length);
-  const toSensors = (text: string) =>
-    text
-      .split(/[,;\s]+/)
-      .map(Number)
-      .filter((order) => available.includes(order));
   return (
     <div className="me-mark-panel" data-testid="measure-events-mark-panel">
       <div className="me-mark-title">
@@ -174,25 +250,10 @@ export const MarkPanel = ({
         <div className="me-mark-sensors">
           <dt>{t('me_col_sensors')}</dt>
           <dd>
-            <BadgePicker<number>
-              selected={sensors}
-              onChange={(next) =>
-                onSensorsChange(next.slice(0, MANUAL_MAX_SENSORS))
-              }
-              keyOf={(order) => order}
-              badgeLabel={(order) => <b>{order}</b>}
-              optionLabel={(order) => t('me_chart_sensor', { order })}
-              search={(text) =>
-                available.filter(
-                  (order) =>
-                    String(order).includes(text) && !sensors.includes(order),
-                )
-              }
-              fromText={toSensors}
-              placeholder={t('me_extra_search')}
-              emptyLabel={t('me_extra_none')}
-              delay={0}
-              testId="measure-events-mark-sensors"
+            <MarkSensors
+              sensors={sensors}
+              onSensorsChange={onSensorsChange}
+              available={available}
             />
           </dd>
         </div>
@@ -205,29 +266,12 @@ export const MarkPanel = ({
           {t(problem, { max: MANUAL_MAX_SENSORS })}
         </div>
       )}
-      <div className="me-actions">
-        <Button
-          variant="primary"
-          size="sm"
-          disabled={problem !== null || saving}
-          onClick={onConfirm}
-          data-testid="measure-events-mark-confirm"
-        >
-          {saving ? (
-            <Spinner size="sm" animation="border" />
-          ) : (
-            t('me_mark_confirm')
-          )}
-        </Button>
-        <Button
-          variant="outline-secondary"
-          size="sm"
-          onClick={onCancel}
-          data-testid="measure-events-mark-cancel"
-        >
-          {t('me_cancel')}
-        </Button>
-      </div>
+      <MarkActions
+        problem={problem}
+        saving={saving}
+        onConfirm={onConfirm}
+        onCancel={onCancel}
+      />
     </div>
   );
 };
@@ -305,7 +349,9 @@ export const EventScores = ({
           {entries.map((cls) => (
             <div key={cls} className={`me-score-row me-class--${cls}`}>
               <span className="me-score-name">
-                <EventClassTerm cls={cls}>{t(`me_class_${cls}`)}</EventClassTerm>
+                <EventClassTerm cls={cls}>
+                  {t(`me_class_${cls}`)}
+                </EventClassTerm>
               </span>
               <span className="me-score-bar">
                 <span

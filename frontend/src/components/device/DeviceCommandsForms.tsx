@@ -129,6 +129,45 @@ export const LogsSection = ({
   );
 };
 
+type ParamRowEditorProps = {
+  testId: string;
+  row: ParamRow;
+  keys: typeof SET_PARAMS;
+  isM5: boolean;
+  removable: boolean;
+  onChange: (row: ParamRow) => void;
+  onRemove: () => void;
+};
+
+/** The parameter of a set_params row. */
+const ParamKeySelect = ({
+  testId,
+  row,
+  keys,
+  onChange,
+}: Pick<ParamRowEditorProps, 'testId' | 'row' | 'keys' | 'onChange'>) => {
+  const { t } = useTranslation();
+  return (
+    <select
+      aria-label={t('device_commands_param_key')}
+      value={row.key}
+      onChange={(event) =>
+        // Another parameter - its own first valid value.
+        onChange(paramRow(event.target.value))
+      }
+      className="device-commands-input device-commands-input--grow"
+      data-testid={childTestId(testId, 'param-key')}
+      data-test-key={row.key}
+    >
+      {keys.map((spec) => (
+        <option key={spec.key} value={spec.key}>
+          {t(spec.labelKey)} ({spec.key})
+        </option>
+      ))}
+    </select>
+  );
+};
+
 /** One set_params row: the parameter (its own and the unused ones), its value and remove. */
 const ParamRowEditor = ({
   testId,
@@ -138,38 +177,14 @@ const ParamRowEditor = ({
   removable,
   onChange,
   onRemove,
-}: {
-  testId: string;
-  row: ParamRow;
-  keys: typeof SET_PARAMS;
-  isM5: boolean;
-  removable: boolean;
-  onChange: (row: ParamRow) => void;
-  onRemove: () => void;
-}) => {
+}: ParamRowEditorProps) => {
   const { t } = useTranslation();
   return (
     <div
       className="device-commands-param"
       {...repeatedTestId(`${testId}-param`, row.key)}
     >
-      <select
-        aria-label={t('device_commands_param_key')}
-        value={row.key}
-        onChange={(event) =>
-          // Another parameter - its own first valid value.
-          onChange(paramRow(event.target.value))
-        }
-        className="device-commands-input device-commands-input--grow"
-        data-testid={childTestId(testId, 'param-key')}
-        data-test-key={row.key}
-      >
-        {keys.map((spec) => (
-          <option key={spec.key} value={spec.key}>
-            {t(spec.labelKey)} ({spec.key})
-          </option>
-        ))}
-      </select>
+      <ParamKeySelect testId={testId} row={row} keys={keys} onChange={onChange} />
       <select
         aria-label={t('device_commands_param_value')}
         value={row.value}
@@ -200,29 +215,63 @@ const ParamRowEditor = ({
   );
 };
 
-/** "set_params": parameters and values of the firmware's list, each parameter once. */
-export const ParamsSection = ({
-  testId,
-  params,
-  setParams,
-  isM5,
-  busy,
-  onSend,
-}: {
+// Each parameter once: a row offers its own key and the unused ones.
+const unusedParamKeys = (params: ParamRow[], except?: string) =>
+  SET_PARAMS.filter(
+    (spec) =>
+      spec.key === except || !params.some((row) => row.key === spec.key),
+  );
+
+type ParamsSectionProps = {
   testId: string;
   params: ParamRow[];
   setParams: (params: ParamRow[]) => void;
   isM5: boolean;
   busy: string | null;
   onSend: () => void;
-}) => {
+};
+
+/** Add a parameter (the first unused one) and send them all. */
+const ParamsActions = ({
+  testId,
+  params,
+  setParams,
+  busy,
+  onSend,
+}: Omit<ParamsSectionProps, 'isM5'>) => {
   const { t } = useTranslation();
-  // Each parameter once: a row offers its own key and the unused ones.
-  const unusedKeys = (except?: string) =>
-    SET_PARAMS.filter(
-      (spec) =>
-        spec.key === except || !params.some((row) => row.key === spec.key),
-    );
+  const unused = unusedParamKeys(params);
+  return (
+    <div className="device-commands-inline">
+      <PillButton
+        variant="ghost"
+        icon={<Plus size={14} />}
+        label={t('device_commands_param_add')}
+        disabled={unused.length === 0}
+        testId={childTestId(testId, 'param-add')}
+        onClick={() => {
+          const [next] = unused;
+          if (next) {
+            setParams([...params, paramRow(next.key)]);
+          }
+        }}
+      />
+      <PillButton
+        variant="accent"
+        label={t('device_commands_send_params')}
+        icon={busyIcon(busy, 'set_params')}
+        disabled={busy !== null || params.length === 0}
+        onClick={onSend}
+        testId={childTestId(testId, 'send-params')}
+      />
+    </div>
+  );
+};
+
+/** "set_params": parameters and values of the firmware's list, each parameter once. */
+export const ParamsSection = (props: ParamsSectionProps) => {
+  const { testId, params, setParams, isM5 } = props;
+  const { t } = useTranslation();
   return (
     <div>
       <div className="device-commands-section-title">
@@ -234,42 +283,31 @@ export const ParamsSection = ({
             key={row.key}
             testId={testId}
             row={row}
-            keys={unusedKeys(row.key)}
+            keys={unusedParamKeys(params, row.key)}
             isM5={isM5}
             removable={params.length !== 1}
             onChange={(next) => setParams(params.map((p, i) => (i === index ? next : p)))}
             onRemove={() => setParams(params.filter((_, i) => i !== index))}
           />
         ))}
-        <div className="device-commands-inline">
-          <PillButton
-            variant="ghost"
-            icon={<Plus size={14} />}
-            label={t('device_commands_param_add')}
-            disabled={unusedKeys().length === 0}
-            testId={childTestId(testId, 'param-add')}
-            onClick={() => {
-              const [next] = unusedKeys();
-              if (next) {
-                setParams([...params, paramRow(next.key)]);
-              }
-            }}
-          />
-          <PillButton
-            variant="accent"
-            label={t('device_commands_send_params')}
-            icon={busyIcon(busy, 'set_params')}
-            disabled={busy !== null || params.length === 0}
-            onClick={onSend}
-            testId={childTestId(testId, 'send-params')}
-          />
-        </div>
+        <ParamsActions {...props} />
         <span className="device-commands-hint">
           {t('device_commands_params_hint')}
         </span>
       </div>
     </div>
   );
+};
+
+type UpdateSectionProps = {
+  testId: string;
+  path: string;
+  content: string;
+  onPath: (path: string) => void;
+  onContent: (content: string) => void;
+  busy: string | null;
+  onSend: () => void;
+  onClose: () => void;
 };
 
 /** "update": a whole file (by default the config) for the controller - superusers only. */
@@ -282,16 +320,7 @@ export const UpdateSection = ({
   busy,
   onSend,
   onClose,
-}: {
-  testId: string;
-  path: string;
-  content: string;
-  onPath: (path: string) => void;
-  onContent: (content: string) => void;
-  busy: string | null;
-  onSend: () => void;
-  onClose: () => void;
-}) => {
+}: UpdateSectionProps) => {
   const { t } = useTranslation();
   return (
     <div data-testid={childTestId(testId, 'update')}>

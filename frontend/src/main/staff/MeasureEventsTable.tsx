@@ -115,9 +115,8 @@ const ReviewsCell = ({ row }: CellProps) => {
   );
 };
 
-const measureEventColumns = (
-  t: TFunction,
-): SearchableColumn<MeasureEventRow>[] => [
+/** Where and when: project, device, onset and the number of sensors. */
+const placeColumns = (t: TFunction): SearchableColumn<MeasureEventRow>[] => [
   {
     id: 'project',
     name: t('me_col_project'),
@@ -151,6 +150,10 @@ const measureEventColumns = (
     right: true,
     width: '90px',
   },
+];
+
+/** What it is: the detector's class, whether complete, and the ratings. */
+const classColumns = (t: TFunction): SearchableColumn<MeasureEventRow>[] => [
   {
     id: 'predicted',
     name: t('me_col_predicted'),
@@ -178,6 +181,46 @@ const measureEventColumns = (
   },
 ];
 
+const measureEventColumns = (t: TFunction) => [
+  ...placeColumns(t),
+  ...classColumns(t),
+];
+
+/** The table's texts: the search, the selection and the paging. */
+const tableTexts = (t: TFunction) => ({
+  labels: {
+    placeholder: t('me_filter_shown'),
+    count: (shown: number, all: number) => t('me_count', { shown, total: all }),
+    noMatches: t('me_no_matches'),
+    selectAll: t('me_select_all'),
+    selectRow: t('me_select_row'),
+  },
+  pagination: {
+    rowsPerPageText: t('me_rows_per_page'),
+    rangeSeparatorText: t('me_range_separator'),
+  },
+});
+
+/** A column click, another page or page size: into the URL - the server sorts and pages. */
+const serverPaging = (page: number, update: UpdateParams) => ({
+  onSort: (column: { id?: unknown }, direction: string) => {
+    const nextOrdering = orderingOf(column.id, direction);
+    if (nextOrdering) {
+      update({ ordering: nextOrdering, page: null });
+    }
+  },
+  onChangePage: (next: number) => {
+    if (next !== page) {
+      update({ page: next > 1 ? String(next) : null });
+    }
+  },
+  onChangeRowsPerPage: (size: number) =>
+    update({
+      page_size: size === DEFAULT_PAGE_SIZE ? null : String(size),
+      page: null,
+    }),
+});
+
 type MeasureEventsTableProps = {
   rows: MeasureEventRow[];
   /** All events of the filters (the server's count). */
@@ -204,29 +247,19 @@ export const MeasureEventsTable = ({
   const { t } = useTranslation();
   const columns = useMemo(() => measureEventColumns(t), [t]);
   const sort = sortOf(ordering);
+  const texts = tableTexts(t);
+  const paging = serverPaging(page, update);
   return (
     <SearchableDataTable
       columns={columns}
       data={rows}
       testId="measure-events"
       selection={selection}
-      labels={{
-        placeholder: t('me_filter_shown'),
-        count: (shown: number, all: number) =>
-          t('me_count', { shown, total: all }),
-        noMatches: t('me_no_matches'),
-        selectAll: t('me_select_all'),
-        selectRow: t('me_select_row'),
-      }}
+      labels={texts.labels}
       toolbar={toolbar}
       hideSearch
       sortServer
-      onSort={(column, direction) => {
-        const nextOrdering = orderingOf(column.id, direction);
-        if (nextOrdering) {
-          update({ ordering: nextOrdering, page: null });
-        }
-      }}
+      onSort={paging.onSort}
       defaultSortFieldId={sort.fieldId}
       defaultSortAsc={sort.asc}
       pagination
@@ -236,21 +269,9 @@ export const MeasureEventsTable = ({
       paginationDefaultPage={page}
       paginationPage={page}
       paginationRowsPerPageOptions={PAGE_SIZES}
-      paginationComponentOptions={{
-        rowsPerPageText: t('me_rows_per_page'),
-        rangeSeparatorText: t('me_range_separator'),
-      }}
-      onChangePage={(next) => {
-        if (next !== page) {
-          update({ page: next > 1 ? String(next) : null });
-        }
-      }}
-      onChangeRowsPerPage={(size) =>
-        update({
-          page_size: size === DEFAULT_PAGE_SIZE ? null : String(size),
-          page: null,
-        })
-      }
+      paginationComponentOptions={texts.pagination}
+      onChangePage={paging.onChangePage}
+      onChangeRowsPerPage={paging.onChangeRowsPerPage}
       onRowClicked={(row) => update({ event: String(row.id) })}
       pointerOnHover
       mobileColumns={['onset', 'predicted', 'reviews']}

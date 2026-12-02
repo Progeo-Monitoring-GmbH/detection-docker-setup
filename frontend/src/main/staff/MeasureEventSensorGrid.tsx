@@ -40,31 +40,24 @@ type PlotEvent = Readonly<{
   event?: Readonly<{ ctrlKey?: boolean; metaKey?: boolean }>;
 }>;
 
-/**
- * One small EP/WP chart per sensor of the heat strip (in its order, as many
- * as it shows) with the event's span and markers - one Plotly figure with a
- * subplot each (renders faster than a figure per sensor). Fixed axes on the
- * combined chart's view (zoomed to the event or the whole window), points on
- * the lines up to 2 visible days, no wheel zoom: the page scrolls over it.
- * A click selects the sensor for the rating (Ctrl/⌘ + click several) - it
- * shows in the combined chart's EP/WP pane; the selected ones are outlined.
- */
-const MeasureEventSensorGrid = ({
+type MiniFigureArgs = Pick<Props, 'selected' | 'rated' | 'visibleRange'> & {
+  series: MeasureEventDetail['series'];
+  sensors: SensorRows['sensors'];
+  grid: ReturnType<typeof gridShape>;
+  marks: EventMarks;
+};
+
+/** The minis' traces and layout - points on the lines up to 2 visible days. */
+const useMiniFigure = ({
   series,
-  rows,
+  sensors,
+  grid: { rows, columns, height },
   marks: { onsetAt, peakAt, endAt },
   selected,
   rated,
-  onSelect,
   visibleRange,
-}: Props) => {
+}: MiniFigureArgs) => {
   const { t, i18n } = useTranslation();
-  const phone = useIsMobile();
-  const tablet = useIsMobile(TABLET_QUERY);
-  const { sensors } = rows;
-  const grid = gridShape(phone, tablet, sensors.length);
-  const { columns, height } = grid;
-
   const x = useMemo(() => series.times.map(plotTime), [series.times]);
   const points =
     visibleRange != null && showsPoints(visibleRange.to - visibleRange.from);
@@ -78,7 +71,7 @@ const MeasureEventSensorGrid = ({
     () =>
       miniLayout({
         sensors,
-        grid: { rows: grid.rows, columns, height },
+        grid: { rows, columns, height },
         times: series.times,
         marks: { onsetAt, peakAt, endAt },
         selected,
@@ -88,7 +81,7 @@ const MeasureEventSensorGrid = ({
       }),
     [
       sensors,
-      grid.rows,
+      rows,
       columns,
       height,
       series.times,
@@ -101,6 +94,41 @@ const MeasureEventSensorGrid = ({
       visibleRange,
     ],
   );
+  return { data, layout };
+};
+
+/**
+ * One small EP/WP chart per sensor of the heat strip (in its order, as many
+ * as it shows) with the event's span and markers - one Plotly figure with a
+ * subplot each (renders faster than a figure per sensor). Fixed axes on the
+ * combined chart's view (zoomed to the event or the whole window), points on
+ * the lines up to 2 visible days, no wheel zoom: the page scrolls over it.
+ * A click selects the sensor for the rating (Ctrl/⌘ + click several) - it
+ * shows in the combined chart's EP/WP pane; the selected ones are outlined.
+ */
+const MeasureEventSensorGrid = ({
+  series,
+  rows,
+  marks,
+  selected,
+  rated,
+  onSelect,
+  visibleRange,
+}: Props) => {
+  const { t } = useTranslation();
+  const phone = useIsMobile();
+  const tablet = useIsMobile(TABLET_QUERY);
+  const { sensors } = rows;
+  const grid = gridShape(phone, tablet, sensors.length);
+  const { data, layout } = useMiniFigure({
+    series,
+    sensors,
+    grid,
+    marks,
+    selected,
+    rated,
+    visibleRange,
+  });
 
   const onClick = (event: PlotEvent) => {
     const point = event.points[0];
@@ -127,7 +155,7 @@ const MeasureEventSensorGrid = ({
           onClick={onClick as never}
           useResizeHandler
           className="me-minis-plot"
-          style={{ width: '100%', height: `${height}px` }}
+          style={{ width: '100%', height: `${grid.height}px` }}
         />
       </PlotlyTouchScroll>
       <MoreSensorsButton rows={rows} testId="measure-events-sensor-grid-all" />

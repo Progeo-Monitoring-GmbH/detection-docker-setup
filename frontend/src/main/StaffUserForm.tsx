@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type ComponentProps, useEffect, useState } from 'react';
 import { Button, Form, Modal } from 'react-bootstrap';
 import { Key } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
@@ -321,19 +321,27 @@ const PermissionsBox = ({
           />
         ))}
         {ungrouped.length > 0 && (
-          <div className="col-12 col-md-6">
-            <section className="staff-permission-group staff-permission-group--other">
-              <strong>{t('staff_permission_group_other')}</strong>
-              <PermissionChecks
-                definitions={ungrouped}
-                selected={form.selectedPerms}
-                onToggle={togglePermission}
-                testId={testId}
-              />
-            </section>
-          </div>
+          <OtherPermissions
+            definitions={ungrouped}
+            selected={form.selectedPerms}
+            onToggle={togglePermission}
+            testId={testId}
+          />
         )}
       </div>
+    </div>
+  );
+};
+
+/** The permissions outside every group. */
+const OtherPermissions = (props: ComponentProps<typeof PermissionChecks>) => {
+  const { t } = useTranslation();
+  return (
+    <div className="col-12 col-md-6">
+      <section className="staff-permission-group staff-permission-group--other">
+        <strong>{t('staff_permission_group_other')}</strong>
+        <PermissionChecks {...props} />
+      </section>
     </div>
   );
 };
@@ -743,7 +751,7 @@ const UserFormFields = ({
   accountsWarning,
   testId,
 }: UserFormFieldsProps) => {
-  const { grantableCodes, permissionDefs, accountChoices } = choices;
+  const { accountChoices } = choices;
   const { t } = useTranslation();
   return (
     <Form>
@@ -778,36 +786,48 @@ const UserFormFields = ({
         testId={testId}
       />
 
-      <PermissionCopy
-        form={form}
-        user={user}
-        users={choices.users}
-        permissionDefs={permissionDefs}
-        grantableCodes={grantableCodes}
-        testId={testId}
-      />
-      <PermissionsBox
-        form={form}
-        permissionDefs={permissionDefs}
-        grantableCodes={grantableCodes}
-        testId={testId}
-      />
+      <PermissionsSection form={form} user={user} choices={choices} testId={testId} />
     </Form>
   );
 };
 
-const UserFormModal = ({
+/** The permissions: copied from another user, then picked one by one. */
+const PermissionsSection = ({
+  form,
+  user,
+  choices,
+  testId,
+}: Pick<UserFormFieldsProps, 'form' | 'user' | 'choices' | 'testId'>) => (
+  <>
+    <PermissionCopy
+      form={form}
+      user={user}
+      users={choices.users}
+      permissionDefs={choices.permissionDefs}
+      grantableCodes={choices.grantableCodes}
+      testId={testId}
+    />
+    <PermissionsBox
+      form={form}
+      permissionDefs={choices.permissionDefs}
+      grantableCodes={choices.grantableCodes}
+      testId={testId}
+    />
+  </>
+);
+
+/**
+ * The dialog's form state, the accounts check (warning, what a new user still
+ * misses) and saving - asking first when the user would be deactivated.
+ */
+const useUserFormSubmit = ({
   show,
-  onHide,
-  title,
   user,
   isNew,
   onSave,
-  onGeneratePassword,
   choices,
   rights,
-  testId,
-}: UserFormModalProps) => {
+}: Pick<UserFormModalProps, 'show' | 'user' | 'isNew' | 'onSave' | 'choices' | 'rights'>) => {
   const { t } = useTranslation();
   const form = useUserFormState({
     show,
@@ -831,6 +851,29 @@ const UserFormModal = ({
     isNew,
   });
   const accountsWarning = accounts.warningKey ? t(accounts.warningKey) : null;
+  return { form, handleSubmit, accounts, accountsWarning };
+};
+
+const UserFormModal = ({
+  show,
+  onHide,
+  title,
+  user,
+  isNew,
+  onSave,
+  onGeneratePassword,
+  choices,
+  rights,
+  testId,
+}: UserFormModalProps) => {
+  const { form, handleSubmit, accounts, accountsWarning } = useUserFormSubmit({
+    show,
+    user,
+    isNew,
+    onSave,
+    choices,
+    rights,
+  });
 
   return (
     <Modal show={show} onHide={onHide} centered size="xl" data-testid={testId}>

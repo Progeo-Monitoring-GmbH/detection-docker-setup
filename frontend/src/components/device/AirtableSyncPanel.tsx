@@ -1,13 +1,10 @@
-import { useMemo, useState } from 'react';
-import { Alert, Button, Col, Form, Row, Spinner } from 'react-bootstrap';
-import { CheckCircle, PlusCircle } from 'react-bootstrap-icons';
-import { useSnackbar } from 'notistack';
-import { useAuth } from '../../../hooks/CoreAuthProvider';
-import axiosConfig from '../../axiosConfig';
-import { showErrorBar, showRequestError, showSuccessBar } from '../ui/Snackbar.jsx';
+import { Alert, Button } from 'react-bootstrap';
+import { CheckCircle } from 'react-bootstrap-icons';
 import PanelCard from '../ui/kit/PanelCard';
 import SearchableDataTable, { ROW_CLICK, type SearchableColumn } from '../ui/kit/SearchableDataTable';
 import { repeatedTestId } from '../../testIds';
+import { AirtableImportControls, AirtableSyncSummary } from './AirtableSyncParts';
+import useAirtableImport from './useAirtableImport';
 import './AirtableSyncPanel.css';
 
 type AirtableProject = {
@@ -29,9 +26,6 @@ export type AirtableSync = {
   signed: string;
   accounts: { id: number; name: string }[];
 };
-
-/** Account preselected for the new locations: the main account. */
-const DEFAULT_IMPORT_ACCOUNT = 1;
 
 /** Text order with numbers in their natural order, empty values last
  * (DataTable reverses it for descending). */
@@ -68,8 +62,6 @@ const STATUS_CLASS: Record<string, string> = {
   Projektabschluss: 'airtable-sync-status--closing',
   'Abgerechnet / In Betreuung': 'airtable-sync-status--billed',
 };
-
-const projectKey = (project: AirtableProject) => project.project_id;
 
 const COLUMNS: SearchableColumn<AirtableProject>[] = [
   {
@@ -167,6 +159,13 @@ const COLUMNS: SearchableColumn<AirtableProject>[] = [
   },
 ];
 
+type AirtableSyncPanelProps = {
+  initial: AirtableSync;
+  onClose: () => void;
+  onLocationsChanged: () => void;
+  flat?: boolean;
+};
+
 /**
  * Result of "Sync with Airtable" (staff, AirtableSyncButton): the projects
  * from "Technischer Planung" to "Abgerechnet / In Betreuung" (STATUS_ORDER,
@@ -181,58 +180,9 @@ const AirtableSyncPanel = ({
   onClose,
   onLocationsChanged,
   flat = false,
-}: {
-  initial: AirtableSync;
-  onClose: () => void;
-  onLocationsChanged: () => void;
-  flat?: boolean;
-}) => {
-  const auth = useAuth();
-  const { enqueueSnackbar } = useSnackbar();
-  const [airtable, setAirtable] = useState<AirtableSync>(initial);
-  const [selected, setSelected] = useState<Set<number>>(new Set());
-  // New locations go to the main account (pk 1) unless another one is picked.
-  const [importAccount, setImportAccount] = useState(() =>
-    initial.accounts.some((account) => account.id === DEFAULT_IMPORT_ACCOUNT) ? String(DEFAULT_IMPORT_ACCOUNT) : '',
-  );
-  const [importing, setImporting] = useState(false);
-
-  // Selection is kept by project ID, so it survives sorting and the search;
-  // "select all" (re)selects the rows the search shows.
-  const selection = useMemo(() => ({ rowKey: projectKey, selected, onChange: setSelected }), [selected]);
-
-  const importProjects = () => {
-    if (!selected.size) {
-      return;
-    }
-    if (!importAccount) {
-      showErrorBar(enqueueSnackbar, 'Please select an account first.');
-      return;
-    }
-    setImporting(true);
-    void axiosConfig.perform_post(
-      auth,
-      '/v1/device/provision/airtable/import/',
-      { signed: airtable.signed, account: Number(importAccount), project_ids: Array.from(selected) },
-      (response) => {
-        const created = (response?.data?.created || []) as { project_id: number }[];
-        const skipped = (response?.data?.skipped || []) as number[];
-        const done = new Set([...created.map((location) => location.project_id), ...skipped]);
-        setAirtable({ ...airtable, available: airtable.available.filter((project) => !done.has(project.project_id)) });
-        setSelected(new Set());
-        setImporting(false);
-        showSuccessBar(
-          enqueueSnackbar,
-          `${created.length} location(s) created` + (skipped.length ? `, ${skipped.length} existed already.` : '.'),
-        );
-        onLocationsChanged();
-      },
-      (error) => {
-        showRequestError(enqueueSnackbar, 'Could not create locations', error);
-        setImporting(false);
-      },
-    );
-  };
+}: AirtableSyncPanelProps) => {
+  const { airtable, selected, selection, importAccount, setImportAccount, importing, importProjects } =
+    useAirtableImport(initial, onLocationsChanged);
 
   return (
     <PanelCard
@@ -245,17 +195,7 @@ const AirtableSyncPanel = ({
         </Button>
       }
     >
-      <small className="text-muted d-block mb-3" data-testid="airtable-sync-summary">
-        {airtable.updated.length} existing location(s) updated, {airtable.unchanged} already up to date.{' '}
-        {airtable.available.length} project(s) without a location.
-      </small>
-
-      {airtable.updated.length > 0 && (
-        <Alert variant="info" className="small" data-testid="airtable-sync-updated">
-          Updated:{' '}
-          {airtable.updated.map((location) => `${location.project_id} (${location.fields.join(', ')})`).join('; ')}
-        </Alert>
-      )}
+      <AirtableSyncSummary airtable={airtable} />
 
       {airtable.available.length === 0 ? (
         <Alert variant="success" className="mb-0" data-testid="airtable-sync-empty">
@@ -276,38 +216,14 @@ const AirtableSyncPanel = ({
             highlightOnHover
             dense
           />
-          <Row className="g-2 align-items-end mt-2">
-            <Col md={4}>
-              <Form.Label className="text-muted small mb-1">Account of the new locations</Form.Label>
-              <Form.Select
-                value={importAccount}
-                onChange={(event) => setImportAccount(event.target.value)}
-                data-testid="airtable-sync-account"
-              >
-                <option value="">Select account…</option>
-                {airtable.accounts.map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {account.name}
-                  </option>
-                ))}
-              </Form.Select>
-            </Col>
-            <Col md="auto">
-              <Button
-                variant="primary"
-                onClick={importProjects}
-                disabled={importing || !selected.size || !importAccount}
-                data-testid="airtable-sync-import"
-              >
-                {importing ? (
-                  <Spinner size="sm" animation="border" className="me-2" />
-                ) : (
-                  <PlusCircle className="me-2" />
-                )}
-                Create {selected.size || ''} location(s)
-              </Button>
-            </Col>
-          </Row>
+          <AirtableImportControls
+            accounts={airtable.accounts}
+            importAccount={importAccount}
+            onAccount={setImportAccount}
+            selectedCount={selected.size}
+            importing={importing}
+            onImport={importProjects}
+          />
         </>
       )}
     </PanelCard>

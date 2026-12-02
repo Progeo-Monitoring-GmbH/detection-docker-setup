@@ -55,6 +55,36 @@ const StatusBadge = ({ status, label }: { status: Status; label: string }) => (
   </span>
 );
 
+const WIPE_COMMAND = 'python manage.py wipe_project_databases --file <file with the ids>';
+
+/** Below the ids: the selected ones still in use or unreadable, and how to wipe them. */
+const SelectedIdsNotes = ({ rows }: { rows: DatabaseRow[] }) => {
+  const { t } = useTranslation();
+  const inUse = rows.filter((row) => IN_USE.includes(row.status));
+  const unreadable = rows.filter((row) => row.status === 'error');
+  return (
+    <>
+      {inUse.length > 0 && (
+        <Alert variant="warning" className="mb-0 small" data-testid="database-usage-ids-in-use">
+          {t('dbu_ids_in_use', { count: inUse.length, ids: inUse.map(scriptId).join(', ') })}
+        </Alert>
+      )}
+      {unreadable.length > 0 && (
+        <Alert variant="secondary" className="mb-0 small">
+          {t('dbu_ids_unreadable', { count: unreadable.length })}
+        </Alert>
+      )}
+      <div className="small">
+        <div className="text-muted mb-1">{t('dbu_ids_how')}</div>
+        <code className="d-block p-2 rounded staff-insights-command" data-testid="database-usage-ids-command">
+          {WIPE_COMMAND}
+        </code>
+        <div className="text-muted mt-1">{t('dbu_ids_safety')}</div>
+      </div>
+    </>
+  );
+};
+
 /**
  * The selected databases' ids, one per line, to copy - with how to hand
  * them to manage.py wipe_project_databases (by hand, on the server; it shows
@@ -64,9 +94,6 @@ export const SelectedIdsModal = ({ rows, onHide }: { rows: DatabaseRow[] | null;
   const { t } = useTranslation();
   const { enqueueSnackbar } = useSnackbar();
   const ids = (rows ?? []).map(scriptId).join('\n');
-  const inUse = (rows ?? []).filter((row) => IN_USE.includes(row.status));
-  const unreadable = (rows ?? []).filter((row) => row.status === 'error');
-  const command = 'python manage.py wipe_project_databases --file <file with the ids>';
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(ids);
@@ -93,23 +120,7 @@ export const SelectedIdsModal = ({ rows, onHide }: { rows: DatabaseRow[] | null;
             data-testid="database-usage-ids"
           />
         </Form.Group>
-        {inUse.length > 0 && (
-          <Alert variant="warning" className="mb-0 small" data-testid="database-usage-ids-in-use">
-            {t('dbu_ids_in_use', { count: inUse.length, ids: inUse.map(scriptId).join(', ') })}
-          </Alert>
-        )}
-        {unreadable.length > 0 && (
-          <Alert variant="secondary" className="mb-0 small">
-            {t('dbu_ids_unreadable', { count: unreadable.length })}
-          </Alert>
-        )}
-        <div className="small">
-          <div className="text-muted mb-1">{t('dbu_ids_how')}</div>
-          <code className="d-block p-2 rounded staff-insights-command" data-testid="database-usage-ids-command">
-            {command}
-          </code>
-          <div className="text-muted mt-1">{t('dbu_ids_safety')}</div>
-        </div>
+        <SelectedIdsNotes rows={rows ?? []} />
       </Modal.Body>
       <Modal.Footer>
         <Button variant="outline-secondary" onClick={onHide} data-testid="database-usage-ids-close">
@@ -327,8 +338,14 @@ export const LargestCard = ({
   );
 };
 
-/** The columns of the database table. */
+/** The columns of the database table: what it is, then its figures. */
 export const usageColumns = (
+  t: TFunction,
+  statusLabel: (status: Status) => string,
+): SearchableColumn<DatabaseRow>[] => [...identityColumns(t, statusLabel), ...figureColumns(t)];
+
+/** The database, its locations and its status. */
+const identityColumns = (
   t: TFunction,
   statusLabel: (status: Status) => string,
 ): SearchableColumn<DatabaseRow>[] => [
@@ -360,6 +377,10 @@ export const usageColumns = (
     searchText: (row) => statusLabel(row.status),
     grow: 1.4,
   },
+];
+
+/** Its devices, measurements, newest measurement and size. */
+const figureColumns = (t: TFunction): SearchableColumn<DatabaseRow>[] => [
   {
     name: t('dbu_col_devices'),
     selector: (row) => row.devices,

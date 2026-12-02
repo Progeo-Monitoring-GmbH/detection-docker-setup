@@ -396,6 +396,103 @@ export const plotTransform = (location: SensorHeatmapLocation | null, imageSize:
   };
 };
 
+type PlotTransform = ReturnType<typeof plotTransform>;
+
+/**
+ * The heat grid: it covers the sensors - also those placed beside the plan's
+ * unit square (wizard alignment) - with as many cells per unit as before;
+ * its axes in plot coordinates and the rectangle it spans on the plan.
+ */
+const heatGridOf = (
+  sensors: PlotSensor[],
+  resolution: number,
+  pad: number,
+  { toPlotX, toPlotY }: PlotTransform,
+  world: WorldSize,
+) => {
+  const domain = gridDomain(
+    sensors.flatMap((sensor) => [sensor.x, sensor.y, ...(sensor.xEnd != null && sensor.yEnd != null ? [sensor.xEnd, sensor.yEnd] : [])]),
+  );
+  const gridResolution = Math.round((resolution - 1) * (domain.hi - domain.lo)) + 1;
+  const { axis, cell } = gridAxis(gridResolution, pad, domain);
+  const xAxis = axis.map(toPlotX);
+  const yAxis = axis.map(toPlotY);
+  return { domain, gridResolution, cell, xAxis, yAxis, field: heatRect(xAxis, yAxis, world) };
+};
+
+/** The sensors at their positions on the plan (world coordinates). */
+const placeSensors = (
+  sensors: PlotSensor[],
+  { toPlotX, toPlotY }: PlotTransform,
+  world: WorldSize,
+  fieldMode: boolean,
+  fallbackThreshold: number | null,
+) =>
+  sensors.map((sensor): ChartSensor => {
+    const [wx, wy] = plotToWorld(toPlotX(sensor.x), toPlotY(sensor.y), world);
+    const end =
+      sensor.xEnd != null && sensor.yEnd != null
+        ? plotToWorld(toPlotX(sensor.xEnd), toPlotY(sensor.yEnd), world)
+        : null;
+    return {
+      pos: sensor.pos,
+      wx,
+      wy,
+      wxEnd: end ? end[0] : null,
+      wyEnd: end ? end[1] : null,
+      nx: sensor.nx,
+      ny: sensor.ny,
+      threshold: fieldMode ? null : (sensor.threshold ?? fallbackThreshold),
+      name: sensor.name,
+      device: sensor.device,
+      label: sensor.label,
+      ...(sensor.disabled ? { disabled: true } : {}),
+    };
+  });
+
+/**
+ * The initial view: the heat field (fitWholePlan: the whole plan), every
+ * sensor with its band line's end and the reference point.
+ */
+const initialBounds = ({
+  placed,
+  field,
+  world,
+  fitWholePlan,
+  reference,
+}: {
+  placed: ChartSensor[];
+  field: WorldRect;
+  world: WorldSize;
+  fitWholePlan: boolean;
+  reference: [number, number] | null;
+}): WorldRect => {
+  const extent = fitWholePlan
+    ? { xs: [0, world.width], ys: [0, world.height] }
+    : { xs: [field.left, field.right], ys: [field.top, field.bottom] };
+  const ends = placed.flatMap((s) => (s.wxEnd != null && s.wyEnd != null ? [[s.wxEnd, s.wyEnd]] : []));
+  const xs = [
+    ...extent.xs,
+    ...placed.map((s) => s.wx),
+    ...ends.map(([x]) => x),
+    ...(reference ? [reference[0]] : []),
+  ];
+  const ys = [
+    ...extent.ys,
+    ...placed.map((s) => s.wy),
+    ...ends.map(([, y]) => y),
+    ...(reference ? [reference[1]] : []),
+  ];
+  // A border of VIEW_BORDER of the content's larger span on every side.
+  const margin = VIEW_BORDER * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  return {
+    left: Math.min(...xs) - margin,
+    right: Math.max(...xs) + margin,
+    top: Math.min(...ys) - margin,
+    bottom: Math.max(...ys) + margin,
+  };
+};
+
 /**
  * The layout of the heatmap: world = pixels of the plan image (without one,
  * a stand-in square); the heat field is computed in normalized space
@@ -431,86 +528,29 @@ export const chartLayout = ({
   }
   const autoSigma = computeAutoSigma(sensors);
   const pad = HEAT_BORDER_SIGMAS * effectiveSigma('auto', autoSigma, spread);
-  const { toPlotX, toPlotY } = plotTransform(location, imageSize);
+  const transform = plotTransform(location, imageSize);
   const world: WorldSize = imageSize
     ? { width: imageSize.width, height: imageSize.height }
     : { width: WORLD_FALLBACK, height: WORLD_FALLBACK };
-
-  // The grid covers the sensors - also those placed beside the plan's unit
-  // square (wizard alignment) - with as many cells per unit as before.
-  const domain = gridDomain(
-    sensors.flatMap((sensor) => [sensor.x, sensor.y, ...(sensor.xEnd != null && sensor.yEnd != null ? [sensor.xEnd, sensor.yEnd] : [])]),
-  );
-  const gridResolution = Math.round((resolution - 1) * (domain.hi - domain.lo)) + 1;
-  const { axis, cell } = gridAxis(gridResolution, pad, domain);
-  const xAxis = axis.map(toPlotX);
-  const yAxis = axis.map(toPlotY);
-  const field = heatRect(xAxis, yAxis, world);
-
-  const fallbackThreshold = locationThreshold(location);
-  const placed = sensors.map((sensor): ChartSensor => {
-    const [wx, wy] = plotToWorld(toPlotX(sensor.x), toPlotY(sensor.y), world);
-    const end =
-      sensor.xEnd != null && sensor.yEnd != null
-        ? plotToWorld(toPlotX(sensor.xEnd), toPlotY(sensor.yEnd), world)
-        : null;
-    return {
-      pos: sensor.pos,
-      wx,
-      wy,
-      wxEnd: end ? end[0] : null,
-      wyEnd: end ? end[1] : null,
-      nx: sensor.nx,
-      ny: sensor.ny,
-      threshold: fieldMode ? null : (sensor.threshold ?? fallbackThreshold),
-      name: sensor.name,
-      device: sensor.device,
-      label: sensor.label,
-      ...(sensor.disabled ? { disabled: true } : {}),
-    };
-  });
-
+  const grid = heatGridOf(sensors, resolution, pad, transform, world);
+  const placed = placeSensors(sensors, transform, world, fieldMode, locationThreshold(location));
   const reference: [number, number] | null =
     imageSize && isCalibrated(location)
       ? [location?.reference_x as number, location?.reference_y as number]
       : null;
-
   const fitWholePlan = fitPlan && imageSize != null;
-  const extent = fitWholePlan
-    ? { xs: [0, world.width], ys: [0, world.height] }
-    : { xs: [field.left, field.right], ys: [field.top, field.bottom] };
-  const ends = placed.flatMap((s) => (s.wxEnd != null && s.wyEnd != null ? [[s.wxEnd, s.wyEnd]] : []));
-  const xs = [
-    ...extent.xs,
-    ...placed.map((s) => s.wx),
-    ...ends.map(([x]) => x),
-    ...(reference ? [reference[0]] : []),
-  ];
-  const ys = [
-    ...extent.ys,
-    ...placed.map((s) => s.wy),
-    ...ends.map(([, y]) => y),
-    ...(reference ? [reference[1]] : []),
-  ];
-  // A border of VIEW_BORDER of the content's larger span on every side.
-  const margin = VIEW_BORDER * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
 
   return {
     world,
-    resolution: gridResolution,
-    domain,
+    resolution: grid.gridResolution,
+    domain: grid.domain,
     autoSigma,
     pad,
-    rimCells: Math.max(1, Math.round(pad / cell)),
-    xAxis,
-    yAxis,
-    heatRect: field,
-    bounds: {
-      left: Math.min(...xs) - margin,
-      right: Math.max(...xs) + margin,
-      top: Math.min(...ys) - margin,
-      bottom: Math.max(...ys) + margin,
-    },
+    rimCells: Math.max(1, Math.round(pad / grid.cell)),
+    xAxis: grid.xAxis,
+    yAxis: grid.yAxis,
+    heatRect: grid.field,
+    bounds: initialBounds({ placed, field: grid.field, world, fitWholePlan, reference }),
     sensors: placed,
     lines: sensors.map((sensor) =>
       sensor.xEnd != null && sensor.yEnd != null ? [sensor.x, sensor.y, sensor.xEnd, sensor.yEnd] : null,

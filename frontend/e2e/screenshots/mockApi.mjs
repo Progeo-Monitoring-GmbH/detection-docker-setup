@@ -1056,14 +1056,14 @@ export const mockAnswer = (
       ],
     };
   }
-  if (/\/v1\/\d+\/backup\/projects\/$/.test(path)) {
+  if (path.endsWith('/v1/backup/projects/')) {
     return {
       projects: [
         { database: 'progeo_4700', project: 4700, name: locations[0].name },
       ],
     };
   }
-  if (/\/v1\/\d+\/backup\/$/.test(path)) {
+  if (path.endsWith('/v1/backup/')) {
     return {
       elements: [1, 2].map((id) => ({
         id,

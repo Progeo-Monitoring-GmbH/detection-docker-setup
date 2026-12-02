@@ -140,6 +140,36 @@ const forEachKernelCell = (
 };
 
 /**
+ * Scales the accumulated field to [0, 1] in place: by `referenceMax`
+ * (clamped) when given, else by its own maximum. Returns that maximum.
+ */
+const normalizeGrid = (grid: Float64Array[], referenceMax: number | null) => {
+  let max = 0;
+  grid.forEach((row) => {
+    row.forEach((value) => {
+      if (value > max) {
+        max = value;
+      }
+    });
+  });
+
+  if (referenceMax != null && referenceMax > 0) {
+    grid.forEach((row) => {
+      for (let index = 0; index < row.length; index += 1) {
+        row[index] = clamp(row[index] / referenceMax, 0, 1);
+      }
+    });
+  } else if (max > 0) {
+    grid.forEach((row) => {
+      for (let index = 0; index < row.length; index += 1) {
+        row[index] /= max;
+      }
+    });
+  }
+  return max;
+};
+
+/**
  * Weighted Gaussian splatting on a regular grid over [lo - pad, hi + pad]^2
  * (the domain, by default the unit square) - the padding lets the heat of
  * sensors on the border fade out instead of being cut off at the outermost
@@ -195,30 +225,7 @@ export const buildWeightedGrid = (
     });
   });
 
-  let max = 0;
-  grid.forEach((row) => {
-    row.forEach((value) => {
-      if (value > max) {
-        max = value;
-      }
-    });
-  });
-
-  if (referenceMax != null && referenceMax > 0) {
-    grid.forEach((row) => {
-      for (let index = 0; index < row.length; index += 1) {
-        row[index] = clamp(row[index] / referenceMax, 0, 1);
-      }
-    });
-  } else if (max > 0) {
-    grid.forEach((row) => {
-      for (let index = 0; index < row.length; index += 1) {
-        row[index] /= max;
-      }
-    });
-  }
-
-  return { axis, grid, max };
+  return { axis, grid, max: normalizeGrid(grid, referenceMax) };
 };
 
 /** Kernel weight below which a sensor no longer contributes to the field

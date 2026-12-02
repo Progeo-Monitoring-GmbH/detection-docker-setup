@@ -162,6 +162,24 @@ describe('ComputedSuspicionPanel', () => {
     );
   });
 
+  it('shows the header actions (the staff switch) in the panel header', () => {
+    renderPanel({ headerActions: <span data-testid="switch">switch</span> });
+
+    expect(
+      container.querySelector('.progeo-panel-head [data-testid="switch"]'),
+    ).not.toBeNull();
+  });
+
+  it('says so when there is nothing or no access', () => {
+    renderPanel({ points: [] });
+    expect(byTestId('computed-suspicion-empty')).not.toBeNull();
+
+    renderPanel({ denied: true });
+    expect(byTestId('computed-suspicion-denied')).not.toBeNull();
+  });
+});
+
+describe('ComputedSuspicionPanel acknowledging', () => {
   it('acknowledges a point from its details - after the confirmation, which counts its alarms', () => {
     const onAcknowledge = renderPanel();
 
@@ -204,7 +222,9 @@ describe('ComputedSuspicionPanel', () => {
     expect(button.disabled).toBe(true);
     expect(button.hidden).toBe(true);
   });
+});
 
+describe('ComputedSuspicionPanel details', () => {
   it('pages the alarm history of a point, 10 rows at a time, with the sensor of each', () => {
     renderPanel({ points: [point('computed-3', { alarms: history(30) })] });
 
@@ -234,14 +254,27 @@ describe('ComputedSuspicionPanel', () => {
     ).toContain('suspicion_unplaced');
   });
 
-  it('shows the header actions (the staff switch) in the panel header', () => {
-    renderPanel({ headerActions: <span data-testid="switch">switch</span> });
+  it('jumps to the event from the details - also in the demo', () => {
+    const onShowMoment = vi.fn();
+    renderPanel({
+      readOnly: true,
+      onShowMoment,
+      points: [point('computed-3', { first_seen: '2026-11-02T08:00:00Z' }), point('computed-9')],
+    });
+    act(() => byTestId('computed-suspicion-toggle', 'computed-3')!.click());
+    act(() => byTestId('computed-suspicion-jump', 'computed-3')!.click());
+    // On the point's plan - beside it, the details stay open.
+    expect(onShowMoment).toHaveBeenCalledWith('2026-11-02T08:00:00Z', 5);
+    expect(byTestId('computed-suspicion-details', 'computed-3')).not.toBeNull();
 
-    expect(
-      container.querySelector('.progeo-panel-head [data-testid="switch"]'),
-    ).not.toBeNull();
+    // Without a detection there is nothing to jump to.
+    act(() => byTestId('computed-suspicion-back')!.click());
+    act(() => byTestId('computed-suspicion-toggle', 'computed-9')!.click());
+    expect(byTestId('computed-suspicion-jump', 'computed-9')).toBeNull();
   });
+});
 
+describe('ComputedSuspicionPanel hover and highlight', () => {
   it('reports a hovered point and highlights the one pointed out elsewhere', () => {
     const onPointHover = vi.fn();
     renderPanel({ onPointHover, highlightedId: 'computed-9' });
@@ -298,99 +331,77 @@ describe('ComputedSuspicionPanel', () => {
     act(() => byTestId('computed-suspicion-back')!.click());
     expect(onSensorHover).toHaveBeenLastCalledWith(null);
   });
+});
 
-  it('jumps to the event from the details - also in the demo', () => {
+/** The hooks of a block run in an 800 px wide panel. */
+const useWidePanel = () => {
+  let originalObserver: typeof ResizeObserver;
+
+  beforeEach(() => {
+    originalObserver = globalThis.ResizeObserver;
+    // Every observed element reports its size at once.
+    globalThis.ResizeObserver = class {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 800, height: 400 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver,
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get: () => 800,
+    });
+  });
+
+  afterEach(() => {
+    globalThis.ResizeObserver = originalObserver;
+    delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+  });
+};
+
+describe('in a wide panel (a tablet held upright)', () => {
+  useWidePanel();
+
+  it('shows tiles and the details of the tapped one in a sheet below, the tiles staying', () => {
+    renderPanel();
+
+    expect(container.querySelector('.computed-suspicion-tiles')).not.toBeNull();
+    act(() => byTestId('computed-suspicion-toggle', 'computed-3')!.click());
+
+    const details = document.querySelector(
+      '[data-testid="computed-suspicion-details"][data-test-key="computed-3"]',
+    );
+    expect(details?.closest('.computed-suspicion-sheet')).not.toBeNull();
+    // No way back needed - the tiles stay.
+    expect(details?.querySelector('[data-testid="computed-suspicion-back"]')).toBeNull();
+    expect(byTestId('computed-suspicion-list')).not.toBeNull();
+    expect(
+      byTestId('computed-suspicion-toggle', 'computed-3')?.getAttribute('aria-expanded'),
+    ).toBe('true');
+  });
+
+  it('closes the sheet to show the event on the plan', () => {
     const onShowMoment = vi.fn();
     renderPanel({
-      readOnly: true,
       onShowMoment,
-      points: [point('computed-3', { first_seen: '2026-11-02T08:00:00Z' }), point('computed-9')],
+      points: [point('computed-3', { first_seen: '2026-11-02T08:00:00Z' })],
     });
     act(() => byTestId('computed-suspicion-toggle', 'computed-3')!.click());
-    act(() => byTestId('computed-suspicion-jump', 'computed-3')!.click());
-    // On the point's plan - beside it, the details stay open.
+
+    act(() =>
+      document
+        .querySelector<HTMLElement>(
+          '[data-testid="computed-suspicion-jump"][data-test-key="computed-3"]',
+        )!
+        .click(),
+    );
     expect(onShowMoment).toHaveBeenCalledWith('2026-11-02T08:00:00Z', 5);
-    expect(byTestId('computed-suspicion-details', 'computed-3')).not.toBeNull();
-
-    // Without a detection there is nothing to jump to.
-    act(() => byTestId('computed-suspicion-back')!.click());
-    act(() => byTestId('computed-suspicion-toggle', 'computed-9')!.click());
-    expect(byTestId('computed-suspicion-jump', 'computed-9')).toBeNull();
-  });
-
-  describe('in a wide panel (a tablet held upright)', () => {
-    let originalObserver: typeof ResizeObserver;
-
-    beforeEach(() => {
-      originalObserver = globalThis.ResizeObserver;
-      // Every observed element reports its size at once.
-      globalThis.ResizeObserver = class {
-        constructor(private readonly callback: ResizeObserverCallback) {}
-        observe(target: Element) {
-          this.callback(
-            [{ target, contentRect: { width: 800, height: 400 } } as ResizeObserverEntry],
-            this as unknown as ResizeObserver,
-          );
-        }
-        unobserve() {}
-        disconnect() {}
-      } as unknown as typeof ResizeObserver;
-      Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
-        configurable: true,
-        get: () => 800,
-      });
-    });
-
-    afterEach(() => {
-      globalThis.ResizeObserver = originalObserver;
-      delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
-    });
-
-    it('shows tiles and the details of the tapped one in a sheet below, the tiles staying', () => {
-      renderPanel();
-
-      expect(container.querySelector('.computed-suspicion-tiles')).not.toBeNull();
-      act(() => byTestId('computed-suspicion-toggle', 'computed-3')!.click());
-
-      const details = document.querySelector(
-        '[data-testid="computed-suspicion-details"][data-test-key="computed-3"]',
-      );
-      expect(details?.closest('.computed-suspicion-sheet')).not.toBeNull();
-      // No way back needed - the tiles stay.
-      expect(details?.querySelector('[data-testid="computed-suspicion-back"]')).toBeNull();
-      expect(byTestId('computed-suspicion-list')).not.toBeNull();
-      expect(
-        byTestId('computed-suspicion-toggle', 'computed-3')?.getAttribute('aria-expanded'),
-      ).toBe('true');
-    });
-
-    it('closes the sheet to show the event on the plan', () => {
-      const onShowMoment = vi.fn();
-      renderPanel({
-        onShowMoment,
-        points: [point('computed-3', { first_seen: '2026-11-02T08:00:00Z' })],
-      });
-      act(() => byTestId('computed-suspicion-toggle', 'computed-3')!.click());
-
-      act(() =>
-        document
-          .querySelector<HTMLElement>(
-            '[data-testid="computed-suspicion-jump"][data-test-key="computed-3"]',
-          )!
-          .click(),
-      );
-      expect(onShowMoment).toHaveBeenCalledWith('2026-11-02T08:00:00Z', 5);
-      expect(
-        byTestId('computed-suspicion-toggle', 'computed-3')?.getAttribute('aria-expanded'),
-      ).toBe('false');
-    });
-  });
-
-  it('says so when there is nothing or no access', () => {
-    renderPanel({ points: [] });
-    expect(byTestId('computed-suspicion-empty')).not.toBeNull();
-
-    renderPanel({ denied: true });
-    expect(byTestId('computed-suspicion-denied')).not.toBeNull();
+    expect(
+      byTestId('computed-suspicion-toggle', 'computed-3')?.getAttribute('aria-expanded'),
+    ).toBe('false');
   });
 });

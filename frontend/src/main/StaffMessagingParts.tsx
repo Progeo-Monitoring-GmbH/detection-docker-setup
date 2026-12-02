@@ -1,0 +1,385 @@
+import { useMemo } from 'react';
+import { Alert, Badge, Button, Card, Spinner, Table } from 'react-bootstrap';
+import { ArrowRepeat, Envelope, Trash } from 'react-bootstrap-icons';
+import DataTable from 'react-data-table-component';
+import type { TableColumn } from 'react-data-table-component';
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
+
+import ConfirmDialog from '../components/ui/kit/ConfirmDialog';
+import { repeatedTestId } from '../testIds';
+import {
+  CHANNEL_BADGES,
+  COUNT_ROWS,
+  STATUS_VARIANT,
+  type MessagingAsk,
+  type MessagingState,
+  type OutboundMessage,
+  type Suppression,
+} from './staffMessagingTypes';
+
+type Column = TableColumn<OutboundMessage>;
+
+const channelColumn = (t: TFunction): Column => ({
+  name: t('staff_messaging_col_channel'),
+  width: '100px',
+  cell: (row) => (
+    <Badge bg={CHANNEL_BADGES[row.channel]?.bg || 'secondary'} {...repeatedTestId('staff-messaging-message-channel', row.id)}>
+      {CHANNEL_BADGES[row.channel]?.label || row.channel}
+    </Badge>
+  ),
+});
+
+const statusColumn = (t: TFunction): Column => ({
+  name: t('staff_messaging_col_status'),
+  width: '130px',
+  cell: (row) => (
+    <Badge bg={STATUS_VARIANT[row.status] || 'secondary'} {...repeatedTestId('staff-messaging-message-status', row.id)}>
+      {t(`staff_messaging_status_${row.status}`)}
+    </Badge>
+  ),
+});
+
+const recipientColumn = (t: TFunction): Column => ({
+  name: t('staff_messaging_col_recipient'),
+  cell: (row) => (
+    <span className="small">
+      {row.recipient}
+      {row.actual_recipient && row.actual_recipient !== row.recipient && (
+        <>
+          <br />
+          <span className="text-muted">→ {row.actual_recipient}</span>
+        </>
+      )}
+    </span>
+  ),
+});
+
+const subjectColumn = (t: TFunction): Column => ({
+  name: t('staff_messaging_col_subject'),
+  cell: (row) => {
+    const problem = row.bounce_reason || row.error;
+    return (
+      <span className="small">
+        {row.subject || '-'}
+        {problem && (
+          <>
+            <br />
+            <span className="text-danger">{problem}</span>
+          </>
+        )}
+      </span>
+    );
+  },
+});
+
+/** Columns of the recent sends table. */
+const useMessageColumns = () => {
+  const { t } = useTranslation();
+  return useMemo<Column[]>(
+    () => [
+      {
+        name: t('staff_messaging_col_created'),
+        selector: (row) => row.created || '',
+        sortable: true,
+        width: '140px',
+      },
+      channelColumn(t),
+      statusColumn(t),
+      {
+        name: t('staff_messaging_col_category'),
+        selector: (row) => row.category,
+        sortable: true,
+        width: '130px',
+      },
+      recipientColumn(t),
+      subjectColumn(t),
+    ],
+    [t],
+  );
+};
+
+/** The first load's spinner. */
+export const MessagingLoading = () => {
+  const { t } = useTranslation();
+  return (
+    <Card className="border-0 shadow-sm my-4 p-3" data-testid="staff-messaging-loading">
+      <Card.Body className="d-flex align-items-center gap-2 text-muted">
+        <Spinner size="sm" animation="border" />
+        {t('staff_loading')}
+      </Card.Body>
+    </Card>
+  );
+};
+
+/** Title and refresh button. */
+export const MessagingHeader = ({ onRefresh }: { onRefresh: () => void }) => {
+  const { t } = useTranslation();
+  return (
+    <div className="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+      <h5 className="mb-0">
+        <Envelope className="me-2 text-warning" />
+        {t('staff_messaging_title')}
+      </h5>
+      <Button variant="outline-secondary" size="sm" onClick={onRefresh} data-testid="staff-messaging-refresh">
+        <ArrowRepeat className="me-1" />
+        {t('staff_refresh')}
+      </Button>
+    </div>
+  );
+};
+
+/** The recent sends. */
+export const RecentMessages = ({ messages }: { messages: OutboundMessage[] }) => {
+  const { t } = useTranslation();
+  const columns = useMessageColumns();
+  return (
+    <>
+      <h6>{t('staff_messaging_recent')}</h6>
+      <DataTable
+        columns={columns}
+        data={messages}
+        pagination
+        paginationPerPage={15}
+        noDataComponent={
+          <div className="text-muted py-4" data-testid="staff-messaging-messages-empty">
+            {t('staff_messaging_no_messages')}
+          </div>
+        }
+        dense
+        highlightOnHover
+      />
+    </>
+  );
+};
+
+/** Badges for the safety switches: mailing off, SMS / messenger dry run. */
+export const MessagingModes = ({ state }: { state: MessagingState }) => {
+  const { t } = useTranslation();
+  return (
+    <div className="d-flex flex-wrap gap-2 mb-3 staff-messaging-modes" data-testid="staff-messaging-modes">
+      {!state.mailing_enabled && (
+        <Badge bg="secondary" data-testid="staff-messaging-mailing-disabled">
+          {t('staff_messaging_mailing_disabled')}
+        </Badge>
+      )}
+      <Badge bg="success" data-testid="staff-messaging-mail-mode">{t('staff_messaging_live_mode')}</Badge>
+      {state.sms_dry_run ? (
+        <Badge bg="info" text="dark" data-testid="staff-messaging-sms-mode">
+          {t('staff_messaging_sms_dry_run')}
+        </Badge>
+      ) : (
+        <Badge bg="success" data-testid="staff-messaging-sms-mode">{t('staff_messaging_sms_live')}</Badge>
+      )}
+      {state.messenger_dry_run ? (
+        <Badge bg="info" text="dark" data-testid="staff-messaging-messenger-mode">
+          {t('staff_messaging_messenger_dry_run')}
+        </Badge>
+      ) : (
+        <Badge bg="success" data-testid="staff-messaging-messenger-mode">{t('staff_messaging_messenger_live')}</Badge>
+      )}
+    </div>
+  );
+};
+
+/** The tripped emergency brake with its release button. */
+export const BreakerAlert = ({
+  breaker,
+  busy,
+  onReset,
+}: {
+  breaker: MessagingState['breaker'];
+  busy: boolean;
+  onReset: () => void;
+}) => {
+  const { t } = useTranslation();
+  return (
+    <Alert
+      variant="danger"
+      className="d-flex flex-wrap justify-content-between align-items-center gap-2"
+      data-testid="staff-messaging-breaker"
+    >
+      <span>
+        <strong>{t('staff_messaging_breaker_tripped')}</strong>{' '}
+        {breaker.tripped_at || ''}
+        {breaker.reason && <> - {breaker.reason}</>}
+      </span>
+      <Button
+        variant="danger"
+        size="sm"
+        disabled={busy}
+        onClick={onReset}
+        data-testid="staff-messaging-breaker-reset"
+      >
+        {t('staff_messaging_breaker_reset')}
+      </Button>
+    </Alert>
+  );
+};
+
+/** Sends in the last hour / today and the configured global limits. */
+export const MessagingCountsTable = ({ state }: { state: MessagingState }) => {
+  const { t } = useTranslation();
+  return (
+    <Table
+      size="sm"
+      bordered
+      className="mb-4 small staff-messaging-counts"
+      data-testid="staff-messaging-counts"
+    >
+      <tbody>
+        {COUNT_ROWS.map(({ key, label }) => (
+          <tr key={key}>
+            <th>{t(label)}</th>
+            <td {...repeatedTestId('staff-messaging-count', key)}>{state.counts[key]}</td>
+          </tr>
+        ))}
+        {Object.entries(state.limits).map(([name, value]) => (
+          <tr key={name}>
+            <th className="fw-normal text-muted">{name}</th>
+            <td {...repeatedTestId('staff-messaging-limit', name)}>{value}</td>
+          </tr>
+        ))}
+      </tbody>
+    </Table>
+  );
+};
+
+const SuppressionRow = ({
+  suppression,
+  busy,
+  onDelete,
+}: {
+  suppression: Suppression;
+  busy: boolean;
+  onDelete: (suppression: Suppression) => void;
+}) => {
+  const { t } = useTranslation();
+  return (
+    <tr {...repeatedTestId('staff-messaging-suppression', suppression.id)}>
+      <td>{suppression.address}</td>
+      <td>{suppression.reason}</td>
+      <td>{suppression.bounce_count}</td>
+      <td>{suppression.last_bounce_at || '-'}</td>
+      <td className="text-end">
+        <Button
+          size="sm"
+          variant="outline-danger"
+          title={t('staff_messaging_suppression_delete')}
+          aria-label={t('staff_messaging_suppression_delete')}
+          disabled={busy}
+          onClick={() => onDelete(suppression)}
+          {...repeatedTestId('staff-messaging-suppression-delete', suppression.id)}
+        >
+          <Trash size={14} />
+        </Button>
+      </td>
+    </tr>
+  );
+};
+
+/** Addresses that bounced and get no more mail. */
+const SuppressionsTable = ({
+  suppressions,
+  busy,
+  onDelete,
+}: {
+  suppressions: Suppression[];
+  busy: boolean;
+  onDelete: (suppression: Suppression) => void;
+}) => {
+  const { t } = useTranslation();
+  if (suppressions.length === 0) {
+    return (
+      <p className="text-muted small" data-testid="staff-messaging-suppressions-empty">
+        {t('staff_messaging_no_suppressions')}
+      </p>
+    );
+  }
+  return (
+    <Table size="sm" hover responsive className="small" data-testid="staff-messaging-suppressions">
+      <thead>
+        <tr>
+          <th>{t('staff_messaging_col_address')}</th>
+          <th>{t('staff_messaging_col_reason')}</th>
+          <th>{t('staff_messaging_col_bounces')}</th>
+          <th>{t('staff_messaging_col_last_bounce')}</th>
+          <th />
+        </tr>
+      </thead>
+      <tbody>
+        {suppressions.map((suppression) => (
+          <SuppressionRow key={suppression.id} suppression={suppression} busy={busy} onDelete={onDelete} />
+        ))}
+      </tbody>
+    </Table>
+  );
+};
+
+/** The suppressions with their heading and hint. */
+export const SuppressionsSection = (props: {
+  suppressions: Suppression[];
+  busy: boolean;
+  onDelete: (suppression: Suppression) => void;
+}) => {
+  const { t } = useTranslation();
+  return (
+    <>
+      <h6 className="mt-4">{t('staff_messaging_suppressions')}</h6>
+      <p className="text-muted small">
+        {t('staff_messaging_suppressions_hint')}
+      </p>
+      <SuppressionsTable {...props} />
+    </>
+  );
+};
+
+/** Texts of the confirm dialog for the asked action. */
+const confirmTexts = (t: TFunction, ask: MessagingAsk | null, breakerReason: string | null) =>
+  ask?.kind === 'suppression'
+    ? {
+        title: t('staff_messaging_suppression_delete_confirm_title'),
+        message: t('staff_messaging_suppression_delete_confirm', {
+          address: ask.suppression.address,
+          reason: ask.suppression.reason || '-',
+          bounces: ask.suppression.bounce_count,
+        }),
+        confirmLabel: t('staff_messaging_suppression_delete'),
+        testId: 'staff-messaging-suppression-delete-dialog',
+      }
+    : {
+        title: t('staff_messaging_breaker_reset_confirm_title'),
+        message: t('staff_messaging_breaker_reset_confirm', {
+          reason: breakerReason || '-',
+        }),
+        confirmLabel: t('staff_messaging_breaker_reset'),
+        testId: 'staff-messaging-breaker-reset-dialog',
+      };
+
+/** Confirms releasing the brake or lifting a suppression. */
+export const MessagingConfirm = ({
+  ask,
+  breakerReason,
+  onConfirm,
+  onCancel,
+}: {
+  ask: MessagingAsk | null;
+  breakerReason: string | null;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) => {
+  const { t } = useTranslation();
+  const texts = confirmTexts(t, ask, breakerReason);
+  return (
+    <ConfirmDialog
+      show={ask !== null}
+      title={texts.title}
+      message={texts.message}
+      confirmLabel={texts.confirmLabel}
+      cancelLabel={t('staff_cancel')}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+      testId={texts.testId}
+    />
+  );
+};

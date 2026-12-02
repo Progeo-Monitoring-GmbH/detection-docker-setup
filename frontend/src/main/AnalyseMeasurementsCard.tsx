@@ -185,33 +185,44 @@ const MeasurementsBody = ({
   return children;
 };
 
-const AnalyseMeasurementsCard = ({
-  devices,
-  shownDevice,
-  onDeviceChange,
-  allDevices,
-  onAllDevicesChange,
-  sensorNaming,
-  offlineSpans,
-  canSwitchSensors,
-  sensors,
-  selectedEnabled,
-  selectedDisabled,
-  switchingSensors,
-  onRequestDisable,
-  onEnable,
-  measurementTotal,
-  measurements,
-  measurementsLoading,
+/** The card's actions: the device, switching sensors, marking an event - or the hint how to pick sensors. */
+const MeasurementsActions = (props: AnalyseMeasurementsCardProps) => {
+  const { t } = useTranslation();
+  const { devices, canSwitchSensors, sensors, measurements } = props;
+  return (
+    <div className="d-flex flex-wrap align-items-center gap-3">
+      {devices.length > 1 && <DeviceSelect {...props} />}
+      {canSwitchSensors && sensors.length > 0 && (
+        <SensorSwitchButtons {...props} />
+      )}
+      {props.markAction}
+      {/* Disabling is only offered for picked sensors - without this
+          line nobody finds out that a click on a column (or a sensor on
+          the plan) is what brings the button up. */}
+      {canSwitchSensors && sensors.length === 0 && measurements.length > 0 && (
+        <span
+          className="text-muted small"
+          data-testid="analyse-sensor-switch-hint"
+        >
+          {t('analyse_sensors_pick_hint')}
+        </span>
+      )}
+    </div>
+  );
+};
+
+/** The shown measurements' chart - the frame slider is the page's. */
+const MeasurementsChart = ({
   shownMeasurements,
   onChartZoom,
   frameTime,
   onFrameTimeChange,
+  sensors,
   onSensorsChange,
   offerSensorHistory,
   shownSensorHistory,
-  sensorHistoryLoading,
   onToggleSensorHistory,
+  sensorHistoryLoading,
   threshold,
   sensorThresholds,
   disabledSensors,
@@ -219,50 +230,42 @@ const AnalyseMeasurementsCard = ({
   offerNoiseProfiles,
   profileRange,
   onProfileRangeChange,
-  markAction,
-}: AnalyseMeasurementsCardProps) => {
-  const { t } = useTranslation();
+  sensorNaming,
+  offlineSpans,
+}: AnalyseMeasurementsCardProps) => (
+  <MeasurementSamplesCompareChart
+    rows={shownMeasurements}
+    frameSlider
+    hideFrameSlider
+    onVisibleRangeChange={onChartZoom}
+    sliderPlayKey={false}
+    hideChrome
+    time={frameTime}
+    onTimeChange={onFrameTimeChange}
+    sensors={sensors}
+    onSensorsChange={onSensorsChange}
+    sensorHistoryRows={offerSensorHistory ? shownSensorHistory : null}
+    onToggleSensorHistory={offerSensorHistory ? onToggleSensorHistory : null}
+    isLoadingSensorHistory={sensorHistoryLoading}
+    threshold={threshold}
+    sensorThresholds={sensorThresholds}
+    disabledSensors={disabledSensors}
+    maskLines={maskLines}
+    selectedRange={offerNoiseProfiles ? profileRange : null}
+    onRangeSelect={offerNoiseProfiles ? onProfileRangeChange : null}
+    sensorNaming={sensorNaming}
+    offlineSpans={offlineSpans}
+  />
+);
 
+const AnalyseMeasurementsCard = (props: AnalyseMeasurementsCardProps) => {
+  const { t } = useTranslation();
+  const { measurements, measurementTotal } = props;
   return (
     <PanelCard
       testId="analyse-measurements"
       title={t('analyse_measurements_title')}
-      actions={
-        <div className="d-flex flex-wrap align-items-center gap-3">
-          {devices.length > 1 && (
-            <DeviceSelect
-              devices={devices}
-              shownDevice={shownDevice}
-              onDeviceChange={onDeviceChange}
-              allDevices={allDevices}
-              onAllDevicesChange={onAllDevicesChange}
-            />
-          )}
-          {canSwitchSensors && sensors.length > 0 && (
-            <SensorSwitchButtons
-              selectedEnabled={selectedEnabled}
-              selectedDisabled={selectedDisabled}
-              switchingSensors={switchingSensors}
-              onRequestDisable={onRequestDisable}
-              onEnable={onEnable}
-            />
-          )}
-          {markAction}
-          {/* Disabling is only offered for picked sensors - without this
-              line nobody finds out that a click on a column (or a sensor on
-              the plan) is what brings the button up. */}
-          {canSwitchSensors &&
-            sensors.length === 0 &&
-            measurements.length > 0 && (
-              <span
-                className="text-muted small"
-                data-testid="analyse-sensor-switch-hint"
-              >
-                {t('analyse_sensors_pick_hint')}
-              </span>
-            )}
-        </div>
-      }
+      actions={<MeasurementsActions {...props} />}
     >
       {measurementTotal > measurements.length && (
         <div
@@ -277,33 +280,9 @@ const AnalyseMeasurementsCard = ({
       )}
       <MeasurementsBody
         measurements={measurements}
-        measurementsLoading={measurementsLoading}
+        measurementsLoading={props.measurementsLoading}
       >
-        <MeasurementSamplesCompareChart
-          rows={shownMeasurements}
-          frameSlider
-          hideFrameSlider
-          onVisibleRangeChange={onChartZoom}
-          sliderPlayKey={false}
-          hideChrome
-          time={frameTime}
-          onTimeChange={onFrameTimeChange}
-          sensors={sensors}
-          onSensorsChange={onSensorsChange}
-          sensorHistoryRows={offerSensorHistory ? shownSensorHistory : null}
-          onToggleSensorHistory={
-            offerSensorHistory ? onToggleSensorHistory : null
-          }
-          isLoadingSensorHistory={sensorHistoryLoading}
-          threshold={threshold}
-          sensorThresholds={sensorThresholds}
-          disabledSensors={disabledSensors}
-          maskLines={maskLines}
-          selectedRange={offerNoiseProfiles ? profileRange : null}
-          onRangeSelect={offerNoiseProfiles ? onProfileRangeChange : null}
-          sensorNaming={sensorNaming}
-          offlineSpans={offlineSpans}
-        />
+        <MeasurementsChart {...props} />
       </MeasurementsBody>
     </PanelCard>
   );

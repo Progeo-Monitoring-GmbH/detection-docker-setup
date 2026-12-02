@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Modal, Spinner } from 'react-bootstrap';
 import { useTranslation } from 'react-i18next';
 import { useSnackbar } from 'notistack';
@@ -8,16 +8,15 @@ import {
   showRequestError,
   showSuccessBar,
 } from '../components/ui/Snackbar.jsx';
-import LabeledInput from '../components/ui/kit/LabeledInput';
 import SegmentedControl from '../components/ui/kit/SegmentedControl';
-import SearchableDataTable, {
-  type SearchableColumn,
-} from '../components/ui/kit/SearchableDataTable';
 import { type SelectedLocation, selectionLabel } from './locationSelection';
+import {
+  AssignInviteFields,
+  AssignUserPicker,
+  useAssignUsers,
+  type InviteFields,
+} from './AssignLocationsModalParts';
 import './LocationSelection.css';
-
-/** A row of GET /v1/location-selection/users/: who already has access to one of the locations. */
-type AssignUser = { id: number; name: string | null; email: string };
 
 /** Answer of POST /v1/location-selection/assign/ (helper/location_invites.py invite_to_locations). */
 type AssignResult = {
@@ -28,82 +27,15 @@ type AssignResult = {
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/**
- * "Assign to user" of the location overview - the Rechte tab's "Add user"
- * for several locations at once: pick someone who already has access to
- * one of them (their account's members and single-access users, never
- * ProGeo staff) or enter an address - an existing account gets access and
- * one mail listing the objects, a new one an invitation.
- */
-const AssignLocationsModal = ({
-  locations,
-  onHide,
-  onDone,
-}: {
-  locations: SelectedLocation[];
-  onHide: () => void;
-  onDone: () => void;
-}) => {
+/** POST the assignment: to the picked user, or to the address. */
+const useAssignSubmit = (onDone: () => void) => {
   const auth = useAuth();
   const { t } = useTranslation();
   const { enqueueSnackbar } = useSnackbar();
-  const [mode, setMode] = useState<'existing' | 'email'>('existing');
-  const [users, setUsers] = useState<AssignUser[] | null>(null);
-  const [picked, setPicked] = useState<Set<number>>(new Set());
-  const [email, setEmail] = useState('');
-  const [firstName, setFirstName] = useState('');
-  const [lastName, setLastName] = useState('');
   const [saving, setSaving] = useState(false);
-  const ids = locations.map((location) => location.id).join(',');
 
-  useEffect(() => {
-    void axiosConfig.perform_get(
-      auth,
-      `/v1/location-selection/users/?ids=${ids}`,
-      (response) => setUsers((response?.data?.users || []) as AssignUser[]),
-      (error) => {
-        setUsers([]);
-        showRequestError(enqueueSnackbar, t('selection_users_failed'), error);
-      },
-    );
-  }, [auth, enqueueSnackbar, ids, t]);
-
-  const columns: SearchableColumn<AssignUser>[] = useMemo(
-    () => [
-      {
-        id: 'name',
-        name: t('selection_user_name'),
-        selector: (row) => row.name ?? '',
-        sortable: true,
-      },
-      {
-        id: 'email',
-        name: t('selection_user_email'),
-        selector: (row) => row.email,
-        sortable: true,
-      },
-    ],
-    [t],
-  );
-
-  const pickedId = [...picked][0];
-  const valid =
-    mode === 'existing' ? pickedId != null : EMAIL.test(email.trim());
-
-  const submit = () => {
-    if (!valid) {
-      return;
-    }
+  const submit = (body: Record<string, unknown>) => {
     setSaving(true);
-    const body =
-      mode === 'existing'
-        ? { ids: locations.map((location) => location.id), user_id: pickedId }
-        : {
-            ids: locations.map((location) => location.id),
-            email: email.trim(),
-            first_name: firstName.trim(),
-            last_name: lastName.trim(),
-          };
     void axiosConfig.perform_post(
       auth,
       '/v1/location-selection/assign/',
@@ -126,6 +58,80 @@ const AssignLocationsModal = ({
       },
     );
   };
+  return { saving, submit };
+};
+
+/** The form: mode, the picked user or the address - valid, and its confirm. */
+const useAssignForm = (
+  locations: SelectedLocation[],
+  submit: (body: Record<string, unknown>) => void,
+) => {
+  const [mode, setMode] = useState<'existing' | 'email'>('existing');
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [invite, setInvite] = useState<InviteFields>({
+    email: '',
+    firstName: '',
+    lastName: '',
+  });
+
+  const pickedId = [...picked][0];
+  const valid =
+    mode === 'existing' ? pickedId != null : EMAIL.test(invite.email.trim());
+
+  const confirm = () => {
+    if (!valid) {
+      return;
+    }
+    const ids = locations.map((location) => location.id);
+    submit(
+      mode === 'existing'
+        ? { ids, user_id: pickedId }
+        : {
+            ids,
+            email: invite.email.trim(),
+            first_name: invite.firstName.trim(),
+            last_name: invite.lastName.trim(),
+          },
+    );
+  };
+
+  const changeInvite = (change: Partial<InviteFields>) =>
+    setInvite((prev) => ({ ...prev, ...change }));
+
+  return {
+    mode,
+    setMode,
+    picked,
+    setPicked,
+    invite,
+    changeInvite,
+    valid,
+    confirm,
+  };
+};
+
+/**
+ * "Assign to user" of the location overview - the Rechte tab's "Add user"
+ * for several locations at once: pick someone who already has access to
+ * one of them (their account's members and single-access users, never
+ * ProGeo staff) or enter an address - an existing account gets access and
+ * one mail listing the objects, a new one an invitation.
+ */
+const AssignLocationsModal = ({
+  locations,
+  onHide,
+  onDone,
+}: {
+  locations: SelectedLocation[];
+  onHide: () => void;
+  onDone: () => void;
+}) => {
+  const { t } = useTranslation();
+  const users = useAssignUsers(
+    locations.map((location) => location.id).join(','),
+  );
+  const { saving, submit } = useAssignSubmit(onDone);
+  const form = useAssignForm(locations, submit);
 
   return (
     <Modal
@@ -152,91 +158,68 @@ const AssignLocationsModal = ({
             { value: 'existing', label: t('selection_assign_existing') },
             { value: 'email', label: t('selection_assign_email') },
           ]}
-          value={mode}
-          onChange={(value) => setMode(value as 'existing' | 'email')}
+          value={form.mode}
+          onChange={(value) => form.setMode(value as 'existing' | 'email')}
           testId="assign-locations-mode"
         />
-        {mode === 'existing' ? (
-          users === null ? (
-            <div className="location-selection-loading">
-              <Spinner animation="border" size="sm" />
-            </div>
-          ) : (
-            <SearchableDataTable<AssignUser, number>
-              columns={columns}
-              data={users}
-              dense
-              // A pager only for long lists.
-              pagination={users.length > 8}
-              paginationPerPage={8}
-              paginationRowsPerPageOptions={[8]}
-              labels={{ placeholder: t('selection_users_search') }}
-              noDataComponent={
-                <div className="location-selection-empty">
-                  {t('selection_users_empty')}
-                </div>
-              }
-              // One person: picking another replaces the pick.
-              selection={{
-                rowKey: (row) => row.id,
-                selected: picked,
-                onChange: (next) =>
-                  setPicked(
-                    new Set(
-                      [...next].filter((id) => !picked.has(id)).slice(-1),
-                    ),
-                  ),
-              }}
-              testId="assign-locations-users"
-            />
-          )
+        {form.mode === 'existing' ? (
+          <AssignUserPicker
+            users={users}
+            picked={form.picked}
+            onPick={form.setPicked}
+          />
         ) : (
-          <div className="location-selection-invite">
-            <LabeledInput
-              label={t('rechte_invite_email')}
-              type="email"
-              value={email}
-              onChange={setEmail}
-              testId="assign-locations-email"
-            />
-            <div className="location-selection-names">
-              <LabeledInput
-                label={t('rechte_invite_first_name')}
-                value={firstName}
-                onChange={setFirstName}
-              />
-              <LabeledInput
-                label={t('rechte_invite_last_name')}
-                value={lastName}
-                onChange={setLastName}
-              />
-            </div>
-            <div className="location-selection-hint">
-              {t('rechte_invite_hint')}
-            </div>
-          </div>
+          <AssignInviteFields
+            fields={form.invite}
+            onChange={form.changeInvite}
+          />
         )}
       </Modal.Body>
-      <Modal.Footer>
-        <button
-          type="button"
-          className="location-selection-cancel"
-          onClick={onHide}
-        >
-          {t('rechte_cancel')}
-        </button>
-        <button
-          type="button"
-          className="location-selection-confirm"
-          onClick={submit}
-          disabled={!valid || saving}
-          data-testid="assign-locations-confirm"
-        >
-          {saving && <Spinner animation="border" size="sm" />}
-          {t('selection_assign_confirm', { count: locations.length })}
-        </button>
-      </Modal.Footer>
+      <AssignFooter
+        count={locations.length}
+        disabled={!form.valid || saving}
+        saving={saving}
+        onCancel={onHide}
+        onConfirm={form.confirm}
+      />
     </Modal>
+  );
+};
+
+const AssignFooter = ({
+  count,
+  disabled,
+  saving,
+  onCancel,
+  onConfirm,
+}: {
+  count: number;
+  disabled: boolean;
+  saving: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) => {
+  const { t } = useTranslation();
+  return (
+    <Modal.Footer>
+      <button
+        type="button"
+        className="location-selection-cancel"
+        onClick={onCancel}
+      >
+        {t('rechte_cancel')}
+      </button>
+      <button
+        type="button"
+        className="location-selection-confirm"
+        onClick={onConfirm}
+        disabled={disabled}
+        data-testid="assign-locations-confirm"
+      >
+        {saving && <Spinner animation="border" size="sm" />}
+        {t('selection_assign_confirm', { count })}
+      </button>
+    </Modal.Footer>
   );
 };
 

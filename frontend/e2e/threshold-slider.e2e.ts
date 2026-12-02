@@ -142,6 +142,108 @@ const tickX = async (row: Locator, kind: 'max' | 'current' | 'proposed') => {
   return tick.x + tick.width / 2;
 };
 
+/** The y of the track's middle line. */
+const trackMiddle = async (row: Locator) => {
+  const track = await box(row.locator('.ftt-track'));
+  return track.y + track.height / 2;
+};
+
+/** Drags the thumb along the track from one value to another. */
+const dragThumb = async (page: Page, slider: Locator, y: number, from: number, to: number) => {
+  await page.mouse.move(await thumbX(slider, from), y);
+  await page.mouse.down();
+  await page.mouse.move(await thumbX(slider, to), y, { steps: 8 });
+  await page.mouse.up();
+};
+
+const expectMarks = async (row: Locator) => {
+  // The three values, left to right, with their numbers.
+  const marks = row.getByTestId('ftt-mark');
+  await expect(marks).toHaveCount(3);
+  expect(
+    await marks.evaluateAll((all) =>
+      all.map((m) => [m.getAttribute('data-test-key'), m.textContent]),
+    ),
+  ).toEqual([
+    ['max', '60'],
+    ['proposed', '75'],
+    ['current', '100'],
+  ]);
+  // Their colours: red, green, orange.
+  const colour = (kind: 'max' | 'current' | 'proposed') =>
+    mark(row, kind)
+      .locator('.ftt-mark-tick')
+      .evaluate((tick) => getComputedStyle(tick).backgroundColor);
+  expect(await colour('max')).toBe('rgb(208, 59, 59)');
+  expect(await colour('proposed')).toBe('rgb(46, 139, 58)');
+  expect(await colour('current')).toBe('rgb(235, 99, 59)');
+};
+
+const expectTicksOnTheTrack = async (row: Locator, slider: Locator) => {
+  // Each tick sits where the thumb stands at its value.
+  for (const [kind, value] of [
+    ['max', 60],
+    ['proposed', 75],
+    ['current', 100],
+  ] as const) {
+    expect(
+      Math.abs((await tickX(row, kind)) - (await thumbX(slider, value))),
+      `the ${kind} tick`,
+    ).toBeLessThan(1.5);
+  }
+  // The track runs through the thumb's middle, the number above the track.
+  const track = await box(row.locator('.ftt-track'));
+  const input = await box(slider);
+  expect(
+    Math.abs(track.y + track.height / 2 - (input.y + input.height / 2)),
+  ).toBeLessThan(1.5);
+  expect(
+    (await box(mark(row, 'max').locator('.ftt-mark-value'))).y + 8,
+  ).toBeLessThan(track.y);
+};
+
+const expectStripes = async (row: Locator, slider: Locator) => {
+  // Red stripes up to the maximum, green ones on to the buffer (25 % above it).
+  const track = await box(row.locator('.ftt-track'));
+  const unsafe = await box(row.getByTestId('ftt-zone-unsafe'));
+  const buffer = await box(row.getByTestId('ftt-zone-buffer'));
+  expect(
+    Math.abs(unsafe.x - track.x),
+    'red from the start of the track',
+  ).toBeLessThan(1);
+  expect(
+    Math.abs(unsafe.x + unsafe.width - (await thumbX(slider, 60))),
+    'red ends at the maximum',
+  ).toBeLessThan(1.5);
+  expect(
+    Math.abs(buffer.x - (unsafe.x + unsafe.width)),
+    'green follows red',
+  ).toBeLessThan(1);
+  expect(
+    Math.abs(
+      buffer.x +
+        buffer.width -
+        (await thumbX(slider, 60 * (1 + BUFFER / 100))),
+    ),
+    'green ends at the buffer',
+  ).toBeLessThan(1.5);
+  expect(
+    await row.getByTestId('ftt-zone-unsafe').getAttribute('title'),
+  ).toMatch(/60/);
+};
+
+const expectValueColours = async (page: Page) => {
+  // The value columns wear the colours of their marks.
+  const valueColour = async (kind: 'max' | 'current' | 'proposed') =>
+    page
+      .locator(`.ftt-value--${kind}`)
+      .first()
+      .evaluate((element) => getComputedStyle(element).color);
+  expect(await valueColour('max')).toBe('rgb(208, 59, 59)');
+  expect(await valueColour('current')).toBe('rgb(235, 99, 59)');
+  expect(await valueColour('proposed')).toBe('rgb(46, 139, 58)');
+};
+
 test.describe('threshold slider', () => {
   test('shows maximum, threshold and proposal on the track, each where the thumb would stand', async ({
     page,
@@ -151,88 +253,103 @@ test.describe('threshold slider', () => {
     const row = cell(page, SPREAD.key);
     const slider = row.getByTestId('ftt-slider');
 
-    // The three values, left to right, with their numbers.
-    const marks = row.getByTestId('ftt-mark');
-    await expect(marks).toHaveCount(3);
-    expect(
-      await marks.evaluateAll((all) =>
-        all.map((m) => [m.getAttribute('data-test-key'), m.textContent]),
-      ),
-    ).toEqual([
-      ['max', '60'],
-      ['proposed', '75'],
-      ['current', '100'],
-    ]);
-    // Their colours: red, green, orange.
-    const colour = (kind: 'max' | 'current' | 'proposed') =>
-      mark(row, kind)
-        .locator('.ftt-mark-tick')
-        .evaluate((tick) => getComputedStyle(tick).backgroundColor);
-    expect(await colour('max')).toBe('rgb(208, 59, 59)');
-    expect(await colour('proposed')).toBe('rgb(46, 139, 58)');
-    expect(await colour('current')).toBe('rgb(235, 99, 59)');
-
-    // Each tick sits where the thumb stands at its value.
-    for (const [kind, value] of [
-      ['max', 60],
-      ['proposed', 75],
-      ['current', 100],
-    ] as const) {
-      expect(
-        Math.abs((await tickX(row, kind)) - (await thumbX(slider, value))),
-        `the ${kind} tick`,
-      ).toBeLessThan(1.5);
-    }
-    // The track runs through the thumb's middle, the number above the track.
-    const track = await box(row.locator('.ftt-track'));
-    const input = await box(slider);
-    expect(
-      Math.abs(track.y + track.height / 2 - (input.y + input.height / 2)),
-    ).toBeLessThan(1.5);
-    expect(
-      (await box(mark(row, 'max').locator('.ftt-mark-value'))).y + 8,
-    ).toBeLessThan(track.y);
-
-    // Red stripes up to the maximum, green ones on to the buffer (25 % above it).
-    const unsafe = await box(row.getByTestId('ftt-zone-unsafe'));
-    const buffer = await box(row.getByTestId('ftt-zone-buffer'));
-    expect(
-      Math.abs(unsafe.x - track.x),
-      'red from the start of the track',
-    ).toBeLessThan(1);
-    expect(
-      Math.abs(unsafe.x + unsafe.width - (await thumbX(slider, 60))),
-      'red ends at the maximum',
-    ).toBeLessThan(1.5);
-    expect(
-      Math.abs(buffer.x - (unsafe.x + unsafe.width)),
-      'green follows red',
-    ).toBeLessThan(1);
-    expect(
-      Math.abs(
-        buffer.x +
-          buffer.width -
-          (await thumbX(slider, 60 * (1 + BUFFER / 100))),
-      ),
-      'green ends at the buffer',
-    ).toBeLessThan(1.5);
-    expect(
-      await row.getByTestId('ftt-zone-unsafe').getAttribute('title'),
-    ).toMatch(/60/);
-
-    // The value columns wear the colours of their marks.
-    const valueColour = async (kind: 'max' | 'current' | 'proposed') =>
-      page
-        .locator(`.ftt-value--${kind}`)
-        .first()
-        .evaluate((element) => getComputedStyle(element).color);
-    expect(await valueColour('max')).toBe('rgb(208, 59, 59)');
-    expect(await valueColour('current')).toBe('rgb(235, 99, 59)');
-    expect(await valueColour('proposed')).toBe('rgb(46, 139, 58)');
+    await expectMarks(row);
+    await expectTicksOnTheTrack(row, slider);
+    await expectStripes(row, slider);
+    await expectValueColours(page);
 
     await expectUniqueTestIds();
   });
 
+  test('moves a number one row lower when two values are close', async ({
+    page,
+  }) => {
+    await openThresholds(page);
+    const row = cell(page, CROWDED.key);
+
+    await expect(mark(row, 'current')).toHaveClass(/ftt-mark--low/);
+    await expect(mark(row, 'max')).not.toHaveClass(/ftt-mark--low/);
+    await expect(mark(row, 'proposed')).not.toHaveClass(/ftt-mark--low/);
+    // The numbers don't overlap.
+    const max = await box(mark(row, 'max').locator('.ftt-mark-value'));
+    const current = await box(mark(row, 'current').locator('.ftt-mark-value'));
+    const apart =
+      current.y >= max.y + max.height || current.x >= max.x + max.width;
+    expect(apart, 'the threshold number clears the maximum number').toBe(true);
+  });
+
+  test('typing a number moves the thumb onto the tick', async ({ page }) => {
+    await openThresholds(page);
+    const row = cell(page, SPREAD.key);
+    const slider = row.getByTestId('ftt-slider');
+
+    await row.getByTestId('ftt-number').fill('100');
+
+    await expect(slider).toHaveValue('100');
+    await expect(margin(page, SPREAD.key)).toHaveClass(/ftt-margin--ok/);
+    // No changed value: the number field is not marked as a change.
+    await expect(row.getByTestId('ftt-number')).not.toHaveClass(
+      /ftt-number--changed/,
+    );
+  });
+});
+
+test.describe('threshold slider: sliding', () => {
+  test('sliding sets the value, the margin follows and the row is selected', async ({
+    page,
+  }) => {
+    const sent = await openThresholds(page);
+    const row = cell(page, SPREAD.key);
+    const slider = row.getByTestId('ftt-slider');
+    const number = row.getByTestId('ftt-number');
+
+    // Starts at the proposal: 75 is 25 % above the maximum 60 - the buffer exactly.
+    await expect(number).toHaveValue('75');
+    await expect(margin(page, SPREAD.key)).toHaveClass(/ftt-margin--ok/);
+    await expect(margin(page, SPREAD.key)).toContainText('+25');
+
+    // Keyboard: one step down - inside the green stripes, less than the buffer.
+    await slider.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(number).toHaveValue('74');
+    await expect(margin(page, SPREAD.key)).toHaveClass(/ftt-margin--warn/);
+
+    // A click on the red stripes, left of the maximum: the location would alarm.
+    const trackY = await trackMiddle(row);
+    await page.mouse.click(await thumbX(slider, 45), trackY);
+    const picked = Number(await number.inputValue());
+    expect(
+      Math.abs(picked - 45),
+      'the click lands near 45',
+    ).toBeLessThanOrEqual(2);
+    await expect(margin(page, SPREAD.key)).toHaveClass(/ftt-margin--danger/);
+
+    // Dragging the thumb right of the threshold now.
+    await dragThumb(page, slider, trackY, picked, 110);
+    const dragged = Number(await number.inputValue());
+    expect(
+      Math.abs(dragged - 110),
+      'the drag ends near 110',
+    ).toBeLessThanOrEqual(2);
+    await expect(margin(page, SPREAD.key)).toHaveClass(/ftt-margin--ok/);
+
+    // The marks stay where they are.
+    expect(
+      Math.abs((await tickX(row, 'max')) - (await thumbX(slider, 60))),
+    ).toBeLessThan(1.5);
+
+    // Moving the slider selected the row: "apply" lists it with the chosen value.
+    const apply = page.getByTestId('ftt-apply');
+    await expect(apply).toBeEnabled();
+    await apply.click();
+    await expect(page.getByTestId('ftt-apply-row')).toContainText(
+      `100 → ${dragged}`,
+    );
+    expect(sent, 'nothing was applied').toHaveLength(0);
+  });
+});
+
+test.describe('threshold slider: columns', () => {
   test('the columns can be resized, the width is kept', async ({ page }) => {
     await openThresholds(page);
     const header = page.locator('.rdt_TableCol[data-column-id="location"]');
@@ -259,103 +376,5 @@ test.describe('threshold slider', () => {
       Math.abs((await box(header)).width - after),
       'the width survives a reload',
     ).toBeLessThan(2);
-  });
-
-  test('moves a number one row lower when two values are close', async ({
-    page,
-  }) => {
-    await openThresholds(page);
-    const row = cell(page, CROWDED.key);
-
-    await expect(mark(row, 'current')).toHaveClass(/ftt-mark--low/);
-    await expect(mark(row, 'max')).not.toHaveClass(/ftt-mark--low/);
-    await expect(mark(row, 'proposed')).not.toHaveClass(/ftt-mark--low/);
-    // The numbers don't overlap.
-    const max = await box(mark(row, 'max').locator('.ftt-mark-value'));
-    const current = await box(mark(row, 'current').locator('.ftt-mark-value'));
-    const apart =
-      current.y >= max.y + max.height || current.x >= max.x + max.width;
-    expect(apart, 'the threshold number clears the maximum number').toBe(true);
-  });
-
-  test('sliding sets the value, the margin follows and the row is selected', async ({
-    page,
-  }) => {
-    const sent = await openThresholds(page);
-    const row = cell(page, SPREAD.key);
-    const slider = row.getByTestId('ftt-slider');
-    const number = row.getByTestId('ftt-number');
-
-    // Starts at the proposal: 75 is 25 % above the maximum 60 - the buffer exactly.
-    await expect(number).toHaveValue('75');
-    await expect(margin(page, SPREAD.key)).toHaveClass(/ftt-margin--ok/);
-    await expect(margin(page, SPREAD.key)).toContainText('+25');
-
-    // Keyboard: one step down - inside the green stripes, less than the buffer.
-    await slider.focus();
-    await page.keyboard.press('ArrowLeft');
-    await expect(number).toHaveValue('74');
-    await expect(margin(page, SPREAD.key)).toHaveClass(/ftt-margin--warn/);
-
-    // A click on the red stripes, left of the maximum: the location would alarm.
-    const track = await box(row.locator('.ftt-track'));
-    await page.mouse.click(
-      await thumbX(slider, 45),
-      track.y + track.height / 2,
-    );
-    const picked = Number(await number.inputValue());
-    expect(
-      Math.abs(picked - 45),
-      'the click lands near 45',
-    ).toBeLessThanOrEqual(2);
-    await expect(margin(page, SPREAD.key)).toHaveClass(/ftt-margin--danger/);
-
-    // Dragging the thumb right of the threshold now.
-    await page.mouse.move(
-      await thumbX(slider, picked),
-      track.y + track.height / 2,
-    );
-    await page.mouse.down();
-    await page.mouse.move(
-      await thumbX(slider, 110),
-      track.y + track.height / 2,
-      { steps: 8 },
-    );
-    await page.mouse.up();
-    const dragged = Number(await number.inputValue());
-    expect(
-      Math.abs(dragged - 110),
-      'the drag ends near 110',
-    ).toBeLessThanOrEqual(2);
-    await expect(margin(page, SPREAD.key)).toHaveClass(/ftt-margin--ok/);
-
-    // The marks stay where they are.
-    expect(
-      Math.abs((await tickX(row, 'max')) - (await thumbX(slider, 60))),
-    ).toBeLessThan(1.5);
-
-    // Moving the slider selected the row: "apply" lists it with the chosen value.
-    const apply = page.getByTestId('ftt-apply');
-    await expect(apply).toBeEnabled();
-    await apply.click();
-    await expect(page.getByTestId('ftt-apply-row')).toContainText(
-      `100 → ${dragged}`,
-    );
-    expect(sent, 'nothing was applied').toHaveLength(0);
-  });
-
-  test('typing a number moves the thumb onto the tick', async ({ page }) => {
-    await openThresholds(page);
-    const row = cell(page, SPREAD.key);
-    const slider = row.getByTestId('ftt-slider');
-
-    await row.getByTestId('ftt-number').fill('100');
-
-    await expect(slider).toHaveValue('100');
-    await expect(margin(page, SPREAD.key)).toHaveClass(/ftt-margin--ok/);
-    // No changed value: the number field is not marked as a change.
-    await expect(row.getByTestId('ftt-number')).not.toHaveClass(
-      /ftt-number--changed/,
-    );
   });
 });

@@ -72,6 +72,94 @@ export const wholeField = (layout: ChartLayout): Point[] => {
   return [[left, top], [right, top], [right, bottom], [left, bottom]];
 };
 
+/** The polygons of the areas with their bounds, and whether a point is cut out. */
+type AreaShapes = {
+  polygons: Point[][];
+  bounds: Bounds[];
+  cutOut: (point: Point) => boolean;
+};
+
+/** The areas the point lies in. */
+const areasContaining = ({ polygons, bounds }: AreaShapes, point: Point) =>
+  polygons.flatMap((polygon, area) => (near(bounds[area], point, 0) && insidePolygon(polygon, point) ? [area] : []));
+
+/** The area whose outline is nearest to the point, within `tolerance` - -1 if none. */
+const nearestArea = ({ polygons, bounds }: AreaShapes, point: Point, tolerance: number) => {
+  let nearest = -1;
+  let nearestDistance = tolerance;
+  polygons.forEach((polygon, area) => {
+    if (!near(bounds[area], point, tolerance)) {
+      return;
+    }
+    const distance = outlineDistance(polygon, point);
+    if (distance <= nearestDistance) {
+      nearest = area;
+      nearestDistance = distance;
+    }
+  });
+  return nearest;
+};
+
+/** Per area the sensors (indices into layout.sensors) whose heat it shows. */
+const areaSensors = (layout: ChartLayout, shapes: AreaShapes): number[][] => {
+  const tolerance = SENSOR_TOLERANCE * Math.max(layout.world.width, layout.world.height);
+  const members: number[][] = shapes.polygons.map(() => []);
+  layout.sensors.forEach((sensor, index) => {
+    const point = sensorPoint(sensor);
+    if (shapes.cutOut(point)) {
+      return;
+    }
+    const inside = areasContaining(shapes, point);
+    if (inside.length) {
+      inside.forEach((area) => members[area].push(index));
+      return;
+    }
+    const nearest = nearestArea(shapes, point, tolerance);
+    if (nearest >= 0) {
+      members[nearest].push(index);
+    }
+  });
+  return members;
+};
+
+/** One grid cell's diagonal (world units). */
+const cellReach = ({ world, xAxis, yAxis }: ChartLayout) => {
+  const [x0, y0] = plotToWorld(xAxis[0] ?? 0, yAxis[0] ?? 0, world);
+  const [x1, y1] = plotToWorld(xAxis[1] ?? xAxis[0] ?? 0, yAxis[1] ?? yAxis[0] ?? 0, world);
+  return Math.hypot(x1 - x0, y1 - y0);
+};
+
+/** The areas a cell with its middle at `point` shows: those it lies in, else
+ * those within `reach` (the outline runs through it) - none if cut out. */
+const cellAreas = (shapes: AreaShapes, point: Point, reach: number) => {
+  if (shapes.cutOut(point)) {
+    return [];
+  }
+  const inside = areasContaining(shapes, point);
+  if (inside.length) {
+    return inside;
+  }
+  return shapes.polygons.flatMap((polygon, area) =>
+    near(shapes.bounds[area], point, reach) && outlineDistance(polygon, point) <= reach ? [area] : [],
+  );
+};
+
+/** Per area which grid cells (gy * columns + gx) show its field. */
+const areaCells = (layout: ChartLayout, shapes: AreaShapes): Uint8Array[] => {
+  const { world, xAxis, yAxis } = layout;
+  const columns = xAxis.length;
+  const reach = cellReach(layout);
+  const cells = shapes.polygons.map(() => new Uint8Array(yAxis.length * columns));
+  yAxis.forEach((py, gy) => {
+    xAxis.forEach((px, gx) => {
+      cellAreas(shapes, plotToWorld(px, py, world), reach).forEach((area) => {
+        cells[area][gy * columns + gx] = 1;
+      });
+    });
+  });
+  return cells;
+};
+
 /**
  * The areas of `polygons` (world coordinates, Scene.limits) on the layout's
  * grid. A sensor belongs to every area it lies in, else to the nearest one
@@ -82,72 +170,15 @@ export const wholeField = (layout: ChartLayout): Point[] => {
  * sensor there adds heat, no cell shows any (the drawing cuts it out, too).
  */
 export const heatAreas = (layout: ChartLayout, polygons: Point[][], cutouts: Point[][] = []): HeatArea[] => {
-  const { world, xAxis, yAxis } = layout;
-  const bounds = polygons.map(boundsOf);
   const cutoutBounds = cutouts.map(boundsOf);
-  const cutOut = (point: Point) =>
-    cutouts.some((polygon, index) => near(cutoutBounds[index], point, 0) && insidePolygon(polygon, point));
-  const tolerance = SENSOR_TOLERANCE * Math.max(world.width, world.height);
-
-  const members: number[][] = polygons.map(() => []);
-  layout.sensors.forEach((sensor, index) => {
-    const point = sensorPoint(sensor);
-    if (cutOut(point)) {
-      return;
-    }
-    const inside = polygons.flatMap((polygon, area) =>
-      near(bounds[area], point, 0) && insidePolygon(polygon, point) ? [area] : [],
-    );
-    if (inside.length) {
-      inside.forEach((area) => members[area].push(index));
-      return;
-    }
-    let nearest = -1;
-    let nearestDistance = tolerance;
-    polygons.forEach((polygon, area) => {
-      if (!near(bounds[area], point, tolerance)) {
-        return;
-      }
-      const distance = outlineDistance(polygon, point);
-      if (distance <= nearestDistance) {
-        nearest = area;
-        nearestDistance = distance;
-      }
-    });
-    if (nearest >= 0) {
-      members[nearest].push(index);
-    }
-  });
-
-  const size = yAxis.length;
-  const columns = xAxis.length;
-  const [x0, y0] = plotToWorld(xAxis[0] ?? 0, yAxis[0] ?? 0, world);
-  const [x1, y1] = plotToWorld(xAxis[1] ?? xAxis[0] ?? 0, yAxis[1] ?? yAxis[0] ?? 0, world);
-  const reach = Math.hypot(x1 - x0, y1 - y0);
-  const cells = polygons.map(() => new Uint8Array(size * columns));
-  for (let gy = 0; gy < size; gy += 1) {
-    for (let gx = 0; gx < columns; gx += 1) {
-      const point = plotToWorld(xAxis[gx], yAxis[gy], world);
-      const cell = gy * columns + gx;
-      if (cutOut(point)) {
-        continue;
-      }
-      let owned = false;
-      polygons.forEach((polygon, area) => {
-        if (near(bounds[area], point, 0) && insidePolygon(polygon, point)) {
-          cells[area][cell] = 1;
-          owned = true;
-        }
-      });
-      if (!owned) {
-        polygons.forEach((polygon, area) => {
-          if (near(bounds[area], point, reach) && outlineDistance(polygon, point) <= reach) {
-            cells[area][cell] = 1;
-          }
-        });
-      }
-    }
-  }
+  const shapes: AreaShapes = {
+    polygons,
+    bounds: polygons.map(boundsOf),
+    cutOut: (point) =>
+      cutouts.some((polygon, index) => near(cutoutBounds[index], point, 0) && insidePolygon(polygon, point)),
+  };
+  const members = areaSensors(layout, shapes);
+  const cells = areaCells(layout, shapes);
   return polygons.map((_, area) => ({ sensors: members[area], cells: cells[area] }));
 };
 

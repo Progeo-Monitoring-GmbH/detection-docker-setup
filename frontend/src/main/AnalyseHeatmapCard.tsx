@@ -45,16 +45,56 @@ type AnalyseHeatmapCardProps = {
   heatSpread: HeatSpread;
 };
 
-const AnalyseHeatmapCard = ({
+/** The card's actions: the comparison's note, loading, the wizard link (staff), fullscreen and help. */
+const HeatmapActions = ({
   locationId,
   planId,
   isStaff,
   state,
   heatmapLoading,
   heatmapOpen,
-  onToggleOpen,
   compare,
   compareLabel,
+}: AnalyseHeatmapCardProps) => {
+  const { t } = useTranslation();
+  return (
+    <div className="d-flex align-items-center gap-2 flex-wrap">
+      {compare && (
+        <span className="small text-muted" data-testid="analyse-heatmap-change">
+          {t('analyse_heatmap_change', { label: compareLabel })}
+        </span>
+      )}
+      {heatmapLoading && (
+        <Spinner
+          size="sm"
+          animation="border"
+          className="text-muted"
+          data-testid="analyse-heatmap-loading"
+        />
+      )}
+      {isStaff && (
+        <Link
+          to={`/site-plan/wizard/?location=${locationId}${planId != null ? `&plan=${planId}` : ''}`}
+          className="analyse-wizard-link"
+          title={t('analyse_open_wizard_hint')}
+          data-testid="analyse-open-wizard"
+        >
+          <Magic className="analyse-wizard-link-icon" aria-hidden />
+          <span>{t('analyse_open_wizard')}</span>
+        </Link>
+      )}
+      {heatmapOpen && (
+        <FullscreenButton state={state} testId="analyse-heatmap-fullscreen" />
+      )}
+      <PlotHelp topic="heatmap" testId="analyse-heatmap-help" />
+    </div>
+  );
+};
+
+/** The heatmap - or the change against the compared period. */
+const HeatmapPlot = ({
+  planId,
+  heatmapLoading,
   shownHeatmap,
   changeHeatmap,
   switchingPlan,
@@ -75,90 +115,66 @@ const AnalyseHeatmapCard = ({
   const { hasPermission } = usePermissions();
   const heat = hasPermission('module_heatmap_advanced');
   const { t } = useTranslation();
+  return (
+    <SensorHeatmap2D
+      response={changeHeatmap ?? shownHeatmap}
+      heatTitle={changeHeatmap ? t('heatmap_change') : undefined}
+      forceNormalize={changeHeatmap != null}
+      onAreaSelect={onAreaSelect}
+      selectedPositions={selectedPositions}
+      focusedPosition={focusedPosition}
+      fitPlan
+      hideChrome
+      heatSpread={heatSpread}
+      time={time}
+      onTimeChange={onTimeChange}
+      hideFrameSlider
+      onSensorClick={onSensorClick}
+      profile={profile}
+      onProfileChange={onProfileChange}
+      profileLoading={heatmapLoading}
+      planId={switchingPlan ? (shownHeatmap?.lageplan ?? null) : planId}
+      onPlanChange={onPlanChange}
+      busy={switchingPlan}
+      toolbarStart={planSwitcher}
+      heat={heat}
+    />
+  );
+};
 
+/** The first load of a plan: its switcher and a spinner. */
+const HeatmapLoading = ({ planSwitcher }: { planSwitcher: ReactNode }) => {
+  const { t } = useTranslation();
+  return (
+    <>
+      {planSwitcher && <div className="d-flex px-2 pt-2">{planSwitcher}</div>}
+      <div
+        className="d-flex justify-content-center align-items-center py-5 text-muted"
+        data-testid="analyse-heatmap-plan-loading"
+      >
+        <Spinner animation="border" className="me-2" /> {t('ui_loading')}
+      </div>
+    </>
+  );
+};
+
+const AnalyseHeatmapCard = (props: AnalyseHeatmapCardProps) => {
+  const { t } = useTranslation();
+  const { state, heatmapLoading, shownHeatmap } = props;
   return (
     <FullscreenFrame state={state}>
       <PanelCard
         testId="analyse-heatmap"
         foldable
-        open={heatmapOpen}
-        onToggle={onToggleOpen}
+        open={props.heatmapOpen}
+        onToggle={props.onToggleOpen}
         title={t('analyse_heatmap_title')}
-        actions={
-          <div className="d-flex align-items-center gap-2 flex-wrap">
-            {compare && (
-              <span
-                className="small text-muted"
-                data-testid="analyse-heatmap-change"
-              >
-                {t('analyse_heatmap_change', { label: compareLabel })}
-              </span>
-            )}
-            {heatmapLoading && (
-              <Spinner
-                size="sm"
-                animation="border"
-                className="text-muted"
-                data-testid="analyse-heatmap-loading"
-              />
-            )}
-            {isStaff && (
-              <Link
-                to={`/site-plan/wizard/?location=${locationId}${planId != null ? `&plan=${planId}` : ''}`}
-                className="analyse-wizard-link"
-                title={t('analyse_open_wizard_hint')}
-                data-testid="analyse-open-wizard"
-              >
-                <Magic className="analyse-wizard-link-icon" aria-hidden />
-                <span>{t('analyse_open_wizard')}</span>
-              </Link>
-            )}
-            {heatmapOpen && (
-              <FullscreenButton
-                state={state}
-                testId="analyse-heatmap-fullscreen"
-              />
-            )}
-            <PlotHelp topic="heatmap" testId="analyse-heatmap-help" />
-          </div>
-        }
+        actions={<HeatmapActions {...props} />}
       >
         {heatmapLoading && !shownHeatmap ? (
-          <>
-            {planSwitcher && (
-              <div className="d-flex px-2 pt-2">{planSwitcher}</div>
-            )}
-            <div
-              className="d-flex justify-content-center align-items-center py-5 text-muted"
-              data-testid="analyse-heatmap-plan-loading"
-            >
-              <Spinner animation="border" className="me-2" /> {t('ui_loading')}
-            </div>
-          </>
+          <HeatmapLoading planSwitcher={props.planSwitcher} />
         ) : (
-          <SensorHeatmap2D
-            response={changeHeatmap ?? shownHeatmap}
-            heatTitle={changeHeatmap ? t('heatmap_change') : undefined}
-            forceNormalize={changeHeatmap != null}
-            onAreaSelect={onAreaSelect}
-            selectedPositions={selectedPositions}
-            focusedPosition={focusedPosition}
-            fitPlan
-            hideChrome
-            heatSpread={heatSpread}
-            time={time}
-            onTimeChange={onTimeChange}
-            hideFrameSlider
-            onSensorClick={onSensorClick}
-            profile={profile}
-            onProfileChange={onProfileChange}
-            profileLoading={heatmapLoading}
-            planId={switchingPlan ? (shownHeatmap?.lageplan ?? null) : planId}
-            onPlanChange={onPlanChange}
-            busy={switchingPlan}
-            toolbarStart={planSwitcher}
-            heat={heat}
-          />
+          <HeatmapPlot {...props} />
         )}
       </PanelCard>
     </FullscreenFrame>

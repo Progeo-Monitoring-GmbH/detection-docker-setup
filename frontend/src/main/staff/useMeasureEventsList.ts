@@ -183,22 +183,16 @@ export const useRowSelection = (listUrl: string, enabled: boolean) => {
 };
 
 /**
- * Where the detail goes after a rating, "next event" or a marked region. A
- * saved review updates the row. Once every sensor of the event is rated by me
- * (or on "next event" after a rating) it leaves the "not rated by me" list
- * and the detail goes on to the next row of the list as it is ordered now -
- * past the page's last row onto the next page.
+ * A rated event's row: it leaves the "not rated by me" list, else it stays,
+ * updated - the next row of the list opens (past the page's last row onto
+ * the next page).
  */
-export const useEventNavigation = (
-  list: EventList,
-  { page, mine }: ListParams,
+const useAdvance = (
+  { rows, setData, reload, wantNextOnLoad }: EventList,
+  mine: ListParams['mine'],
   update: UpdateParams,
   reloadFigures: () => void,
 ) => {
-  const { t } = useTranslation();
-  const { enqueueSnackbar } = useSnackbar();
-  const { rows, data, setData, reload, wantNextOnLoad } = list;
-
   // Not rated by me any more: the row leaves the list.
   const leave = (saved: MeasureEventRow) => {
     const { position, next } = rowAfter(rows, saved.id);
@@ -240,6 +234,27 @@ export const useEventNavigation = (
       stay(saved);
     }
   };
+
+  return advance;
+};
+
+/**
+ * Where the detail goes after a rating, "next event" or a marked region. A
+ * saved review updates the row. Once every sensor of the event is rated by me
+ * (or on "next event" after a rating) it leaves the "not rated by me" list
+ * and the detail goes on to the next row of the list as it is ordered now -
+ * past the page's last row onto the next page.
+ */
+export const useEventNavigation = (
+  list: EventList,
+  { page, mine }: ListParams,
+  update: UpdateParams,
+  reloadFigures: () => void,
+) => {
+  const { t } = useTranslation();
+  const { enqueueSnackbar } = useSnackbar();
+  const { rows, data, setData, reload, wantNextOnLoad } = list;
+  const advance = useAdvance(list, mine, update, reloadFigures);
 
   const handleReviewed = (saved: MeasureEventRow, done: boolean) => {
     if (done) {
