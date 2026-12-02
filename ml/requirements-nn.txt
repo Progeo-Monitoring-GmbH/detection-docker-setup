@@ -2,4 +2,4 @@
 # CPU: pip install -r ml/requirements-nn.txt --extra-index-url https://download.pytorch.org/whl/cpu
 # GPU: the torch wheel of the server's CUDA version (https://pytorch.org/get-started/locally/).
 -r requirements.txt
-torch>=2.5
+torch>=2.15.0
