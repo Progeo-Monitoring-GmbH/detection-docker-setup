@@ -4,9 +4,14 @@ and measurements (called by the Celery task import_geobase_upload, or
 
 - Afvalzorg files/database_*.zip (geologger): one ProgeoDevice per
   measuring section "Abschnitt" (MEA_11, MEA_12, ...) of the station, one
-  ProgeoMeasurePoint per electrode (RD coordinates), one ProgeoMeasurement
-  per run and job: Ohne -> eigenpotenzial, Mit -> wirkpotenzial in µV - and
-  the station's Lageplan, drawn from the database (lageplan.py).
+  ProgeoMeasurePoint per electrode (RD coordinates), the runs by their Job:
+  - Dichtungskontrolle (Job 2, three runs per cycle): one ProgeoMeasurement
+    per cycle and section, per electrode the mean of the runs - Ohne ->
+    eigenpotenzial, Mit -> wirkpotenzial in µV - at the time of the first
+    run; the single runs stay in raw_data "runs";
+  - Ankopplung (Job 1, one per cycle, the logger's check of its electrodes):
+    a ProgeoCouplingRun each, shown on a tab of its own;
+  and the station's Lageplan, drawn from the database (lageplan.py).
 - krefeld files/TAB.HTM (geologger status table): one measurement per row
   (Störung / Alarm / Status in raw_data); "Alarm: Ja" opens a ProgeoAlarm
   (or keeps the open one going) and notifies like any alarm, the next
@@ -15,12 +20,15 @@ and measurements (called by the Celery task import_geobase_upload, or
   point per tap ("303-1", schema layout), one measurement per measuring
   block of the file: EP -> eigenpotenzial, MP -> wirkpotenzial.
 - C2 <name>.tmd / .tld (geologger day files): like the databases - a
-  device per section, a measurement per run and job - but without
-  coordinates: the electrodes are laid out as a schema, no Lageplan.
+  device per section, a measurement per cycle, an Ankopplung run apart -
+  but without coordinates: the electrodes are laid out as a schema, no
+  Lageplan.
 
 A station without project_id (sites.py) is not imported - the event says
 so; the file stays and can be imported once the project is known. Every
-import is idempotent: a run already stored (device + time + job) is skipped.
+import is idempotent: a run already stored (device + time + job) is skipped;
+a cycle stored already takes the runs it lacks (a database uploaded while
+the cycle was under way) and is computed again.
 
 The endpoints are open (the loggers can't authenticate), so what arrives
 live (catch.php -> import_upload(live=True)) is checked before it counts:
@@ -58,7 +66,15 @@ from progeo.v1.legacy.geobase.sites import C2_RUN_FILE_PATTERN, SITES, Station
 TAG = "[GEOBASE]"
 RAW_HASH_PREFIX = "geobase-"
 HARDWARE = "geologger"
-JOB_NAMES = {1: "ankopplung", 2: "dichtheit"}
+ANKOPPLUNG, DICHTUNG = 1, 2
+JOB_NAMES = {ANKOPPLUNG: "ankopplung", DICHTUNG: "dichtheit"}
+# The Dichtungskontrolle runs of a cycle (3, hours apart - Afvalzorg's
+# span the night) are closer than this; the cycles are a day or more apart.
+CYCLE_GAP = timedelta(hours=12)
+# How long before its first run a stored cycle can have begun.
+CYCLE_LOOKBACK = timedelta(days=2)
+# A run's time in raw_data "runs".
+RUN_TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 MICRO = 1_000_000
 # Plausibility (ImportResult.accept_time): no time after tomorrow; live, none
 # older than LIVE_MAX_AGE; a krefeld "Alarm: Ja" opens an alarm only while fresh.
@@ -91,6 +107,10 @@ class ImportResult:
     station: str = ""
     created: int = 0
     skipped: int = 0
+    # Stored cycles that took runs they lacked (_store_cycle).
+    updated: int = 0
+    # New Ankopplung runs (ProgeoCouplingRun).
+    coupling: int = 0
     points: int = 0
     alarms: int = 0
     # The generated Lageplan: created / updated / unchanged / kept / failed: ...
@@ -173,14 +193,15 @@ def import_upload(site: str, relpath: str, live: bool = False) -> ImportResult:
         # nothing in the file) - not an error.
         kind=GeobaseEvent.Kind.IMPORT,
         detail={"file": relpath, "created": result.created, "skipped": result.skipped,
-                "points": result.points, "alarms": result.alarms, "plan": result.plan,
-                "reason": result.reason, "live": live, "rejected": result.rejected,
+                "updated": result.updated, "coupling": result.coupling, "points": result.points,
+                "alarms": result.alarms, "plan": result.plan, "reason": result.reason, "live": live, "rejected": result.rejected,
                 "warnings": result.warnings},
     )
     if result.reason:
         wlog(f"{site}: {relpath}: {result.reason}", tag=TAG)
     else:
-        ilog(f"{site}: {relpath}: {result.created} measurements, {result.skipped} known", tag=TAG)
+        ilog(f"{site}: {relpath}: {result.created} measurements, {result.updated} completed,"
+             f" {result.coupling} Ankopplung runs, {result.skipped} known", tag=TAG)
     if result.warnings:
         wlog(f"{site}: {relpath}: {'; '.join(result.warnings)}", tag=TAG)
         mails.send_import_warning(site, result.station, relpath, result.warnings)
@@ -296,11 +317,13 @@ def _schema_positions(cells, min_columns=1) -> dict:
 
 def _sync_points(device, db_name, positions, result: ImportResult | None = None,
                  warn_moves: bool = True) -> dict[str, int]:
-    """point name -> sensor_order of the device's points (`positions`: name
-    -> point fields, in the order new points are appended). Known points
-    keep their order (by name), so earlier measurements stay valid - and are
-    moved along when their position changes (the plan's window, an
-    electrode's RD position).
+    """point name -> input of the device's points (1-based index into its
+    measurements' lists; `positions`: name -> point fields, in the order new
+    points are appended). Known points keep their input (by name), so
+    earlier measurements stay valid - and are moved along when their
+    position changes (the plan's window, an electrode's RD position). A
+    point's sensor_order is first_sensor_order + input - 1; a new one may
+    collide with the next device's until _number_location renumbers.
 
     Live (result.live) on a device with points: no point is added or moved -
     a warning instead (`warn_moves`: False for schema layouts, whose cells
@@ -310,7 +333,8 @@ def _sync_points(device, db_name, positions, result: ImportResult | None = None,
     points = {point.name: point for point in ProgeoMeasurePoint.objects.using(db_name).filter(device_id=device.pk)
               if point.name}
     locked = bool(result is not None and result.live and points)
-    orders = {name: point.sensor_order for name, point in points.items()}
+    first = device.first_sensor_order or 1
+    orders = {name: point.sensor_order - first + 1 for name, point in points.items()}
     next_order = max(orders.values(), default=0) + 1
     new_points, moved, fields = [], [], set()
     refused, kept = [], []
@@ -331,7 +355,7 @@ def _sync_points(device, db_name, positions, result: ImportResult | None = None,
             continue
         orders[key] = next_order
         new_points.append(ProgeoMeasurePoint(
-            location_id=device.location_id, device_id=device.pk, name=key, sensor_order=next_order,
+            location_id=device.location_id, device_id=device.pk, name=key, sensor_order=first + next_order - 1,
             **{"grid_x": 0, "grid_y": 0, **position},
         ))
         next_order += 1
@@ -346,6 +370,54 @@ def _sync_points(device, db_name, positions, result: ImportResult | None = None,
         result.warnings.append(f"{device.mac or device.pk}: {len(kept)} Messpunkte mit neuer Position nicht"
                                f" verschoben ({_listed(kept)})")
     return orders
+
+
+def _number_location(db_name, location_id) -> None:
+    """Give each device of the location its own block of sensor numbers -
+    sensor_order is the location's numbering: input i of a device is the
+    point first_sensor_order + i - 1 (ProgeoDevice.sensor_order_of, the
+    heatmap, device_inputs.device_lookup). The sections (devices, by pk:
+    MEA_11, MEA_12, ...) one after the other, each as long as its highest
+    input; a device's inputs - and so its measurements - stay as they are,
+    only first_sensor_order and the points' sensor_order move. Repairs the
+    numbering of older imports too (every section from 1). A location with
+    points or devices of another kind is left alone."""
+    from progeo.v1.models import ProgeoDevice, ProgeoMeasurePoint
+
+    devices = list(ProgeoDevice.objects.using(db_name).filter(location_id=location_id).order_by("pk"))
+    points = list(ProgeoMeasurePoint.objects.using(db_name).filter(location_id=location_id))
+    ids = {device.pk for device in devices}
+    if not all(is_geobase_device(device) for device in devices) or any(p.device_id not in ids for p in points):
+        orders = [point.sensor_order for point in points]
+        if len(orders) != len(set(orders)):
+            wlog(f"location {location_id}: sensor numbers used twice - not geobase's alone, left as they are",
+                 tag=TAG)
+        return
+    by_device = defaultdict(list)
+    for point in points:
+        by_device[point.device_id].append(point)
+    start, renumbered = 1, []
+    for device in devices:
+        first = device.first_sensor_order or 1
+        mine = by_device.get(device.pk, [])
+        inputs = {point.pk: point.sensor_order - first + 1 for point in mine}
+        if not inputs:
+            continue
+        if min(inputs.values()) < 1:
+            # Not this numbering: keep the points' order within the device.
+            inputs = {point.pk: index for index, point in enumerate(sorted(mine, key=lambda p: p.sensor_order), 1)}
+        for point in mine:
+            order = start + inputs[point.pk] - 1
+            if point.sensor_order != order:
+                point.sensor_order = order
+                renumbered.append(point)
+        size = max(inputs.values())
+        if (first, device.sensor_count) != (start, size):
+            ProgeoDevice.objects.using(db_name).filter(pk=device.pk).update(first_sensor_order=start, sensor_count=size)
+        start += size
+    if renumbered:
+        ProgeoMeasurePoint.objects.using(db_name).bulk_update(renumbered, ["sensor_order"])
+        ilog(f"location {location_id}: {len(renumbered)} measuring points renumbered", tag=TAG)
 
 
 def _stempel_info(row: dict) -> dict:
@@ -418,6 +490,7 @@ def import_database(zip_path: Path, site: str = "Afvalzorg", tables: dict | None
         devices[abschnitt] = (device, db_name, orders)
     if devices:
         device, db_name, _orders = next(iter(devices.values()))
+        _number_location(db_name, device.location_id)
         try:
             result.plan = lageplan.sync_lageplan(device.location_id, db_name, station.code, station.name,
                                                  window, drawing, keep_existing=live)
@@ -433,8 +506,12 @@ def import_database(zip_path: Path, site: str = "Afvalzorg", tables: dict | None
 
 
 def _store_runs(result, devices, station, site, file_name, runs, stempel, fill_stempel=False):
-    """Store the runs ((when, abschnitt, job) -> Messdaten rows) not stored
-    yet; `fill_stempel`: a known run without its Stempel info gets it."""
+    """Store the runs ((when, abschnitt, job) -> Messdaten rows): an
+    Ankopplung run (Job 1) as a ProgeoCouplingRun, the Dichtungskontrolle
+    runs (Job 2) of a cycle as one measurement (_store_cycle). Runs stored
+    already are skipped; `fill_stempel`: a known run without its Stempel
+    info gets it (C2's .tld comes after the .tmd)."""
+    dichtung = defaultdict(list)  # abschnitt -> [run], in time order
     for (when, abschnitt, job), rows in sorted(runs.items()):
         if not result.accept_time(when):
             continue
@@ -442,25 +519,18 @@ def _store_runs(result, devices, station, site, file_name, runs, stempel, fill_s
             wlog(f"{file_name}: run {when} of unknown section {abschnitt} - skipped", tag=TAG)
             result.skipped += 1
             continue
-        device, db_name, orders = devices[abschnitt]
-        info = stempel.get((when, abschnitt, job), {})
-        known = _known_run(device, db_name, when, job)
-        if known is not None:
-            if fill_stempel and info and not (known.raw_data or {}).get("stempel"):
-                known.raw_data = {**known.raw_data, "stempel": info}
-                known.save(using=db_name, update_fields=["raw_data"], last_fetched=False)
+        orders = devices[abschnitt][2]
+        run = _run(orders, abschnitt, rows, when, file_name, stempel.get((when, abschnitt, job), {}))
+        if job == DICHTUNG:
+            dichtung[abschnitt].append(run)
+        elif job == ANKOPPLUNG:
+            _store_coupling(result, devices[abschnitt], station, site, abschnitt, run, fill_stempel)
+        else:
+            wlog(f"{file_name}: run {when} of section {abschnitt} with unknown job {job} - skipped", tag=TAG)
             result.skipped += 1
-            continue
-        _store_run(device, db_name, orders, station, site, file_name, when, abschnitt, job, rows, info)
-        result.created += 1
-
-
-def _known_run(device, db_name, when, job):
-    from progeo.v1.models import ProgeoMeasurement
-
-    return ProgeoMeasurement.objects.using(db_name).filter(
-        device_id=device.pk, last_updated=when, raw_data__job=job,
-    ).first()
+    for abschnitt, section_runs in dichtung.items():
+        for cycle in _cycles(section_runs):
+            _store_cycle(result, devices[abschnitt], station, site, abschnitt, cycle, fill_stempel)
 
 
 def _microvolt(value) -> int | None:
@@ -468,13 +538,12 @@ def _microvolt(value) -> int | None:
     return None if number is None else round(number * MICRO)
 
 
-def _store_run(device, db_name, orders, station, site, file_name, when, abschnitt, job, rows, stempel_info):
-    from progeo.v1.models import ProgeoMeasurement
-
+def _run(orders, abschnitt, rows, when, file_name, stempel_info) -> dict:
+    """One run's values by sensor_order - 1 (None: no value), as kept in
+    raw_data: Ohne -> eigenpotenzial, Mit -> wirkpotenzial in µV, Differenz
+    in V; "unknown": electrodes of the run that are no point of the section."""
     size = max(orders.values(), default=0)
-    eigen, wirk = [0] * size, [0] * size
-    differenz = [None] * size
-    seen = set()
+    eigen, wirk, differenz = [None] * size, [None] * size, [None] * size
     unknown = []
     for row in rows:
         bus, abgriff = mdb.to_int(row.get("Busleitung")), mdb.to_int(row.get("Anschluß") or row.get("Anschluss"))
@@ -486,30 +555,187 @@ def _store_run(device, db_name, orders, station, site, file_name, when, abschnit
         eigen[order - 1], wirk[order - 1] = ohne, mit
         diff = mdb.to_float(row.get("Differenz"))
         differenz[order - 1] = None if diff is None else round(diff, 7)
-        seen.add(order)
+    run = {"time": when.strftime(RUN_TIME_FORMAT), "file": file_name, "stempel": stempel_info,
+           "eigenpotenzial": eigen, "wirkpotenzial": wirk, "differenz": differenz}
+    if unknown:
+        run["unknown"] = unknown[:50]
+    return run
+
+
+def _run_time(run) -> datetime:
+    return datetime.strptime(run["time"], RUN_TIME_FORMAT)
+
+
+def _cycles(runs):
+    """The Dichtungskontrolle runs of a section (in time order) by cycle: a
+    run more than CYCLE_GAP after the one before starts the next."""
+    cycle = []
+    for run in runs:
+        if cycle and _run_time(run) - _run_time(cycle[-1]) > CYCLE_GAP:
+            yield cycle
+            cycle = []
+        cycle.append(run)
+    if cycle:
+        yield cycle
+
+
+def _base_raw_data(station, site, abschnitt, job, file_name) -> dict:
+    return {"source": "geobase", "site": site, "station": station.code, "file": file_name,
+            "abschnitt": abschnitt, "job": job, "job_name": JOB_NAMES[job], "unit": "uV"}
+
+
+def _filled(known_runs, new_runs) -> bool:
+    """Give the known runs without Stempel info that of the same run in
+    `new_runs`; whether one got it."""
+    info = {run["time"]: run["stempel"] for run in new_runs if run["stempel"]}
+    filled = False
+    for run in known_runs:
+        if not run.get("stempel") and info.get(run["time"]):
+            run["stempel"] = info[run["time"]]
+            filled = True
+    return filled
+
+
+def _known_cycle(device, db_name, first, last):
+    """The stored cycle measurement with a run within CYCLE_GAP of
+    [first, last], if any."""
+    from progeo.v1.models import ProgeoMeasurement
+
+    since, until = first - CYCLE_LOOKBACK, last + CYCLE_GAP
+    candidates = ProgeoMeasurement.objects.using(db_name).filter(
+        device_id=device.pk, raw_data__job=DICHTUNG, raw_data__has_key="runs",
+        # last_fetched too: the partition key narrows the partitions read.
+        last_fetched__gte=since, last_fetched__lte=until, last_updated__gte=since, last_updated__lte=until,
+    ).order_by("last_updated")
+    for measurement in candidates:
+        times = [_run_time(run) for run in measurement.raw_data["runs"]]
+        if times and max(times) >= first - CYCLE_GAP and min(times) <= last + CYCLE_GAP:
+            return measurement
+    return None
+
+
+def _store_cycle(result, section, station, site, abschnitt, runs, fill_stempel):
+    """The Dichtungskontrolle runs of one cycle as one measurement: per
+    electrode the mean of the runs' values (eigen / wirk; a run without a
+    value for it is left out), at the time of the cycle's first run; the
+    runs themselves in raw_data "runs". A cycle stored already (a run of it
+    within CYCLE_GAP of these) takes the runs it lacks - a database uploaded
+    while the cycle was under way - and is computed again."""
+    from progeo.v1.models import ProgeoMeasurement
+
+    device, db_name, orders = section
+    first = _run_time(runs[0])
+    known = _known_cycle(device, db_name, first, _run_time(runs[-1]))
+    if known is None:
+        raw_data = _cycle_raw_data(_base_raw_data(station, site, abschnitt, DICHTUNG, runs[0]["file"]), runs, orders)
+        eigen, wirk = _cycle_values(runs, orders)
+        _save_measurement(db_name, ProgeoMeasurement(
+            device_id=device.pk, project_id=station.project_id,
+            eigenpotenzial=eigen, wirkpotenzial=wirk, raw_data=raw_data,
+            # The cycle's own time - also the receive time (partition key):
+            # a cycle arrives hours or a day later, the cycles stay apart on
+            # the time axis.
+            last_fetched=first, last_updated=first,
+        ))
+        result.created += 1
+        return
+
+    known_runs = [dict(run) for run in known.raw_data["runs"]]
+    times = {run["time"] for run in known_runs}
+    added = [run for run in runs if run["time"] not in times]
+    result.skipped += len(runs) - len(added)
+    filled = fill_stempel and _filled(known_runs, runs)
+    if not added and not filled:
+        return
+    all_runs = sorted(known_runs + added, key=lambda run: run["time"])
+    eigen, wirk = _cycle_values(all_runs, orders)
+    when = _run_time(all_runs[0])
+    base = {key: value for key, value in known.raw_data.items() if key not in CYCLE_KEYS}
+    ProgeoMeasurement.objects.using(db_name).filter(pk=known.pk).update(
+        eigenpotenzial=eigen, wirkpotenzial=wirk, raw_data=_cycle_raw_data(base, all_runs, orders),
+        last_fetched=when, last_updated=when,
+    )
+    if added:
+        result.updated += 1
+
+
+# What _cycle_raw_data computes from the runs.
+CYCLE_KEYS = ("aggregate", "stempel", "differenz", "missing", "unknown", "runs")
+
+
+def _cycle_size(runs, orders) -> int:
+    return max([max(orders.values(), default=0)] + [len(run["eigenpotenzial"]) for run in runs])
+
+
+def _mean(values) -> float | None:
+    values = [value for value in values if value is not None]
+    return sum(values) / len(values) if values else None
+
+
+def _at(values, index):
+    return values[index] if index < len(values) else None
+
+
+def _cycle_values(runs, orders) -> tuple[list[int], list[int]]:
+    """(eigen, wirk): per electrode the mean over the runs, in µV - 0 where
+    no run has a value (like a missing value of a single run)."""
+    size = _cycle_size(runs, orders)
+    lists = []
+    for key in ("eigenpotenzial", "wirkpotenzial"):
+        means = [_mean(_at(run[key], index) for run in runs) for index in range(size)]
+        lists.append([0 if mean is None else round(mean) for mean in means])
+    return lists[0], lists[1]
+
+
+def _cycle_raw_data(base, runs, orders) -> dict:
+    size = _cycle_size(runs, orders)
+    differenz = [_mean(_at(run["differenz"], index) for run in runs) for index in range(size)]
     raw_data = {
-        "source": "geobase",
-        "site": site,
-        "station": station.code,
-        "file": file_name,
-        "abschnitt": abschnitt,
-        "job": job,
-        "job_name": JOB_NAMES.get(job, str(job)),
-        "unit": "uV",
-        "stempel": stempel_info,
-        "differenz": differenz,
-        # Electrodes of the section without a value in this run (0 in the lists).
-        "missing": [order for order in range(1, size + 1) if order not in seen],
+        **base,
+        # eigen / wirk (and differenz) are the means of the cycle's runs.
+        "aggregate": "mean",
+        # The first run's that has one: the runs of a cycle measure alike.
+        "stempel": next((run["stempel"] for run in runs if run["stempel"]), {}),
+        "differenz": [None if value is None else round(value, 7) for value in differenz],
+        # Electrodes of the section without a value in any run (0 in the lists).
+        "missing": [index + 1 for index in range(size)
+                    if all(_at(run["eigenpotenzial"], index) is None for run in runs)],
+        "runs": runs,
     }
+    unknown = sorted({key for run in runs for key in run.get("unknown", ())})
     if unknown:
         raw_data["unknown"] = unknown[:50]
-    _save_measurement(db_name, ProgeoMeasurement(
-        device_id=device.pk, project_id=station.project_id,
-        eigenpotenzial=eigen, wirkpotenzial=wirk, raw_data=raw_data,
-        # The run's own time - also the receive time (partition key): a
-        # cycle arrives a day later, its runs stay apart on the time axis.
-        last_fetched=when, last_updated=when,
-    ))
+    return raw_data
+
+
+def _store_coupling(result, section, station, site, abschnitt, run, fill_stempel):
+    """An Ankopplung run as a ProgeoCouplingRun - once (device + time)."""
+    from progeo.v1.models import ProgeoCouplingRun
+
+    device, db_name, _orders = section
+    when = _run_time(run)
+    known = ProgeoCouplingRun.objects.using(db_name).filter(device_id=device.pk, measured=when).first()
+    if known is not None:
+        if fill_stempel and run["stempel"] and not known.raw_data.get("stempel"):
+            known.raw_data = {**known.raw_data, "stempel": run["stempel"]}
+            known.save(using=db_name, update_fields=["raw_data"])
+        result.skipped += 1
+        return
+    raw_data = {
+        **_base_raw_data(station, site, abschnitt, ANKOPPLUNG, run["file"]),
+        "stempel": run["stempel"],
+        "differenz": run["differenz"],
+        # Electrodes of the section without a value in this run (0 in the lists).
+        "missing": [index + 1 for index, value in enumerate(run["eigenpotenzial"]) if value is None],
+    }
+    if run.get("unknown"):
+        raw_data["unknown"] = run["unknown"]
+    ProgeoCouplingRun.objects.using(db_name).create(
+        device_id=device.pk, measured=when, raw_data=raw_data,
+        eigenpotenzial=[value or 0 for value in run["eigenpotenzial"]],
+        wirkpotenzial=[value or 0 for value in run["wirkpotenzial"]],
+    )
+    result.coupling += 1
 
 
 def _save_measurement(db_name, measurement):
@@ -841,5 +1067,47 @@ def import_c2(path: Path, station: Station, live: bool = False) -> ImportResult:
         orders = _sync_points(device, db_name, positions, result, warn_moves=False)
         result.points += len(orders)
         devices[abschnitt] = (device, db_name, orders)
+    if devices:
+        device, db_name, _orders = next(iter(devices.values()))
+        _number_location(db_name, device.location_id)
     _store_runs(result, devices, station, "C2", tmd.name, runs, stempel, fill_stempel=True)
     return result
+
+
+# ------------------------------------------------------------------ reset
+
+def _station_databases(station: Station) -> list[str]:
+    """Where a station's devices can be: "default" and, split on, its
+    project's database (if it exists)."""
+    from django.db import DEFAULT_DB_ALIAS
+
+    from progeo.helper.project_dbs import existing_project_aliases, project_alias, register_project_db, split_enabled
+
+    databases = [DEFAULT_DB_ALIAS]
+    if split_enabled() and station.project_id is not None:
+        alias = project_alias(station.project_id)
+        if alias in existing_project_aliases(refresh=True):
+            databases.append(register_project_db(alias))
+    return databases
+
+
+def reset_runs(site: str) -> dict[str, int]:
+    """Delete the stored geologger runs of the site's stations - the
+    measurements of the databases / C2 day files (raw_data "job") and the
+    Ankopplung runs - to import them again (geobase_import --reset), e.g.
+    after the import changed how it stores them. Devices, measuring points,
+    Lageplans and the other measurements (krefeld status rows, smartex
+    blocks) stay. Returns the counts deleted."""
+    from progeo.v1.models import ProgeoCouplingRun, ProgeoMeasurement
+
+    counts = {"measurements": 0, "coupling": 0}
+    for station in SITES[site].stations.values():
+        prefix = f"{RAW_HASH_PREFIX}{station.code}-".lower()
+        for db_name in _station_databases(station):
+            with transaction.atomic(using=db_name):
+                counts["coupling"] += ProgeoCouplingRun.objects.using(db_name).filter(
+                    device__raw_hash__startswith=prefix).delete()[1].get(ProgeoCouplingRun._meta.label, 0)
+                counts["measurements"] += ProgeoMeasurement.objects.using(db_name).filter(
+                    device__raw_hash__startswith=prefix, raw_data__has_key="job",
+                ).delete()[1].get(ProgeoMeasurement._meta.label, 0)
+    return counts

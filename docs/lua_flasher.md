@@ -75,6 +75,13 @@ Projekt zugeordnet: Zugriff hat jeder mit `module_flasher_enabled`.
 - **409:** nur bei Profilen, Versionskonflikt (4.3).
 - 401 ⇒ die App erneuert das Token und wiederholt; 5xx und Netzfehler ⇒ sie versucht es später.
 
+**Sprache.** Jeder `reason` kommt auf Deutsch oder Englisch, je nach `Accept-Language`
+(`common.language`): Es gewinnt die höher gewichtete der beiden Sprachen. Ohne Header bleibt es
+Deutsch. Ein Header ohne `de`/`en` (z. B. `nl`) bekommt Englisch. Die App schickt ihre Sprache
+(`Lang.code`: Deutsch auf deutschem Handy bzw. bei der App-Sprache aus Android 13+, sonst Englisch),
+das Portal schickt seine i18next-Sprache (`axiosConfig`). Neue Texte im Backend werden mit
+`t("…", "…")` geschrieben, erst die Antwort wählt die Sprache.
+
 **Idempotenz (wichtig).** Die App schickt aus einer Warteschlange, der Reihe nach, und wiederholt einen
 Auftrag, wenn die Antwort verloren ging. Jeder POST muss deshalb **mehrfach gesendet dasselbe Ergebnis**
 haben:
@@ -324,6 +331,55 @@ Profilliste und mit dem täglichen Sync. Regel: **Was auf dem Handy liegt, wird 
 - Router laufen wie bei `GET routers/<serial>/`: Es gilt der Stand des Servers, außer das Handy hat
   noch ungesendete Änderungen für diesen Router.
 
+## 4b. Profile neu angelegter Geräte
+
+Wer auf der Seite „Gerät hinzufügen“ ein Gerät bestätigt (`provision/confirm`), bekommt dessen
+Konfiguration als Profil in die App (`progeo/flasher/provisioned.py`, nur mit `FLASHER_ENABLED`).
+- **Inhalt:** genau die Konfiguration des QR-Codes. LUA: `config_table(plan)` ist dieselbe Tabelle wie
+  `render_config`, ein Test hält beide gleich. M5: der Text des Konfigurations-QR-Codes
+  (`render_m5_qr_payload`). Name = Device-Hash, Version 1, verschlüsselt wie jedes Profil.
+- **Zuweisung:** an den anlegenden Nutzer. Staff können es zusätzlich weiteren Nutzern geben
+  (`assign_to: [ids]`; die Auswahl liefert `provision/locations` als `flasher_users`: Inhaber von
+  `module_flasher_enabled` und Staff). Nicht-Staff mit `assign_to` ⇒ abgelehnt.
+- Gerät, Token und Profil entstehen in **einer** Transaktion (`create_device(..., also=...)`).
+- Die Antwort enthält `profile: {id, name, assigned_to}` (`null`, wenn das Modul aus ist).
+
+**Nachträglich** für Geräte, die vorher angelegt wurden: `manage.py create_device_profiles --days N
+[--assign-to <user> ...] [--dry-run]`. Quelle sind die Transfer-Tokens der Geräte. Geräte mit Profil
+werden übersprungen. Der Server hat die WLAN- und Router-Passwörter nie gespeichert: Diese Profile
+haben ein leeres WLAN (in der App per „WLAN von Router“ verknüpfen). Schutzleiter, `rpi` und die
+M5-Werte Schwelle/Poll/RS485 bekommen die Standardwerte, die Firmware das aktuelle Standard-Bundle.
+
+**Airtable:** Jede bestätigte Konfiguration kommt zusätzlich als JSON-Datei in die Dokumente-Tabelle
+(`helper/airtable_device_configs.py`). Sie wird über das Feld „Dokumente“ mit dem Projekt
+(`Projektnummer`) verknüpft.
+- Name `<device_hash>_config.json`, Dokumententyp `AIRTABLE_DEVICE_CONFIG_TYPE`
+  („Gerätekonfiguration“, die Option entsteht per `typecast` von selbst). Inhalt: Gerät, wer wann
+  bestätigt hat, und die Konfiguration (LUA als Tabelle, M5 als `config.py`).
+- **Vollständig**, mit WLAN- und Router-Passwort und Geräte-Token (so entschieden am 2026-12-03):
+  Jeder mit Zugriff auf die Base kann sie lesen.
+- Hochgeladen wird im Hintergrund (`tasks.store_device_config_in_airtable`, bis zu 6 Wiederholungen
+  über etwa eine Stunde). Ein langsames oder ausgefallenes Airtable verhindert nie das Anlegen. Die
+  Konfiguration geht verschlüsselt durch die Queue, Passwörter stehen weder dort noch in Fehler-Logs.
+- Idempotent über den Dateinamen. Eine Sperre pro Projekt verhindert, dass gleichzeitige Uploads sich
+  die Verknüpfung überschreiben.
+- Das Portal zeigt nach dem Bestätigen, wie der Upload steht: in der Warteschlange, wird wiederholt
+  (Versuch n von 6, mit Grund), abgelegt, fehlgeschlagen oder übersprungen (z. B. kein Projekt mit
+  der Nummer). Es fragt alle 3 s bei `GET provision/airtable/?device=<hash>` nach, höchstens
+  3 Minuten lang. Danach steht dort „läuft im Hintergrund weiter“. Der Stand liegt 2 Tage im Cache.
+  Sehen darf ihn nur, wer den Standort des Geräts öffnen darf. Fehler kommen als Code
+  (`unreachable`, `http`, `no_project`, `not_configured`, `not_queued`, `other`), das Portal formuliert
+  sie in seiner Sprache.
+- Aus mit `AIRTABLE_DEVICE_CONFIGS=0`. Das Token braucht `data.records:write` auf der Base.
+- Nachträglich (vorher bestätigte Geräte oder aufgegebene Uploads): `manage.py upload_device_configs
+  --days N [--dry-run]`, aus den App-Profilen der Geräte. Profile von `create_device_profiles` haben
+  keine Passwörter.
+
+**MfS-Log:** `create_MfS_log` speichert `password`, `signed`, `wifi_pwd`, `router_pwd` und `token`
+nicht mehr. `signed` war der signierte, aber **nicht verschlüsselte** Plan von `provision/confirm`,
+mit WLAN- und Router-Passwort und Geräte-Token. Bestehende Einträge bereinigt
+`manage.py redact_mfs_secrets [--dry-run]`.
+
 ## 5. Aufgabenliste
 
 1. Modul `progeo/flasher` mit Schalter `FLASHER_ENABLED`, URLs unter `/v1/flasher/`.
@@ -339,7 +395,9 @@ Profilliste und mit dem täglichen Sync. Regel: **Was auf dem Handy liegt, wird 
    - Audit-Einträge.
 5. Endpunkte 3.1–3.5 und 4.1–4.4 (3.6 später), mit den Antwortformaten aus Abschnitt 2.
 6. Admin-Seiten: Router mit Berichten und Zugangsdaten-Versionen (Werte nur per protokolliertem Klick),
-   Profile mit Versionen.
+   Profile mit Versionen. Dazu je eine eigene, nur lesbare Liste aller Zugangsdaten-Versionen,
+   Sicherungen, Profil-Versionen und Zuweisungen. Sie zeigt nur Metadaten; Werte und Dateien gibt es
+   nur über den protokollierten Klick auf der Router- bzw. Profilseite.
 7. Tests unter `progeo/flasher/tests/`, mindestens:
    - Doppelt gesendeter POST (3.2–3.5) ergibt genau einen Eintrag bzw. eine Version.
    - `credentials` fehlt ohne `module_routers_credentials`; mit dem Recht ist es die neueste Version,

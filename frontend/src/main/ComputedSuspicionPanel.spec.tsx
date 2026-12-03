@@ -152,6 +152,24 @@ describe('ComputedSuspicionPanel', () => {
     expect(byTestId('computed-suspicion-list')).not.toBeNull();
   });
 
+  it('shows the plan of a picked point - none for an unplaced one or when closing', () => {
+    const onPlanSelect = vi.fn();
+    renderPanel({
+      onPlanSelect,
+      points: [
+        point('computed-3', { lageplan: 7 }),
+        point('computed-9', { lageplan: null, x: null, y: null }),
+      ],
+    });
+
+    act(() => byTestId('computed-suspicion-toggle', 'computed-3')!.click());
+    expect(onPlanSelect).toHaveBeenCalledExactlyOnceWith(7);
+
+    act(() => byTestId('computed-suspicion-back')!.click());
+    act(() => byTestId('computed-suspicion-toggle', 'computed-9')!.click());
+    expect(onPlanSelect).toHaveBeenCalledTimes(1);
+  });
+
   it('shows how the points are computed behind the info button', () => {
     renderPanel();
     expect(byTestId('computed-suspicion-hint')).toBeNull();

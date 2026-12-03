@@ -1,10 +1,10 @@
-"""Admins of the backups and the MfS log."""
+"""Admins of the backups, the MfS log and the GeobaseWEB request log."""
 
 from django.contrib import admin
 
 from progeo.v1.admin.base import AccountDBModelAdmin, register_models
-from progeo.v1.admin_tools import ReadOnlyAdminMixin, pretty_json
-from progeo.v1.models import Backup, MfSLog
+from progeo.v1.admin_tools import ReadOnlyAdminMixin, ViewOnlyAdminMixin, pretty_json
+from progeo.v1.models import Backup, GeobaseEvent, MfSLog
 
 
 class BackupAdmin(admin.ModelAdmin):
@@ -62,10 +62,27 @@ class MfSLogAdmin(ReadOnlyAdminMixin, AccountDBModelAdmin):
         return pretty_json(obj.data)
 
 
+class GeobaseEventAdmin(ViewOnlyAdminMixin, admin.ModelAdmin):
+    """What the legacy GeobaseWEB endpoints received, one row per request
+    (progeo/v1/legacy/geobase) - the PHP's log files. Lives in "default"."""
+    list_display = ("created", "site", "station", "kind", "name", "remote_ip")
+    list_filter = ("kind", "site", ("created", admin.DateFieldListFilter))
+    search_fields = ("site", "station", "name", "remote_ip")
+    date_hierarchy = "created"
+    fields = ("created", "site", "station", "kind", "name", "remote_ip", "detail_pretty")
+    readonly_fields = fields
+    ordering = ("-created", "-pk")
+
+    @admin.display(description="Detail")
+    def detail_pretty(self, obj):
+        return pretty_json(obj.detail)
+
+
 # ==============================================================================================
 
 
 register_models.extend([
     {"model": MfSLog, "admin": MfSLogAdmin, "custom": True},
     {"model": Backup, "admin": BackupAdmin, "custom": True},
+    {"model": GeobaseEvent, "admin": GeobaseEventAdmin, "custom": True},
 ])

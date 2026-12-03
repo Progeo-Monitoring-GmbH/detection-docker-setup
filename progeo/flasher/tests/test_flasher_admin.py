@@ -8,6 +8,7 @@ from django.utils import timezone
 
 from progeo.flasher import crypto
 from progeo.flasher.models import (
+    FlasherAssignment,
     FlasherAudit,
     FlasherProfile,
     FlasherProfileVersion,
@@ -41,8 +42,13 @@ def rows():
     FlasherProfileVersion.objects.using(f.DB).create(
         profile=profile, version=1, kind="lua", name="7011-01", project_id="7011",
         content=crypto.encrypt_json({"config": {"wifi": {"pwd": WIFI_PWD}}, "config_py": None}))
+    version = FlasherProfileVersion.objects.using(f.DB).get(profile=profile, version=1)
     FlasherAudit.objects.using(f.DB).create(action="router_saved", serial=router.serial)
-    return {"router": router, "credentials": credentials, "report": report, "backup": backup, "profile": profile}
+    assignment = FlasherAssignment.objects.using(f.DB).create(
+        user=f.make_user(username=f.unique("flasher-admin-tech"), email="flasher-admin-tech@progeo.com"),
+        profile=profile)
+    return {"router": router, "credentials": credentials, "report": report, "backup": backup, "profile": profile,
+            "version": version, "assignment": assignment}
 
 
 def client_for(user):
@@ -60,7 +66,10 @@ def get(client, path):
     return client.get(f"/aadmin/flasher/{path}", secure=True)
 
 
-@pytest.mark.parametrize("path", ["routerrecord/", "routerreport/", "flasherprofile/", "flasheraudit/"])
+@pytest.mark.parametrize("path", [
+    "routerrecord/", "routercredentials/", "routerreport/", "routerbackup/", "flasherprofile/",
+    "flasherprofileversion/", "flasherassignment/", "flasheraudit/",
+])
 def test_every_list_loads(superuser_client, rows, path):
     assert get(superuser_client, path).status_code == 200
     assert get(superuser_client, f"{path}?q=7011").status_code == 200
@@ -71,12 +80,36 @@ def test_the_detail_pages_load_without_secrets(superuser_client, rows):
         get(superuser_client, f"routerrecord/{rows['router'].pk}/change/"),
         get(superuser_client, f"routerreport/{rows['report'].pk}/change/"),
         get(superuser_client, f"flasherprofile/{rows['profile'].pk}/change/"),
+        get(superuser_client, f"routercredentials/{rows['credentials'].pk}/change/"),
+        get(superuser_client, f"routerbackup/{rows['backup'].pk}/change/"),
+        get(superuser_client, f"flasherprofileversion/{rows['version'].pk}/change/"),
+        get(superuser_client, f"flasherassignment/{rows['assignment'].pk}/change/"),
+        get(superuser_client, "routercredentials/"),
+        get(superuser_client, "flasherprofileversion/"),
     ]
     for page in pages:
         assert page.status_code == 200
         text = page.content.decode()
         assert PASSWORD not in text and WIFI_PWD not in text
     assert "anzeigen (wird protokolliert)" in pages[0].content.decode()
+
+
+@pytest.mark.parametrize("path, key, link", [
+    ("routercredentials", "credentials", "anzeigen (wird protokolliert)"),
+    ("routerbackup", "backup", "herunterladen (wird protokolliert)"),
+    ("flasherprofileversion", "version", "anzeigen (wird protokolliert)"),
+])
+def test_the_secret_stores_only_link_to_the_logged_click(superuser_client, rows, path, key, link):
+    page = get(superuser_client, f"{path}/{rows[key].pk}/change/").content.decode()
+
+    assert link in page
+    assert 'name="_save"' not in page
+    stored = (rows["credentials"].secret, rows["backup"].content, rows["version"].content)
+    for secret in (PASSWORD, WIFI_PWD, "Backup-Key-91", *stored):
+        assert secret not in page
+    assert get(superuser_client, f"{path}/add/").status_code == 403
+    assert get(superuser_client, f"{path}/{rows[key].pk}/delete/").status_code == 403
+    assert not FlasherAudit.objects.using(f.DB).exclude(action="router_saved").exists()
 
 
 def test_credentials_only_after_the_click_and_it_is_logged(superuser_client, rows):

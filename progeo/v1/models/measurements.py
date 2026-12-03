@@ -285,3 +285,30 @@ class ProgeoRainEvent(models.Model):
     @property
     def duration_hours(self):
         return round((self.end - self.start).total_seconds() / 3600, 2)
+
+
+class ProgeoCouplingRun(models.Model):
+    """An Ankopplungsmessung (Job 1) of a geologger section: the logger's
+    check that its electrodes couple to the ground - kept apart from the
+    measurements, which hold the Dichtungskontrolle (Job 2; the runs of a
+    cycle averaged, legacy/geobase/imports.py), and shown on its own tab.
+    Lists like ProgeoMeasurement's (index = sensor_order - 1, µV): Ohne ->
+    eigenpotenzial, Mit -> wirkpotenzial; raw_data holds the run's Stempel
+    info, Differenz, missing / unknown electrodes and the source file."""
+
+    device = models.ForeignKey(ProgeoDevice, on_delete=models.CASCADE, related_name="coupling_runs")
+    # The run's Stempel (logger clock, naive like every time here).
+    measured = models.DateTimeField()
+    eigenpotenzial = ArrayField(models.IntegerField(), default=list, blank=True)
+    wirkpotenzial = ArrayField(models.IntegerField(), default=list, blank=True)
+    raw_data = models.JSONField(default=dict, blank=True, encoder=LegacyJSONEncoder)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-measured", "-id"]
+        # No unique constraint: a device moved onto another (project_db_move)
+        # must not collide - the import skips a run it has (device + time).
+        indexes = [models.Index(fields=["device", "-measured"], name="progeo_coupling_device_time")]
+
+    def __str__(self):
+        return f"Ankopplung device={self.device_id} {self.measured:%Y-%m-%d %H:%M:%S}"

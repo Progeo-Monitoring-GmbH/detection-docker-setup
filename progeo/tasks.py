@@ -1055,3 +1055,45 @@ def cleanup_geobase_events():
     cutoff = timezone.now() - timedelta(days=settings.GEOBASE_EVENT_RETENTION_DAYS)
     deleted, _ = GeobaseEvent.objects.using("default").filter(created__lt=cutoff).delete()
     return {"deleted": deleted}
+
+
+# Airtable down: tries again after 1, 2, 4, ... 32 minutes (about an hour in all).
+DEVICE_CONFIG_RETRIES = 6
+
+
+@shared_task(bind=True, max_retries=DEVICE_CONFIG_RETRIES, ignore_result=True)
+def store_device_config_in_airtable(self, sealed):
+    """The config of a device confirmed on "Gerät hinzufügen" as a JSON file in
+    Airtable, linked to its project (helper/airtable_device_configs.py).
+    `sealed`: the document, encrypted - never the passwords in the queue or
+    in a failure log."""
+    from progeo.flasher import crypto
+    from progeo.helper import airtable_device_configs as configs
+    from progeo.helper.basics import elog, ilog, wlog
+
+    try:
+        document = configs.unseal(sealed)
+    except crypto.Unreadable:
+        elog("[airtable] a device config cannot be decrypted (key changed?) - not uploaded")
+        return
+    device_hash = document.get("device_hash")
+    try:
+        record_id = configs.upload(document)
+    except configs.NotUploadable as exc:
+        wlog(f"[airtable] config of {device_hash} not uploaded: {exc}")
+        configs.set_status(device_hash, configs.SKIPPED, **configs.describe(exc))
+        return
+    except configs.ProjectBusy as exc:
+        raise self.retry(exc=exc, countdown=15) from None
+    except Exception as exc:  # noqa: BLE001 - Airtable or the network: again later, then give up loudly
+        if self.request.retries >= DEVICE_CONFIG_RETRIES:
+            elog(f"[airtable] config of {device_hash} not uploaded after {DEVICE_CONFIG_RETRIES} retries: "
+                 f"{exc!r} - manage.py upload_device_configs uploads it later")
+            configs.set_status(device_hash, configs.FAILED, **configs.describe(exc))
+            return
+        attempt = self.request.retries + 1
+        configs.set_status(device_hash, configs.RETRYING, **configs.describe(exc),
+                           attempt=attempt, max_attempts=DEVICE_CONFIG_RETRIES)
+        raise self.retry(exc=exc, countdown=60 * 2 ** self.request.retries) from None
+    configs.set_status(device_hash, configs.DONE, record_id=record_id)
+    ilog(f"[airtable] config of {device_hash} stored as document {record_id}")

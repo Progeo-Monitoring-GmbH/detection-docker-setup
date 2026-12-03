@@ -7,7 +7,8 @@ import type { AuthContextType } from '../hooks/CoreAuthProvider';
 const { enqueueSnackbar } = vi.hoisted(() => ({ enqueueSnackbar: vi.fn() }));
 vi.mock('notistack', () => ({ enqueueSnackbar }));
 
-const { default: axiosConfig, PERMISSION_DENIED_TOAST_KEY } = await import('./axiosConfig');
+const { default: axiosConfig, PERMISSION_DENIED_TOAST_KEY } =
+  await import('./axiosConfig');
 const { showRequestError } = await import('./components/ui/Snackbar.jsx');
 const { default: i18n } = await import('./i18n.jsx');
 
@@ -80,7 +81,9 @@ describe('perform_get', () => {
     const onError = vi.fn();
     const auth = makeAuth();
 
-    await axiosConfig.perform_get(auth, '/v1/thing/', onSuccess, onError, { params: { a: 1 } });
+    await axiosConfig.perform_get(auth, '/v1/thing/', onSuccess, onError, {
+      params: { a: 1 },
+    });
 
     expect(get).toHaveBeenCalledWith('/v1/thing/', { params: { a: 1 } });
     expect(onSuccess).toHaveBeenCalledWith(response);
@@ -111,7 +114,9 @@ describe('perform_get', () => {
 
   it('uses the default error callback (console.error) when none is given', async () => {
     vi.spyOn(axiosConfig.holder, 'get').mockRejectedValue(httpError(500));
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
 
     await axiosConfig.perform_get(makeAuth(), '/x', vi.fn());
 
@@ -140,14 +145,22 @@ describe('perform_get redirects', () => {
     await axiosConfig.perform_get(auth, '/v1/thing/', vi.fn(), onError);
 
     expect(onError).toHaveBeenCalledTimes(1);
-    expect(auth.navigate).toHaveBeenCalledWith('/login?forward=/location/5/status');
+    expect(auth.navigate).toHaveBeenCalledWith(
+      '/login?forward=/location/5/status',
+    );
     expect(enqueueSnackbar).not.toHaveBeenCalled();
   });
 
   it('sends a user who has to set up 2FA to that setup instead of the login', async () => {
-    const error = Object.assign(new Error('Request failed with status code 403'), {
-      response: { status: 403, data: { success: false, two_factor_setup_required: true } },
-    });
+    const error = Object.assign(
+      new Error('Request failed with status code 403'),
+      {
+        response: {
+          status: 403,
+          data: { success: false, two_factor_setup_required: true },
+        },
+      },
+    );
     vi.spyOn(axiosConfig.holder, 'get').mockRejectedValue(error);
     const onError = vi.fn();
     const auth = makeAuth('/location/5/status');
@@ -163,14 +176,33 @@ describe('perform_get redirects', () => {
   it('sends a user whose account awaits review to the review panel, not the login', async () => {
     const pending = () =>
       Object.assign(new Error('Request failed with status code 403'), {
-        response: { status: 403, data: { success: false, reason: 'Account pending review', pending_review: true } },
+        response: {
+          status: 403,
+          data: {
+            success: false,
+            reason: 'Account pending review',
+            pending_review: true,
+          },
+        },
       });
-    vi.spyOn(axiosConfig.holder, 'get').mockImplementation(() => Promise.reject(pending()));
+    vi.spyOn(axiosConfig.holder, 'get').mockImplementation(() =>
+      Promise.reject(pending()),
+    );
     const elsewhere = makeAuth('/location/5/status');
     const onPanel = makeAuth('/access/review');
 
-    await axiosConfig.perform_get(elsewhere, '/api/auth-support/module-permissions/', vi.fn(), vi.fn());
-    await axiosConfig.perform_get(onPanel, '/api/auth-support/module-permissions/', vi.fn(), vi.fn());
+    await axiosConfig.perform_get(
+      elsewhere,
+      '/api/auth-support/module-permissions/',
+      vi.fn(),
+      vi.fn(),
+    );
+    await axiosConfig.perform_get(
+      onPanel,
+      '/api/auth-support/module-permissions/',
+      vi.fn(),
+      vi.fn(),
+    );
 
     expect(elsewhere.navigate).toHaveBeenCalledTimes(1);
     expect(elsewhere.navigate).toHaveBeenCalledWith('/access/review');
@@ -184,7 +216,12 @@ describe('perform_get redirects', () => {
     const onError = vi.fn();
 
     await expect(
-      axiosConfig.perform_get(undefined as unknown as AuthContextType, '/x', vi.fn(), onError),
+      axiosConfig.perform_get(
+        undefined as unknown as AuthContextType,
+        '/x',
+        vi.fn(),
+        onError,
+      ),
     ).resolves.toBeUndefined();
     expect(onError).toHaveBeenCalledTimes(1);
   });
@@ -197,7 +234,9 @@ describe('perform_get Authorization header', () => {
 
     await axiosConfig.perform_get(makeAuth(), '/x', vi.fn());
 
-    expect(axiosConfig.holder.defaults.headers.common['Authorization']).toBe('Bearer jwt-abc');
+    expect(axiosConfig.holder.defaults.headers.common['Authorization']).toBe(
+      'Bearer jwt-abc',
+    );
   });
 
   it('leaves the Authorization header untouched when there is no token', async () => {
@@ -205,12 +244,21 @@ describe('perform_get Authorization header', () => {
 
     await axiosConfig.perform_get(makeAuth(), '/x', vi.fn());
 
-    expect(axiosConfig.holder.defaults.headers.common['Authorization']).toBeUndefined();
+    expect(
+      axiosConfig.holder.defaults.headers.common['Authorization'],
+    ).toBeUndefined();
   });
 });
 
-const forbidden = (data: Record<string, unknown> = { success: false, reason: 'Missing required permissions' }) =>
-  Object.assign(new Error('Request failed with status code 403'), { response: { status: 403, data } });
+const forbidden = (
+  data: Record<string, unknown> = {
+    success: false,
+    reason: 'Missing required permissions',
+  },
+) =>
+  Object.assign(new Error('Request failed with status code 403'), {
+    response: { status: 403, data },
+  });
 
 describe('403 - logged in, but not allowed', () => {
   it('keeps the user on the page and shows one error toast', async () => {
@@ -235,8 +283,12 @@ describe('403 - logged in, but not allowed', () => {
     vi.spyOn(axiosConfig.holder, 'patch').mockRejectedValue(forbidden());
     const callerEnqueue = vi.fn();
 
-    await axiosConfig.perform_patch(makeAuth(), '/v1/thing/1/', {}, vi.fn(), (error) =>
-      showRequestError(callerEnqueue, 'Could not save', error),
+    await axiosConfig.perform_patch(
+      makeAuth(),
+      '/v1/thing/1/',
+      {},
+      vi.fn(),
+      (error) => showRequestError(callerEnqueue, 'Could not save', error),
     );
 
     expect(callerEnqueue).not.toHaveBeenCalled();
@@ -255,14 +307,23 @@ describe('403 - logged in, but not allowed', () => {
     ]);
 
     const keys = enqueueSnackbar.mock.calls.map(([, options]) => options.key);
-    expect(keys).toEqual([PERMISSION_DENIED_TOAST_KEY, PERMISSION_DENIED_TOAST_KEY]);
-    expect(enqueueSnackbar.mock.calls.every(([, options]) => options.preventDuplicate)).toBe(true);
+    expect(keys).toEqual([
+      PERMISSION_DENIED_TOAST_KEY,
+      PERMISSION_DENIED_TOAST_KEY,
+    ]);
+    expect(
+      enqueueSnackbar.mock.calls.every(
+        ([, options]) => options.preventDuplicate,
+      ),
+    ).toBe(true);
   });
 });
 
 describe("403 - the toast's text and callbacks", () => {
   it("names the server's reason when it says something", async () => {
-    vi.spyOn(axiosConfig.holder, 'post').mockRejectedValue(forbidden({ reason: 'Staff access required' }));
+    vi.spyOn(axiosConfig.holder, 'post').mockRejectedValue(
+      forbidden({ reason: 'Staff access required' }),
+    );
 
     await axiosConfig.perform_post(makeAuth(), '/x', {}, vi.fn(), vi.fn());
 
@@ -272,22 +333,27 @@ describe("403 - the toast's text and callbacks", () => {
     expect(enqueueSnackbar.mock.calls[0][0]).toContain('Staff access required');
   });
 
-  it.each([{}, { detail: 'You do not have permission to perform this action.' }, { reason: '  ' }])(
-    'falls back to the generic text for %o',
-    async (data) => {
-      vi.spyOn(axiosConfig.holder, 'get').mockRejectedValue(forbidden(data));
+  it.each([
+    {},
+    { detail: 'You do not have permission to perform this action.' },
+    { reason: '  ' },
+  ])('falls back to the generic text for %o', async (data) => {
+    vi.spyOn(axiosConfig.holder, 'get').mockRejectedValue(forbidden(data));
 
-      await axiosConfig.perform_get(makeAuth(), '/x', vi.fn(), vi.fn());
+    await axiosConfig.perform_get(makeAuth(), '/x', vi.fn(), vi.fn());
 
-      expect(enqueueSnackbar.mock.calls[0][0]).toBe(i18n.t('permission_denied'));
-    },
-  );
+    expect(enqueueSnackbar.mock.calls[0][0]).toBe(i18n.t('permission_denied'));
+  });
 
   it('toasts with the default callback too, and without an auth context', async () => {
     vi.spyOn(axiosConfig.holder, 'get').mockRejectedValue(forbidden());
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    await axiosConfig.perform_get(undefined as unknown as AuthContextType, '/x', vi.fn());
+    await axiosConfig.perform_get(
+      undefined as unknown as AuthContextType,
+      '/x',
+      vi.fn(),
+    );
 
     expect(enqueueSnackbar).toHaveBeenCalledTimes(1);
   });
@@ -324,7 +390,9 @@ describe('403 - hints instead of the toast', () => {
     // Without one: the info hint.
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await axiosConfig.perform_post(auth, '/x', {}, vi.fn());
-    expect(enqueueSnackbar).toHaveBeenCalledWith(i18n.t(key), { variant: 'info' });
+    expect(enqueueSnackbar).toHaveBeenCalledWith(i18n.t(key), {
+      variant: 'info',
+    });
     expect(auth.navigate).not.toHaveBeenCalled();
   });
 });
@@ -344,7 +412,13 @@ describe('expired access token', () => {
       if (calls === 1) {
         const error = Object.assign(new Error('Unauthorized'), {
           config,
-          response: { status: 401, data: {}, headers: {}, config, statusText: 'Unauthorized' },
+          response: {
+            status: 401,
+            data: {},
+            headers: {},
+            config,
+            statusText: 'Unauthorized',
+          },
         });
         throw error;
       }
@@ -352,7 +426,9 @@ describe('expired access token', () => {
     };
 
     try {
-      const response = await axiosConfig.holder.request({ url: '/v1/protected/' });
+      const response = await axiosConfig.holder.request({
+        url: '/v1/protected/',
+      });
 
       expect(response.data).toBe('ok');
       expect(calls).toBe(2);
@@ -368,11 +444,20 @@ describe('expired access token', () => {
 describe('perform_post', () => {
   it('posts the data and config and calls the success callback', async () => {
     const response = okResponse({ created: true });
-    const post = vi.spyOn(axiosConfig.holder, 'post').mockResolvedValue(response);
+    const post = vi
+      .spyOn(axiosConfig.holder, 'post')
+      .mockResolvedValue(response);
     const onSuccess = vi.fn();
     const config = { headers: { 'X-Test': '1' } };
 
-    await axiosConfig.perform_post(makeAuth(), '/v1/thing/', { name: 'a' }, onSuccess, vi.fn(), config);
+    await axiosConfig.perform_post(
+      makeAuth(),
+      '/v1/thing/',
+      { name: 'a' },
+      onSuccess,
+      vi.fn(),
+      config,
+    );
 
     expect(post).toHaveBeenCalledWith('/v1/thing/', { name: 'a' }, config);
     expect(onSuccess).toHaveBeenCalledWith(response);
@@ -403,20 +488,32 @@ describe('perform_post', () => {
     localStorage.setItem('authToken', 'jwt-abc');
     vi.spyOn(axiosConfig.holder, 'post').mockResolvedValue(okResponse(null));
 
-    await axiosConfig.perform_post(makeAuth(), '/x', {}, vi.fn(), vi.fn(), { token: 'api-key' });
+    await axiosConfig.perform_post(makeAuth(), '/x', {}, vi.fn(), vi.fn(), {
+      token: 'api-key',
+    });
 
-    expect(axiosConfig.holder.defaults.headers.common['Authorization']).toBe('Token api-key');
+    expect(axiosConfig.holder.defaults.headers.common['Authorization']).toBe(
+      'Token api-key',
+    );
   });
 });
 
 describe('perform_patch', () => {
   it('patches the data and calls the success callback', async () => {
     const response = okResponse({ updated: true });
-    const patch = vi.spyOn(axiosConfig.holder, 'patch').mockResolvedValue(response);
+    const patch = vi
+      .spyOn(axiosConfig.holder, 'patch')
+      .mockResolvedValue(response);
     const onSuccess = vi.fn();
     const onError = vi.fn();
 
-    await axiosConfig.perform_patch(makeAuth(), '/v1/thing/1/', { name: 'b' }, onSuccess, onError);
+    await axiosConfig.perform_patch(
+      makeAuth(),
+      '/v1/thing/1/',
+      { name: 'b' },
+      onSuccess,
+      onError,
+    );
 
     expect(patch).toHaveBeenCalledWith('/v1/thing/1/', { name: 'b' }, {});
     expect(onSuccess).toHaveBeenCalledWith(response);

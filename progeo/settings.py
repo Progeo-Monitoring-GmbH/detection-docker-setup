@@ -234,6 +234,11 @@ AIRTABLE_API_KEY = (os.getenv("AIRTABLE_API_KEY") or "").strip()
 AIRTABLE_BASE_ID = (os.getenv("AIRTABLE_BASE_ID") or "").strip()
 AIRTABLE_PROJECTS_TABLE = (os.getenv("AIRTABLE_PROJECTS_TABLE") or "Projects").strip()
 AIRTABLE_DOCUMENTS_TABLE = (os.getenv("AIRTABLE_DOCUMENTS_TABLE") or "Dokumente").strip()
+# helper/airtable_device_configs.py: the config of every device confirmed on
+# "Gerät hinzufügen" goes as a JSON file into the documents table, linked to
+# its project, with this Dokumententyp (0 switches the upload off).
+AIRTABLE_DEVICE_CONFIGS = parse_boolean(os.getenv("AIRTABLE_DEVICE_CONFIGS", "1"))
+AIRTABLE_DEVICE_CONFIG_TYPE = (os.getenv("AIRTABLE_DEVICE_CONFIG_TYPE") or "Gerätekonfiguration").strip()
 # manuSensor (werk/manusensor.py): the factory's sensor table, and the table
 # every site measurement is copied to (linked to its "dm Sensoren" row).
 AIRTABLE_DM_SENSORS_TABLE = (os.getenv("AIRTABLE_DM_SENSORS_TABLE") or "dm Sensoren").strip()

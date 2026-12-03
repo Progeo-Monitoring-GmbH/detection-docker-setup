@@ -1,11 +1,15 @@
+import { GEOLOGGER_PROJECT_TYPE } from './couplingRuns';
+
 export type PortalNavItem = {
-  key: 'status' | 'objekt' | 'analyse' | 'benach' | 'rechte' | 'einstell';
+  key: 'status' | 'objekt' | 'analyse' | 'ankopplung' | 'benach' | 'rechte' | 'einstell';
   labelKey: string;
   /** SVG path `d` attribute, viewBox 0 0 24 24 - matches the mockup's icon style. */
   icon: string;
   /** Real module permission code - gates both nav visibility and route access. */
   permission: string;
   segment: string;
+  /** Only for these products (ProgeoLocation.project_type) - every one without. */
+  projectTypes?: readonly number[];
 };
 
 /**
@@ -39,6 +43,15 @@ export const PORTAL_NAV_ITEMS: PortalNavItem[] = [
     icon: 'M4 19V5M4 19h16M8 15l3-4 3 3 4-6',
     permission: 'module_measurements_enabled',
     segment: 'analysis',
+  },
+  {
+    // The geologger's coupling checks of its electrodes (couplingRuns.ts).
+    key: 'ankopplung',
+    labelKey: 'nav_ankopplung',
+    icon: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4',
+    permission: 'module_measurements_enabled',
+    segment: 'coupling',
+    projectTypes: [GEOLOGGER_PROJECT_TYPE],
   },
   {
     key: 'benach',
@@ -88,6 +101,10 @@ export const locationPagePath = (location: PortalLocation, segment = 'status', s
   location.project_id != null && location.project_main !== false
     ? projectPath(location.project_id, segment, search)
     : `/location/${location.id}/${segment}${search ? `?${search.replace(/^\?/, '')}` : ''}`;
+
+/** Whether the location's product has the portal page (item.projectTypes). */
+export const portalItemFits = (item: PortalNavItem, projectType: number | null | undefined) =>
+  !item.projectTypes || (projectType != null && item.projectTypes.includes(projectType));
 
 export const portalNavPath = (item: PortalNavItem, projectId: string | number) =>
   projectPath(projectId, item.segment);

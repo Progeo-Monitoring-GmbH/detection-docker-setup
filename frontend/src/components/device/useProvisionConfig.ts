@@ -7,7 +7,9 @@ import {
   isM5Model,
   m5SettingsInvalid,
   previewRequest,
+  type AirtableUploadState,
   type ProvisionedDevice,
+  type ProvisionedProfile,
   type ProvisionPreview,
   type ProvisionSettings,
 } from './deviceProvision';
@@ -41,12 +43,19 @@ const useProvisionConfig = (
   const { enqueueSnackbar } = useSnackbar();
   const [preview, setPreview] = useState<ProvisionPreview | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  /** The app profile confirm stored (LUA Flasher module on). */
+  const [profile, setProfile] = useState<ProvisionedProfile | null>(null);
+  /** The Airtable upload's first state (null: the upload is off). */
+  const [airtableUpload, setAirtableUpload] =
+    useState<AirtableUploadState | null>(null);
   const [loading, setLoading] = useState(false);
 
   /** The config on screen is stale: it is dropped. */
   const discard = () => {
     setPreview(null);
     setConfirmed(false);
+    setProfile(null);
+    setAirtableUpload(null);
   };
 
   const generate = (next: ProvisionSettings) => {
@@ -70,7 +79,8 @@ const useProvisionConfig = (
     );
   };
 
-  const confirm = () => {
+  /** Creates the device; `assignTo`: staff give its app profile to that user too. */
+  const confirm = (assignTo: number | null = null) => {
     if (!preview) {
       return;
     }
@@ -78,12 +88,29 @@ const useProvisionConfig = (
     void axiosConfig.perform_post(
       auth,
       '/v1/device/provision/confirm/',
-      { signed: preview.signed },
+      {
+        signed: preview.signed,
+        ...(assignTo != null ? { assign_to: [assignTo] } : {}),
+      },
       (response) => {
-        const device = createdDevice(response?.data?.device, preview, locationId);
+        const device = createdDevice(
+          response?.data?.device,
+          preview,
+          locationId,
+        );
+        setProfile(
+          (response?.data?.profile || null) as ProvisionedProfile | null,
+        );
+        setAirtableUpload(
+          (response?.data?.airtable_upload ||
+            null) as AirtableUploadState | null,
+        );
         setConfirmed(true);
         setLoading(false);
-        showSuccessBar(enqueueSnackbar, `Device ${preview.device_hash} created.`);
+        showSuccessBar(
+          enqueueSnackbar,
+          `Device ${preview.device_hash} created.`,
+        );
         if (device) {
           onCreated(device);
         }
@@ -95,7 +122,16 @@ const useProvisionConfig = (
     );
   };
 
-  return { preview, confirmed, loading, generate, confirm, discard };
+  return {
+    preview,
+    confirmed,
+    profile,
+    airtableUpload,
+    loading,
+    generate,
+    confirm,
+    discard,
+  };
 };
 
 export default useProvisionConfig;

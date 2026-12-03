@@ -124,6 +124,7 @@ from progeo.v1.serializers import (
     with_measurement_stats,
 )
 from progeo.v1.viewsets.alarm_viewset import MAX_HISTORY_DAYS
+from progeo.v1.viewsets.coupling_runs_mixin import CouplingRunsMixin
 from progeo.v1.viewsets.noise_profiles_mixin import NoiseProfilesMixin, noise_view_of
 from progeo.v1.viewsets.progeo_model_viewset import ProgeoModalViewSet
 from progeo.v1.viewsets.setup_viewset import _get_controller_account
@@ -582,7 +583,7 @@ def _location_data(location, account, request=None):
     return LocationSerializer(location, context={"request": request}).data
 
 
-class LocationViewSet(NoiseProfilesMixin, ProgeoModalViewSet):
+class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet):
     serializer_class = LocationSerializer
     authentication_classes = [JWTAuthentication, ExpiringTokenAuthentication, SessionAuthentication]
     permission_classes = [IsAuthenticated]

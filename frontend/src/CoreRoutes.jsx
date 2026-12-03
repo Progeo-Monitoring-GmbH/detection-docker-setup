@@ -81,6 +81,9 @@ const LocationObjektTab = React.lazy(
 const LocationAnalyseTabRoute = React.lazy(
   () => import('./main/LocationAnalyseTab.tsx'),
 );
+const LocationAnkopplungTab = React.lazy(
+  () => import('./main/LocationAnkopplungTab.tsx'),
+);
 const LocationNotificationsTabRoute = React.lazy(
   () => import('./main/LocationNotificationsTab.tsx'),
 );
@@ -101,6 +104,7 @@ const PORTAL_NAV_COMPONENTS = {
   status: LocationStatusTab,
   objekt: LocationObjektTab,
   analyse: LocationAnalyseTabRoute,
+  ankopplung: LocationAnkopplungTab,
   benach: LocationNotificationsTabRoute,
   rechte: LocationRechteTab,
   einstell: LocationEinstellungenTab,

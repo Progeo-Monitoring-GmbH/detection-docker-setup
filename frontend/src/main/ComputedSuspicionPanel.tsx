@@ -73,16 +73,20 @@ type ComputedSuspicionPanelProps = {
   /** Sets the plan's time slider to a moment (ISO-8601) - the detection
    * ("Jump to Event") - and the plan to the point's. */
   onShowMoment?: (at: string, plan?: number | null) => void;
+  /** A point picked: the plan to its Lageplan (none for an unplaced sensor). */
+  onPlanSelect?: (plan: number) => void;
   /** The point pointed out (its id - its lane on the slider or its marker
    * hovered) - a highlight border; hovering an entry reports its id. */
   highlightedId?: string | null;
   onPointHover?: (id: string | null) => void;
 };
 
-/** The selected point and the member sensor pinned in its details. */
+/** The selected point and the member sensor pinned in its details -
+ * selecting a point shows its plan (onPlanSelect). */
 const usePointSelection = (
   points: ComputedSuspicionPoint[],
   onSensorHover?: (sensorId: number | null) => void,
+  onPlanSelect?: (plan: number) => void,
 ) => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // The sensor tapped in the details - it stays marked on the plan.
@@ -97,6 +101,11 @@ const usePointSelection = (
       onSensorHover?.(null);
     }
     setSelectedId(id);
+    // Its ring is only on its own plan - show that one.
+    const plan = points.find((point) => point.id === id)?.lageplan;
+    if (plan != null) {
+      onPlanSelect?.(plan);
+    }
   };
 
   /** Tapping a member sensor pins it (again: unpins it). */
@@ -128,13 +137,14 @@ const usePointSelection = (
  * details a sheet from below, the plan staying in view above it.
  */
 const ComputedSuspicionPanel = (props: ComputedSuspicionPanelProps) => {
-  const { points, onAcknowledge, headerActions, onSensorHover } = props;
+  const { points, onAcknowledge, headerActions, onSensorHover, onPlanSelect } =
+    props;
   const bodyRef = useRef<HTMLDivElement>(null);
   // 0 until measured (and in tests): the narrow list with the full table.
   const width = useElementWidth(bodyRef, 0);
   const wide = width >= TILE_MIN_WIDTH;
   const [hintOpen, setHintOpen] = useState(false);
-  const selection = usePointSelection(points, onSensorHover);
+  const selection = usePointSelection(points, onSensorHover, onPlanSelect);
   const { selected, selectedIndex, select } = selection;
   // The point whose pending alarms wait for the confirmation to be acknowledged.
   const [ackTarget, setAckTarget] = useState<AckTarget | null>(null);

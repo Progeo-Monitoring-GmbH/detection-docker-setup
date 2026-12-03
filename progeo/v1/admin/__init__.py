@@ -41,6 +41,7 @@ from progeo.v1.admin.alarms import (
 )
 from progeo.v1.admin.backups import (
     BackupAdmin,
+    GeobaseEventAdmin,
     MfSLogAdmin,
 )
 from progeo.v1.admin.base import (
@@ -59,6 +60,7 @@ from progeo.v1.admin.devices import (
     DeviceSmsAdmin,
     MeasurePointShapeFilter,
     NoiseProfileInline,
+    ProgeoCouplingRunAdmin,
     ProgeoDeviceAdmin,
     ProgeoDeviceCommandAdmin,
     ProgeoMeasurePointAdmin,
@@ -78,10 +80,18 @@ from progeo.v1.admin.locations import (
     ScreenReviewMarkAdmin,
     ScreenReviewNoteAdmin,
 )
+from progeo.v1.admin.measure_events import (
+    MeasureEventReviewInline,
+    ProgeoMeasureEventAdmin,
+    ProgeoMeasureEventIndexAdmin,
+    ProgeoMeasureEventReviewAdmin,
+    ProgeoMeasureEventScanAdmin,
+)
 from progeo.v1.admin.measurements import (
     MeasurementLocationFilter,
     MeasurementLocationTextFilter,
     ProgeoMeasurementAdmin,
+    ProgeoOutdoorClimateAdmin,
     ProgeoRainEventAdmin,
 )
 from progeo.v1.admin.notifications import (
@@ -117,11 +127,13 @@ __all__ = [
     "DeviceSmsAdmin",
     "EMailAdmin",
     "EmailSuppressionAdmin",
+    "GeobaseEventAdmin",
     "LimitedTokenAdmin",
     "LocationColumnMixin",
     "LocationNameFilter",
     "LoginLinkAdmin",
     "LoginLinkStateFilter",
+    "MeasureEventReviewInline",
     "MeasurePointShapeFilter",
     "MeasurementLocationFilter",
     "MeasurementLocationTextFilter",
@@ -141,6 +153,7 @@ __all__ = [
     "ProgeoAccessIndexAdmin",
     "ProgeoActivityAdmin",
     "ProgeoAlarmAdmin",
+    "ProgeoCouplingRunAdmin",
     "ProgeoDeviceAdmin",
     "ProgeoDeviceCommandAdmin",
     "ProgeoEscalationAdmin",
@@ -148,9 +161,14 @@ __all__ = [
     "ProgeoFavoriteLocationAdmin",
     "ProgeoLageplanAdmin",
     "ProgeoLocationAdmin",
+    "ProgeoMeasureEventAdmin",
+    "ProgeoMeasureEventIndexAdmin",
+    "ProgeoMeasureEventReviewAdmin",
+    "ProgeoMeasureEventScanAdmin",
     "ProgeoMeasurePointAdmin",
     "ProgeoMeasurementAdmin",
     "ProgeoNoiseProfileAdmin",
+    "ProgeoOutdoorClimateAdmin",
     "ProgeoQAAdmin",
     "ProgeoRainEventAdmin",
     "ProgeoReadinessSnapshotAdmin",

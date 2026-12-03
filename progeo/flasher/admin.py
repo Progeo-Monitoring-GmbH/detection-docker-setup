@@ -272,6 +272,61 @@ class FlasherProfileAdmin(ViewOnlyAdminMixin, admin.ModelAdmin):
         )
 
 
+class RouterCredentialsAdmin(ViewOnlyAdminMixin, admin.ModelAdmin):
+    """Every credentials version of every router - when, who, which fields;
+    the values only on the router's logged click. Kept for good (PROTECT)."""
+
+    list_display = ("router", "version", "changed", "created_at", "created_by", "values")
+    list_filter = (("created_at", admin.DateFieldListFilter),)
+    search_fields = ("router__serial", "created_by__username")
+    list_select_related = ("router", "created_by")
+    date_hierarchy = "created_at"
+    fields = ("router", "version", "changed", "created_at", "created_by", "values")
+    readonly_fields = fields
+    ordering = ("-created_at", "-pk")
+
+    @admin.display(description="Geänderte Felder")
+    def changed(self, obj):
+        return ", ".join(obj.changed_fields or []) or "-"
+
+    values = CredentialsInline.values
+
+
+class RouterBackupAdmin(ViewOnlyAdminMixin, admin.ModelAdmin):
+    """Configuration backups the app uploaded - the file (WLAN keys,
+    password hashes) only as the router's logged download."""
+
+    list_display = ("router", "created", "file_name", "size", "received_at", "received_by", "download")
+    list_filter = (("created", admin.DateFieldListFilter),)
+    search_fields = ("router__serial", "file_name", "sha256")
+    list_select_related = ("router", "received_by")
+    date_hierarchy = "created"
+    fields = ("router", "created", "created_text", "file_name", "size", "sha256", "received_at", "received_by",
+              "download")
+    readonly_fields = fields
+    ordering = ("-created", "-pk")
+
+    download = BackupInline.download
+
+
+class FlasherProfileVersionAdmin(ViewOnlyAdminMixin, admin.ModelAdmin):
+    """Every saved version of every profile - the metadata; the
+    configuration (WLAN passwords, device token) only on a logged click."""
+
+    list_display = ("profile", "version", "name", "kind", "project_id", "device_hash", "deleted", "created_at",
+                    "created_by", "values")
+    list_filter = ("kind", "deleted", ("created_at", admin.DateFieldListFilter))
+    search_fields = ("name", "project_id", "device_hash", "profile__name")
+    list_select_related = ("profile", "created_by")
+    date_hierarchy = "created_at"
+    fields = ("profile", "version", "kind", "name", "device_hash", "project_id", "board_read_at", "deleted",
+              "created_at", "created_by", "values")
+    readonly_fields = fields
+    ordering = ("-created_at", "-pk")
+
+    values = ProfileVersionInline.values
+
+
 class FlasherAuditAdmin(ViewOnlyAdminMixin, admin.ModelAdmin):
     """Who wrote what, who was handed credentials - never values."""
 
@@ -297,8 +352,11 @@ class FlasherAssignmentAdmin(ViewOnlyAdminMixin, admin.ModelAdmin):
 
 FLASHER_ADMINS = [
     (RouterRecord, RouterRecordAdmin),
+    (RouterCredentials, RouterCredentialsAdmin),
     (RouterReport, RouterReportAdmin),
+    (RouterBackup, RouterBackupAdmin),
     (FlasherProfile, FlasherProfileAdmin),
+    (FlasherProfileVersion, FlasherProfileVersionAdmin),
     (FlasherAssignment, FlasherAssignmentAdmin),
     (FlasherAudit, FlasherAuditAdmin),
 ]

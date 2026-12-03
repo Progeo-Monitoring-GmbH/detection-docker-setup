@@ -352,10 +352,12 @@ def _move_device_row(raw, source, target, device_pk, location_id, project_id, fo
 
 
 def _move_children(raw, source, device_pk, target_pk, sensor_shift=0):
-    """Commands, noise profiles and sensor mappings of the device - the
-    mappings' sensor numbers moved by `sensor_shift`, a version the target
-    device has already (a move run again) not twice."""
+    """Commands, noise profiles, Ankopplung runs and sensor mappings of the
+    device - the mappings' sensor numbers moved by `sensor_shift`, a version
+    the target device has already (a move run again) not twice, nor an
+    Ankopplung run of the same time."""
     from progeo.v1.models import (
+        ProgeoCouplingRun,
         ProgeoDeviceCommand,
         ProgeoNoiseProfile,
         ProgeoSensorMapping,
@@ -367,6 +369,15 @@ def _move_children(raw, source, device_pk, target_pk, sensor_shift=0):
         _assign_ids(raw, model, temp)
         counts[model.__name__] = _insert_staged(raw, model, temp, overrides={"device_id": sql.Literal(target_pk)})
         raw.execute(sql.SQL("DROP TABLE {}").format(sql.Identifier(temp)))
+    _stage(raw, ProgeoCouplingRun, "_coupling", source, sql.SQL("device_id = %s"), [device_pk])
+    _assign_ids(raw, ProgeoCouplingRun, "_coupling")
+    counts[ProgeoCouplingRun.__name__] = _insert_staged(
+        raw, ProgeoCouplingRun, "_coupling", overrides={"device_id": sql.Literal(target_pk)},
+        where=sql.SQL("NOT EXISTS (SELECT 1 FROM {} c WHERE c.device_id = %s AND c.measured = x.measured)")
+        .format(_table(ProgeoCouplingRun)),
+        params=[target_pk],
+    )
+    raw.execute("DROP TABLE _coupling")
     table = _table(ProgeoSensorMapping)
     _stage(raw, ProgeoSensorMapping, "_sensormap", source, sql.SQL("device_id = %s"), [device_pk])
     _assign_ids(raw, ProgeoSensorMapping, "_sensormap")
@@ -693,6 +704,7 @@ def _delete_source(source, device_pk, handled, event_state=None):
     checked) - then False: another pass."""
     from progeo.v1.models import (
         ProgeoAlarm,
+        ProgeoCouplingRun,
         ProgeoDevice,
         ProgeoDeviceCommand,
         ProgeoMeasureEvent,
@@ -727,7 +739,7 @@ def _delete_source(source, device_pk, handled, event_state=None):
         raw.execute(sql.SQL("DELETE FROM {} WHERE measurement_id IN ({})").format(_table(ProgeoAlarm), measurements),
                     [device_pk])
         raw.execute(sql.SQL("DELETE FROM {} WHERE device_id = %s").format(m_table), [device_pk])
-        for model in (ProgeoDeviceCommand, ProgeoNoiseProfile, ProgeoSensorMapping):
+        for model in (ProgeoDeviceCommand, ProgeoNoiseProfile, ProgeoCouplingRun, ProgeoSensorMapping):
             raw.execute(sql.SQL("DELETE FROM {} WHERE device_id = %s").format(_table(model)), [device_pk])
         # Measure events: reviews, events, then the device's own scans (a project-wide one stays).
         ProgeoMeasureEventReview.objects.using(source).filter(event__device_id=device_pk).delete()

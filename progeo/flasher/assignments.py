@@ -95,7 +95,7 @@ def assigned_for(request):
 
 # ---------------------------------------------------------------------------- staff: overview
 
-def _holders(code):
+def holders(code):
     """The ids of the users holding module permission `code` (directly or by a group)."""
     permission = Permission.objects.using(DB).filter(content_type__app_label="progeo", codename=code)
     return set(User.objects.using(DB).filter(
@@ -132,7 +132,7 @@ def overview(request):
     the users to pick (with what they hold), the profiles (without their
     content - no secret leaves here) and the routers."""
     check_staff(request.user)
-    flasher, credentials = _holders(MODULE_PERMISSION), _holders(CREDENTIALS_PERMISSION)
+    flasher, credentials = holders(MODULE_PERMISSION), holders(CREDENTIALS_PERMISSION)
     users = [
         {
             "id": user.id, "username": user.username, "name": user.get_full_name(), "email": user.email,

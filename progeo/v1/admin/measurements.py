@@ -1,4 +1,4 @@
-"""Admins of the measurements and rain events."""
+"""Admins of the measurements, rain events and outdoor climate."""
 
 from django.contrib import admin
 from django.utils.html import format_html, format_html_join
@@ -11,7 +11,7 @@ from progeo.v1.admin.base import (
     register_models,
 )
 from progeo.v1.admin_tools import IdFilter, LocationTextFilter, pretty_json
-from progeo.v1.models import ProgeoMeasurement, ProgeoRainEvent
+from progeo.v1.models import ProgeoMeasurement, ProgeoOutdoorClimate, ProgeoRainEvent
 
 
 class MeasurementLocationTextFilter(LocationTextFilter):
@@ -128,10 +128,30 @@ class ProgeoRainEventAdmin(LocationColumnMixin, MultiDBModelAdmin):
         return obj.duration_hours
 
 
+class ProgeoOutdoorClimateAdmin(LocationColumnMixin, MultiDBModelAdmin):
+    """Hourly outdoor climate of the locations (Open-Meteo) - read only: the
+    fetch task writes it (helper/outdoor_climate.py), the measure-event
+    detector reads it. No date hierarchy: one row per location and hour."""
+    list_display = ("hour", "location_display", "temperature", "humidity", "dew_point", "source", "created")
+    list_filter = (LocationTextFilter, "source", ("hour", admin.DateFieldListFilter))
+    search_fields = ("location__name", "location__project_id__exact")
+    list_prefetch_related = ("location",)
+    fields = ("location", "hour", "temperature", "humidity", "dew_point", "source", "created")
+    readonly_fields = fields
+    ordering = ("-hour", "location_id")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
 # ==============================================================================================
 
 
 register_models.extend([
     {"model": ProgeoRainEvent, "admin": ProgeoRainEventAdmin, "custom": True},
+    {"model": ProgeoOutdoorClimate, "admin": ProgeoOutdoorClimateAdmin, "custom": True},
     {"model": ProgeoMeasurement, "admin": ProgeoMeasurementAdmin, "custom": True},
 ])

@@ -79,7 +79,55 @@ export type ProvisionPreview = {
 };
 
 /** The device a confirmed config created (the overview shows its test measurements). */
-export type ProvisionedDevice = { id: number; location: number; raw_hash: string; is_m5?: boolean };
+export type ProvisionedDevice = {
+  id: number;
+  location: number;
+  raw_hash: string;
+  is_m5?: boolean;
+};
+
+/** A user staff can give the new device's LUA Flasher profile (provision/locations: flasher_users). */
+export type FlasherUser = { id: number; username: string; name: string };
+
+/** The LUA Flasher profile provision/confirm stored for the new device. */
+export type ProvisionedProfile = {
+  id: string;
+  name: string;
+  assigned_to: string[];
+};
+
+/** Where the upload of a confirmed config to Airtable stands (provision/airtable). */
+export type AirtableUploadState =
+  'queued' | 'retrying' | 'done' | 'failed' | 'skipped';
+
+export type AirtableUpload = {
+  state: AirtableUploadState;
+  at?: string;
+  /** retrying: the attempt that failed, of max_attempts. */
+  attempt?: number;
+  max_attempts?: number;
+  /** retrying, failed, skipped: unreachable | http | no_project | not_configured | not_queued | other. */
+  error?: string;
+  http_status?: number;
+  detail?: string;
+  /** done: the document's Airtable record. */
+  record_id?: string;
+};
+
+/** The upload is still under way (the page keeps asking). */
+export const airtableUploadRunning = (state: AirtableUploadState): boolean =>
+  state === 'queued' || state === 'retrying';
+
+/** The app profile of the device being added: who may get it, whom staff picked, what was stored. */
+export type ProfileAssignment = {
+  /** The LUA Flasher module is on: confirm stores the device as a profile of the app. */
+  enabled: boolean;
+  /** Staff only (empty for anyone else: the profile goes to themselves alone). */
+  users: FlasherUser[];
+  assignTo: number | null;
+  onAssignTo: (userId: number | null) => void;
+  profile: ProvisionedProfile | null;
+};
 
 export const EMPTY_SETTINGS: ProvisionSettings = {
   model: '',
@@ -110,7 +158,8 @@ export const asciiModel = (label: string) =>
     .trim();
 
 /** Whether `model` is the M5 (an empty model never is). */
-export const isM5Model = (model: string, m5Model: string) => model !== '' && model === m5Model;
+export const isM5Model = (model: string, m5Model: string) =>
+  model !== '' && model === m5Model;
 
 /** M5: the threshold must be 1..999 mV - an empty field is never sent as 0. */
 export const thresholdValid = (value: string) =>
@@ -120,7 +169,11 @@ export const thresholdValid = (value: string) =>
  * integer - or empty: the M5's project (its location's Klima tab). */
 const rs485Valid = (value: ProvisionSettings) => {
   const project = value.rs485_project_id.trim();
-  return !value.rs485_enabled || project === '' || (/^\d+$/.test(project) && Number(project) >= 1);
+  return (
+    !value.rs485_enabled ||
+    project === '' ||
+    (/^\d+$/.test(project) && Number(project) >= 1)
+  );
 };
 
 /** M5 settings the backend would refuse: no config is generated for them. */
@@ -146,17 +199,27 @@ type M5DefaultsContext = {
 };
 
 /** Leaving the M5: its 4 sensors / 300 s must not stay on a Lua box. */
-const withLuaDefaults = (next: ProvisionSettings, luaDefaults: Partial<ProvisionSettings>): ProvisionSettings => ({
+const withLuaDefaults = (
+  next: ProvisionSettings,
+  luaDefaults: Partial<ProvisionSettings>,
+): ProvisionSettings => ({
   ...next,
-  ...Object.fromEntries(Object.entries(luaDefaults).filter(([, value]) => value !== '')),
+  ...Object.fromEntries(
+    Object.entries(luaDefaults).filter(([, value]) => value !== ''),
+  ),
   protective_earth: false,
   rpi: false,
   router: false,
 });
 
 /** Entering the M5: its own sensors, intervals and RS485 - and a pulldown it has. */
-const enterM5 = (next: ProvisionSettings, m5Defaults: M5Defaults): ProvisionSettings => {
-  const pulldownKept = next.pulldown_resistance !== '8' && next.pulldown_resistance in m5Defaults.threshold_mv;
+const enterM5 = (
+  next: ProvisionSettings,
+  m5Defaults: M5Defaults,
+): ProvisionSettings => {
+  const pulldownKept =
+    next.pulldown_resistance !== '8' &&
+    next.pulldown_resistance in m5Defaults.threshold_mv;
   return {
     ...next,
     sensors: String(m5Defaults.sensors),
@@ -186,9 +249,13 @@ export const withM5Defaults = (
   if (!nowM5 || !m5Defaults) {
     return next;
   }
-  const result = previous.model !== next.model ? enterM5(next, m5Defaults) : { ...next };
+  const result =
+    previous.model !== next.model ? enterM5(next, m5Defaults) : { ...next };
   if (!result.threshold_touched) {
-    result.threshold_mv = defaultThreshold(m5Defaults, result.pulldown_resistance);
+    result.threshold_mv = defaultThreshold(
+      m5Defaults,
+      result.pulldown_resistance,
+    );
   }
   return result;
 };
@@ -198,7 +265,9 @@ const m5PreviewFields = (next: ProvisionSettings) => ({
   threshold_mv: Number(next.threshold_mv),
   poll_sec: Number(next.poll_sec),
   rs485_enabled: next.rs485_enabled,
-  ...(next.rs485_project_id.trim() !== '' ? { rs485_project_id: Number(next.rs485_project_id) } : {}),
+  ...(next.rs485_project_id.trim() !== ''
+    ? { rs485_project_id: Number(next.rs485_project_id) }
+    : {}),
 });
 
 /** The M5 has no earth, Pi, wifi or router. */
@@ -222,7 +291,11 @@ const luaPreviewFields = (next: ProvisionSettings) => ({
 });
 
 /** The body of POST /v1/device/provision/preview/. */
-export const previewRequest = (next: ProvisionSettings, locationId: number, m5Model: string) => {
+export const previewRequest = (
+  next: ProvisionSettings,
+  locationId: number,
+  m5Model: string,
+) => {
   const m5 = isM5Model(next.model, m5Model);
   return {
     config_format: m5 ? 'm5' : 'lua',
@@ -255,7 +328,12 @@ export const modelChoices = (
 ];
 
 /** The model for a config type: the M5's, or for Lua the location's own (any non-M5 one if that is the M5). */
-export const modelForFormat = (format: string, locationModel: string, models: string[], m5Model: string) => {
+export const modelForFormat = (
+  format: string,
+  locationModel: string,
+  models: string[],
+  m5Model: string,
+) => {
   if (format === 'm5') {
     return m5Model;
   }

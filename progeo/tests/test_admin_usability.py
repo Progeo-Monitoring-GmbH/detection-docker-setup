@@ -222,6 +222,12 @@ HIDDEN_FIELDS = {
     "mfslog": {"data"},
     "alarmdailyreport": {"projects", "locations", "sensors", "hourly", "top_alarms"},
     "progeoaccessindex": set(),
+    "progeocouplingrun": {"raw_data"},
+    "progeomeasureeventscan": {"params", "stats"},
+    "progeomeasureevent": {"features", "scores"},
+    "progeomeasureeventreview": {"ratings"},
+    "progeomeasureeventindex": {"mean_ratings"},
+    "geobaseevent": {"detail"},
 }
 
 

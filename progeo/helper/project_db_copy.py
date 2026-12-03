@@ -101,6 +101,7 @@ def project_filters(project, source=DEFAULT_DB_ALIAS):
         EMail,
         ProgeoAccess,
         ProgeoAlarm,
+        ProgeoCouplingRun,
         ProgeoDevice,
         ProgeoDeviceCommand,
         ProgeoLageplan,
@@ -168,6 +169,9 @@ def project_filters(project, source=DEFAULT_DB_ALIAS):
         ),
         ProgeoSensorMapping: (
             sql.SQL("{} IN ({})").format(_column(ProgeoSensorMapping, "device"), devices), [ids, orphans]
+        ),
+        ProgeoCouplingRun: (
+            sql.SQL("{} IN ({})").format(_column(ProgeoCouplingRun, "device"), devices), [ids, orphans]
         ),
         # A point must not reference a Lageplan of another project, the FK
         # would break in the project database - those stay behind (see

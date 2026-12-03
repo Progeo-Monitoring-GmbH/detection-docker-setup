@@ -132,6 +132,11 @@ export const useStatusViewSettings = (isStaff: boolean) => {
       setPlanJump(planJumpedTo(plan));
     }
   }, []);
+  /** The plan of a picked suspected leak - the moment stays. */
+  const showPlan = useCallback(
+    (plan: number) => setPlanJump(planJumpedTo(plan)),
+    [],
+  );
   /** A sensor picked on the plan - again: unpicked. */
   const toggleSensor = useCallback(
     (pos: number) => setSelectedSensor(toggledSensor(pos)),
@@ -158,6 +163,7 @@ export const useStatusViewSettings = (isStaff: boolean) => {
     jump,
     jumpTo,
     planJump,
+    showPlan,
   };
 };
 

@@ -329,6 +329,32 @@ def render_config(plan) -> str:
     ])
 
 
+def config_table(plan) -> dict:
+    """The controller's config as data - the same table as render_config, as
+    the LUA Flasher app keeps a profile (device_config.lua as JSON).
+    test_config_table_is_render_config keeps the two equal."""
+    table = {"wifi": {"ssid": plan["wifi_ssid"], "pwd": plan["wifi_pwd"]}}
+    if plan.get("router_user") or plan.get("router_pwd"):
+        table["router"] = {"user": plan.get("router_user") or "", "pwd": plan.get("router_pwd") or ""}
+    table.update({
+        "device": {
+            "model": plan_model(plan), "version": CONFIG_VERSION,
+            "project_id": str(plan["project_id"]), "device_hash": plan["device_hash"],
+        },
+        "measurement": {
+            "pulldown_resistance": plan["pulldown_resistance"], "interval_sec": plan["interval_sec"],
+            "sensors": plan["sensors"], "protective_earth": plan["protective_earth"],
+        },
+        "control": {"url": plan["url"], "token": plan["token"], "rpi": bool(plan.get("rpi"))},
+        "portal": dict(PORTAL),
+        "firmware": {
+            "version": plan.get("firmware_version") or FIRMWARE_VERSION,
+            **({"bundle": plan["firmware_bundle"]} if plan.get("firmware_bundle") else {}),
+        },
+    })
+    return table
+
+
 def py_string(value) -> str:
     """`value` as a Python (MicroPython) string literal - JSON's escapes are
     Python's (quotes, backslash, newlines, unicode escapes)."""
@@ -468,9 +494,11 @@ def unsign_plan(signed) -> dict:
         raise ProvisionError("Invalid preview - generate the config again") from None
 
 
-def create_device(plan, location, db_name, token_account, user=None):
+def create_device(plan, location, db_name, token_account, user=None, also=None):
     """The device of the plan, filed under `location`, and its transfer token
-    (in "default": TransferTokenAuthentication looks it up there)."""
+    (in "default": TransferTokenAuthentication looks it up there). `also(device,
+    token)` runs in the same transaction - e.g. the device's profile for the
+    LUA Flasher app: all of it or nothing."""
     if device_hash_taken(plan["device_hash"], db_name):
         raise ProvisionError(f"device_hash {plan['device_hash']} is taken meanwhile - generate the config again")
     if LimitedToken.objects.using(DEFAULT_DB_ALIAS).filter(raw_hash=plan["token"]).exists():
@@ -501,4 +529,6 @@ def create_device(plan, location, db_name, token_account, user=None):
             user_id=getattr(user, "pk", None),
             purpose=TRANSFER_TOKEN_PURPOSE,
         )
+        if also is not None:
+            also(device, token)
     return device, token

@@ -6,7 +6,7 @@ import pytest
 
 AREA_MODULES = {
     "access": """
-        access_and_login_links migration_invites access_scoping_api account_db admin_lists admin_usability
+        access_and_login_links migration_invites access_scoping_api account_db admin_lists admin_measure_events admin_usability
         authentication_order
         button_permissions location_access location_invites location_min_and_customer_admin location_selection
         module_permissions_as_user monitoring_auth oidc permission_version rechte_api
@@ -35,11 +35,11 @@ AREA_MODULES = {
         controller_qrcodes controller_wifi device_commands device_thresholds device_legacy_query
         device_lorawan device_overview device_provisioning device_statistics_api device_sms device_status_job m5_device
         firmware_update firmware_upload manusensor dm_orders production production_overview server_time werk_app
-        flasher_routers flasher_profiles flasher_admin flasher_assignments flasher_language
+        flasher_routers flasher_profiles flasher_admin flasher_assignments flasher_language flasher_provisioned
     """,
     "exports": "exports lageplan_export",
     "integrations": """
-        airtable_dm_sensors airtable_locations airtable_fill_missing cad_import data_transfer_api interface_api
+        airtable_dm_sensors airtable_device_configs airtable_locations airtable_fill_missing cad_import data_transfer_api interface_api
         legacy_gprs legacy_climate_null legacy_gprs_port gprs_state sensor_count_from_samples legacy_gprs_config
         geobase_endpoints geobase_import
         hardware_from_project_type

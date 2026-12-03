@@ -24,6 +24,7 @@ from progeo.v1.admin_tools import (
 from progeo.v1.models import (
     DeviceSms,
     ProgeoAlarm,
+    ProgeoCouplingRun,
     ProgeoDevice,
     ProgeoDeviceCommand,
     ProgeoMeasurement,
@@ -95,6 +96,7 @@ class ProgeoDeviceAdmin(LocationColumnMixin, MultiDBModelAdmin):
             changelist_link(ProgeoMeasurePoint, "Measure points", **mine),
             changelist_link(ProgeoSensorMapping, "Sensor mappings", **mine),
             changelist_link(ProgeoNoiseProfile, "Noise profiles", **mine),
+            changelist_link(ProgeoCouplingRun, "Ankopplung runs", **mine),
         )
 
 
@@ -186,6 +188,32 @@ class ProgeoNoiseProfileAdmin(DeviceColumnMixin, MultiDBModelAdmin):
         return False
 
 
+class ProgeoCouplingRunAdmin(DeviceColumnMixin, MultiDBModelAdmin):
+    """Ankopplung runs of the geologger sections - read only, written by
+    the GeobaseWEB import (legacy/geobase/imports.py)."""
+    list_display = ("id", "device_display", "measured", "electrodes", "created")
+    list_filter = (("measured", admin.DateFieldListFilter),)
+    search_fields = ("device__raw_hash", "device__mac")
+    list_prefetch_related = ("device",)
+    fields = ("device", "measured", "created", "eigenpotenzial", "wirkpotenzial", "raw_data_pretty")
+    readonly_fields = fields
+    ordering = ("-measured",)
+
+    @admin.display(description="Electrodes")
+    def electrodes(self, obj):
+        return len(obj.eigenpotenzial or [])
+
+    @admin.display(description="Raw data")
+    def raw_data_pretty(self, obj):
+        return pretty_json(obj.raw_data)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
 class MeasurePointShapeFilter(admin.SimpleListFilter):
     title = "shape"
     parameter_name = "shape"
@@ -242,6 +270,7 @@ register_models.extend([
     {"model": ProgeoDeviceCommand, "admin": ProgeoDeviceCommandAdmin, "custom": True},
     {"model": ProgeoSensorMapping, "admin": ProgeoSensorMappingAdmin, "custom": True},
     {"model": ProgeoNoiseProfile, "admin": ProgeoNoiseProfileAdmin, "custom": True},
+    {"model": ProgeoCouplingRun, "admin": ProgeoCouplingRunAdmin, "custom": True},
     {"model": ProgeoMeasurePoint, "admin": ProgeoMeasurePointAdmin, "custom": True},
     {"model": DeviceSms, "admin": DeviceSmsAdmin, "custom": True},
 ])

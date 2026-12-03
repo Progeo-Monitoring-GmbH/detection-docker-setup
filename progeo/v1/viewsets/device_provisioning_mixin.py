@@ -1,6 +1,7 @@
 """Device provisioning of DeviceViewSet: new controllers, their test measurements and the Airtable sync (/v1/device/provision/...)."""
 
 
+from django.apps import apps
 from django.db import transaction
 from django.db.models import DateTimeField, OuterRef, Subquery
 from django.utils import timezone
@@ -9,7 +10,7 @@ from rest_framework.decorators import action
 from progeo.decorator import (
     require_module_permissions,
 )
-from progeo.helper import airtable_locations, device_commands
+from progeo.helper import airtable_device_configs, airtable_locations, device_commands
 from progeo.helper import device_provisioning as provisioning
 from progeo.helper.account_db import default_account
 from progeo.helper.airtable import AirtableHelper
@@ -40,6 +41,30 @@ class DeviceProvisioningMixin:
     """Mixed into DeviceViewSet - uses _command_state() of DeviceCommandsMixin."""
 
     # ------------------------------------------------------------------ provisioning (helper/device_provisioning.py)
+
+    @staticmethod
+    def _flasher_profiles():
+        """The LUA Flasher module (progeo/flasher/provisioned.py) - None while
+        FLASHER_ENABLED is off: then a new device gets no profile."""
+        if not apps.is_installed("progeo.flasher"):
+            return None
+        from progeo.flasher import provisioned
+
+        return provisioned
+
+    def _profile_users(self, request):
+        """The users staff picked to get the new device's profile besides
+        themselves (assign_to) - only staff pick, others get it alone."""
+        assign_to = request.data.get("assign_to") or []
+        flasher = self._flasher_profiles()
+        if not assign_to or flasher is None:
+            return []
+        if not is_staff_admin(request.user):
+            raise provisioning.ProvisionError("Only staff assign the profile to other users")
+        try:
+            return flasher.active_users(assign_to)
+        except ValueError as exc:
+            raise provisioning.ProvisionError(str(exc)) from None
 
     @staticmethod
     def _provision_locations(request, location_id=None):
@@ -93,6 +118,9 @@ class DeviceProvisioningMixin:
                 "m5": {**provisioning.M5_DEFAULTS, "threshold_mv": provisioning.M5_THRESHOLD_DEFAULTS},
             },
             "m5_model": M5_MODEL,
+            # The new device's profile for the LUA Flasher app (FLASHER_ENABLED):
+            # whom staff may give it besides themselves.
+            **self._flasher_options(request),
             # The flash bundles the server holds (/firmware/versions/<channel>),
             # newest first; empty: the config gets FIRMWARE_VERSION.
             "firmware_bundles": bundles,
@@ -101,6 +129,32 @@ class DeviceProvisioningMixin:
                 {"value": value, "label": label} for value, label in ProgeoDevice.Resistance.choices
             ],
         })
+
+    def _flasher_options(self, request):
+        flasher = self._flasher_profiles()
+        if flasher is None:
+            return {"flasher_profiles": False}
+        return {"flasher_profiles": True,
+                "flasher_users": flasher.app_users() if is_staff_admin(request.user) else []}
+
+    @require_module_permissions("module_devices_provision")
+    @action(detail=False, url_path="provision/airtable", methods=["GET"])
+    def provision_airtable(self, request, *args, **kwargs):
+        """How the upload of a confirmed config to Airtable went (?device=<hash>,
+        helper/airtable_device_configs.status) - for the user who may open the
+        device's location. 404: none known (off, long ago, someone else's)."""
+        status = airtable_device_configs.status(str(request.query_params.get("device") or ""))
+        unknown = RequestFailed({"reason": "No Airtable upload known for this device"}, status=404)
+        if status is None or status.get("location") is None:
+            return unknown
+        db_name = None
+        try:
+            _location, db_name = self._provision_location(request, status["location"])
+        except provisioning.ProvisionError:
+            return unknown
+        finally:
+            release_connection(db_name)
+        return RequestSuccess({key: value for key, value in status.items() if key != "location"})
 
     @require_module_permissions("module_devices_provision")
     @action(detail=False, url_path="provision/devices", methods=["GET"])
@@ -212,17 +266,29 @@ class DeviceProvisioningMixin:
     @action(detail=False, url_path="provision/confirm", methods=["POST"])
     def provision_confirm(self, request, *args, **kwargs):
         """Create the device of a preview, filed under its location, and its
-        transfer token - the controller can send its samples from now on."""
+        transfer token - the controller can send its samples from now on.
+        With the LUA Flasher module also its profile for the app, assigned to
+        the user and to `assign_to` (staff: [user ids])."""
         db_name = None
+        created = {}
         try:
             plan = provisioning.unsign_plan(request.data.get("signed"))
             if reason := self._m5_refusal(request, plan):
                 return RequestFailed({"reason": reason})
+            assign_to = self._profile_users(request)
             # Checked again: the user may have lost access since the preview.
             location, db_name = self._provision_location(request, plan["location"])
+            flasher = self._flasher_profiles()
+
+            def store_profile(_device, _token):
+                created["profile"] = flasher.store_device_profile(plan, request.user, assign_to)
+
             # The transfer token belongs to the default account, like every
             # token of transfer_tokens (ingestion files the data by it).
-            device, token = provisioning.create_device(plan, location, db_name, default_account(), request.user)
+            device, token = provisioning.create_device(
+                plan, location, db_name, default_account(), request.user,
+                also=store_profile if flasher is not None else None,
+            )
             device_data = DeviceSerializer(device).data
         except provisioning.ProvisionError as exc:
             return RequestFailed({"reason": str(exc)})
@@ -230,12 +296,25 @@ class DeviceProvisioningMixin:
             release_connection(db_name)
         create_MfS_log(request)
         ilog(f"Provisioned device {device.raw_hash} (location {location.pk}, token {token.pk})", tag="[PROVISION]")
+        # The confirmed config as a JSON file in Airtable (in the background).
+        airtable_queued = airtable_device_configs.queue(plan, timezone.now(), request.user.username)
+        airtable_upload = (
+            (airtable_device_configs.status(device.raw_hash) or {}).get("state")
+            if airtable_device_configs.enabled() else None
+        )
         config, config_filename = provisioning.render_device_config(plan)
         return RequestSuccess({
             "device": device_data,
             "token_id": token.pk,
             "config": config,
             "config_filename": config_filename,
+            # The config goes into the project's Airtable documents (AIRTABLE_DEVICE_CONFIGS):
+            # the upload's first state ("queued", or "failed" when it could not be queued) -
+            # provision/airtable follows it. null: the upload is off.
+            "airtable_queued": airtable_queued,
+            "airtable_upload": airtable_upload,
+            # The app's profile of the device (null: FLASHER_ENABLED is off).
+            "profile": flasher.profile_answer(*created["profile"]) if "profile" in created else None,
             # The M5's config QR code again, for the device just created.
             **(self._m5_config_qr(plan) if plan.get("config_format") == "m5" else {}),
         })

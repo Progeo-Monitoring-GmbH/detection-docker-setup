@@ -1,0 +1,20 @@
+/* The Ankopplung tab (LocationAnkopplungTab.tsx): the geologger's coupling
+   checks and the electrodes of a run. Theme variables: scss/main.css. */
+
+.ankopplung-intro,
+.ankopplung-empty,
+.ankopplung-limit,
+.ankopplung-missing {
+  font-size: 13px;
+  color: #8b8383;
+}
+
+.ankopplung-limit {
+  margin: 8px 0 0;
+}
+
+/* Fewer electrodes with a value than the section has. */
+.ankopplung-incomplete {
+  color: var(--progeo-orange);
+  font-weight: 600;
+}

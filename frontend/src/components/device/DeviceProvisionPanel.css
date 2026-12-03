@@ -75,3 +75,8 @@
 .device-provision-caption {
   font-size: 11.5px;
 }
+
+/* The new device's LUA Flasher profile (ProvisionProfile). */
+.provision-profile .form-select.provision-profile-select {
+  max-width: 360px;
+}

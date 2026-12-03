@@ -8,6 +8,7 @@ import type { FirmwareBundle } from './firmwareBundle';
 import {
   DEFAULT_M5_MODEL,
   asciiModel,
+  type FlasherUser,
   type M5Defaults,
   type Option,
   type ProvisionLocation,
@@ -26,6 +27,10 @@ type ProvisionOptions = {
   /** The location defaults of the Lua box (provision/locations): what leaving the M5 restores. */
   luaDefaults: Partial<ProvisionSettings>;
   firmwareFallback: string;
+  /** The LUA Flasher module is on: confirm stores the device as a profile of the app. */
+  flasherProfiles: boolean;
+  /** Whom staff can give that profile (empty for anyone else). */
+  flasherUsers: FlasherUser[];
 };
 
 /** defaults of the response: the Lua box's, and the M5's. */
@@ -45,10 +50,14 @@ type LocationsResponse = {
   firmware_fallback?: string;
   m5_model?: string;
   defaults?: ServerDefaults;
+  flasher_profiles?: boolean;
+  flasher_users?: FlasherUser[];
 };
 
 /** The defaults of the response as settings ('' where the server sent none). */
-const luaDefaultsOf = (defaults: ServerDefaults): Partial<ProvisionSettings> => ({
+const luaDefaultsOf = (
+  defaults: ServerDefaults,
+): Partial<ProvisionSettings> => ({
   sensors: String(defaults.sensors ?? ''),
   interval_sec: String(defaults.interval_sec ?? ''),
   pulldown_resistance: String(defaults.pulldown_resistance ?? ''),
@@ -62,11 +71,13 @@ const withServerDefaults =
     firmware: String(defaults.firmware ?? ''),
     sensors: String(defaults.sensors ?? current.sensors),
     interval_sec: String(defaults.interval_sec ?? current.interval_sec),
-    pulldown_resistance: String(defaults.pulldown_resistance ?? current.pulldown_resistance),
+    pulldown_resistance: String(
+      defaults.pulldown_resistance ?? current.pulldown_resistance,
+    ),
   });
 
 /** A list of the response - [] where it is missing. */
-const listOf = <T,>(value: T[] | null | undefined): T[] => value || [];
+const listOf = <T>(value: T[] | null | undefined): T[] => value || [];
 
 const parseOptions = (data: LocationsResponse): ProvisionOptions => ({
   locations: listOf(data.locations),
@@ -77,6 +88,8 @@ const parseOptions = (data: LocationsResponse): ProvisionOptions => ({
   m5Model: asciiModel(String(data.m5_model || DEFAULT_M5_MODEL)),
   m5Defaults: data.defaults?.m5 || null,
   luaDefaults: luaDefaultsOf(data.defaults || {}),
+  flasherProfiles: Boolean(data.flasher_profiles),
+  flasherUsers: listOf(data.flasher_users),
 });
 
 const LOADING: ProvisionOptions = {
@@ -88,10 +101,14 @@ const LOADING: ProvisionOptions = {
   m5Defaults: null,
   luaDefaults: {},
   firmwareFallback: '',
+  flasherProfiles: false,
+  flasherUsers: [],
 };
 
 /** Loads the provisioning options once; the server's defaults go into `setSettings`. */
-const useProvisionOptions = (setSettings: Dispatch<SetStateAction<ProvisionSettings>>): ProvisionOptions => {
+const useProvisionOptions = (
+  setSettings: Dispatch<SetStateAction<ProvisionSettings>>,
+): ProvisionOptions => {
   const auth = useAuth();
   const { t } = useTranslation();
   const { enqueueSnackbar } = useSnackbar();

@@ -29,8 +29,10 @@ from progeo.tests import factories as f
 from progeo.v1.legacy.geobase import imports, lageplan, mdb
 from progeo.v1.legacy.geobase.sites import SITES, Station
 from progeo.v1.models import (
+    Account,
     GeobaseEvent,
     ProgeoAlarm,
+    ProgeoCouplingRun,
     ProgeoDevice,
     ProgeoLageplan,
     ProgeoMeasurement,
@@ -41,6 +43,10 @@ DB = f.DB
 STATION_NAME = "Testdeponie Nord"
 PROJECT_ID = 970101
 RUN = datetime.datetime(2026, 11, 16, 14, 49)
+# The cycle of _tables(): Dichtungskontrolle at RUN, Ankopplung at COUPLING,
+# Dichtungskontrolle again at SECOND - hours apart, like Afvalzorg's.
+COUPLING = RUN + datetime.timedelta(hours=5)
+SECOND = RUN + datetime.timedelta(hours=8)
 # "Now" of the imports' plausibility checks - the test data must not age out.
 NOW = datetime.datetime(2026, 12, 2, 12, 0)
 
@@ -87,7 +93,7 @@ def station(monkeypatch):
     return invented
 
 
-def _measurement_row(abschnitt, bus, abgriff, ohne, mit, job=1, when=RUN, differenz="0.0001"):
+def _measurement_row(abschnitt, bus, abgriff, ohne, mit, job=2, when=RUN, differenz="0.0001"):
     return {"Stempel": when.strftime(mdb.DATETIME_FORMAT), "Abschnitt": str(abschnitt), "Busleitung": str(bus),
             "Anschluß": str(abgriff), "Ohne": ohne, "Mit": mit, "Differenz": differenz, "Job": str(job)}
 
@@ -99,15 +105,19 @@ def _tables(name=STATION_NAME, extra_electrodes=()):
         "Projekt": [{"BVName": "Deponie", "BVNamekurz": name}],
         "Koordges": [{"Abschnitt": str(a), "Busleitung": str(b), "Abgriff": str(g),
                       "XKoord": str(x), "YKoord": str(y), "ZKoord": "0"} for a, b, g, x, y in electrodes],
-        "Stempel": [{"Stempel": RUN.strftime(mdb.DATETIME_FORMAT), "Abschnitt": "11", "Job": "1",
+        "Stempel": [{"Stempel": RUN.strftime(mdb.DATETIME_FORMAT), "Abschnitt": "11", "Job": "2",
                      "Referenzpunkt": "3", "Messspannung": "12", "GECount": "2", "GE__1": "4", "GE__2": "5",
-                     "GE__3": "0", "GE__4": "0", "SignalU": "1.25", "SignalI": "0.5"}],
+                     "GE__3": "0", "GE__4": "0", "SignalU": "1.25", "SignalI": "0.5"},
+                    {"Stempel": COUPLING.strftime(mdb.DATETIME_FORMAT), "Abschnitt": "11", "Job": "1",
+                     "Referenzpunkt": "3", "Messspannung": "12", "GECount": "0", "SignalU": "3.7"}],
         "Messdaten": [
             _measurement_row(11, 1, 1, "0.000123", "-0.0045"),
             _measurement_row(11, 1, 2, "0,000001", "0.002"),       # decimal comma
             _measurement_row(11, 2, 1, "-0.0000005", "0.0000015"),
             _measurement_row(11, 9, 9, "0.1", "0.1"),               # no such electrode
-            _measurement_row(11, 1, 1, "0.0002", "0.0003", job=2),  # leak test of the same time
+            _measurement_row(11, 1, 1, "0.0002", "0.0003", job=1, when=COUPLING),  # the Ankopplung run
+            _measurement_row(11, 1, 1, "0.000125", "-0.0043", when=SECOND),        # the cycle's next run,
+            _measurement_row(11, 1, 2, "0.000003", "0.002", when=SECOND),          # without 11-2-1
             _measurement_row(12, 1, 1, "0.0001", ""),               # Mit missing
             _measurement_row(13, 1, 1, "0.0001", "0.0001"),         # section without electrodes
         ],
@@ -119,7 +129,14 @@ def _device(key):
 
 
 def _runs(device):
-    return list(ProgeoMeasurement.objects.using(DB).filter(device=device).order_by("raw_data__job"))
+    return list(ProgeoMeasurement.objects.using(DB).filter(device=device).order_by("last_updated"))
+
+
+def _without(tables, when, abschnitt=11, job=2):
+    """`tables` without the Messdaten rows of one run."""
+    run = (when.strftime(mdb.DATETIME_FORMAT), str(abschnitt), str(job))
+    return {**tables, "Messdaten": [row for row in tables["Messdaten"]
+                                    if (row["Stempel"], row["Abschnitt"], row["Job"]) != run]}
 
 
 # -- geologger databases --------------------------------------------------------
@@ -127,7 +144,8 @@ def _runs(device):
 def test_a_database_becomes_one_device_per_section(station, tmp_path):
     result = imports.import_database(tmp_path / "database_20261116_144900.zip", tables=_tables())
 
-    assert (result.station, result.created, result.skipped, result.points) == ("hol", 3, 1, 4)
+    # A cycle per section (13 has no electrodes: skipped), the Ankopplung run apart.
+    assert (result.station, result.created, result.coupling, result.skipped, result.points) == ("hol", 2, 1, 1, 4)
     mea11, mea12 = _device("mea11"), _device("mea12")
     assert (mea11.mac, mea11.hardware, mea11.sensor_count, mea11.type) == (
         "MEA_11", "geologger", 3, ProgeoDevice.DeviceType.LEGACY)
@@ -156,24 +174,78 @@ def test_the_electrodes_become_measure_points_on_a_north_up_plan(station, tmp_pa
     assert south == pytest.approx(10 * east)
 
 
-def test_a_run_keeps_its_time_and_its_values_in_microvolt(station, tmp_path):
+def test_a_cycle_is_the_mean_of_its_dichtung_runs_at_the_first_runs_time(station, tmp_path):
     imports.import_database(tmp_path / "database_20261116_144900.zip", tables=_tables())
 
-    coupling, leak_test = _runs(_device("mea11"))
-    assert coupling.last_fetched == coupling.last_updated == RUN
-    assert coupling.project_id == PROJECT_ID
-    assert coupling.eigenpotenzial == [123, 1, -0]
-    assert coupling.wirkpotenzial == [-4500, 2000, 2]
-    assert coupling.raw_data == {
+    [cycle] = _runs(_device("mea11"))
+    assert cycle.last_fetched == cycle.last_updated == RUN
+    assert cycle.project_id == PROJECT_ID
+    # µV, per electrode the mean of the runs that have it: 11-2-1 is in the first only.
+    assert cycle.eigenpotenzial == [124, 2, 0]
+    assert cycle.wirkpotenzial == [-4400, 2000, 2]
+    raw_data = dict(cycle.raw_data)
+    runs = raw_data.pop("runs")
+    assert raw_data == {
         "source": "geobase", "site": "Afvalzorg", "station": "hol", "file": "database_20261116_144900.zip",
-        "abschnitt": 11, "job": 1, "job_name": "ankopplung", "unit": "uV",
+        "abschnitt": 11, "job": 2, "job_name": "dichtheit", "unit": "uV", "aggregate": "mean",
         "stempel": {"referenzpunkt": 3, "messspannung": 12, "ge": [4, 5], "signalu": 1.25, "signali": 0.5},
         "differenz": [0.0001, 0.0001, 0.0001], "missing": [], "unknown": ["11-9-9"],
     }
-    assert (leak_test.raw_data["job_name"], leak_test.eigenpotenzial, leak_test.wirkpotenzial) == (
-        "dichtheit", [200, 0, 0], [300, 0, 0])
-    assert leak_test.raw_data["missing"] == [2, 3]
-    assert leak_test.raw_data["stempel"] == {}
+    # The single runs stay as they were measured.
+    assert [(run["time"], run["eigenpotenzial"], run["wirkpotenzial"], run["stempel"]) for run in runs] == [
+        ("2026-11-16 14:49:00", [123, 1, 0], [-4500, 2000, 2], raw_data["stempel"]),
+        ("2026-11-16 22:49:00", [125, 3, None], [-4300, 2000, None], {}),
+    ]
+    assert (runs[0]["unknown"], "unknown" in runs[1]) == (["11-9-9"], False)
+
+
+def test_the_ankopplung_run_is_kept_apart_from_the_measurements(station, tmp_path):
+    imports.import_database(tmp_path / "database_20261116_144900.zip", tables=_tables())
+
+    [run] = ProgeoCouplingRun.objects.using(DB).filter(device=_device("mea11"))
+    assert run.measured == COUPLING
+    assert (run.eigenpotenzial, run.wirkpotenzial) == ([200, 0, 0], [300, 0, 0])
+    assert run.raw_data == {
+        "source": "geobase", "site": "Afvalzorg", "station": "hol", "file": "database_20261116_144900.zip",
+        "abschnitt": 11, "job": 1, "job_name": "ankopplung", "unit": "uV",
+        "stempel": {"referenzpunkt": 3, "messspannung": 12, "ge": [], "signalu": 3.7},
+        "differenz": [0.0001, None, None], "missing": [2, 3],
+    }
+    assert not ProgeoMeasurement.objects.using(DB).filter(device=_device("mea11"), last_updated=COUPLING).exists()
+
+
+def test_a_cycle_uploaded_while_under_way_takes_its_later_runs(station, tmp_path):
+    imports.import_database(tmp_path / "database_20261116_144900.zip", tables=_without(_tables(), SECOND))
+    [before] = _runs(_device("mea11"))
+    assert before.eigenpotenzial == [123, 1, 0]
+
+    result = imports.import_database(tmp_path / "database_20261117_144900.zip", tables=_tables())
+
+    # Section 11: one run known, one added; Ankopplung, 12 and 13 known / skipped.
+    assert (result.created, result.updated, result.coupling, result.skipped) == (0, 1, 0, 4)
+    [cycle] = _runs(_device("mea11"))
+    assert (cycle.pk, cycle.last_updated, cycle.eigenpotenzial) == (before.pk, RUN, [124, 2, 0])
+    assert len(cycle.raw_data["runs"]) == 2
+
+
+def test_an_earlier_run_arriving_later_moves_the_cycle_to_it(station, tmp_path):
+    imports.import_database(tmp_path / "database_20261116_144900.zip", tables=_without(_tables(), RUN))
+    assert [cycle.last_updated for cycle in _runs(_device("mea11"))] == [SECOND]
+
+    imports.import_database(tmp_path / "database_20261117_144900.zip", tables=_tables())
+
+    [cycle] = _runs(_device("mea11"))
+    assert cycle.last_updated == cycle.last_fetched == RUN
+    assert cycle.raw_data["stempel"]["signalu"] == 1.25
+
+
+def test_dichtung_runs_more_than_12_hours_apart_are_two_cycles(station, tmp_path):
+    next_day = SECOND + datetime.timedelta(hours=13)
+
+    result = imports.import_database(tmp_path / "database_20261116_144900.zip", tables=_tables_with_runs(next_day))
+
+    assert result.created == 3
+    assert [cycle.last_updated for cycle in _runs(_device("mea11"))] == [RUN, next_day]
 
 
 def test_an_electrode_without_both_values_counts_as_missing(station, tmp_path):
@@ -190,8 +262,9 @@ def test_importing_again_stores_nothing_twice(station, tmp_path):
 
     again = imports.import_database(path, tables=_tables())
 
-    assert (again.created, again.skipped) == (0, 4)
-    assert ProgeoMeasurement.objects.using(DB).filter(device__raw_hash__startswith="geobase-hol-").count() == 3
+    assert (again.created, again.updated, again.coupling, again.skipped) == (0, 0, 0, 5)
+    assert ProgeoMeasurement.objects.using(DB).filter(device__raw_hash__startswith="geobase-hol-").count() == 2
+    assert ProgeoCouplingRun.objects.using(DB).filter(device__raw_hash__startswith="geobase-hol-").count() == 1
 
 
 def test_a_new_electrode_is_appended_and_the_old_ones_keep_their_order(station, tmp_path):
@@ -211,6 +284,39 @@ def test_a_new_electrode_is_appended_and_the_old_ones_keep_their_order(station, 
     assert newest.eigenpotenzial == [1, 0, 0, 7]
     assert newest.raw_data["missing"] == [2, 3]
     assert device.sensor_count == 4
+    # The next section moves up to make room.
+    assert _numbering() == {"11-1-1": 1, "11-1-2": 2, "11-2-1": 3, "11-1-0": 4, "12-1-1": 5}
+    assert _device("mea12").first_sensor_order == 5
+
+
+def _numbering():
+    """point name -> sensor_order of the station's points."""
+    return dict(ProgeoMeasurePoint.objects.using(DB).filter(device__raw_hash__startswith="geobase-hol-")
+                .values_list("name", "sensor_order"))
+
+
+def test_each_section_gets_its_own_sensor_numbers(station, tmp_path):
+    imports.import_database(tmp_path / "database_20261116_144900.zip", tables=_tables())
+
+    # The location's numbering: MEA_11 1-3, MEA_12 from 4 - its input 1 is sensor 4.
+    assert _numbering() == {"11-1-1": 1, "11-1-2": 2, "11-2-1": 3, "12-1-1": 4}
+    mea11, mea12 = _device("mea11"), _device("mea12")
+    assert (mea11.first_sensor_order, mea12.first_sensor_order, mea12.sensor_count) == (1, 4, 1)
+    assert mea12.sensor_order_of(0) == 4
+
+
+def test_the_numbering_of_an_older_import_is_repaired(station, tmp_path):
+    path = tmp_path / "database_20261116_144900.zip"
+    imports.import_database(path, tables=_tables())
+    # Before: every section counted from 1.
+    mea12 = _device("mea12")
+    ProgeoDevice.objects.using(DB).filter(pk=mea12.pk).update(first_sensor_order=1)
+    ProgeoMeasurePoint.objects.using(DB).filter(device=mea12).update(sensor_order=1)
+
+    imports.import_database(path, tables=_tables())
+
+    assert _numbering() == {"11-1-1": 1, "11-1-2": 2, "11-2-1": 3, "12-1-1": 4}
+    assert _device("mea12").first_sensor_order == 4
 
 
 def test_a_station_without_project_is_left_for_later(monkeypatch, tmp_path):
@@ -368,7 +474,7 @@ def test_a_failing_plan_does_not_stop_the_import(station, tmp_path, monkeypatch)
     result = imports.import_database(tmp_path / "database_20261116_144900.zip", tables=_tables())
 
     assert result.plan == "failed: disk full"
-    assert result.created == 3
+    assert result.created == 2
 
 
 # -- the upload path --------------------------------------------------------------
@@ -380,10 +486,11 @@ def test_an_uploaded_database_is_imported_and_logged(client, geobase_dir, statio
         "database_20261116_144900.zip", b"PK-zip", content_type="application/zip")})
 
     assert response.content.endswith(b"Stored in: files/database_20261116_144900.zip")
-    assert len(_runs(_device("mea11"))) == 2
+    assert len(_runs(_device("mea11"))) == 1
     event = GeobaseEvent.objects.using(DB).filter(kind=GeobaseEvent.Kind.IMPORT).latest("id")
     assert (event.site, event.station, event.name) == ("Afvalzorg", "hol", "database_20261116_144900.zip")
-    assert (event.detail["created"], event.detail["skipped"], event.detail["reason"]) == (3, 1, "")
+    assert (event.detail["created"], event.detail["coupling"], event.detail["skipped"], event.detail["reason"]) == (
+        2, 1, 1, "")
     # An upload is live - the first one creates the whole station.
     assert (event.detail["live"], event.detail["warnings"]) == (True, [])
     assert _device("mea12") is not None
@@ -432,12 +539,43 @@ def test_the_command_imports_what_is_stored(geobase_dir, station, monkeypatch):
 
     assert [re.sub(r"\(\d+\.\ds\)", "(t)", line) for line in out.getvalue().splitlines()] == [
         "Afvalzorg: 1 files",
-        "[1/1] Afvalzorg/files/database_20261116_144900.zip: 3 new, 1 known (t)",
-        "done: 1 files, 3 new, 1 known, 0 failed",
+        "[1/1] Afvalzorg/files/database_20261116_144900.zip: 2 new, 0 completed, 1 Ankopplung, 1 known (t)",
+        "done: 1 files, 2 new, 0 completed, 1 Ankopplung, 1 known, 0 failed",
         "Afvalzorg: 1 files",
-        "[1/1] Afvalzorg/files/database_20261116_144900.zip: 0 new, 4 known (t)",
-        "done: 1 files, 0 new, 4 known, 0 failed",
+        "[1/1] Afvalzorg/files/database_20261116_144900.zip: 0 new, 0 completed, 0 Ankopplung, 5 known (t)",
+        "done: 1 files, 0 new, 0 completed, 0 Ankopplung, 5 known, 0 failed",
     ]
+
+
+def test_reset_deletes_the_geologger_runs_and_imports_them_anew(geobase_dir, station, monkeypatch):
+    monkeypatch.setattr(mdb, "read_zip", lambda path: _tables())
+    files = geobase_dir / "Afvalzorg" / "files"
+    files.mkdir(parents=True)
+    (files / "database_20261116_144900.zip").write_bytes(b"PK")
+    call_command("geobase_import", "--site", "Afvalzorg", stdout=io.StringIO())
+    device = _device("mea11")
+    # A measurement of an older import (one per run) - and one of no run (a status row, a smartex block).
+    imports._save_measurement(DB, ProgeoMeasurement(
+        device_id=device.pk, eigenpotenzial=[1, 2, 3], wirkpotenzial=[1, 2, 3], last_fetched=COUPLING,
+        last_updated=COUPLING, raw_data={"source": "geobase", "job": 1, "job_name": "ankopplung"}))
+    imports._save_measurement(DB, ProgeoMeasurement(
+        device_id=device.pk, eigenpotenzial=[], wirkpotenzial=[], last_fetched=NOW, last_updated=NOW,
+        raw_data={"source": "geobase", "status": "OK"}))
+    out = io.StringIO()
+
+    call_command("geobase_import", "--site", "Afvalzorg", "--reset", stdout=out)
+
+    lines = out.getvalue().splitlines()
+    assert lines[0] == "Afvalzorg: deleted 3 measurements, 1 Ankopplung runs"
+    assert lines[-1] == "done: 1 files, 2 new, 0 completed, 1 Ankopplung, 1 known, 0 failed"
+    assert [cycle.last_updated for cycle in _runs(device)] == [RUN, NOW]
+    assert ProgeoCouplingRun.objects.using(DB).filter(device=device).count() == 1
+
+
+def test_reset_is_for_whole_sites(geobase_dir):
+    with pytest.raises(CommandError, match="--reset"):
+        call_command("geobase_import", "--site", "Afvalzorg", "--reset", "files/database_20261116_144900.zip",
+                     stdout=io.StringIO())
 
 
 def test_the_command_goes_on_after_a_broken_file(geobase_dir, station, monkeypatch):
@@ -458,8 +596,8 @@ def test_the_command_goes_on_after_a_broken_file(geobase_dir, station, monkeypat
 
     lines = out.getvalue().splitlines()
     assert lines[1] == "[1/2] Afvalzorg/files/database_20261115_144900.zip: FAILED RuntimeError('unexpected')"
-    assert lines[2].startswith("[2/2] Afvalzorg/files/database_20261116_144900.zip: 3 new, 1 known")
-    assert lines[3] == "done: 2 files, 3 new, 1 known, 1 failed"
+    assert lines[2].startswith("[2/2] Afvalzorg/files/database_20261116_144900.zip: 2 new, 0 completed, 1 Ankopplung,")
+    assert lines[3] == "done: 2 files, 2 new, 0 completed, 1 Ankopplung, 1 known, 1 failed"
     error = GeobaseEvent.objects.using(DB).get(kind=GeobaseEvent.Kind.ERROR)
     assert (error.name, error.detail["file"]) == ("database_20261115_144900.zip", "files/database_20261115_144900.zip")
 
@@ -892,19 +1030,18 @@ def test_parse_c2_rows_reads_the_dos_file():
     assert rows[0]["Mit"] == "0.0944581"
 
 
-def test_a_c2_day_becomes_a_device_per_section_and_a_measurement_per_run(c2_station, tmp_path):
+def test_a_c2_day_becomes_a_device_per_section_a_cycle_and_an_ankopplung_run(c2_station, tmp_path):
     (tmp_path / "26K303F8.tmd").write_bytes(_tmd())
 
     result = imports.import_c2(tmp_path / "26K303F8.tmd", c2_station)
 
-    assert (result.created, result.skipped, result.points) == (4, 0, 4)
+    assert (result.created, result.coupling, result.skipped, result.points) == (2, 2, 0, 4)
     mea11 = _c2_device("mea11")
     assert (mea11.mac, mea11.sensor_count, mea11.hardware) == ("MEA_11", 3, "geologger")
-    runs = list(ProgeoMeasurement.objects.using(DB).filter(device=mea11).order_by("last_updated"))
-    assert [(run.last_updated, run.raw_data["job_name"]) for run in runs] == [
-        (C2_RUN, "ankopplung"), (C2_LEAK_RUN, "dichtheit"),
-    ]
-    leak = runs[1]
+    [leak] = ProgeoMeasurement.objects.using(DB).filter(device=mea11)
+    assert (leak.last_updated, leak.raw_data["job_name"]) == (C2_LEAK_RUN, "dichtheit")
+    [coupling] = ProgeoCouplingRun.objects.using(DB).filter(device=mea11)
+    assert (coupling.measured, coupling.eigenpotenzial) == (C2_RUN, [-9079, -9079, -9079])
     assert leak.eigenpotenzial == [-500000, -500000, -500000]
     assert leak.wirkpotenzial == [250000, 250000, 250000]
     assert leak.raw_data["file"] == "26K303F8.tmd" and leak.raw_data["site"] == "C2"
@@ -924,6 +1061,10 @@ def test_c2_electrodes_are_laid_out_as_a_schema(c2_station, tmp_path):
     assert (first.grid_x, first.grid_y, second.grid_x, other_line.grid_y) == (1, 1, 2, 3)
     assert first.nx == pytest.approx(0.5 / 40) and first.ny == pytest.approx(0.5 / 3)
     assert other_line.ny == pytest.approx(2.5 / 3)
+    # Section 12 numbered after the three electrodes of section 11.
+    assert sorted((p.sensor_order, name) for name, p in points.items()) == [
+        (1, "11-1-1"), (2, "11-1-2"), (3, "11-2-1"), (4, "12-5-1")]
+    assert _c2_device("mea12").first_sensor_order == 4
     assert not ProgeoLageplan.objects.using(DB).filter(location_id=first.location_id).exists()
 
 
@@ -934,16 +1075,19 @@ def test_a_later_tld_fills_in_the_runs_stempel_once(c2_station, tmp_path):
 
     result = imports.import_c2(tmp_path / "26K303F8.tld", c2_station)
 
-    assert (result.created, result.skipped) == (0, 4)
-    by_job = {run.raw_data["job"]: run for run in ProgeoMeasurement.objects.using(DB).filter(device=_c2_device("mea11"))}
-    leak = by_job[2]
+    assert (result.created, result.updated, result.skipped) == (0, 0, 4)
+    [leak] = ProgeoMeasurement.objects.using(DB).filter(device=_c2_device("mea11"))
     assert leak.raw_data["stempel"]["ge"] == [1, 2, 3, 4]
     assert leak.raw_data["stempel"]["signalu"] == pytest.approx(-41.5995)
     assert leak.raw_data["stempel"]["messspannung"] == 2
-    # Keeps its own time (partition key) - only raw_data changed.
-    assert leak.last_fetched == C2_LEAK_RUN
+    assert leak.raw_data["runs"][0]["stempel"] == leak.raw_data["stempel"]
+    # Keeps its time and values - only the Stempel info came.
+    assert (leak.last_fetched, leak.eigenpotenzial) == (C2_LEAK_RUN, [-500000, -500000, -500000])
+    [coupling] = ProgeoCouplingRun.objects.using(DB).filter(device=_c2_device("mea11"))
+    assert coupling.raw_data["stempel"]["signali"] == pytest.approx(-0.000022)
     # Section 12 has no Stempel row: stays without.
-    assert all(not run.raw_data["stempel"] for run in ProgeoMeasurement.objects.using(DB).filter(device=_c2_device("mea12")))
+    assert not ProgeoMeasurement.objects.using(DB).get(device=_c2_device("mea12")).raw_data["stempel"]
+    assert not ProgeoCouplingRun.objects.using(DB).get(device=_c2_device("mea12")).raw_data["stempel"]
 
 
 def test_importing_a_c2_day_again_stores_nothing_twice(c2_station, tmp_path):
@@ -952,8 +1096,9 @@ def test_importing_a_c2_day_again_stores_nothing_twice(c2_station, tmp_path):
 
     result = imports.import_c2(tmp_path / "26K303F8.tmd", c2_station)
 
-    assert (result.created, result.skipped) == (0, 4)
-    assert ProgeoMeasurement.objects.using(DB).filter(device=_c2_device("mea11")).count() == 2
+    assert (result.created, result.coupling, result.skipped) == (0, 0, 4)
+    assert ProgeoMeasurement.objects.using(DB).filter(device=_c2_device("mea11")).count() == 1
+    assert ProgeoCouplingRun.objects.using(DB).filter(device=_c2_device("mea11")).count() == 1
 
 
 def test_a_c2_tld_without_its_tmd_waits(c2_station, tmp_path):
@@ -983,7 +1128,7 @@ def test_an_uploaded_c2_day_is_stored_imported_and_logged(client, geobase_dir, c
     assert response.content.endswith(b"Stored in: 26K303F8.tmd")
     assert (geobase_dir / "C2" / "26K303F8.tmd").read_bytes() == _tmd()
     event = GeobaseEvent.objects.using("default").filter(kind=GeobaseEvent.Kind.IMPORT).latest("id")
-    assert (event.site, event.station, event.detail["created"]) == ("C2", "c2", 4)
+    assert (event.site, event.station, event.detail["created"], event.detail["coupling"]) == ("C2", "c2", 2, 2)
 
 
 def test_the_seed_command_takes_over_c2(geobase_dir, tmp_path):
@@ -1043,7 +1188,7 @@ def test_a_project_gets_its_database_before_the_import_writes(station, monkeypat
 # -- plausibility: what an open endpoint may not slip in ----------------------------
 
 def _tables_with_runs(*runs, **kwargs):
-    """_tables(), plus a run (section 11, job 1) at each of `runs`."""
+    """_tables(), plus a Dichtungskontrolle run (section 11) at each of `runs`."""
     tables = _tables(**kwargs)
     tables["Messdaten"] += [_measurement_row(11, 1, 1, "0.0001", "0.0002", when=when) for when in runs]
     return tables
@@ -1055,7 +1200,7 @@ def test_times_after_tomorrow_are_never_imported(station, tmp_path):
     result = imports.import_database(tmp_path / "database_20261116_144900.zip",
                                      tables=_tables_with_runs(future)).finish()
 
-    assert (result.created, result.rejected) == (3, 1)
+    assert (result.created, result.rejected) == (2, 1)
     assert not ProgeoMeasurement.objects.using(DB).filter(last_updated=future).exists()
     assert result.warnings == ["1 Messung(en) verworfen, Zeit in der Zukunft: 04.12.2026 12:00 bis 04.12.2026 12:00"]
 
@@ -1067,7 +1212,7 @@ def test_live_refuses_runs_older_than_30_days_a_replay_takes_them(station, tmp_p
     live = imports.import_database(path, tables=_tables_with_runs(old), live=True).finish()
     replay = imports.import_database(path, tables=_tables_with_runs(old))
 
-    assert (live.created, live.rejected) == (3, 1)
+    assert (live.created, live.rejected) == (2, 1)
     assert "älter als 30 Tage" in live.warnings[0]
     assert (replay.created, replay.rejected) == (1, 0)
 
@@ -1096,7 +1241,7 @@ def test_a_live_upload_changes_nothing_of_a_known_station(station, tmp_path):
     # The run of the known section is stored - the new electrode's value aside.
     [run] = ProgeoMeasurement.objects.using(DB).filter(device=_device("mea11"), last_updated=later)
     assert run.raw_data["unknown"] == ["11-3-1"]
-    assert (result.created, result.skipped) == (1, 5)
+    assert (result.created, result.skipped) == (1, 6)
     warnings = " | ".join(result.warnings)
     assert "Neues Gerät MEA_14 nicht angelegt" in warnings
     assert "MEA_11: 1 neue Messpunkte nicht angelegt (11-3-1)" in warnings
@@ -1164,3 +1309,33 @@ def test_import_warnings_are_logged_each_time_and_mailed_once_a_day(geobase_dir,
     assert mail["to"] == ["geologger-team@progeo.com"]
     assert mail["subject"] == "Geologger Afvalzorg/hol: Upload nicht wie gesendet importiert"
     assert "Zeit in der Zukunft" in mail["message"]
+
+
+# -- the Ankopplung tab ---------------------------------------------------------------
+
+def test_the_location_lists_its_ankopplung_runs_with_the_electrodes(api_client, station, tmp_path):
+    imports.import_database(tmp_path / "database_20261116_144900.zip", tables=_tables())
+    device = _device("mea11")
+    staff = f.make_user(staff=True, perms=("module_locations_enabled", "module_measurements_enabled"),
+                        accounts=[Account.objects.using(DB).get(pk=1)])
+    api_client.force_authenticate(staff)
+
+    body = api_client.get(f"/v1/location/{device.location_id}/coupling-runs/").json()
+
+    assert body["devices"] == [{"id": device.pk, "name": "MEA_11", "points": ["11-1-1", "11-1-2", "11-2-1"]}]
+    [run] = body["runs"]
+    assert (run["device"], run["measured"], run["eigenpotenzial"], run["wirkpotenzial"], run["missing"]) == (
+        device.pk, COUPLING.isoformat(), [200, 0, 0], [300, 0, 0], [2, 3])
+    assert run["stempel"] == {"signalu": 3.7, "messspannung": 12, "referenzpunkt": 3}
+    assert (body["limit"], body["unit"]) == (200, "uV")
+
+
+def test_ankopplung_runs_only_for_who_may_open_the_location(api_client, station, tmp_path):
+    imports.import_database(tmp_path / "database_20261116_144900.zip", tables=_tables())
+    outsider = f.make_user(perms=("module_locations_enabled", "module_measurements_enabled"),
+                           accounts=[f.make_account()])
+    api_client.force_authenticate(outsider)
+
+    response = api_client.get(f"/v1/location/{_device('mea11').location_id}/coupling-runs/")
+
+    assert response.status_code == 404

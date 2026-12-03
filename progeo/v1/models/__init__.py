@@ -59,6 +59,7 @@ from progeo.v1.models.devices import (
     ProgeoSensorMapping,
 )
 from progeo.v1.models.measurements import (
+    ProgeoCouplingRun,
     ProgeoMeasurement,
     ProgeoRainEvent,
 )
@@ -139,6 +140,7 @@ __all__ = [
     "ProgeoAccessIndex",
     "ProgeoActivity",
     "ProgeoAlarm",
+    "ProgeoCouplingRun",
     "ProgeoDevice",
     "ProgeoDeviceCommand",
     "ProgeoEscalation",

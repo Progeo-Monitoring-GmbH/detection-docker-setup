@@ -5,6 +5,16 @@ from progeo.helper.account_db import default_account
 from progeo.helper.basics import elog
 from progeo.v1.models import MfSLog
 
+# Never in the log. "signed": a provisioning plan (provision/confirm) - Django's
+# signing signs but does not encrypt, so it carries the Wi-Fi and router
+# passwords and the device token readably (base64 JSON).
+SECRET_KEYS = ("password", "signed", "wifi_pwd", "router_pwd", "token")
+
+
+def without_secrets(data):
+    """`data` without SECRET_KEYS (a new dict)."""
+    return {key: value for key, value in data.items() if key not in SECRET_KEYS}
+
 
 def create_MfS_log(request):
     try:
@@ -20,7 +30,7 @@ def create_MfS_log(request):
             # A plain copy: request.data may be an immutable QueryDict.
             data = dict(request.data.items()) if hasattr(request.data, "items") else {}
         # Never store credentials in the audit log.
-        data.pop("password", None)
+        data = without_secrets(data)
 
         user = getattr(request, "user", None)
         MfSLog.objects.using(DEFAULT_DB_ALIAS).create(

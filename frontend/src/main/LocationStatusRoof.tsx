@@ -62,6 +62,7 @@ const SuspicionColumn = ({
   demo,
   onSensorHover,
   onShowMoment,
+  onPlanSelect,
   highlightedId,
   onHover,
 }: {
@@ -71,6 +72,8 @@ const SuspicionColumn = ({
   demo: boolean;
   onSensorHover: (sensorId: number | null) => void;
   onShowMoment: (iso: string, plan?: number | null) => void;
+  /** A computed point picked: the plan to its Lageplan. */
+  onPlanSelect: (plan: number) => void;
   /** The Verdachtsstelle pointed out (lane / marker) - and its hover. */
   highlightedId: string | null;
   onHover: (id: string | null) => void;
@@ -92,6 +95,7 @@ const SuspicionColumn = ({
       headerActions={suspicionSwitch}
       onSensorHover={onSensorHover}
       onShowMoment={onShowMoment}
+      onPlanSelect={onPlanSelect}
       highlightedId={highlightedId}
       onPointHover={onHover}
     />
@@ -195,6 +199,7 @@ const LocationStatusRoof = ({
             demo={demo}
             onSensorHover={settings.setHoveredSensor}
             onShowMoment={onShowMoment}
+            onPlanSelect={settings.showPlan}
             highlightedId={hoveredSuspicion}
             onHover={setHoveredSuspicion}
           />

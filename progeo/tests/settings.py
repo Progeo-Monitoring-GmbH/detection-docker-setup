@@ -81,6 +81,9 @@ AUTO_HEAT_LIMITATIONS = False
 # helper/readiness_qa.py - no celery queueing of readiness checks from the tests.
 READINESS_AUTO_RECHECK = False
 AIRTABLE_LAGEPLAN_RESOLUTION_FIELD = "Lageplan Auflösung"
+# helper/airtable_device_configs.py - no uploads from the tests; their tests switch it on.
+AIRTABLE_DEVICE_CONFIGS = False
+AIRTABLE_DEVICE_CONFIG_TYPE = "Gerätekonfiguration"
 ACCESS_REQUEST_VERIFY_HOURS = 48
 MAGIC_LINK_ALLOW_STAFF = False
 # Usage analysis (helper/activity.py) - off, as in production; its tests switch it on.

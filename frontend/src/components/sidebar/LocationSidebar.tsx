@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { useLocation as useRouterLocation } from 'react-router';
 import { portalItemRule, routeRule, useAccess } from '../../main/access';
 import { useProgeoRole } from '../../main/roleModel';
-import { PORTAL_NAV_ITEMS, locationPagePath } from '../../main/portalNav';
+import { PORTAL_NAV_ITEMS, locationPagePath, portalItemFits } from '../../main/portalNav';
 import type { LocationDetail } from '../../main/locationTypes';
 import SidebarShell from './SidebarShell';
 import {
@@ -70,9 +70,11 @@ const LocationLinks = ({
   const { can } = useAccess();
   const { pathname } = useRouterLocation();
   // The routes are guarded by the same rules (access.ts) - an item shows
-  // exactly when its page opens.
-  const visibleItems = PORTAL_NAV_ITEMS.filter((item) =>
-    can(portalItemRule(item)),
+  // exactly when its page opens; a product's own page only for its locations.
+  const visibleItems = PORTAL_NAV_ITEMS.filter(
+    (item) =>
+      can(portalItemRule(item)) &&
+      portalItemFits(item, location.project_type),
   );
   return (
     <>

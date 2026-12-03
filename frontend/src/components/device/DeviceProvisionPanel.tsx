@@ -8,6 +8,7 @@ import {
   asciiModel,
   EMPTY_SETTINGS,
   isM5Model,
+  type ProfileAssignment,
   type ProvisionedDevice,
   type ProvisionSettings,
   withM5Defaults,
@@ -42,11 +43,39 @@ const DeviceProvisionPanel = ({
   const { t } = useTranslation();
 
   const [settings, setSettings] = useState<ProvisionSettings>(EMPTY_SETTINGS);
-  const { locations, resistances, models, bundles, m5Model, m5Defaults, luaDefaults, firmwareFallback } =
-    useProvisionOptions(setSettings);
+  const {
+    locations,
+    resistances,
+    models,
+    bundles,
+    m5Model,
+    m5Defaults,
+    luaDefaults,
+    firmwareFallback,
+    flasherProfiles,
+    flasherUsers,
+  } = useProvisionOptions(setSettings);
+  // Staff: who gets the new device's app profile besides them.
+  const [assignTo, setAssignTo] = useState<number | null>(null);
   // The M5 (model and config type) is for staff only - the backend refuses it for anyone else.
   const isStaff = staffFlags(auth?.user).isStaffOrSuperuser;
-  const { preview, confirmed, loading, generate, confirm, discard } = useProvisionConfig(locationId, m5Model, onCreated);
+  const {
+    preview,
+    confirmed,
+    profile,
+    airtableUpload,
+    loading,
+    generate,
+    confirm,
+    discard,
+  } = useProvisionConfig(locationId, m5Model, onCreated);
+  const assignment: ProfileAssignment = {
+    enabled: flasherProfiles,
+    users: flasherUsers,
+    assignTo,
+    onAssignTo: setAssignTo,
+    profile,
+  };
 
   const location = locations?.find((entry) => entry.id === locationId) ?? null;
   const isM5 = isM5Model(settings.model, m5Model);
@@ -57,7 +86,11 @@ const DeviceProvisionPanel = ({
     discard();
     if (location) {
       setSettings((current) =>
-        withM5Defaults(current, { ...current, model: asciiModel(location.model || '') }, m5Context),
+        withM5Defaults(
+          current,
+          { ...current, model: asciiModel(location.model || '') },
+          m5Context,
+        ),
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -98,7 +131,13 @@ const DeviceProvisionPanel = ({
       title={t('provision_add_title')}
       testId="device-provision"
       actions={
-        <Button variant="link" size="sm" className="p-0" onClick={onClose} data-testid="device-provision-close">
+        <Button
+          variant="link"
+          size="sm"
+          className="p-0"
+          onClick={onClose}
+          data-testid="device-provision-close"
+        >
           {t('provision_add_close')}
         </Button>
       }
@@ -108,7 +147,10 @@ const DeviceProvisionPanel = ({
       </div>
 
       {locations === null ? (
-        <div className="d-flex align-items-center gap-2 text-muted py-2" data-testid="device-provision-loading">
+        <div
+          className="d-flex align-items-center gap-2 text-muted py-2"
+          data-testid="device-provision-loading"
+        >
           <Spinner size="sm" animation="border" /> {t('provision_loading')}
         </div>
       ) : location ? (
@@ -118,10 +160,16 @@ const DeviceProvisionPanel = ({
           loading={loading}
           confirmed={confirmed}
           onGenerate={() => generate(settings)}
-          onConfirm={confirm}
+          onConfirm={() => confirm(assignTo)}
+          assignment={assignment}
+          airtableUpload={airtableUpload}
         />
       ) : (
-        <Alert variant="warning" className="mb-0" data-testid="device-provision-unavailable">
+        <Alert
+          variant="warning"
+          className="mb-0"
+          data-testid="device-provision-unavailable"
+        >
           {t('provision_location_unavailable')}
         </Alert>
       )}

@@ -68,6 +68,7 @@ def project_models():
         EMail,
         ProgeoAccess,
         ProgeoAlarm,
+        ProgeoCouplingRun,
         ProgeoDevice,
         ProgeoDeviceCommand,
         ProgeoLageplan,
@@ -84,7 +85,7 @@ def project_models():
 
     return [
         ProgeoLageplan, ProgeoDevice, ProgeoDeviceCommand, ProgeoNoiseProfile, ProgeoSensorMapping,
-        ProgeoMeasurePoint, ProgeoAccess, EMail, ProgeoMeasurement, ProgeoAlarm, ProgeoRainEvent,
+        ProgeoCouplingRun, ProgeoMeasurePoint, ProgeoAccess, EMail, ProgeoMeasurement, ProgeoAlarm, ProgeoRainEvent,
         ProgeoOutdoorClimate, ProgeoMeasureEventScan, ProgeoMeasureEvent, ProgeoMeasureEventReview,
     ]
 

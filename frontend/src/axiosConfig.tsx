@@ -250,7 +250,15 @@ export default class axiosConfig {
     callBackError = defaultErrorCallback,
     config: IConfig = {},
   ) {
-    return axiosConfig.perform_write('post', auth, url, data, callBackSuccess, callBackError, config);
+    return axiosConfig.perform_write(
+      'post',
+      auth,
+      url,
+      data,
+      callBackSuccess,
+      callBackError,
+      config,
+    );
   }
 
   static async perform_patch(
@@ -261,7 +269,15 @@ export default class axiosConfig {
     callBackError = defaultErrorCallback,
     config: IConfig = {},
   ) {
-    return axiosConfig.perform_write('patch', auth, url, data, callBackSuccess, callBackError, config);
+    return axiosConfig.perform_write(
+      'patch',
+      auth,
+      url,
+      data,
+      callBackSuccess,
+      callBackError,
+      config,
+    );
   }
 
   static async perform_get(
