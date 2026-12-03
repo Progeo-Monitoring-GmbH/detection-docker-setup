@@ -51,7 +51,7 @@ services:
   # Used for django websocket connections
   progeo-redis:
     # Pinned like every other image: :latest changed under a running setup.
-    image: redis:8.10.3
+    image: redis:8.12.0
     container_name: progeo-redis
     restart: always
     command: ['redis-server', '--requirepass', '${REDIS_PASSWORD}']
@@ -303,7 +303,7 @@ services:
   # mas_init.py, in the Synapse image - the MAS image has no shell) and the
   # Signal bridge's config and appservice registration.
   progeo-matrix-init:
-    image: matrixdotorg/synapse:v1.165.0
+    image: matrixdotorg/synapse:v1.166.0
     container_name: progeo-matrix-init
     restart: 'no'
     profiles: ['messenger']
@@ -373,7 +373,7 @@ services:
   # Matrix homeserver (Synapse) on MATRIX_DOMAIN. progeo-nginx terminates TLS;
   # the backend talks to http://progeo-matrix:8008. Logins: progeo-mas.
   progeo-matrix:
-    image: matrixdotorg/synapse:v1.165.0
+    image: matrixdotorg/synapse:v1.166.0
     container_name: progeo-matrix
     restart: unless-stopped
     profiles: ['messenger']
@@ -488,7 +488,7 @@ services:
       default_net:
 
   progeo-alertmanager:
-    image: prom/alertmanager:v0.35.0
+    image: prom/alertmanager:v0.35.1
     container_name: progeo-alertmanager
     restart: unless-stopped
     profiles: ['monitoring']
@@ -552,7 +552,7 @@ services:
   # Log files of the backend (./logs/backend) in Grafana: progeo-alloy tails
   # them, progeo-loki stores them (LOKI_RETENTION_PERIOD), Grafana queries Loki.
   progeo-loki:
-    image: grafana/loki:3.7.10
+    image: grafana/loki:3.7.11
     container_name: progeo-loki
     restart: unless-stopped
     profiles: ['monitoring']
@@ -715,7 +715,7 @@ services:
       database_net:
 
   progeo-redis-exporter:
-    image: oliver006/redis_exporter:v1.98.0
+    image: oliver006/redis_exporter:v1.99.0
     container_name: progeo-redis-exporter
     restart: unless-stopped
     profiles: ['monitoring']
