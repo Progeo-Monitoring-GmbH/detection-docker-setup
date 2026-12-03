@@ -1,5 +1,5 @@
 # Training code of the leak model (docs/specs/measure_events_nn.md) - its own environment, never the
 # backend's: python -m venv ml/.venv && ml/.venv/bin/pip install -r ml/requirements.txt
 numpy>=2.0
-scikit-learn>=1.5
+scikit-learn>=1.9.1
 pytest>=8.0
