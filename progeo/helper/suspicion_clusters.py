@@ -23,13 +23,21 @@ helper/weighted_heatmap.py:
    strong sensors together) - at least MIN_DISTANCE_SIGMAS x sigma apart
    and at least THRESHOLD_REL of the strongest one;
 4. each over-threshold sensor joins its nearest peak within
-   ASSIGN_SIGMAS x sigma. A peak without members is dropped.
+   ASSIGN_SIGMAS x sigma. A peak without members is dropped;
+5. a sensor left over that lies next to a member (within LINK_SIGMAS x
+   sigma - the neighbouring sensors, diagonals included) joins that
+   member's point, again and again: a band of alarming sensors between two
+   peaks goes to the points at its ends instead of falling apart into
+   single points;
+6. the sensors still left over are bundled among themselves the same way
+   (neighbours within LINK_SIGMAS x sigma, chained): one point per group,
+   at the group's weighted centre.
 
 Safety rule: a sensor that is still active (an alarm not normalized) never
-disappears - left over (too weak or too far from every peak), it becomes a
-point of its own. Weak resolved sensors left over are dropped: they are
-what the aggregation is meant to hide. A sensor without a position on a
-Lageplan can't be aggregated - it is a point of its own (no x/y).
+disappears - a group of step 6 with an active sensor is a point. Groups of
+weak resolved sensors only are dropped: they are what the aggregation is
+meant to hide. A sensor without a position on a Lageplan can't be
+aggregated - it is a point of its own (no x/y).
 
 Each point carries the alarm history of its sensors (newest first, at most
 HISTORY_LIMIT entries) for the "Alarm-Verlauf" table.
@@ -59,6 +67,10 @@ MIN_DISTANCE_SIGMAS = 1.5
 THRESHOLD_REL = 0.2
 # A sensor joins a peak up to this many sigmas away.
 ASSIGN_SIGMAS = 2.5
+# Sensors this many sigmas apart are neighbours (sigma ~ the sensor spacing:
+# the next sensor and the diagonal one, not the one after a gap) - a sensor
+# left over joins its neighbour's point, the rest are bundled (module doc).
+LINK_SIGMAS = 1.5
 # Grid cells along the longer side of the KDE's area.
 RESOLUTION = 160
 # The KDE area: the sensors' bounding box plus this many sigmas.
@@ -203,17 +215,75 @@ def compute_points(sensors, all_positions) -> list[dict]:
         else:
             members[best].append(sensor)
 
+    link = LINK_SIGMAS * sigma
+    leftover = _attach_neighbours(members, leftover, link)
     points = [
         _point(group, cx, cy, value / top, value)
         for (cx, cy, value), group in zip(centers, members, strict=False)
         if group
     ]
-    # Never hide an alarm that is still open.
-    for sensor in leftover:
-        if sensor.get("active"):
-            points.append(_point([sensor], sensor["x"], sensor["y"], 0.0, 0.0))
+    # Never hide an alarm that is still open - nearby ones as one point.
+    for group in _neighbour_groups(leftover, link):
+        if any(sensor.get("active") for sensor in group):
+            x, y = _weighted_centre(group)
+            points.append(_point(group, x, y, 0.0, 0.0))
     points.sort(key=lambda point: (-STATE_ORDER.get(point["state"], 0), -point["strength"]))
     return points
+
+
+def _distance(a, b) -> float:
+    return math.hypot(a["x"] - b["x"], a["y"] - b["y"])
+
+
+def _attach_neighbours(members, leftover, link) -> list:
+    """Step 5 of the module doc: each sensor of `leftover` next to a member
+    (within `link`) joins the point of its nearest one - repeated, so a
+    chain of neighbours follows. `members` is extended in place; returns
+    the sensors still left over."""
+    remaining = list(leftover)
+    while remaining:
+        joined = []
+        for sensor in remaining:
+            best, best_distance = None, None
+            for index, group in enumerate(members):
+                for member in group:
+                    distance = _distance(sensor, member)
+                    if distance <= link and (best_distance is None or distance < best_distance):
+                        best, best_distance = index, distance
+            if best is not None:
+                joined.append((sensor, best))
+        if not joined:
+            break
+        # One ring of neighbours per round: the nearest point wins a sensor
+        # between two, not the one that happens to be looked at first.
+        for sensor, index in joined:
+            members[index].append(sensor)
+        attached = {id(sensor) for sensor, _index in joined}
+        remaining = [sensor for sensor in remaining if id(sensor) not in attached]
+    return remaining
+
+
+def _neighbour_groups(sensors, link) -> list[list]:
+    """Step 6: `sensors` in groups of neighbours (within `link`, chained)."""
+    groups, unseen = [], list(sensors)
+    while unseen:
+        group = [unseen.pop(0)]
+        for sensor in group:  # grows while it is walked
+            near = [other for other in unseen if _distance(sensor, other) <= link]
+            unseen = [other for other in unseen if _distance(sensor, other) > link]
+            group.extend(near)
+        groups.append(group)
+    return groups
+
+
+def _weighted_centre(group) -> tuple[float, float]:
+    total = sum(max(sensor.get("weight") or 0.0, 0.0) for sensor in group)
+    if total <= 0:
+        return (sum(sensor["x"] for sensor in group) / len(group), sum(sensor["y"] for sensor in group) / len(group))
+    return (
+        sum(sensor["x"] * max(sensor.get("weight") or 0.0, 0.0) for sensor in group) / total,
+        sum(sensor["y"] * max(sensor.get("weight") or 0.0, 0.0) for sensor in group) / total,
+    )
 
 
 def _readings(cluster) -> int:

@@ -114,7 +114,7 @@ def test_staff_get_every_customer_but_not_who_has_access_already(api_client, wor
 
 
 def test_customers_only_get_users_of_their_own_accounts(api_client, world):
-    account, location, admin = world
+    _account, location, admin = world
     other_account = f.make_account()
     admin.accounts.add(other_account)
     tag = f.unique("kollege")

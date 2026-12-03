@@ -93,6 +93,46 @@ def test_a_weak_but_active_sensor_is_never_hidden():
     assert sorted(point["sensor_ids"] for point in points) == [[1, 2, 3], [9]]
 
 
+def test_a_band_between_two_peaks_goes_to_its_ends_not_single_points():
+    # The roof's edge alarming from end to end - strong at both ends, weak between.
+    sensors = [_sensor(10 + k, 0.0, k / 10, weight=8.0 if k in (0, 1, 8, 9) else 1.0) for k in range(10)]
+
+    points = sc.compute_points(sensors, GRID)
+
+    assert sorted(point["sensor_ids"] for point in points) == [[10, 11, 12, 13, 14], [15, 16, 17, 18, 19]]
+
+
+def test_weak_active_neighbours_far_from_every_peak_are_one_point():
+    sensors = [
+        _sensor(1, 0.1, 0.1, weight=5), _sensor(2, 0.2, 0.1, weight=5), _sensor(3, 0.1, 0.2, weight=5),
+        # Weak, open, side by side (one diagonal) - far from the strong group.
+        _sensor(7, 0.8, 0.8, weight=0.3), _sensor(8, 0.9, 0.8, weight=0.3), _sensor(9, 0.8, 0.9, weight=0.6),
+        # One sensor further, after a gap: a point of its own.
+        _sensor(6, 0.5, 0.9, weight=0.3),
+    ]
+
+    points = sc.compute_points(sensors, GRID)
+
+    assert sorted(point["sensor_ids"] for point in points) == [[1, 2, 3], [6], [7, 8, 9]]
+    bundle = next(point for point in points if point["sensor_ids"] == [7, 8, 9])
+    # At the group's weighted centre.
+    assert (bundle["x"], bundle["y"]) == (pytest.approx(0.825), pytest.approx(0.85))
+
+
+def test_a_resolved_neighbour_of_a_point_joins_it():
+    sensors = [
+        _sensor(1, 0.1, 0.1, weight=5), _sensor(2, 0.2, 0.1, weight=5), _sensor(3, 0.1, 0.2, weight=5),
+        # Weak and resolved: 4 lies within reach of the point, 5 only next to 4
+        # (dropped before - a weak resolved sensor left over).
+        _sensor(4, 0.3, 0.1, weight=0.2, state="geloest", active=False),
+        _sensor(5, 0.4, 0.1, weight=0.2, state="geloest", active=False),
+    ]
+
+    points = sc.compute_points(sensors, GRID)
+
+    assert [point["sensor_ids"] for point in points] == [[1, 2, 3, 4, 5]]
+
+
 def test_points_carry_the_worst_state():
     sensors = [_sensor(1, 0.5, 0.5, state="geloest", active=False), _sensor(2, 0.6, 0.5, state="quittiert")]
 

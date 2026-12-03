@@ -138,6 +138,11 @@ afterEach(async () => {
   root = null;
   container = null;
   document.body.innerHTML = '';
+  // The modal's and backdrop's fades end on a timer (dom-helpers'
+  // transitionEnd fallback: the CSS duration - 0 in jsdom - plus 5 ms). Left
+  // pending after the last test, it fires once jsdom is gone ("document is
+  // not defined", an unhandled error that fails the run on CI).
+  await new Promise((resolve) => setTimeout(resolve, 30));
 });
 
 describe('RatePromptModal', () => {

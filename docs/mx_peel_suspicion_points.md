@@ -21,8 +21,10 @@ Code: [progeo/helper/suspicion_clusters.py](../progeo/helper/suspicion_clusters.
 2. **KDE.** A weighted Gaussian kernel density estimate runs over these points. Sigma is `SIGMA_SPACING ×` the median nearest-neighbour distance of **all** sensors on the plan, clamped to `SIGMA_MIN..SIGMA_MAX`. Neighbouring alarming sensors merge into one hill; sensors further apart stay separate.
 3. **Peaks.** The local maxima of `cluster_strength` (weighted heat × density, which favours many strong sensors together) become candidate points. They must be at least `MIN_DISTANCE_SIGMAS × sigma` apart and at least `THRESHOLD_REL` of the strongest peak.
 4. **Members.** Each over-threshold sensor joins its nearest peak within `ASSIGN_SIGMAS × sigma`. A peak without members is dropped.
+5. **Neighbours.** A sensor left over that lies next to a member (within `LINK_SIGMAS × sigma`: the neighbouring sensor, diagonals included, not one after a gap) joins that member's point. This repeats, so a whole band of alarming sensors between two peaks goes to the points at its ends instead of falling apart into single points.
+6. **Bundles.** The sensors still left over are bundled among themselves the same way (neighbours within `LINK_SIGMAS × sigma`, chained). Each bundle is one point at its weighted centre.
 
-**Safety rule:** an *active* sensor (an alarm not yet normalized) never disappears. If it is left over (too weak, or too far from every peak), it becomes a point of its own. Weak sensors that are already resolved are dropped; hiding those is the purpose of the aggregation.
+**Safety rule:** an *active* sensor (an alarm not yet normalized) never disappears. A bundle of step 6 with an active sensor is a point, even a bundle of one. Bundles of weak, already resolved sensors only are dropped; hiding those is the purpose of the aggregation.
 
 **Unplaced sensors:** a sensor without a position on a Lageplan (no measure point, or one without coordinates) can't be aggregated. It becomes a point of its own with `x`/`y`/`lageplan` null: listed with its letter and "not placed on the Lageplan", but without a ring on the plan. Disabled sensors are left out.
 
@@ -37,6 +39,7 @@ Each Lageplan (view) of a location gets its own calculation, in its own coordina
 | `MIN_DISTANCE_SIGMAS` | 1.5 | Minimum distance between two points |
 | `THRESHOLD_REL` | 0.2 | Weaker peaks (share of the strongest) are dropped |
 | `ASSIGN_SIGMAS` | 2.5 | How far a sensor may be from its point |
+| `LINK_SIGMAS` | 1.5 | Sensors this close are neighbours (steps 5 and 6) |
 | `RESOLUTION` | 160 | Grid cells along the longer side of the KDE area |
 
 The period is the Status tab's range. A longer range holds more alarms, so it can yield more points or different ones: "last year" may show three leaks, "last 24 h" only the one that is still active.

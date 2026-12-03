@@ -16,6 +16,9 @@ import { INK } from '../../styles/chartTheme';
 const MARKER_RADIUS = 3.15;
 /** Marker of a sensor reading above its threshold. */
 const OVER_THRESHOLD_COLOR = '#dc2626';
+/** Without the heat (no module_heatmap_advanced): a sensor at or below its
+ * threshold - its state binary, green or red. */
+const UNDER_THRESHOLD_COLOR = '#16a34a';
 /** Ring of an active sensor - one of the selected sensors (e.g. those the
  * measurements' second plot shows): ProGeo contrast violet ("lila"). */
 const ACTIVE_RING_COLOR = plotTheme.contrastViolet;
@@ -184,22 +187,34 @@ const drawReference = (ctx: CanvasRenderingContext2D, [rx, ry]: [number, number]
   ctx.restore();
 };
 
-/** A marker's state: above its threshold (red, larger), disabled (gray) or neither (blue). */
-type MarkerState = 'over' | 'disabled' | null;
+/** A marker's state: above its threshold (red, larger), disabled (gray),
+ * without the heat at or below its threshold (green) or neither (blue). */
+type MarkerState = 'over' | 'under' | 'disabled' | null;
 
-/** The state of sensor `index` in the frame - disabled before over (a disabled sensor never alarms). */
-const markerState = (scene: Scene, index: number): MarkerState => {
+/** The state of sensor `index` in the frame - disabled before over (a
+ * disabled sensor never alarms). Without the heat the markers are all
+ * there is: each shows its state binary, over or under (a sensor without
+ * threshold or reading stays blue). */
+export const markerState = (scene: Scene, index: number): MarkerState => {
   const sensor = scene.layout.sensors[index];
   if (sensor.disabled) {
     return 'disabled';
   }
-  if (scene.showHeat === false) {
+  const value = scene.frame.values[index];
+  if (sensor.threshold == null || value == null || !Number.isFinite(value)) {
     return null;
   }
-  return sensor.threshold != null && scene.frame.values[index] > sensor.threshold ? 'over' : null;
+  if (value > sensor.threshold) {
+    return 'over';
+  }
+  return scene.showHeat === false ? 'under' : null;
 };
 
-const MARKER_COLORS = { over: OVER_THRESHOLD_COLOR, disabled: DISABLED_SENSOR_FILL } as const;
+const MARKER_COLORS = {
+  over: OVER_THRESHOLD_COLOR,
+  under: UNDER_THRESHOLD_COLOR,
+  disabled: DISABLED_SENSOR_FILL,
+} as const;
 
 const drawMarker = (
   ctx: CanvasRenderingContext2D,
