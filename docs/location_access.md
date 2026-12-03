@@ -31,7 +31,7 @@ The backend enforces this: `POST /v1/location/<id>/access/invite/` and `access/a
 There is no user picker any more. It listed every user sharing the requester's account, and with all objects in one account that was every customer. A customer admin enters an email address (optionally a name) and the scope:
 
 - **Address has an account:** access is granted at once, and the person gets the mail `location_access` ("you now have access to …"). The admin sees "User already exists, we sent them a notification".
-- **New address:** a user without a password and with the default customer permissions is created and gets access. The invitation `location_invite` goes out with a one-time sign-in link (`MAGIC_LINK_INVITE_HOURS`, default 72 h). The person then sets a password in the profile.
+- **New address:** a user without a password and with the default customer permissions is created and gets access. The invitation `location_invite` goes out with a one-time link to `/account/invite/<token>` (`MAGIC_LINK_INVITE_HOURS`, default 72 h). There the person sets a password first; only that redeems the link and signs them in ([progeo/helper/login_links.py](../progeo/helper/login_links.py)).
 - **Already has access:** nothing changes.
 - **ProGeo staff address:** nothing changes (staff see everything).
 

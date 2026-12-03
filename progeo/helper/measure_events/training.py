@@ -1,5 +1,5 @@
 """The training data's rules shared by the backend and the training code (ml/) - numpy only, no
-Django (docs/measure_events_nn.md):
+Django (docs/specs/measure_events_nn.md):
 
 - the evaluation set: a fixed, random tenth of the events, decided by a hash of (project, event),
   so the same in Python, in the database (training_stats.with_evaluation) and in every export -
@@ -20,7 +20,7 @@ EVALUATION_PREFIX = "1a"
 EVALUATION_REVIEWERS = 2
 
 # The goals the staff page measures the training data against (training_stats): from these on the
-# baseline's numbers mean something (docs/measure_events_nn.md, phase 1).
+# baseline's numbers mean something (docs/specs/measure_events_nn.md, phase 1).
 LEAK_SENSORS_GOAL = 300  # sensors with a leak rating
 LEAK_DEFINITE_GOAL = 50  # of them "Definitiv"
 EVALUATION_GOAL = 100  # evaluation events rated by EVALUATION_REVIEWERS

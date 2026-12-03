@@ -41,7 +41,7 @@ def _staff(user):
     return user.is_staff or user.is_superuser
 
 
-# docs/fertigung.md 1a: staff, superuser or group "Werk".
+# docs/specs/fertigung.md 1a: staff, superuser or group "Werk".
 _factory = is_factory_user
 
 

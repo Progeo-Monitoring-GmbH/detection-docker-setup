@@ -2,7 +2,7 @@
  * Picture-book examples of the measure-event classes (EventClassHelp): for
  * each class an idealised measurement series - the sensor of the event and,
  * where the class is told apart by them, a neighbour and a sensor further
- * away - as the rating guide (docs/measure_events_rating_guide.md) describes
+ * away - as the rating guide (docs/specs/measure_events_rating_guide.md) describes
  * it. Values 0..1 (bottom..top of the plot), time 0..1 (left..right).
  */
 import type { EventClass } from './measureEvents';

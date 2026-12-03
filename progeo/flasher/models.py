@@ -1,4 +1,4 @@
-"""The models of the LUA Flasher module (docs/lua_flasher.md) - in "default"
+"""The models of the LUA Flasher module (docs/specs/lua_flasher.md) - in "default"
 only (progeo/router.py).
 
 - RouterRecord: a Teltonika router the app set up, keyed by its serial

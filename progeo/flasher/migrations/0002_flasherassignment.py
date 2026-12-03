@@ -1,4 +1,4 @@
-# Written by hand on 2026-12-03 (FlasherAssignment, docs/lua_flasher.md
+# Written by hand on 2026-12-03 (FlasherAssignment, docs/specs/lua_flasher.md
 # section 5) - `makemigrations --check flasher` must report no changes.
 
 import django.db.models.deletion

@@ -1,4 +1,4 @@
-"""The routers of the LUA Flasher app (docs/lua_flasher.md section 3,
+"""The routers of the LUA Flasher app (docs/specs/lua_flasher.md section 3,
 progeo/flasher/routers.py): record, credentials, reports, backups - as the
 app's client (RouterBackend.kt, progeo-core BackendClient) expects them."""
 

@@ -1,4 +1,4 @@
-"""Factory accounts (docs/fertigung.md 1a): who may use the /v1/werk/ endpoints, the
+"""Factory accounts (docs/specs/fertigung.md 1a): who may use the /v1/werk/ endpoints, the
 app's "who am I" and the sync of the Airtable "Ressourcen" with a ticked
 "Werk-App" box into backend accounts (group "Werk", not staff).
 

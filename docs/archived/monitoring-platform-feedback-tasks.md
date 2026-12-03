@@ -1,5 +1,7 @@
 # ProGeo Monitoring Platform – Change Requests from Review Call
 
+> **Archived 2026-12-03.** 42 of 45 items are done. The three open ones are in [../todo/review_call_open_items.md](../todo/review_call_open_items.md).
+
 **Context for the implementer:** Priority is the **customer view** (what users see via "View as normal user"). Several screens will also be shown to visitors at trade fairs, so customer-facing pages must look consistent and be robust against misclicks.
 
 **Roles (target model):**
@@ -91,7 +93,7 @@ Apply ProGeo CI throughout (orange/grey; **no yellow**). All UI strings must be 
 
 ## Decisions (formerly open questions)
 
-1. **mx-PEEL suspicion points:** computed with a different calculation, modelled on the detect-cluster concept. Over-threshold sensors become weighted points, a weighted Gaussian KDE runs over them, and its peaks become the suspicion points. The longer the time range, the more points can appear. Customers see the computed points (panel plus lettered rings on the heatmap; the heatmap stays). Staff can switch between computed and per-sensor. Details: [docs/mx_peel_suspicion_points.md](mx_peel_suspicion_points.md).
+1. **mx-PEEL suspicion points:** computed with a different calculation, modelled on the detect-cluster concept. Over-threshold sensors become weighted points, a weighted Gaussian KDE runs over them, and its peaks become the suspicion points. The longer the time range, the more points can appear. Customers see the computed points (panel plus lettered rings on the heatmap; the heatmap stays). Staff can switch between computed and per-sensor. Details: [docs/mx_peel_suspicion_points.md](../mx_peel_suspicion_points.md).
 2. **Smoothing:** kept as an optional toggle, **on by default**.
 3. **Account–object mapping:** for now "All objects of this account" means all locations of the current account (everything lives in the ProGeo DB). Assigning a customer to a different account is future work.
 4. **Analyses for customers:** hidden for both customer roles (staff only); a third permission level is out of scope for now.

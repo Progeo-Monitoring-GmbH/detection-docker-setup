@@ -290,11 +290,4 @@ ensure_docker_ids "${ENV_FILE}"
 
 chown "${PROGEO_USER}:${PROGEO_USER}" "${ENV_FILE}" "${DJANGO_ENV_FILE}"
 
-# docker/nginx/ssl/ is gitignored, but the nginx Dockerfile copies .mkcert (mkcert CA root dir).
-MKCERT_DIR="${PROJECT_ROOT}/docker/nginx/ssl/.mkcert"
-if [[ ! -d "${MKCERT_DIR}" ]]; then
-  mkdir -p "${MKCERT_DIR}"
-  log_success "Created empty ${MKCERT_DIR}"
-fi
-
 log_success "Done. Installed Git, Docker Compose, configured non-root Docker access, and set UFW (22, 80, 443)."

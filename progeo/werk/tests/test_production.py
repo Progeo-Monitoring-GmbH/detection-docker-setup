@@ -1,4 +1,4 @@
-"""The digital production record dm (docs/fertigung.md, werk/production.py,
+"""The digital production record dm (docs/specs/fertigung.md, werk/production.py,
 rolls.py, werk_users.py, werk/views.py) - against a fake Airtable."""
 
 import base64

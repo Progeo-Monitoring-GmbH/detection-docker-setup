@@ -46,7 +46,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       'module_devices_commands',
       // The manuSensor app (re-measuring dm sensors on site) - granted on purpose, in no preset.
       'module_manusensor_enabled',
-      // The LUA Flasher app (routers, device profiles; docs/lua_flasher.md) and
+      // The LUA Flasher app (routers, device profiles; docs/specs/lua_flasher.md) and
       // reading the router passwords it stored - granted on purpose, in no preset.
       'module_flasher_enabled',
       'module_routers_credentials',

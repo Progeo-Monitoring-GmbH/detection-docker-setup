@@ -5,7 +5,7 @@ data, linked with Airtable - in "default" only.
   the manuSensor app's site measurements (werk/manusensor.py,
   werk/airtable_dm_sensors.py).
 - WerkUser, ProductionSheet, ProductionEntry, ProductionProgress, Roll,
-  RollPhoto: the digital production record dm (docs/fertigung.md,
+  RollPhoto: the digital production record dm (docs/specs/fertigung.md,
   werk/production.py, rolls.py, werk_users.py, production_overview.py),
   keyed by Airtable record ids.
 
@@ -119,7 +119,7 @@ class SiteMeasurement(models.Model):
 
 
 # ---------------------------------------------------------------------------- digital production record dm
-# docs/fertigung.md (Digitales Fertigungsprotokoll dm): the factory fills the protocol of
+# docs/specs/fertigung.md (Digitales Fertigungsprotokoll dm): the factory fills the protocol of
 # a "PA: dm" order in the manuSensor app (werk/production.py, rolls.py,
 # werk_users.py). All in "default", keyed by Airtable record ids.
 

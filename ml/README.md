@@ -1,6 +1,6 @@
 # ml – training of the leak model
 
-The training side of [docs/measure_events_nn.md](../docs/measure_events_nn.md). It runs outside
+The training side of [docs/specs/measure_events_nn.md](../docs/specs/measure_events_nn.md). It runs outside
 the backend in its own environment: nothing here is imported by Django, and its requirements are
 not the backend's.
 

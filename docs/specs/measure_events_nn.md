@@ -1,7 +1,8 @@
 # Neural measure-event classifier (design)
 
 Status (2026-12-01): phases 0 and 1 built - the prompt after the login, the training queue, the
-evaluation set, the scene export and the baseline; no ratings yet, no network. Tells leaks apart
+evaluation set, the scene export and the baseline. Built ahead: the network's encoder and its masked
+pretraining ([ml/](../../ml/README.md)). No ratings yet, no trained classifier. Tells leaks apart
 from disturbances (step, box,
 spike, overlay, none, corrupt data) on the measurement series of a device. It learns from the
 ratings staff give under `/staff/measure-events/`.
@@ -14,14 +15,14 @@ ratings staff give under `/staff/measure-events/`.
    and geologger differ in geometry, pulldown (100 kΩ … 100 Ω) and noise.
 3. **Spatial.** A leak forms a potential funnel around its place. Rain, an overlay or the supply
    lift a whole area, and a sensor fault stays on one sensor or one measuring line. Telling
-   these apart is the core of the task ([funnel.py](../progeo/helper/measure_events/funnel.py),
-   [link.py](../progeo/helper/measure_events/link.py) do it by rule today).
+   these apart is the core of the task ([funnel.py](../../progeo/helper/measure_events/funnel.py),
+   [link.py](../../progeo/helper/measure_events/link.py) do it by rule today).
 4. **All relevant parameters.** EP/WP over time, the daily cycle, the noise floor, the corrupt
    data flags, the climate, rain, and the rule features.
 
 ## Where it sits: a second stage
 
-The rules detector ([pipeline.py](../progeo/helper/measure_events/pipeline.py)) stays the
+The rules detector ([pipeline.py](../../progeo/helper/measure_events/pipeline.py)) stays the
 candidate generator. The network judges its candidates and also manual regions.
 
 - Labels exist only for events reviewers were shown, which are rule candidates and manual
@@ -35,7 +36,7 @@ candidate generator. The network judges its candidates and also manual regions.
 
 A review is one reviewer's rating of **one sensor** of an event: a level per class out of
 0 / 25 / 50 / 75 / 100. The UI shows 0 as **"Ausgeschlossen"** and 100 as **"Definitiv"**
-([ProgeoMeasureEventReview](../progeo/v1/models/measure_events.py)). The training target per
+([ProgeoMeasureEventReview](../../progeo/v1/models/measure_events.py)). The training target per
 (event, sensor, class):
 
 | level | target | weight | why |
@@ -65,7 +66,7 @@ A review is one reviewer's rating of **one sensor** of an event: a level per cla
 One event window on one device with **all** its sensors, not only the event's members. The
 neighbours outside the event are what tells a funnel from an area. The window is the export's
 `[onset - 3 d, onset + 7 d)`, 480 cells of 30 min
-([window.py](../progeo/helper/measure_events/window.py)).
+([window.py](../../progeo/helper/measure_events/window.py)).
 
 Per sensor and cell (node × time, C_t ≈ 14 channels):
 - EP, WP, D and D without the daily cycle, each minus the sensor's baseline over its noise
@@ -159,7 +160,7 @@ Augmentation:
 - Shifts of a few cells, amplitude scaling within physical bounds, extra gaps and noise.
 - Mirrored/rotated plans (the edges are invariant anyway).
 - Synthetic leaks for pretraining only, built from
-  [measure_events_synth.py](../progeo/tests/measure_events_synth.py).
+  [measure_events_synth.py](../../progeo/tests/measure_events_synth.py).
 
 Metrics, always on held-out locations:
 - Per-class PR-AUC.
@@ -170,30 +171,30 @@ Metrics, always on held-out locations:
 
 ## The review page as the label factory
 
-- **The prompt after the login** ([RatePromptModal.tsx](../frontend/src/main/staff/RatePromptModal.tsx)):
+- **The prompt after the login** ([RatePromptModal.tsx](../../frontend/src/main/staff/RatePromptModal.tsx)):
   after a staff login (at most once a day per user and browser) a modal asks to rate 1 to 3
   rule "leak" events. "Jetzt bewerten" loads the
   rating of `/staff/measure-events/` into the modal, one event after the other ("Später" closes
   it). The events come from `GET /v1/measure-events/prompt/`
-  ([measure_events_viewset.py](../progeo/v1/viewsets/measure_events_viewset.py) `_prompt_rows`).
+  ([measure_events_viewset.py](../../progeo/v1/viewsets/measure_events_viewset.py) `_prompt_rows`).
 - **Training queue** (`_prompt_rows`): first one event of the evaluation set that still lacks
   its two reviewers, then the events with the fewest reviewers and the most uncertain rule score
   (the leak score nearest 0.5), random within. Once a model exists, its entropy and its
   disagreement with the rules replace the rule score.
-- **Evaluation set** ([training.py](../progeo/helper/measure_events/training.py)): md5 of
+- **Evaluation set** ([training.py](../../progeo/helper/measure_events/training.py)): md5 of
   "<project>:<event>" below "1a" (10.2 % of the events), the same in Python and in SQL, marked in
   both exports.
 - The model's prediction appears only after the reviewer has saved their own rating, as the
   other reviewers' ratings do today. Otherwise it anchors the reviewer.
 - Numpad: rating with the numeric keypad works with Num Lock on and off (event.code).
 - The rating guideline for reviewers: [measure_events_rating_guide.md](measure_events_rating_guide.md).
-- **Progress** at the top of the page ([training_stats.py](../progeo/helper/measure_events/training_stats.py),
+- **Progress** at the top of the page ([training_stats.py](../../progeo/helper/measure_events/training_stats.py),
   `GET /v1/measure-events/training/`): rated leak sensors against 300, "Definitiv" against 50,
   evaluation events rated twice against 100, the share of reviewer pairs at most one level apart.
 
 ## Data and code
 
-- **Scene export** (built): [scenes.py](../progeo/helper/measure_events/scenes.py),
+- **Scene export** (built): [scenes.py](../../progeo/helper/measure_events/scenes.py),
   `python manage.py export_measure_events --scenes`. What follows was the plan; the module
   docstring lists the arrays as built.
   - Per event: node arrays S × C × T (float16, compressed), node statics, positions/lines
@@ -201,8 +202,8 @@ Metrics, always on held-out locations:
     split keys (project, location, device, month).
   - Versioned with DETECTOR_VERSION and a hash of the data.
   - A 600-sensor scene is about 4.6 MB uncompressed.
-- **Training code** in its own [ml/](../ml/README.md) package, outside the Django app and
-  outside the production requirements. The baseline ([ml/baseline.py](../ml/baseline.py))
+- **Training code** in its own [ml/](../../ml/README.md) package, outside the Django app and
+  outside the production requirements. The baseline ([ml/baseline.py](../../ml/baseline.py))
   needs scikit-learn only; PyTorch comes with the network.
 - **Inference**: the trained model as ONNX, run in the scan right after `detect()`. The scan has
   the grids and flags of the window at hand anyway. Results go to `event.scores["nn"]` with a
@@ -216,7 +217,7 @@ Metrics, always on held-out locations:
 | 1 | scene export, gradient boosting baseline (built) | baseline numbers per class and product - needs ratings |
 | 2 | network v1: temporal stem + graph attention on pooled sensor embeddings, supervised + distillation | beats the baseline on held-out locations |
 | 3 | pretraining, full space-time blocks, affected sensors / leak place | localisation measured |
-| (built ahead) | scene loader and graph, encoder with space-time blocks, masked pretraining ([ml/](../ml/README.md)) - first run: 128 scenes, CPU; on unseen locations the hidden cells come out 23 % better than "no change" | |
+| (built ahead) | scene loader and graph, encoder with space-time blocks, masked pretraining ([ml/](../../ml/README.md)) - first run: 128 scenes, CPU; on unseen locations the hidden cells come out 23 % better than "no change" | |
 | 4 | ONNX in the scan, monitoring, retraining on new ratings; window scan without candidates | in production as a second opinion |
 
 ## Risks

@@ -1,4 +1,4 @@
-"""The installation reports of the LUA Flasher (docs/lua_flasher.md 3.4),
+"""The installation reports of the LUA Flasher (docs/specs/lua_flasher.md 3.4),
 processed: the values the admin lists, filters and sorts by, read from the
 report as the app sent it.
 

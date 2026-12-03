@@ -311,7 +311,7 @@ def _view_label(request):
 
 def _write_database_label(request):
     """Database label of a write request. Requests are no longer bound to an
-    account database (docs/account_db_routing.md) - always "default"; the
+    account database (docs/archived/account_db_routing.md) - always "default"; the
     label stays so the dashboards' queries keep working."""
     return DEFAULT_DB_ALIAS
 

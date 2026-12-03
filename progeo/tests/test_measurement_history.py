@@ -349,7 +349,7 @@ def test_no_offline_time_without_a_send_interval(api_client):
 # ---------------------------------------------------------------------------- daylight saving time
 # The servers keep USE_TZ = False: naive Berlin wall-clock times go into
 # timestamptz columns, the connection's time zone (TIME_ZONE) makes instants
-# of them (docs/timezones.md).
+# of them (docs/todo/timezones.md).
 
 AUTUMN_DAY = datetime.date(2026, 10, 25)  # 03:00 CEST -> 02:00 CET: 02:00-02:59 twice
 SPRING_DAY = datetime.date(2026, 3, 29)  # 02:00 CET -> 03:00 CEST: 02:00-02:59 missing

@@ -1,4 +1,4 @@
-"""The digital production record of the dm orders (docs/fertigung.md "Digitales
+"""The digital production record of the dm orders (docs/specs/fertigung.md "Digitales
 Fertigungsprotokoll dm"): the factory fills the protocol of a "PA: dm" order
 in the manuSensor app, sheet by sheet (20 sensors = one box).
 
@@ -57,7 +57,7 @@ SOURCES = ("manuell", "modul")
 MAX_ENTRIES = 1000
 PROGRESS_AIRTABLE_MINUTES = 5
 
-# The new Airtable fields (docs/fertigung.md 4, created by a base admin). Only written -
+# The new Airtable fields (docs/specs/fertigung.md 4, created by a base admin). Only written -
 # not in dm_orders' read lists, so a missing field never breaks the order list.
 AIRTABLE_SENSOR_FIELDS = {
     "r_platine": "R Platine [Ω]",

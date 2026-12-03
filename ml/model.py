@@ -1,4 +1,4 @@
-"""The leak network's encoder (docs/measure_events_nn.md, "Architecture") and the head of its
+"""The leak network's encoder (docs/specs/measure_events_nn.md, "Architecture") and the head of its
 self-supervised pretraining - plain PyTorch, the graph attention without PyTorch Geometric.
 
     nodes (N sensors of all scenes x NODE_CHANNELS + 1 "masked" x T cells)

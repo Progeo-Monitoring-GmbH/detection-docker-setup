@@ -1,4 +1,4 @@
-"""Self-supervised pretraining of the leak network's encoder (docs/measure_events_nn.md,
+"""Self-supervised pretraining of the leak network's encoder (docs/specs/measure_events_nn.md,
 "Training" 2): no ratings needed - the network learns to fill in what was hidden.
 
     python ml/pretrain.py ./pretrain --epochs 20 --out encoder.pt              # CPU

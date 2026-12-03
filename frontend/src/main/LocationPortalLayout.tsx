@@ -9,6 +9,7 @@ import {
   showErrorBar,
   showRequestError,
 } from '../components/ui/Snackbar.jsx';
+import HubTabBar from '../components/sidebar/HubTabBar';
 import LocationSidebar from '../components/sidebar/LocationSidebar';
 import TopBar from '../components/topbar/TopBar';
 import EscalationBanner from './EscalationBanner';
@@ -205,15 +206,19 @@ const LocationPortalLayout = () => {
             </Link>
           </Alert>
         ) : (
-          <Outlet
-            context={
-              {
-                location,
-                locationId,
-                setLocation,
-              } satisfies PortalOutletContext
-            }
-          />
+          <>
+            {/* The hub tabs of the location list (sidebar: Objekte). */}
+            <HubTabBar />
+            <Outlet
+              context={
+                {
+                  location,
+                  locationId,
+                  setLocation,
+                } satisfies PortalOutletContext
+              }
+            />
+          </>
         )}
       </div>
     </div>

@@ -14,7 +14,7 @@ or Raspberry Pi OS.
 | `finalize-install.sh` | Second installation step: builds and starts all containers once `.env` / `django.env` have been edited. **root** |
 | `deploy.sh` | Deploys the checked-out code with minimal downtime. It builds the images and runs the migrations and syncs with the new image while the old containers keep serving, then recreates the changed containers, waits for the backend and follows its log. If the migrations fail, nothing is restarted. Only one deploy runs at a time (lock `logs/deploy/.lock`); output is also written to `logs/deploy/deploy.log`. The folder is created on the first deploy - if `logs/` belongs to root and `sudo` needs a password, the script stops and prints the one-time command. Migrations must stay compatible with the old code. |
 | `rotate_secrets.sh` | After a leak: rotates the server's own secrets (`SECRET_KEY`, JWT `SIGNING_KEY`, the 2FA and device-command encryption keys, Postgres/Redis passwords, superuser, metrics/Flower/Grafana passwords). Re-encrypts the stored 2FA keys and device commands (`manage.py rotate_encryption_keys`), logs every user out, keeps the devices' upload tokens. Without options a dry run (names only); `--apply` rotates (a few minutes downtime, backup in `secrets/rotation/<time>/`); `--rollback <dir>` goes back. Never prints a secret. Third-party keys (Airtable, mail, SMS, WhatsApp, Matrix, Sentry) are listed to renew by hand. Takes the deploy lock; needs the current code deployed. |
-| `setup_system.sh` | Installs Docker, Docker Compose and Git, adds the sudo user to the `docker` group, enables UFW (ports 22/80/443), and creates `.env` / `django.env` from their templates. Every `~` in those files is replaced with a random character. **root** |
+| `setup_system.sh` | Installs Docker, Docker Compose and Git, creates the `progeo` user, adds it and the sudo user to the `docker` group (`progeo` also to `sudo`), enables UFW (ports 22/80/443), and creates `.env` / `django.env` from their templates. Every `~` in those files is replaced with a random character. **root** |
 | `install_git_docker_windows.bat` | Windows Server equivalent: enables WSL2, installs Git and Docker Desktop, and clones the repo. Run as Administrator; a reboot is needed afterwards. |
 | `setup_buildx.sh` | Purges Docker completely and reinstalls it with the Buildx and Compose plugins, then rebuilds all images. **Deletes all containers, images and volumes.** It offers a database backup first. **root** |
 
@@ -76,7 +76,7 @@ sudo bash scripts/setup_reverse_ssh_shell.sh \
 | Script | Purpose |
 | --- | --- |
 | `setup_certbot.sh` | Requests Let's Encrypt certificates (webroot challenge), reloads `progeo-nginx` and installs a daily renewal cron job. A deploy hook (`/etc/letsencrypt/renewal-hooks/deploy/`) reloads nginx after every renewal, including those by the snap's own timer. The certificate lands in `/etc/letsencrypt/live/<first domain>`, which is the `CERT_PATH` for `.env`. **root** |
-| `check_https_local.ps1` | Windows dev check for local HTTPS. For every domain in `DNS_BACK_NAMES` / `DNS_FRONT_NAMES` it verifies the hosts-file entry, the nginx container, the TLS handshake, certificate expiry, SAN and Windows trust, and whether Firefox trusts the mkcert root. |
+| `check_https_local.ps1` | Windows dev check for local HTTPS. For every domain in `DNS_BACK_NAMES` / `DNS_FRONT_NAMES` it verifies the hosts-file entry, the nginx container, the TLS handshake, certificate expiry, SAN and Windows trust, and whether Firefox trusts the Windows certificate store (needed for a local CA). |
 | `subdomain_audit.py` | Checks DNS and HTTP(S) for each progeo.com subdomain and classifies it as ACTIVE, DEAD or SUSPICIOUS, which makes unused subdomains easy to spot. |
 
 ```bash
@@ -117,6 +117,8 @@ as the password.
 | --- | --- |
 | `cleanup_media_backup.sh` | Keeps only the newest N `*.psql` backups per database in `media/backup` (default 10) and deletes the rest along with their `.metadata` files. |
 | `reclaim_docker_space.sh` | Prunes stopped containers, networks, build cache and dangling images, and cleans apt caches, `/tmp`, old journals and trash. Volumes are only removed with `--volumes`. **root** |
+| `monthly_security_check.sh` | Monthly external, non-destructive security check of our own deployment ([docs/todo/SECURITY_AUDIT.md](../docs/todo/SECURITY_AUDIT.md) section 5): safe GETs and TLS handshakes that confirm the defences still block common attack shapes. Never exploits anything. |
+| `setup_monitoring_db_user.sh` | Creates (or re-passwords) the read-only PostgreSQL role of `progeo-postgres-exporter` (`POSTGRES_MONITOR_USER`, member of `pg_monitor` only) and enables `pg_stat_statements`. `progeo-monitoring-db-init` creates the role on every `docker compose up`; this script is needed once for `pg_stat_statements`. |
 
 ```bash
 bash scripts/cleanup_media_backup.sh --keep=5 --dry-run   # preview first

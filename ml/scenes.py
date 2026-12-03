@@ -1,6 +1,6 @@
 """The scenes of the export (python manage.py export_measure_events --scenes) as the network's
 input: per sensor its channels over the window, its static features, the device's context and
-the graph of its sensors (docs/measure_events_nn.md, "One sample: a scene").
+the graph of its sensors (docs/specs/measure_events_nn.md, "One sample: a scene").
 
 numpy only - collate() turns a list of scenes into torch tensors (one disjoint graph).
 

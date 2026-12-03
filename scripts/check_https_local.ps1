@@ -235,10 +235,10 @@ foreach ($domain in $domains) {
 
 $ffEnterpriseRoots = Test-FirefoxEnterpriseRootsEnabled
 if ($ffEnterpriseRoots -eq $true) {
-    Write-Check PASS "Firefox enterprise roots are enabled (should trust mkcert if Windows trusts it)."
+    Write-Check PASS "Firefox enterprise roots are enabled (Firefox trusts a local CA if Windows trusts it)."
 }
 elseif ($ffEnterpriseRoots -eq $false) {
-    Write-Check WARN "Firefox enterprise roots are not enabled. Firefox may reject mkcert certs."
+    Write-Check WARN "Firefox enterprise roots are not enabled. Firefox may reject certificates of a local CA."
     Write-Check INFO "Fix: set security.enterprise_roots.enabled=true in about:config, or add Firefox policy ImportEnterpriseRoots=true."
     $warnings++
 }

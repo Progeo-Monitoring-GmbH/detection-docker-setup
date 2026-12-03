@@ -26,7 +26,7 @@ class Command(BaseCommand):
         "  python manage.py export_measure_events --out /tmp/me-export\n"
         "  python manage.py export_measure_events --project 5968 5838 --out ./export --include-unreviewed\n\n"
         "--scenes writes the scenes of the leak model instead (helper/measure_events/scenes.py,\n"
-        "docs/measure_events_nn.md): per event all sensors of the device with their places on the plan,\n"
+        "docs/specs/measure_events_nn.md): per event all sensors of the device with their places on the plan,\n"
         "the product, the corrupt-data flags, the climate and the ratings per sensor - scenes/*.npz and\n"
         "scenes.jsonl. Both formats mark the evaluation set (never train on it).\n"
         "  python manage.py export_measure_events --scenes --out ./scenes\n"

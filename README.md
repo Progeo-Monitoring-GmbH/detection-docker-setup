@@ -95,7 +95,7 @@ docker compose down
 
 # Full reset (removes DB container + volume, then rebuilds)
 docker rm -f progeo-database
-docker volume rm progeo_postgres_data
+docker volume rm detection-docker-setup_postgres_data   # <checkout folder>_postgres_data
 docker compose down
 docker compose build
 docker compose up -d
@@ -113,18 +113,18 @@ sudo bash scripts/setup_uplink_network.sh
 sudo bash scripts/setup_reverse_ssh_shell.sh --server ubuntu@example.com --remote-port 22022
 
 # Start cad_factory build in background so SSH disconnect does not kill it
-bash scripts/build_progeo-cad_factory_resilient.sh start
+bash scripts/build_cad_factory_resilient.sh start
 
 # Check if background build is still running
-bash scripts/build_progeo-cad_factory_resilient.sh status
+bash scripts/build_cad_factory_resilient.sh status
 
 # Follow background build logs
-bash scripts/build_progeo-cad_factory_resilient.sh logs
+bash scripts/build_cad_factory_resilient.sh logs
 ```
 
 ## Backups
 
-Every night at 23:53 German time, the cron job `daily` ([docker/backend/cronjobs/daily.sh](docker/backend/cronjobs/daily.sh)) dumps every database into `media/backup`. Its log, `logs/backend/daily.log`, survives container restarts. The job's own log timestamps are UTC: only crond runs on Berlin time ([docker/backend/supervisord.conf](docker/backend/supervisord.conf)). The dump file names are Berlin time all the same: Django sets the process time zone to `TIME_ZONE` ([docs/timezones.md](docs/timezones.md)).
+Every night at 23:53 German time, the cron job `daily` ([docker/backend/cronjobs/daily.sh](docker/backend/cronjobs/daily.sh)) dumps every database into `media/backup`. Its log, `logs/backend/daily.log`, survives container restarts. The job's own log timestamps are UTC: only crond runs on Berlin time ([docker/backend/supervisord.conf](docker/backend/supervisord.conf)). The dump file names are Berlin time all the same: Django sets the process time zone to `TIME_ZONE` ([docs/todo/timezones.md](docs/todo/timezones.md)).
 The created dump files are then registered in the backup models with `manage.py sync_backups`, so the backup list in the UI is current before anything is transferred.
 Right after that, `manage.py transfer_backups` sends the newest dump of each database to a backup server over SFTP:
 
@@ -350,7 +350,7 @@ Offline devices and unacknowledged alarms are reported to the subscribers of a l
 
 ## Migration info mail (one-time)
 
-To invite the users of the old platform, the one-time campaign `manage.py migration_invites` sends each of them an info mail. The mail links to a page where they choose a password and are then signed in. Batches go out hourly, only while `MIGRATION_INVITES_ENABLED=1`; switch it off when the campaign is done. Runbook: [docs/migration_invites.md](docs/migration_invites.md).
+To invite the users of the old platform, the one-time campaign `manage.py migration_invites` sends each of them an info mail. The mail links to a page where they choose a password and are then signed in. Batches go out every 10 minutes (09:00-22:00, at most `MIGRATION_INVITES_PER_HOUR` per hour), only while `MIGRATION_INVITES_ENABLED=1`; switch it off when the campaign is done. Runbook: [docs/migration_invites.md](docs/migration_invites.md).
 
 ## Notes
 
@@ -360,9 +360,4 @@ To invite the users of the old platform, the one-time campaign `manage.py migrat
 
 ## Local Network CORS (Lightweight)
 
-To allow frontend apps from your LAN (e.g. `http://192.168.x.x:3000`) without opening CORS globally:
-
-- Set `CORS_ALLOWED_ORIGIN_REGEXES="^https?://192\\.168\\.\\d{1,3}\\.\\d{1,3}(?::\\d+)?$"` in `django.env`
-- Keep `CORS_ALLOW_PRIVATE_NETWORK=1` (helps modern browser local-network preflights)
-
-This keeps `CORS_ALLOW_ALL_ORIGINS` disabled and only adds a local subnet regex.
+To allow a frontend on this machine or the LAN (e.g. the Vite dev server on `http://192.168.x.x:3000`) to send credentialed requests, set `CORS_ALLOW_LOCAL_ORIGINS=1` in `django.env` (default: on when `DEBUG`). It allows `localhost`, `127.0.0.1`, `0.0.0.0` and `192.168.x.x` on any port (the regexes are fixed in `progeo/settings.py`). The docker frontend calls the backend same-origin and needs none of this.

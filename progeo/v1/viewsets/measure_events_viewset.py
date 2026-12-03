@@ -186,7 +186,7 @@ def _filtered(request):
 
 def _prompt_rows(user, count, seed):
     """Up to `count` rule "leak" events (PROMPT_CLASS) the user has not rated - the training
-    queue of docs/measure_events_nn.md until a model exists:
+    queue of docs/specs/measure_events_nn.md until a model exists:
 
     1. one event of the evaluation set that still lacks reviewers (EVALUATION_REVIEWERS) - the
        fixed random sample the model is measured on;

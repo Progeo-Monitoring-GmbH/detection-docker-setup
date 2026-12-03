@@ -1,18 +1,16 @@
 import { useTranslation } from 'react-i18next';
 import { useLocation as useRouterLocation } from 'react-router';
-import { portalItemRule, routeRule, useAccess } from '../../main/access';
-import { useProgeoRole } from '../../main/roleModel';
+import { portalItemRule, useAccess } from '../../main/access';
 import { PORTAL_NAV_ITEMS, locationPagePath, portalItemFits } from '../../main/portalNav';
 import type { LocationDetail } from '../../main/locationTypes';
 import SidebarShell from './SidebarShell';
 import {
   SidebarGroupLabel,
+  SidebarHubGroup,
   SidebarLink,
-  SidebarModuleGroup,
-  SidebarModuleItem,
   SidebarPathIcon,
 } from './SidebarLinks';
-import { type ModuleItem, sidebarModuleGroups } from './sidebarModuleItems';
+import { hubPathOf, useHubGroups } from './useHubGroups';
 import {
   useLocationCount,
   useOpenClusterCount,
@@ -42,19 +40,6 @@ export const selectedLocationParam = (
     ? String(locationId)
     : null;
 };
-
-/**
- * "Objektverwaltung": object managers always (it is their /management/);
- * staff who may open the overview always (they work across accounts - they
- * may see no location of their own); everyone else only with more than one
- * location - a list of one is no overview. Hidden until the count is known,
- * so it never flashes in.
- */
-export const showsVerwaltungLink = (
-  canCreateLocation: boolean,
-  locationCount: number | null,
-  staffOverview = false,
-) => canCreateLocation || staffOverview || (locationCount ?? 0) > 1;
 
 /** The open location's own pages, captioned with its name. */
 const LocationLinks = ({
@@ -104,102 +89,12 @@ const LocationLinks = ({
   );
 };
 
-/** "Objektverwaltung" and, for object managers, "Anlegen". */
-const ManagementLinks = ({
-  showVerwaltung,
-  canCreateLocation,
-  collapsed,
-}: {
-  showVerwaltung: boolean;
-  canCreateLocation: boolean;
-  collapsed: boolean;
-}) => {
-  const { t } = useTranslation();
-  const { pathname } = useRouterLocation();
-  const verwaltungPath = canCreateLocation
-    ? '/management/'
-    : '/location/overview/';
-  return (
-    <>
-      {showVerwaltung && (
-        <SidebarLink
-          linkKey="verwaltung"
-          to={verwaltungPath}
-          active={pathname === verwaltungPath}
-          global
-          icon={<SidebarPathIcon d="M4 6h16M4 12h16M4 18h16" />}
-          label={t('nav_verwaltung')}
-          collapsed={collapsed}
-        />
-      )}
-      {canCreateLocation && (
-        <SidebarLink
-          linkKey="anlegen"
-          to="/create/"
-          active={pathname === '/create/'}
-          global
-          icon={<SidebarPathIcon d="M12 5v14M5 12h14" />}
-          label={t('nav_anlegen')}
-          collapsed={collapsed}
-        />
-      )}
-    </>
-  );
-};
-
-/** "Alle Objekte": the location management, "Anlegen" and the cross-object modules. */
-const AllObjectsGroup = ({
-  showVerwaltung,
-  canCreateLocation,
-  objectItems,
-  carriedLocation,
-  collapsed,
-}: {
-  showVerwaltung: boolean;
-  canCreateLocation: boolean;
-  objectItems: ModuleItem[];
-  carriedLocation: string | null;
-  collapsed: boolean;
-}) => {
-  const { t } = useTranslation();
-  const { pathname } = useRouterLocation();
-  return (
-    <>
-      {(showVerwaltung ||
-        canCreateLocation ||
-        objectItems.some((item) => item.visible)) && (
-        <SidebarGroupLabel
-          label={t('nav_alle_objekte')}
-          separated
-          collapsed={collapsed}
-        />
-      )}
-      <ManagementLinks
-        showVerwaltung={showVerwaltung}
-        canCreateLocation={canCreateLocation}
-        collapsed={collapsed}
-      />
-      {objectItems.map((item) => (
-        <SidebarModuleItem
-          key={item.key}
-          item={item}
-          pathname={pathname}
-          carriedLocation={carriedLocation}
-          collapsed={collapsed}
-        />
-      ))}
-    </>
-  );
-};
-
-/** What the sidebar shows: the location in use, its badge and every visible link. */
+/** What the sidebar shows: the location in use, its badge and the hubs. */
 const useSidebarNav = (
   portalLocation: LocationDetail | null,
   portalLocationId: number | null,
 ) => {
-  const { t } = useTranslation();
-  const { can, hasPermission, isStaffOrSuperuser } = useAccess();
-  const role = useProgeoRole();
+  const { hasPermission } = useAccess();
   const routerLocation = useRouterLocation();
   const { location, locationId } = useSidebarLocation(
     portalLocation,
@@ -212,21 +107,11 @@ const useSidebarNav = (
   const locationCount = useLocationCount(
     hasPermission('module_locations_enabled'),
   );
-
-  // ProGeo-Admins (superusers) manage objects.
-  const canCreateLocation =
-    role === 'progeo-admin' && can(routeRule('/management/'));
-  const showVerwaltung = showsVerwaltungLink(
-    canCreateLocation,
-    locationCount,
-    isStaffOrSuperuser && can(routeRule('/location/overview/')),
-  );
   return {
     location,
     openClusterCount,
-    canCreateLocation,
-    showVerwaltung,
-    ...sidebarModuleGroups(t, can, canCreateLocation, locationCount),
+    hubGroups: useHubGroups(locationCount),
+    hubPath: hubPathOf(routerLocation.pathname),
     carriedLocation: selectedLocationParam(routerLocation.search, locationId),
   };
 };
@@ -237,43 +122,27 @@ const SidebarNav = ({
 }: {
   nav: ReturnType<typeof useSidebarNav>;
   collapsed: boolean;
-}) => {
-  const { t } = useTranslation();
-  const { pathname } = useRouterLocation();
-  const linkProps = {
-    pathname,
-    carriedLocation: nav.carriedLocation,
-    collapsed,
-  };
-  return (
-    <nav className="progeo-sidebar-nav" data-testid="sidebar-nav">
-      {nav.location && (
-        <LocationLinks
-          location={nav.location}
-          openClusterCount={nav.openClusterCount}
-          collapsed={collapsed}
-        />
-      )}
-      <AllObjectsGroup
-        showVerwaltung={nav.showVerwaltung}
-        canCreateLocation={nav.canCreateLocation}
-        objectItems={nav.objectItems}
+}) => (
+  <nav className="progeo-sidebar-nav" data-testid="sidebar-nav">
+    {nav.location && (
+      <LocationLinks
+        location={nav.location}
+        openClusterCount={nav.openClusterCount}
+        collapsed={collapsed}
+      />
+    )}
+    {nav.hubGroups.map((group) => (
+      <SidebarHubGroup
+        key={group.key}
+        group={group}
+        separated
+        hubPath={nav.hubPath}
         carriedLocation={nav.carriedLocation}
         collapsed={collapsed}
       />
-      <SidebarModuleGroup
-        label={t('sidebar_group_admin')}
-        items={nav.adminItems}
-        {...linkProps}
-      />
-      <SidebarModuleGroup
-        label={t('sidebar_group_tools')}
-        items={nav.toolItems}
-        {...linkProps}
-      />
-    </nav>
-  );
-};
+    ))}
+  </nav>
+);
 
 /**
  * The app's sidebar, ported from the "Portal v2" mockup's <aside> (ProGeo

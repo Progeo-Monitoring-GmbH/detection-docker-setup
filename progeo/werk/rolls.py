@@ -1,4 +1,4 @@
-"""The roll register of the factory (docs/fertigung.md 3.5): measuring band (200 m)
+"""The roll register of the factory (docs/specs/fertigung.md 3.5): measuring band (200 m)
 and lead cable (1000 m, per cable type). A started roll moves between
 devices and orders, so the register lives in the backend.
 

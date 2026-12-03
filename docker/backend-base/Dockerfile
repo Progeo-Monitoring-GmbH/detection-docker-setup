@@ -19,7 +19,7 @@
 # Host-specific users/groups (DOCKER_UID etc.) must NOT go here, they are created in docker/backend/Dockerfile.
 #
 # Hardened (chosen with Docker Scout over Debian slim, Docker Hardened Images
-# and Wolfi - see docker/backend-base/SECURITY.md): only what the backend
+# and Wolfi - see docs/SECURITY.md): only what the backend
 # runs, nothing to build with. No compilers, git, curl, wget, perl, nano -
 # docker/backend/Dockerfile compiles the Python packages in a build stage
 # and copies only the finished venv. Rebuild regularly (--pull): the apk

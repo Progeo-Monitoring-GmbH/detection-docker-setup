@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Monthly external security check (SECURITY_AUDIT.md, section 5.3).
+# Monthly external security check (docs/todo/SECURITY_AUDIT.md, section 5.3).
 #
 # A NON-DESTRUCTIVE verification scan of our OWN deployment: it confirms the
 # defenses still hold, from the outside, the way an attacker first sees the

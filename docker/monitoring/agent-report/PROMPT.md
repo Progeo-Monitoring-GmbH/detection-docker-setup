@@ -32,7 +32,7 @@ Each log message has `lines`, `first_seen`, `last_seen` and `new` (true = it did
 3. **Failing Celery tasks and cron jobs.** A task with `failed` > 0 usually has a matching entry in `log_errors` that names the task. A cron job with a non-zero `last_exit_code`, or whose `seconds_since_last_success` is several times its `interval_seconds`, is broken or stuck.
 4. **Views with 5xx responses** (`api.responses_5xx_by_view`). Match them to errors in `log_errors` through the `path` in the example.
 5. **Performance.** Look for these patterns:
-   - A Celery task whose `avg_runtime_seconds` is longer than the interval it is scheduled at (schedules: `CELERY_BEAT_SCHEDULE` in `progeo/settings.py` or `progeo/celery.py`). Its runs overlap or queue up.
+   - A Celery task whose `avg_runtime_seconds` is longer than the interval it is scheduled at (schedules: `beat_schedule` in `progeo/celery.py`). Its runs overlap or queue up.
    - A task whose `avg_runtime_seconds` is far above `avg_runtime_seconds_7d`: it got slower.
    - The tasks at the top of `total_runtime_seconds` (the list is sorted by it): they use the most worker time, so an improvement there pays the most.
    - Views at the top of `slowest_views_p95_seconds` that are also in `busiest_views_requests`.

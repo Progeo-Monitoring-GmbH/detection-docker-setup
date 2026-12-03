@@ -1,46 +1,15 @@
-import { useTranslation } from 'react-i18next';
-import { Outlet, useLocation, useNavigate } from 'react-router';
-import SegmentedControl from '../components/ui/kit/SegmentedControl';
-import './DeveloperView.css';
-
-/** The tabs of /developer/ - one route segment each (see CoreRoutes). */
-const DEVELOPER_TABS = [
-  { segment: 'docker', labelKey: 'sidebar_docker' },
-  { segment: 'legacy-import', labelKey: 'sidebar_legacy_import' },
-  { segment: 'ws-debug', labelKey: 'sidebar_ws_debug' },
-] as const;
+import { Outlet } from 'react-router';
 
 /**
- * "Developer" (sidebar: Tools): the superuser tooling that used to be
- * separate sidebar items - Docker, Legacy Import and WS Debug - as tabs over
- * one <Outlet/>. The old paths redirect here (CoreRoutes).
+ * "Entwickler" (sidebar hub, sidebarHubs.ts): the superuser tooling - Docker,
+ * Legacy Import and WS Debug - one route each below /developer (CoreRoutes).
+ * Their tabs, with the screen review, are the hub's (HubTabBar in AppLayout);
+ * the old standalone paths redirect here.
  */
-const DeveloperView = () => {
-  const { t } = useTranslation();
-  const navigate = useNavigate();
-  const { pathname } = useLocation();
-
-  const current =
-    DEVELOPER_TABS.find((tab) =>
-      pathname.startsWith(`/developer/${tab.segment}`),
-    )?.segment ?? DEVELOPER_TABS[0].segment;
-
-  return (
-    <div className="developer-view" data-testid="page-developer">
-      <div className="developer-view-tabs">
-        <SegmentedControl
-          options={DEVELOPER_TABS.map((tab) => ({
-            value: tab.segment,
-            label: t(tab.labelKey),
-          }))}
-          value={current}
-          onChange={(segment) => navigate(`/developer/${segment}/`)}
-          testId="developer-tabs"
-        />
-      </div>
-      <Outlet />
-    </div>
-  );
-};
+const DeveloperView = () => (
+  <div data-testid="page-developer">
+    <Outlet />
+  </div>
+);
 
 export default DeveloperView;

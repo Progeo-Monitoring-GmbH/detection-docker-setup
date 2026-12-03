@@ -1,4 +1,4 @@
-"""The progeo models, split by domain (docs/domain_apps.md).
+"""The progeo models, split by domain (docs/todo/domain_apps.md).
 
 Still one Django app: the modules are part of the "progeo" package, so the
 app label, the table names and the migrations stay as they were. Import the

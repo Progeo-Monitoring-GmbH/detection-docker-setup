@@ -3,7 +3,12 @@
 Stand: 03.12.2026 · Gegenstück zur Android-App **LUA Flasher** (Repo `android-lua-flash`, Reiter
 *Profiles* und *Routers*; Konzept in `DRAFT.md`, Client in `app/.../router/RouterBackend.kt`).
 
-## 0. Warum das dringend ist
+> **Umgesetzt** im Modul `progeo/flasher` (`FLASHER_ENABLED`): alle Endpunkte 3.1–3.6 und 4.1–4.4,
+> die Zuweisungen (4a, Staff-Seite `/staff/flasher/`) und die Installationsberichte. Der Pfad ist
+> `/v1/flasher/`. Abschnitt 0 und die Aufgabenliste (5) beschreiben die Lage vor der Umsetzung; die
+> übrigen Fragen in 6 sind nicht geprüft.
+
+## 0. Warum das dringend war
 
 Die App richtet Teltonika-Router (RUT241, RUT901, RUT986) auf der Baustelle ein: Firmware, neues WLAN,
 **neues Admin-Passwort**. Dazu verwaltet sie **Profile**, die `device_config.lua` einer microBOX

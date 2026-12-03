@@ -1,4 +1,4 @@
-"""The device profiles of the LUA Flasher (docs/lua_flasher.md section 4):
+"""The device profiles of the LUA Flasher (docs/specs/lua_flasher.md section 4):
 a microBOX's device_config.lua (as a JSON tree) or an M5Stack's config.py
 (text). The whole configuration is secret (wifi.pwd, portal.pwd, router.pwd,
 control.token) - every version is stored encrypted (FlasherProfileVersion);

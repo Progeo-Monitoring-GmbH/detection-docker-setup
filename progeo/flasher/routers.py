@@ -1,4 +1,4 @@
-"""The routers of the LUA Flasher (docs/lua_flasher.md section 3): the record
+"""The routers of the LUA Flasher (docs/specs/lua_flasher.md section 3): the record
 (RouterStore.json of the app), its credentials (versioned, encrypted), the
 installation reports and the router backups.
 

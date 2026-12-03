@@ -80,7 +80,7 @@ export default class axiosConfig {
     watchAxios(this.axiosHolder);
 
     // The portal's language, not the browser's: the backend answers its
-    // texts in it (e.g. the LUA Flasher's reasons, docs/lua_flasher.md).
+    // texts in it (e.g. the LUA Flasher's reasons, docs/specs/lua_flasher.md).
     this.axiosHolder.interceptors.request.use((config) => {
       const language = i18n.resolvedLanguage || i18n.language;
       if (language && !config.headers.has('Accept-Language')) {

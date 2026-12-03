@@ -20,7 +20,7 @@ class Command(BaseCommand):
         "progeo/helper/account_db.py). Account.db_name is no longer read to pick "
         "a database; an account whose stored db_name disagrees is reported, "
         "because its rows may still sit where db_name pointed (check this before "
-        "the field is dropped, docs/account_db_routing.md). This command "
+        "the field is dropped, docs/archived/account_db_routing.md). This command "
         "reports, for every Account, how many ProgeoLocation/ProgeoDevice/"
         "ProgeoMeasurement rows exist in its database, then scans every "
         "configured database alias for account_id values that don't belong "

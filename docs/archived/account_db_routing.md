@@ -1,5 +1,7 @@
 # Account database routing
 
+> **Archived 2026-12-03.** Phases 1-3 are done (AccountMiddleware and the `/v1/<account_id>/` segment are gone, `progeo/helper/account_db.py` decides). What is still open - removing `Account.db_name` and cleaning `DJANGO_DATABASES` - is in [../todo/account_db_name_removal.md](../todo/account_db_name_removal.md). `progeo/v1/admin.py` / `serializers.py` below are packages now (`progeo/v1/admin/accounts.py`, `progeo/v1/serializers/accounts.py`).
+
 Status 2026-11-29. Decision: `AccountMiddleware` / `request.account`, the URL
 segment `/v1/<account_id>/` and choosing a database through `Account.db_name`
 go away. The `Account` model (`name`, `raw_hash`), its memberships

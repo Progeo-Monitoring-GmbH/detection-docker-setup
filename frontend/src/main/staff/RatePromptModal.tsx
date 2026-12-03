@@ -1,6 +1,6 @@
 /**
  * After a staff login: asks to rate a few rule "leak" events for the training of the
- * leak model (docs/measure_events_nn.md) - "Rate now" loads the rating of
+ * leak model (docs/specs/measure_events_nn.md) - "Rate now" loads the rating of
  * /staff/measure-events/ into the modal, one event after the other; "Later" closes
  * it. Mounted once in App; renders nothing until a login of a staff member marked
  * the prompt (ratePrompt.ts) and the server has events for them - at most once a

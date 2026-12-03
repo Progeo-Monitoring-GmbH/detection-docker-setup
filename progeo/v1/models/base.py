@@ -75,7 +75,7 @@ MODULE_PERMISSION_DEFINITIONS = (
     ("module_heatmap_advanced", "Can see the full heatmaps (heat, frames, peaks) - otherwise only the Verdachtsstellen"),
     ("module_status_timeseries_enabled", "Can see the Zeitreihe tab of the status page"),
     ("module_status_sus_leaks_enabled", "Can see the Verdachtsstellen panel of the status page"),
-    # The LUA Flasher app (progeo/flasher, docs/lua_flasher.md).
+    # The LUA Flasher app (progeo/flasher, docs/specs/lua_flasher.md).
     ("module_flasher_enabled", "Can use the LUA Flasher app: routers and device profiles, store router credentials"),
     ("module_routers_credentials", "Can read the router credentials of the LUA Flasher app"),
 )

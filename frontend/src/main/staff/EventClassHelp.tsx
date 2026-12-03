@@ -2,7 +2,7 @@
  * What a measure-event class means, with a picture-book example plot: a
  * popover on a class's name (EventClassTip / EventClassTerm, shown on hover
  * and focus) and the "classes explained" overview of all of them
- * (EventClassGuide, on click). Definitions: docs/measure_events_rating_guide.md.
+ * (EventClassGuide, on click). Definitions: docs/specs/measure_events_rating_guide.md.
  */
 import { type ReactElement, type ReactNode } from 'react';
 import { OverlayTrigger, Popover } from 'react-bootstrap';

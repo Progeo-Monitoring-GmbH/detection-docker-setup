@@ -1,5 +1,5 @@
 """The installation reports, processed (progeo/flasher/reports.py,
-docs/lua_flasher.md 3.4): the values read from a report and its Wi-Fi
+docs/specs/lua_flasher.md 3.4): the values read from a report and its Wi-Fi
 measurement, stored with it, filled for the old ones by migration 0003, and
 shown in the admin (tables, chart) - a report is never refused for them."""
 

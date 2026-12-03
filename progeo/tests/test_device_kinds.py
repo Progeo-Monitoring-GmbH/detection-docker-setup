@@ -1,6 +1,6 @@
 """Device kinds of a location: leak devices (samples) and smartex io climate
 sensors (humidity/temperature) - the tabs "Leckage" and "Klima" on the
-status and analysis pages (docs/superpowers/specs/2026-11-27-mixed-device-tabs-design.md)."""
+status and analysis pages (docs/archived/2026-11-27-mixed-device-tabs-design.md)."""
 import pytest
 
 from progeo.helper.device_kinds import device_kinds, kind_of_type, kind_q, parse_kind

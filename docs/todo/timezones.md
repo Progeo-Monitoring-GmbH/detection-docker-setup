@@ -1,6 +1,6 @@
 # Time zones: USE_TZ = False and what it means
 
-Status: 2026-11-29. Settings: `USE_TZ = False`, `TIME_ZONE = "Europe/Berlin"` ([progeo/settings.py](../progeo/settings.py)). Since today the test suite runs with the same values ([progeo/tests/settings.py](../progeo/tests/settings.py), pinned by `test_deployment_settings`). Before, it ran with `USE_TZ = True` and Istanbul. That hid two crashes on the live servers, both fixed: `timezone.localtime()` in the staff QR export and `localtime()` in `manage.py transfer_tokens --list`.
+Status: 2026-11-29. Settings: `USE_TZ = False`, `TIME_ZONE = "Europe/Berlin"` ([progeo/settings.py](../../progeo/settings.py)). Since today the test suite runs with the same values ([progeo/tests/settings.py](../../progeo/tests/settings.py), pinned by `test_deployment_settings`). Before, it ran with `USE_TZ = True` and Istanbul. That hid two crashes on the live servers, both fixed: `timezone.localtime()` in the staff QR export and `localtime()` in `manage.py transfer_tokens --list`.
 
 This page is the analysis. Nothing here switches `USE_TZ`: that is a product decision.
 
@@ -20,8 +20,8 @@ This page is the analysis. Nothing here switches `USE_TZ`: that is a product dec
 | --- | --- | --- |
 | Python in every Django process (gunicorn/daphne, celery, `manage.py`) | Berlin. Django sets `os.environ["TZ"] = TIME_ZONE` and calls `time.tzset()` (Linux). `datetime.now()` and `timezone.now()` are the same naive Berlin time. | Checked in `progeo-backend`: container clock `15:07 UTC`, Python `16:07`, `time.tzname = ('CET', 'CEST')`. `/usr/share/zoneinfo/Europe/Berlin` exists in the Alpine image. |
 | Container OS (`progeo-backend`) | UTC | `date` in the container |
-| crond | Berlin, as a POSIX rule (`TZ="CET-1CEST,M3.5.0,M10.5.0/3"`, [supervisord.conf](../docker/backend/supervisord.conf)) | Crontab times are local: 23:53 daily, 03:00 staging import |
-| Cron job shell scripts | UTC (`unset TZ`): only their own `date` log lines | [cronjobs/*.sh](../docker/backend/cronjobs/) |
+| crond | Berlin, as a POSIX rule (`TZ="CET-1CEST,M3.5.0,M10.5.0/3"`, [supervisord.conf](../../docker/backend/supervisord.conf)) | Crontab times are local: 23:53 daily, 03:00 staging import |
+| Cron job shell scripts | UTC (`unset TZ`): only their own `date` log lines | [cronjobs/*.sh](../../docker/backend/cronjobs/) |
 | PostgreSQL container | `TZ: 'Europe/Berlin'` (docker-compose), `SHOW timezone` = `Europe/Berlin` | Django sets the session zone anyway |
 | PostgreSQL session | `TIME_ZONE` (`BaseDatabaseWrapper.timezone_name` with `USE_TZ = False`) | Naive parameters are read as Berlin time |
 | Windows development machine | Windows' local zone (no `tzset`) | Same as Berlin on the team's machines |
@@ -34,19 +34,19 @@ The README used to say that the backup file names are UTC. Only the cron job's o
 
 | Source | Where | Value | Zone | In Python |
 | --- | --- | --- | --- | --- |
-| Server receive time | `RootModel.set_last_fetched` / `set_last_updated` ([models/base.py](../progeo/v1/models/base.py)): `last_fetched` of measurements, alarms, devices | `timezone.now()` | Berlin | naive |
-| Legacy GPRS device time `m_date` | `executor._legacy_measurement_datetime` ([executor.py](../progeo/v1/legacy/executor.py)), stored as `ProgeoMeasurement.last_updated` | Unix epoch seconds → `datetime.fromtimestamp()` (process zone) | Berlin (assumes the controller's epoch is real UTC epoch) | naive (`USE_TZ` branch: aware) |
+| Server receive time | `RootModel.set_last_fetched` / `set_last_updated` ([models/base.py](../../progeo/v1/models/base.py)): `last_fetched` of measurements, alarms, devices | `timezone.now()` | Berlin | naive |
+| Legacy GPRS device time `m_date` | `executor._legacy_measurement_datetime` ([executor.py](../../progeo/v1/legacy/executor.py)), stored as `ProgeoMeasurement.last_updated` | Unix epoch seconds → `datetime.fromtimestamp()` (process zone) | Berlin (assumes the controller's epoch is real UTC epoch) | naive (`USE_TZ` branch: aware) |
 | Legacy GPRS script (`gprs.py`) | `prepare(..., int(time.time()))` | epoch | none | int |
 | Old server's receive time in `gprs<project>.txt` | `legacy_files._received` | `"%d.%m.%Y %H:%M"` | Berlin (old server's wall clock) | naive (`USE_TZ` branch: aware) |
 | `parse_sample_timestamp` (executor) | only used by tests | several text formats | current zone | always aware |
-| M5 devices ([m5_device.py](../progeo/helper/m5_device.py)) | no device time; the server stamps | `timezone.now()` | Berlin | naive |
-| Device inputs ([device_inputs.py](../progeo/helper/device_inputs.py)) | no time; newest measurement by `-pk` | – | – | – |
-| Data transfer ([data_transfer_viewset.py](../progeo/v1/viewsets/data_transfer_viewset.py)) | staff export/import of rows | `isoformat()` of the stored value | Berlin, no offset | naive |
-| manuSensor / Werk API ([werk/common.py](../progeo/werk/common.py) `timestamp`) | request field | ISO 8601 **with** zone (422 without) | sender's zone, converted to Berlin | naive (`USE_TZ` branch: aware) |
-| Open-Meteo rain ([weather.py](../progeo/helper/weather.py)) | hourly list, requested with `timezone=Europe/Berlin` | local hours | Berlin | naive (`USE_TZ` branch: aware) |
-| Airtable | only written (Werk production dates as Berlin dates, [fertigung.md](fertigung.md)); no time is read | – | – | – |
-| Modbus ([modbus_tcp.py](../progeo/helper/modbus_tcp.py)) | no time in the data; the GLT test message carries `int(time.time())` | epoch | none | int |
-| Browser activity events ([activity.py](../progeo/helper/activity.py)) | epoch milliseconds | UTC → `make_naive` | Berlin | naive (`USE_TZ` branch) |
+| M5 devices ([m5_device.py](../../progeo/helper/m5_device.py)) | no device time; the server stamps | `timezone.now()` | Berlin | naive |
+| Device inputs ([device_inputs.py](../../progeo/helper/device_inputs.py)) | no time; newest measurement by `-pk` | – | – | – |
+| Data transfer ([data_transfer_viewset.py](../../progeo/v1/viewsets/data_transfer_viewset.py)) | staff export/import of rows | `isoformat()` of the stored value | Berlin, no offset | naive |
+| manuSensor / Werk API ([werk/common.py](../../progeo/werk/common.py) `timestamp`) | request field | ISO 8601 **with** zone (422 without) | sender's zone, converted to Berlin | naive (`USE_TZ` branch: aware) |
+| Open-Meteo rain ([weather.py](../../progeo/helper/weather.py)) | hourly list, requested with `timezone=Europe/Berlin` | local hours | Berlin | naive (`USE_TZ` branch: aware) |
+| Airtable | only written (Werk production dates as Berlin dates, [fertigung.md](../specs/fertigung.md)); no time is read | – | – | – |
+| Modbus ([modbus_tcp.py](../../progeo/helper/modbus_tcp.py)) | no time in the data; the GLT test message carries `int(time.time())` | epoch | none | int |
+| Browser activity events ([activity.py](../../progeo/helper/activity.py)) | epoch milliseconds | UTC → `make_naive` | Berlin | naive (`USE_TZ` branch) |
 | Browser query parameters | `?from=`/`?to=` (alarms, heatmap, measurements), `know_since` | ISO; the frontend sends UTC with `Z` | aware | `locations_viewset._db_datetime` converts. Alarms and `know_since` pass the aware value to PostgreSQL, which compares instants correctly |
 | Files | mtimes (`fromtimestamp`), dump names, report names | local | Berlin | naive |
 
@@ -63,7 +63,7 @@ The README used to say that the backup file names are UTC. Only the cron job's o
 
 ## 3. Daylight saving time, concretely
 
-PostgreSQL behaviour, checked on the `progeo-database` container (session zone `Europe/Berlin`) and pinned by tests in [test_measurement_history.py](../progeo/tests/test_measurement_history.py):
+PostgreSQL behaviour, checked on the `progeo-database` container (session zone `Europe/Berlin`) and pinned by tests in [test_measurement_history.py](../../progeo/tests/test_measurement_history.py):
 
 ```text
 '2026-10-25 02:30'::timestamp::timestamptz  -> 01:30 UTC   (ambiguous: read as winter time, CET)
@@ -81,25 +81,25 @@ PostgreSQL behaviour, checked on the `progeo-database` container (session zone `
 ### Spring (last Sunday of March, 02:00 CET → 03:00 CEST)
 
 - `timezone.now()` never produces 02:xx: a gap, no data problem. Times parsed from text (device payloads, imports, user input) can fall into the gap. PostgreSQL then reads them as winter time and they come back one hour later (`test_a_time_in_the_spring_gap_comes_back_an_hour_later`).
-- Naive arithmetic across the switch comes out one hour **long**. `detect_offline_devices` (hourly at :50, [notification_cases.detect_offline](../progeo/helper/notification_cases.py)) compares `now - last_seen` with `max(2 × data_interval + 10 min, NOTIFY_OFFLINE_AFTER_HOURS = 6 h)`. In the hours after 03:00, a device that really was silent for 5–6 hours (or `threshold − 1 h` for longer intervals) is taken as offline one hour early. That opens a case at night that the next measurement resolves. A mail only goes out if the case is still open at the window start (09:00, `NOTIFY_WINDOW_START_HOUR`), and by then the real silence has passed the threshold anyway for the 6 h default. Low risk, no change made.
+- Naive arithmetic across the switch comes out one hour **long**. `detect_offline_devices` (hourly at :50, [notification_cases.detect_offline](../../progeo/helper/notification_cases.py)) compares `now - last_seen` with `max(2 × data_interval + 10 min, NOTIFY_OFFLINE_AFTER_HOURS = 6 h)`. In the hours after 03:00, a device that really was silent for 5–6 hours (or `threshold − 1 h` for longer intervals) is taken as offline one hour early. That opens a case at night that the next measurement resolves. A mail only goes out if the case is still open at the window start (09:00, `NOTIFY_WINDOW_START_HOUR`), and by then the real silence has passed the threshold anyway for the 6 h default. Low risk, no change made.
 - A cutoff computed in Python that lands in the gap (`timezone.now() - timedelta(hours=2)` at 04:30 = 02:30) is read by PostgreSQL as 03:30. The query window is one hour shorter, for at most an hour after the switch.
-- `ALARM_NOTIFY_MAX_AGE_HOURS` (6 h, [notifications.py](../progeo/helper/notifications.py)): an alarm that is 5–6 h old counts as too old to notify. Alarms are notified minutes after they trigger, so this does not matter in practice.
+- `ALARM_NOTIFY_MAX_AGE_HOURS` (6 h, [notifications.py](../../progeo/helper/notifications.py)): an alarm that is 5–6 h old counts as too old to notify. Alarms are notified minutes after they trigger, so this does not matter in practice.
 
 ### Schedules and external data
 
-- Celery beat runs with `timezone="Europe/Berlin"` ([celery.py](../progeo/celery.py)). Only `sync-werk-users-nightly` (02:15, Werk only, idempotent) lies in the changing hour. `ensure-measurement-partitions-monthly` runs at 02:30 on the 1st, never a switch day. Crontab: every 5/30 min, 23:53, 03:00. Nothing important falls between 02:00 and 03:00.
+- Celery beat runs with `timezone="Europe/Berlin"` ([celery.py](../../progeo/celery.py)). Only `sync-werk-users-nightly` (02:15, Werk only, idempotent) lies in the changing hour. `ensure-measurement-partitions-monthly` runs at 02:30 on the 1st, never a switch day. Crontab: every 5/30 min, 23:53, 03:00. Nothing important falls between 02:00 and 03:00.
 - Open-Meteo returns local hours: in autumn 02:00 appears twice, in spring it is missing. One rain hour per year may be counted twice or not at all.
 
 ## 4. Yearly partitions
 
-[project_db_partitions.py](../progeo/helper/project_db_partitions.py) partitions `progeo_progeomeasurement` by `RANGE (last_fetched)` with the bounds `'<year>-01-01 00:00:00 Europe/Berlin'`. The column is `timestamptz`, so the bound is an instant: midnight in Berlin (`FOR VALUES FROM ('2026-01-01 00:00:00+01') TO ('2027-01-01 00:00:00+01')` in database `2063`).
+[project_db_partitions.py](../../progeo/helper/project_db_partitions.py) partitions `progeo_progeomeasurement` by `RANGE (last_fetched)` with the bounds `'<year>-01-01 00:00:00 Europe/Berlin'`. The column is `timestamptz`, so the bound is an instant: midnight in Berlin (`FOR VALUES FROM ('2026-01-01 00:00:00+01') TO ('2027-01-01 00:00:00+01')` in database `2063`).
 
-A measurement at 31.12. 23:30 Berlin (22:30 UTC) is written naive as 23:30, read as Berlin, and lands in the old year: correct, and covered by `test_measurements_land_in_their_years_partition` ([test_project_dbs.py](../progeo/tests/test_project_dbs.py), 23:00 Berlin = 22:00 UTC). The year boundary is never in a DST switch. The `__year` lookups (`last_fetched__year=year` in the device and location viewsets) also compute Berlin years, because the session zone is Berlin. So they match the partitions and prune correctly. The bounds would stay right after a switch to `USE_TZ = True` too, because they name their zone explicitly.
+A measurement at 31.12. 23:30 Berlin (22:30 UTC) is written naive as 23:30, read as Berlin, and lands in the old year: correct, and covered by `test_measurements_land_in_their_years_partition` ([test_project_dbs.py](../../progeo/tests/test_project_dbs.py), 23:00 Berlin = 22:00 UTC). The year boundary is never in a DST switch. The `__year` lookups (`last_fetched__year=year` in the device and location viewsets) also compute Berlin years, because the session zone is Berlin. So they match the partitions and prune correctly. The bounds would stay right after a switch to `USE_TZ = True` too, because they name their zone explicitly.
 
 ## 5. Frontend
 
 - The frontend no longer uses `luxon` (its one use, an unused `DATE_HUGE` i18n formatter, was removed); dates go through `Date`/`Intl` only.
-- Times are parsed in [alarmUtils.parseTimestamp](../frontend/src/main/alarmUtils.ts): the pretty format `dd.mm.yyyy, HH:MM` goes into `new Date(y, m, d, h, min)`, everything else into `Date.parse`. Both read a string without an offset as the **browser's** local time. [dateFormat.ts](../frontend/src/main/dateFormat.ts) formats in the browser's zone.
+- Times are parsed in [alarmUtils.parseTimestamp](../../frontend/src/main/alarmUtils.ts): the pretty format `dd.mm.yyyy, HH:MM` goes into `new Date(y, m, d, h, min)`, everything else into `Date.parse`. Both read a string without an offset as the **browser's** local time. [dateFormat.ts](../../frontend/src/main/dateFormat.ts) formats in the browser's zone.
 - A browser in Berlin therefore shows the right wall clock. In another zone (staff travelling, customers abroad: `location_language_abroad`) the times are labelled as local but are Berlin times. Relative values ("x minutes ago", time windows against `Date.now()`) are then off by the zone difference.
 - The same mismatch existed on the server: `login_warmup._parse` read the naive `measurement-range` times as UTC, while the browser reads them as Berlin time. The warm-up loaded a heatmap window shifted by one or two hours. It now reads them as Berlin time (`test_naive_times_are_berlin_time_like_in_the_browser`).
 
@@ -136,7 +136,7 @@ The migration `0051_progeorainevent` has a branch of its own. It is history and 
 
 Never executed by the suite (neither arm): `json_encoder.py:36` (aware datetimes in the JSON encoder), `device_viewset.py:849-852` (resistance list: naive/aware normalisation), `transfer_tokens.py:87` (aware arm), `notification_timeline.py:40` (aware arm), `v1/helper.py` `datetime_from_filename` and `convert_backup_date_to_timestamp` (`dbclean` only). `device_viewset.py:849-852` could raise in a mixed case that the suite does not reproduce. Every other check in this category ran in at least the naive arm.
 
-Two crashes of the same kind as today's were still in category B and are fixed: an **aware stand-in for a missing time** (`datetime.min.replace(tzinfo=UTC)`) in a sort key next to naive database times. It hit `GET /v1/alarm/active/` (500) and `manage.py cleanup_alarms` (the database was skipped) as soon as an alarm had neither `triggered_at` nor `last_fetched`. Both now sort without a datetime stand-in. Tests: `test_active_lists_an_alarm_without_any_time_last` and [test_cleanup_alarms_command.py](../progeo/tests/test_cleanup_alarms_command.py).
+Two crashes of the same kind as today's were still in category B and are fixed: an **aware stand-in for a missing time** (`datetime.min.replace(tzinfo=UTC)`) in a sort key next to naive database times. It hit `GET /v1/alarm/active/` (500) and `manage.py cleanup_alarms` (the database was skipped) as soon as an alarm had neither `triggered_at` nor `last_fetched`. Both now sort without a datetime stand-in. Tests: `test_active_lists_an_alarm_without_any_time_last` and [test_cleanup_alarms_command.py](../../progeo/tests/test_cleanup_alarms_command.py).
 
 ### Should the `USE_TZ = True` branches go?
 
@@ -145,7 +145,7 @@ Two crashes of the same kind as today's were still in category B and are fixed: 
 - Each branch is a one-liner that writes down exactly what a switch to O2 needs (naive local in, aware out). Removing them saves little code and brings back the crash class of today (aware vs naive) the day someone flips the setting.
 - Untested branches do rot, though. So collapse the 16 branch points into one small helper, e.g. `progeo/helper/clock.py`, with `db_time(naive_local)`, `local(value)` and `local_date()`. That leaves one `if settings.USE_TZ` in production. One parametrised test (`USE_TZ` False/True) then covers all of them, cheaply and for good.
 - Remove the aware arms only if the product decides O1 for good. Do it in one sweep together with the helper; `test_deployment_settings` already keeps the suite on the production value.
-- Until then, every new time-handling function gets the pattern of [werk/tests/test_server_time.py](../progeo/werk/tests/test_server_time.py): a test with the servers' settings.
+- Until then, every new time-handling function gets the pattern of [werk/tests/test_server_time.py](../../progeo/werk/tests/test_server_time.py): a test with the servers' settings.
 
 ## 7. Options
 
@@ -158,7 +158,7 @@ Two crashes of the same kind as today's were still in category B and are fixed: 
 
 - **Database: no migration.** The columns are already `timestamptz` with correct instants (except the summer-time pass of past autumn hours, which nothing can fix). `ALTER COLUMN ... TYPE timestamptz` is not needed. The session zone becomes UTC unless `DATABASES[...]["TIME_ZONE"]` is set.
 - **Python:** every naive value that meets a database value breaks (`TypeError`) or is read as UTC: `datetime.now()` stamps that are compared with database values, `datetime.combine(...)` day boundaries (`report_utils.day_bounds`, `notification_cases.window_start_on` already branch), `strptime` of local texts (legacy files, Open-Meteo, dump names), `fromtimestamp` without `tz`. The 16 branch points of section 6 are the known places. Category B is mostly ready.
-- **Raw SQL that depends on the session zone** changes meaning when the session becomes UTC: `EXTRACT(hour FROM triggered_at)` in [report_utils.py](../progeo/helper/report_utils.py) (alarm reports by hour), `extract(year ...) AT TIME ZONE %s` in `project_db_copy`/`project_db_move` (already explicit), `TruncDate`/`TruncDay` (Django adds the current zone with `USE_TZ`, so they are fine).
+- **Raw SQL that depends on the session zone** changes meaning when the session becomes UTC: `EXTRACT(hour FROM triggered_at)` in [report_utils.py](../../progeo/helper/report_utils.py) (alarm reports by hour), `extract(year ...) AT TIME ZONE %s` in `project_db_copy`/`project_db_move` (already explicit), `TruncDate`/`TruncDay` (Django adds the current zone with `USE_TZ`, so they are fine).
 - **API and frontend:** DRF then emits ISO with offset or `Z`. `PRETTY_DATE_FORMAT` must not be used for machine-readable fields any more. The frontend already parses ISO with offsets (`Date.parse`). The pretty-format branch of `parseTimestamp` would read UTC wall clock as local time and must go.
 - **Schedules:** Celery beat keeps `timezone="Europe/Berlin"`. Cron is unaffected. The notification window (`in_window`) already converts to Berlin.
 - **Exports, reports, mails:** every `strftime` on a database value would print UTC. All of them need `timezone.localtime()` first (mail templates, PDF/XLSX exports, `pretty_date`, `notification_cases.fmt` already does it).

@@ -149,7 +149,7 @@ everything else.
 (`e2e/screenshots/routes.mjs`) - pc (1440×900) and mobile (390×844), as a
 normal user and as staff - against the dev server with mocked API answers
 (`e2e/screenshots/mockApi.mjs`, no backend or database). They land in
-`media/uploads/e2e/<YYYY-MM-DD_HHMMSS>/{pc,mobile}/{pc|mobile}-{user|staff}-{action}.png`
+`media/uploads/e2e/<YYYY-MM-DD_HHMMSS>/{pc,mobile}/{pc|mobile}-{user|staff}-{de|en}-{action}.png`
 with a `manifest.json`, and are reviewed at `/review/screens/` (staff):
 comments with arrows or areas, exported as a ZIP with a `PROMPT.md`.
 
@@ -174,7 +174,7 @@ mock (`unmocked`) and the page errors - add those answers to `mockApi.mjs`.
 ### Dialogs
 
 Every dialog a user or staff member can open (Modal, ConfirmDialog, drawer)
-gets its own screenshot too: `{...}-{action}--{dialog}.png`, the window with
+gets its own screenshot too: `{...}-{language}-{action}--{dialog}.png`, the window with
 the dialog open (not the full page - the dialog is fixed to the window; a
 taller dialog grows the window to fit). A route lists its dialogs in
 `modals`, each opened from a freshly loaded page by clicking test ids:

@@ -1,4 +1,5 @@
 import { Outlet } from 'react-router';
+import HubTabBar from '../components/sidebar/HubTabBar';
 import LocationSidebar from '../components/sidebar/LocationSidebar';
 import TopBar from '../components/topbar/TopBar';
 import FavoritesBar from './FavoritesBar';
@@ -23,6 +24,7 @@ const AppLayout = () => {
         </div>
         <FavoritesBar className="app-layout-spaced" />
         <div className="app-layout-spaced" data-testid="app-content">
+          <HubTabBar />
           <Outlet />
         </div>
       </div>

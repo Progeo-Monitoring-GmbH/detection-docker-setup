@@ -50,11 +50,10 @@ vi.mock('react-i18next', async (importOriginal) => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-const {
-  default: LocationSidebar,
-  selectedLocationParam,
-  showsVerwaltungLink,
-} = await import('./LocationSidebar');
+const { default: LocationSidebar, selectedLocationParam } = await import(
+  './LocationSidebar'
+);
+const { showsVerwaltungLink } = await import('./sidebarHubs');
 
 let container: HTMLDivElement;
 let root: Root;
@@ -87,37 +86,55 @@ const href = (key: string) =>
     .getAttribute('href');
 
 describe('LocationSidebar carries the selected location', () => {
-  it('takes ?location= to the device overview and the Lageplan wizard', () => {
+  it('takes ?location= to the hubs whose first page selects one', () => {
     render('/device/overview?location=42');
 
-    expect(href('device')).toBe('/device/overview?location=42');
-    expect(href('lageplan')).toBe('/site-plan/wizard/?location=42');
-    // Other modules stay plain.
-    expect(href('map')).toBe('/map/');
-    expect(href('device-statistics')).toBe('/device/statistics/');
+    // Geraete -> the device overview, Inbetriebnahme -> the checklist.
+    expect(href('devices')).toBe('/device/overview?location=42');
+    expect(href('commissioning')).toBe('/checklist/location/?location=42');
+    // Other hubs stay plain.
+    expect(href('alarms')).toBe('/alarms/report/');
   });
 
-  it('marks the page active although its link carries the location', () => {
+  it("marks the hub active on any of its pages, its link carrying the location", () => {
     render('/site-plan/wizard/?location=7&plan=3');
 
     const link = container.querySelector(
-      '[data-testid="sidebar-link"][data-test-key="lageplan"]',
+      '[data-testid="sidebar-link"][data-test-key="commissioning"]',
     )!;
     expect(link.getAttribute('aria-current')).toBe('page');
-    expect(href('device')).toBe('/device/overview?location=7');
+    expect(href('devices')).toBe('/device/overview?location=7');
+  });
+
+  it('marks only the hub of the longest matching page active', () => {
+    render('/staff/production/');
+
+    const active = Array.from(
+      container.querySelectorAll('[data-testid="sidebar-link"][aria-current="page"]'),
+    ).map((link) => link.getAttribute('data-test-key'));
+    // Not also Benutzer, whose page is /staff/.
+    expect(active).toEqual(['dm']);
+  });
+
+  it("shows a hub with one page as that page's own link", () => {
+    render('/');
+
+    // No object manager, no location list: only the map is left of "Objekte".
+    expect(href('map')).toBe('/map/');
+    expect(container.querySelector('[data-test-key="objects"]')).toBeNull();
   });
 
   it('carries the open portal location when the URL has no ?location=', () => {
     render('/location/12/status', 12);
 
-    expect(href('device')).toBe('/device/overview?location=12');
+    expect(href('devices')).toBe('/device/overview?location=12');
   });
 
   it('carries nothing without a selected location', () => {
     render('/map/');
 
-    expect(href('device')).toBe('/device/overview');
-    expect(href('lageplan')).toBe('/site-plan/wizard/');
+    expect(href('devices')).toBe('/device/overview');
+    expect(href('commissioning')).toBe('/checklist/location/');
   });
 
   it('ignores anything but a location pk', () => {

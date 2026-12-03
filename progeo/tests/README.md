@@ -28,11 +28,7 @@ python manage.py recreate_test_db --settings=progeo.tests.settings
 CI (`.github/workflows/ci.yml`) does the same on every push: `recreate_test_db`,
 `makemigrations --check`, the suite with coverage, plus the frontend checks.
 
-## Recording browser tests
+## Browser tests
 
-```sh
-playwright codegen --ignore-https-errors -o recorded_script_name.py https://progeo.com
-playwright codegen --ignore-https-errors -o recorded_script_name.py http://192.168.0.107:3003
-playwright codegen --ignore-https-errors --load-storage=auth.json -o recorded_script_name.py https://progeo.com
-playwright codegen --ignore-https-errors --load-storage=progeo/tests/auth.json -o recorded_script_name.py http://192.168.0.107:3003
-```
+The backend suite has no browser tests. They live in the frontend
+(`@playwright/test`): see [frontend/e2e/README.md](../../frontend/e2e/README.md).

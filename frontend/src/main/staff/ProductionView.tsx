@@ -16,7 +16,7 @@ import './ProductionView.css';
 
 /**
  * /staff/production/ - how the factory's production of dm sensors is going
- * (the manuSensor app's Produktion area, docs/fertigung.md): the figures and
+ * (the manuSensor app's Produktion area, docs/specs/fertigung.md): the figures and
  * meters per day, the sensors with bad values and those with warnings - and
  * their QS check, which counts for the production bonus - the orders and the
  * rolls. Staff only (as GET /v1/werk/produktion/).

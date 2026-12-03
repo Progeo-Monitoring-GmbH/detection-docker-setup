@@ -1,4 +1,4 @@
-"""The digital production record dm (docs/fertigung.md): the manuSensor app's
+"""The digital production record dm (docs/specs/fertigung.md): the manuSensor app's
 Produktion area. Factory accounts only (staff, superuser or group "Werk" -
 werk/werk_users.py); errors as {"fehler", "meldung"[, "feld"]}.
 

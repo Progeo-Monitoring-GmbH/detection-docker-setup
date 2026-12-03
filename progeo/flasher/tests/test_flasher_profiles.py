@@ -1,4 +1,4 @@
-"""The device profiles of the LUA Flasher app (docs/lua_flasher.md section 4,
+"""The device profiles of the LUA Flasher app (docs/specs/lua_flasher.md section 4,
 progeo/flasher/profiles.py): versioned, encrypted, by the location of the
 project number, with optimistic locking (base_version)."""
 

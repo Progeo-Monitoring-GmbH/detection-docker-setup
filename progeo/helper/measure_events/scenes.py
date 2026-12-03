@@ -1,4 +1,4 @@
-"""The training scenes of the leak model (phase 1 of docs/measure_events_nn.md): one event window
+"""The training scenes of the leak model (phase 1 of docs/specs/measure_events_nn.md): one event window
 with ALL sensors of its device - the neighbours outside the event tell a potential funnel (a
 leak) from an area rising (rain, an overlay) - with their places on the plan, the product, the
 corrupt-data flags, the climate and the ratings per sensor.

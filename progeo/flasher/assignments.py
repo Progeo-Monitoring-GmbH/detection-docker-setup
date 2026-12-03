@@ -1,4 +1,4 @@
-"""Assignments of the LUA Flasher (docs/lua_flasher.md section 5): staff hand
+"""Assignments of the LUA Flasher (docs/specs/lua_flasher.md section 5): staff hand
 single profiles and routers to single users (/staff/flasher/ in the portal),
 the user's app loads them on its own (GET assigned/).
 

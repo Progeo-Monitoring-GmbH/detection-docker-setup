@@ -1,0 +1,24 @@
+/* The tabs of a sidebar hub over its page (HubTabBar.tsx). */
+
+.hub-tab-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+/* The tabs keep their width; on narrow screens they scroll sideways
+   (on a phone SegmentedControl turns into a dropdown instead). */
+.hub-tab-bar-tabs {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.hub-tab-bar .hub-tab-bar-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  white-space: nowrap;
+}

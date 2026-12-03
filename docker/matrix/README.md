@@ -20,9 +20,10 @@ numbers banned).
 
 ## Setup dialog and QR code login (recommended)
 
-The notifications tab of an object asks for the mobile number and the channel: SMS (default) or
-ProGeo Chat (`NotificationChannelCard`, see [docs/notifications.md](../../docs/notifications.md)).
-Choosing the chat opens the dialog "ProGeo Chat einrichten" ([MatrixSetupModal.tsx](../../frontend/src/main/MatrixSetupModal.tsx)). It
+The notifications tab of an object shows a banner offering ProGeo Chat
+([MatrixPromoBanner.tsx](../../frontend/src/main/MatrixPromoBanner.tsx)), only to staff (not while
+viewing as a normal user) and customer admins (`module_customer_admin_enabled`); it can be dismissed.
+See also [docs/notifications.md](../../docs/notifications.md). The banner opens the dialog "ProGeo Chat einrichten" ([MatrixSetupModal.tsx](../../frontend/src/main/MatrixSetupModal.tsx)). It
 has three animated steps:
 
 1. **Install Element X:** store buttons, and a QR code with the provisioning link without a login hint.

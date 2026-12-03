@@ -160,7 +160,8 @@ have the same cut.
 
 ## Splitting `locations_viewset.py`
 
-`progeo/v1/viewsets/locations_viewset.py`: 4041 lines, about 25 module-level
+`progeo/v1/viewsets/locations_viewset.py`: 4041 lines on 2026-11-29 (4132 on 2026-12-03, so the
+line ranges below have drifted), about 25 module-level
 helpers and `LocationViewSet` with about 70 actions. Proposal: the actions stay
 thin (permissions, parsing the request, the response) and call service
 modules in `progeo/helper/` that work on `(location, db, user, params)` and

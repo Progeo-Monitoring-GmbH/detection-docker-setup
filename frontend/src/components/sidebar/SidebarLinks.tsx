@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { repeatedTestId } from '../../testIds';
-import type { ModuleItem } from './sidebarModuleItems';
+import { type Hub, type HubGroup, withLocation } from './sidebarHubs';
 
 /** A stroked 24x24 path icon of the "Portal v2" mockup. */
 export const SidebarPathIcon = ({ d }: { d: string }) => (
@@ -116,61 +116,63 @@ export const SidebarGroupLabel = ({
   );
 };
 
-/** Whether `pathname` is `to` or below it. */
-const isActivePrefix = (pathname: string, to: string) => {
-  const prefix = to.endsWith('/') ? to : `${to}/`;
-  return pathname === to || pathname.startsWith(prefix);
-};
-
-type ModuleLinkProps = {
-  pathname: string;
-  /** The selected location's pk, carried along by items that select one. */
+type HubLinkProps = {
+  /** The hub page the current route belongs to (hubPathOf). */
+  hubPath: string | null;
+  /** The selected location's pk, carried along by pages that select one. */
   carriedLocation: string | null;
   collapsed: boolean;
 };
 
-export const SidebarModuleItem = ({
-  item,
-  pathname,
+/**
+ * A hub's sidebar link: to its first page, active on any of its pages. With
+ * a single page the user may open it is that page's own link (caption,
+ * icon, test key) - absent with none.
+ */
+export const SidebarHubLink = ({
+  hub,
+  hubPath,
   carriedLocation,
   collapsed,
-}: ModuleLinkProps & { item: ModuleItem }) => {
-  if (!item.visible) {
+}: HubLinkProps & { hub: Hub }) => {
+  const [first] = hub.pages;
+  if (!first) {
     return null;
   }
-  const Icon = item.icon;
+  const solo = hub.pages.length === 1;
+  const Icon = solo ? first.icon : hub.icon;
   return (
     <SidebarLink
-      linkKey={item.key}
-      to={
-        item.carriesLocation && carriedLocation
-          ? `${item.to}?location=${encodeURIComponent(carriedLocation)}`
-          : item.to
+      linkKey={solo ? first.key : hub.key}
+      to={withLocation(first.to, first.carriesLocation, carriedLocation)}
+      active={
+        hubPath != null &&
+        (hub.pages.some((page) => page.to === hubPath) ||
+          hub.action?.to === hubPath)
       }
-      active={isActivePrefix(pathname, item.to)}
       global
       icon={<Icon size={17} className="progeo-sidebar-svg" />}
-      label={item.label}
+      label={solo ? first.label : hub.label}
       collapsed={collapsed}
     />
   );
 };
 
-/** A captioned group of module links - absent while none of them shows. */
-export const SidebarModuleGroup = ({
-  label,
-  items,
+/** A captioned group of hub links - absent while none of them shows. */
+export const SidebarHubGroup = ({
+  group,
+  separated,
   ...linkProps
-}: ModuleLinkProps & { label: string; items: ModuleItem[] }) =>
-  items.some((item) => item.visible) ? (
+}: HubLinkProps & { group: HubGroup; separated: boolean }) =>
+  group.hubs.some((hub) => hub.pages.length > 0) ? (
     <>
       <SidebarGroupLabel
-        label={label}
-        separated
+        label={group.label}
+        separated={separated}
         collapsed={linkProps.collapsed}
       />
-      {items.map((item) => (
-        <SidebarModuleItem key={item.key} item={item} {...linkProps} />
+      {group.hubs.map((hub) => (
+        <SidebarHubLink key={hub.key} hub={hub} {...linkProps} />
       ))}
     </>
   ) : null;

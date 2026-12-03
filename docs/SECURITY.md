@@ -5,6 +5,10 @@ hardened, what Docker Scout still reports, and how to keep it clean.
 
 ## Result (Docker Scout, 2026-11-14)
 
+> These numbers are for the Python 3.13 base (`v2.0.0`). The base has since moved to
+> `backend-base-py3.15-alpine3.24-v3.0.0` (see the header of `docker/backend-base/Dockerfile`)
+> and was not re-scanned for this page. The hardening below still applies.
+
 | Image | Critical | High | Medium | Low |
 |---|---|---|---|---|
 | Old base `backend-base-py3.13.7-alpine3.21-v1.0.1` | 10 | 36 | 60 | 15 |

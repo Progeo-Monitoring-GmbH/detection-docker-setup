@@ -1,4 +1,4 @@
-"""Phase 1 of docs/measure_events_nn.md: the baseline the leak network has to beat - gradient
+"""Phase 1 of docs/specs/measure_events_nn.md: the baseline the leak network has to beat - gradient
 boosting (scikit-learn's HistGradientBoostingClassifier) on the rule features of the scenes
 (python manage.py export_measure_events --scenes), one row per rated sensor.
 

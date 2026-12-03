@@ -210,7 +210,7 @@ class SiteMeasurementAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
 
 
 # ==============================================================================================
-# Digital production record dm (docs/fertigung.md, werk/production.py, rolls.py, werk_users.py)
+# Digital production record dm (docs/specs/fertigung.md, werk/production.py, rolls.py, werk_users.py)
 
 
 class WerkUserAdmin(admin.ModelAdmin):

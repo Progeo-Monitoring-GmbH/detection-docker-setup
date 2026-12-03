@@ -1,4 +1,4 @@
-"""The endpoints of the LUA Flasher app (docs/lua_flasher.md), under
+"""The endpoints of the LUA Flasher app (docs/specs/lua_flasher.md), under
 /v1/flasher/. The answers are what the app's client (progeo-core,
 BackendClient.execute) expects:
 

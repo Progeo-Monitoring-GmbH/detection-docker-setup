@@ -1,5 +1,5 @@
 """The routes of the LUA Flasher module, under /v1/flasher/ (progeo/v1/urls.py,
-only with FLASHER_ENABLED) - docs/lua_flasher.md. The trailing slash is
+only with FLASHER_ENABLED) - docs/specs/lua_flasher.md. The trailing slash is
 optional; a malformed serial or profile id is answered by the view (400/404
 as JSON), not by the URL resolver."""
 

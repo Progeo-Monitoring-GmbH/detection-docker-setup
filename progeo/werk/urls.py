@@ -8,7 +8,7 @@
                             (factory app, staff page /staff/sensors/) and the
                             import of the Airtable table "dm Sensoren"
 - auftraege/..., ich/, benutzer/sync/, rollen/...
-                            the digital production record (docs/fertigung.md)
+                            the digital production record (docs/specs/fertigung.md)
 - produktion/...            the staff page /staff/production/
 
 Until 26.11.2026 the site routes were /v1/location/<projekt>/sensor/ and
@@ -61,7 +61,7 @@ urlpatterns = [
     # The dm production orders ("PA: dm" in Airtable, werk/dm_orders.py).
     re_path(r'^auftraege/?$', DmOrdersView.as_view()),
     re_path(rf'^auftraege/{ORDER}/?$', DmOrderView.as_view()),
-    # The digital production record (docs/fertigung.md, werk/views.py).
+    # The digital production record (docs/specs/fertigung.md, werk/views.py).
     re_path(r'^ich/?$', WerkMeView.as_view()),
     re_path(r'^benutzer/sync/?$', WerkUsersSyncView.as_view()),
     re_path(rf'^auftraege/{ORDER}/eintraege/?$', ProductionEntriesView.as_view()),

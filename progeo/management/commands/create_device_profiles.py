@@ -17,7 +17,7 @@ class Command(BaseCommand):
     help = (
         "Profiles of the LUA Flasher app for devices created on the provisioning\n"
         "page before it stored them itself (provision/confirm does since\n"
-        "docs/lua_flasher.md 4b). Source: the devices' transfer tokens of the last\n"
+        "docs/specs/lua_flasher.md 4b). Source: the devices' transfer tokens of the last\n"
         "--days days; a device that already has a profile is skipped.\n\n"
         "The profile is rebuilt from what the server kept: model, sensors,\n"
         "interval, pulldown, device token and sample URL. The server never kept\n"

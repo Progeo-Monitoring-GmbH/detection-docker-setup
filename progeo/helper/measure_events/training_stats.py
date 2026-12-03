@@ -1,4 +1,4 @@
-"""How far the training data of the leak model has come (docs/measure_events_nn.md) - the
+"""How far the training data of the leak model has come (docs/specs/measure_events_nn.md) - the
 figures at the top of /staff/measure-events/ (GET /v1/measure-events/training/):
 
 - rated sensors: distinct (event, sensor) with a rating, per class with how many are

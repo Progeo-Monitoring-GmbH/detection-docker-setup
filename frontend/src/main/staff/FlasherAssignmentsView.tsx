@@ -13,7 +13,7 @@ import './FlasherAssignmentsView.css';
 
 /**
  * /staff/flasher/ - assign device profiles and routers of the LUA Flasher
- * app to single users (docs/lua_flasher.md section 5). The user's app loads
+ * app to single users (docs/specs/lua_flasher.md section 5). The user's app loads
  * them on its own; a profile also outside the user's locations, a router's
  * credentials only when assigned with them. Staff only (as the endpoints).
  */

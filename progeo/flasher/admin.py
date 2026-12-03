@@ -1,4 +1,4 @@
-"""Admins of the LUA Flasher module (docs/lua_flasher.md) - loaded only with
+"""Admins of the LUA Flasher module (docs/specs/lua_flasher.md) - loaded only with
 the app installed (settings.FLASHER_ENABLED).
 
 The pages never show a secret: a credentials version lists when, who and

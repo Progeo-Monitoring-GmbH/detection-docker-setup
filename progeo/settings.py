@@ -319,7 +319,7 @@ INSTALLED_APPS = [
 WERK_ENABLED = parse_boolean(os.getenv("WERK_ENABLED", "0"))
 if WERK_ENABLED:
     INSTALLED_APPS.append("progeo.werk")
-# The LUA Flasher module (progeo/flasher, docs/lua_flasher.md): the routers and
+# The LUA Flasher module (progeo/flasher, docs/specs/lua_flasher.md): the routers and
 # device profiles of the Android app "LUA Flasher". Off unless django.env sets
 # FLASHER_ENABLED=1: then its models, /v1/flasher/ routes and admin pages are
 # loaded ("default" only - progeo/router.py).

@@ -6,7 +6,7 @@ lives in "default" - only the public demo has a database of its own
 (settings.DEMO_DATABASE, project_dbs.demo_alias). The project rows of a
 location are routed by its project_id on top of that (project_dbs.location_db).
 Account.db_name stays in the table for now, but no code reads it to pick a
-database (docs/account_db_routing.md)."""
+database (docs/archived/account_db_routing.md)."""
 from django.db import DEFAULT_DB_ALIAS
 
 from progeo.helper.demo import DEMO_ACCOUNT_HASHES
