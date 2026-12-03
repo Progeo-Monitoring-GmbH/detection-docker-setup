@@ -15,8 +15,15 @@ import json
 from django.db import IntegrityError, transaction
 
 from progeo.flasher import crypto
-from progeo.flasher.common import DB, audit, bad_request, check_serial, json_object, parse_time
-from progeo.flasher.models import FlasherAudit, RouterBackup, RouterCredentials, RouterRecord, RouterReport
+from progeo.flasher.common import DB, audit, bad_request, check_serial, json_object, parse_time, t
+from progeo.flasher.models import (
+    FlasherAssignment,
+    FlasherAudit,
+    RouterBackup,
+    RouterCredentials,
+    RouterRecord,
+    RouterReport,
+)
 
 Action = FlasherAudit.Action
 
@@ -93,17 +100,18 @@ def _clean_record(data):
             continue
         if key in STRING_FIELDS:
             if value is not None and not isinstance(value, str):
-                raise bad_request(f"{key}: Text erwartet.")
+                raise bad_request(t(f"{key}: Text erwartet.", f"{key}: text expected."))
             if value is not None and len(value) > STRING_FIELDS[key]:
-                raise bad_request(f"{key}: zu lang (höchstens {STRING_FIELDS[key]} Zeichen).")
+                raise bad_request(t(f"{key}: zu lang (höchstens {STRING_FIELDS[key]} Zeichen).",
+                                    f"{key}: too long (at most {STRING_FIELDS[key]} characters)."))
             columns[key] = value
         elif key in OBJECT_FIELDS:
             if value is not None and not isinstance(value, dict):
-                raise bad_request(f"{key}: JSON-Objekt erwartet.")
+                raise bad_request(t(f"{key}: JSON-Objekt erwartet.", f"{key}: JSON object expected."))
             columns[key] = without_secrets(value)
         elif key in SCALAR_FIELDS:
             if isinstance(value, dict | list):
-                raise bad_request(f"{key}: einzelner Wert erwartet.")
+                raise bad_request(t(f"{key}: einzelner Wert erwartet.", f"{key}: single value expected."))
             columns[key] = value
         elif not is_secret(key, value):
             extra[key] = without_secrets(value)
@@ -128,7 +136,7 @@ def save_record(serial, data, user):
     check_serial(serial)
     json_object(data)
     if "serial" in data and str(data["serial"]) != serial:
-        raise bad_request("Seriennummer im Body passt nicht zum Pfad.")
+        raise bad_request(t("Seriennummer im Body passt nicht zum Pfad.", "Serial number in the body does not match the path."))
     columns, extra = _clean_record(data)
     with transaction.atomic(using=DB):
         record = _locked(serial)
@@ -136,7 +144,7 @@ def save_record(serial, data, user):
             setattr(record, field, value)
         merged = {**(record.extra or {}), **extra}
         if _json_size(merged) > MAX_EXTRA_BYTES:
-            raise bad_request("Zu viele unbekannte Felder.")
+            raise bad_request(t("Zu viele unbekannte Felder.", "Too many unknown fields."))
         record.extra = merged
         record.updated_by = user if getattr(user, "is_authenticated", False) else None
         record.save(using=DB)
@@ -153,6 +161,12 @@ def list_records(changed_since=None):
 
 # ---------------------------------------------------------------------------- credentials
 
+def credentials_assigned(user, record):
+    """Whether staff assigned the router to `user` with its credentials."""
+    return bool(getattr(user, "is_authenticated", False)) and FlasherAssignment.objects.using(DB).filter(
+        user=user, router=record, include_credentials=True).exists()
+
+
 def latest_credentials(record):
     """(version, credentials) of the newest version, None without any.
     crypto.Unreadable when it cannot be decrypted - never handed out as
@@ -164,14 +178,16 @@ def latest_credentials(record):
 
 
 def _clean_credentials(data):
-    json_object(data, "Zugangsdaten")
+    json_object(data, t("Zugangsdaten", "Credentials"))
     for field in CREDENTIAL_FIELDS:
         if field not in data:
-            raise bad_request(f"Zugangsdaten: {field} fehlt (null ist erlaubt).")
+            raise bad_request(t(f"Zugangsdaten: {field} fehlt (null ist erlaubt).",
+                                f"Credentials: {field} is missing (null is allowed)."))
         if data[field] is not None and not isinstance(data[field], str):
-            raise bad_request(f"Zugangsdaten: {field} muss Text oder null sein.")
+            raise bad_request(t(f"Zugangsdaten: {field} muss Text oder null sein.",
+                                f"Credentials: {field} must be text or null."))
     if _json_size(data) > MAX_CREDENTIALS_BYTES:
-        raise bad_request("Zugangsdaten: zu groß.")
+        raise bad_request(t("Zugangsdaten: zu groß.", "Credentials: too large."))
     return dict(data)
 
 
@@ -212,11 +228,11 @@ def store_credentials(serial, data, user):
 def _created(data, serial):
     json_object(data)
     if "serial" in data and str(data["serial"]) != serial:
-        raise bad_request("Seriennummer im Body passt nicht zum Pfad.")
+        raise bad_request(t("Seriennummer im Body passt nicht zum Pfad.", "Serial number in the body does not match the path."))
     text = data.get("created")
     created = parse_time(text, "created")
     if len(text) > 64:
-        raise bad_request("created: zu lang.")
+        raise bad_request(t("created: zu lang.", "created: too long."))
     return created, text
 
 
@@ -225,7 +241,7 @@ def store_report(serial, data, user):
     check_serial(serial)
     created, text = _created(data, serial)
     if _json_size(data) > MAX_REPORT_BYTES:
-        raise bad_request("Bericht zu groß.")
+        raise bad_request(t("Bericht zu groß.", "Report too large."))
     with transaction.atomic(using=DB):
         record = _locked(serial)
         _report, new = RouterReport.objects.using(DB).get_or_create(
@@ -237,25 +253,28 @@ def store_report(serial, data, user):
     return new
 
 
+TOO_LARGE_BACKUP = t("Sicherung zu groß (höchstens 10 MB).", "Backup too large (at most 10 MB).")
+
+
 def _backup_content(data):
     file_name = data.get("file_name")
     if not isinstance(file_name, str) or not file_name.strip() or len(file_name) > 255:
-        raise bad_request("file_name fehlt oder ist zu lang.")
+        raise bad_request(t("file_name fehlt oder ist zu lang.", "file_name is missing or too long."))
     encoded = data.get("content_base64")
     if not isinstance(encoded, str) or not encoded:
-        raise bad_request("content_base64 fehlt.")
+        raise bad_request(t("content_base64 fehlt.", "content_base64 is missing."))
     # Android's Base64.DEFAULT breaks lines - whitespace is no content.
     encoded = "".join(encoded.split())
     if len(encoded) > (MAX_BACKUP_BYTES + 2) // 3 * 4:
-        raise bad_request("Sicherung zu groß (höchstens 10 MB).")
+        raise bad_request(TOO_LARGE_BACKUP)
     try:
         content = base64.b64decode(encoded, validate=True)
     except (binascii.Error, ValueError):
-        raise bad_request("content_base64 ist kein gültiges Base64.") from None
+        raise bad_request(t("content_base64 ist kein gültiges Base64.", "content_base64 is not valid Base64.")) from None
     if not content:
-        raise bad_request("Sicherung ist leer.")
+        raise bad_request(t("Sicherung ist leer.", "Backup is empty."))
     if len(content) > MAX_BACKUP_BYTES:
-        raise bad_request("Sicherung zu groß (höchstens 10 MB).")
+        raise bad_request(TOO_LARGE_BACKUP)
     return file_name.strip(), content
 
 

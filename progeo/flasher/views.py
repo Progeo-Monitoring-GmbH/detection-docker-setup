@@ -12,7 +12,9 @@ BackendClient.execute) expects:
 
 Permissions: module_flasher_enabled for everything (also to WRITE
 credentials), module_routers_credentials to READ them (GET routers/<serial>/
-then has "credentials") and to download backups (admin)."""
+then has "credentials") and to download backups (admin). Assignments
+(assignments.py): GET assigned/ - what staff assigned to the user - needs
+only a login; assignments/ is for staff (is_staff or is_superuser)."""
 
 import uuid
 
@@ -23,14 +25,16 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from progeo.authentication import ExpiringTokenAuthentication
 from progeo.decorator import has_module_permissions
-from progeo.flasher import crypto, profiles, routers
-from progeo.flasher.common import FlasherError, audit, not_found, parse_time
+from progeo.flasher import assignments, crypto, profiles, routers
+from progeo.flasher.common import FlasherError, audit, language, not_found, parse_time, say, t
 from progeo.flasher.models import FlasherAudit
 from progeo.helper.basics import elog
 
 PERMISSION = "module_flasher_enabled"
 CREDENTIALS_PERMISSION = "module_routers_credentials"
 STORED = {"stored": True}
+UNREADABLE = t("Gespeicherte Zugangsdaten können nicht entschlüsselt werden. Bitte den Administrator informieren.",
+              "Stored credentials cannot be decrypted. Please inform the administrator.")
 
 
 class _FlasherView(APIView):
@@ -45,24 +49,29 @@ class _FlasherView(APIView):
         user = request.user
         if not getattr(user, "is_authenticated", False):
             raise NotAuthenticated()
+        self.check_flasher_permission(user)
+
+    def check_flasher_permission(self, user):
         if not has_module_permissions(user, PERMISSION):
-            raise FlasherError(403, "Keine Berechtigung für den LUA Flasher.", missing_permissions=[PERMISSION])
+            raise FlasherError(403, t("Keine Berechtigung für den LUA Flasher.", "No permission for the LUA Flasher."),
+                               missing_permissions=[PERMISSION])
 
     def handle_exception(self, exc):
+        # The reason in the language of the app or portal (Accept-Language).
+        lang = language(self.request)
         if isinstance(exc, FlasherError):
-            return Response(exc.body(), status=exc.status)
+            return Response(exc.body(lang), status=exc.status)
         if isinstance(exc, crypto.Unreadable):
             # Never as "empty": the app would take "no password" for the truth.
             elog(f"{self.request.method} {self.request.path}: a stored secret cannot be decrypted "
                  f"({exc}) - FLASHER_ENCRYPTION_KEY/SECRET_KEY changed without rotate_encryption_keys?",
                  tag="[FLASHER]")
-            return Response({"reason": "Gespeicherte Zugangsdaten können nicht entschlüsselt werden. "
-                                       "Bitte den Administrator informieren."}, status=500)
+            return Response({"reason": say(UNREADABLE, lang)}, status=500)
         if isinstance(exc, ParseError):
-            return Response({"reason": "Kein gültiges JSON."}, status=400)
+            return Response({"reason": say(t("Kein gültiges JSON.", "Invalid JSON."), lang)}, status=400)
         if isinstance(exc, NotAuthenticated | AuthenticationFailed):
             response = super().handle_exception(exc)
-            response.data = {"reason": "Bitte anmelden.", **(response.data or {})}
+            response.data = {"reason": say(t("Bitte anmelden.", "Please log in."), lang), **(response.data or {})}
             return response
         return super().handle_exception(exc)
 
@@ -87,9 +96,10 @@ class RouterView(_FlasherView):
     def get(self, request, serial):
         record = routers.find(serial)
         if record is None:
-            raise not_found("Router unbekannt.")
+            raise not_found(t("Router unbekannt.", "Unknown router."))
         result = routers.record_answer(record)
-        if has_module_permissions(request.user, CREDENTIALS_PERMISSION):
+        if has_module_permissions(request.user, CREDENTIALS_PERMISSION) or \
+                routers.credentials_assigned(request.user, record):
             latest = routers.latest_credentials(record)
             if latest is not None:
                 version, result["credentials"] = latest
@@ -130,7 +140,7 @@ def _profile_id(value):
     try:
         return uuid.UUID(str(value))
     except ValueError:
-        raise not_found("Profil unbekannt.") from None
+        raise not_found(t("Profil unbekannt.", "Unknown profile.")) from None
 
 
 class ProfilesView(_FlasherView):
@@ -152,3 +162,39 @@ class ProfileView(_FlasherView):
 
     def delete(self, request, profile_id):
         return Response(profiles.delete_profile(request, _profile_id(profile_id)))
+
+
+# ---------------------------------------------------------------------------- assignments
+
+class AssignedView(_FlasherView):
+    """GET assigned/: the profiles and routers staff assigned to the user -
+    the app checks it on its own. The assignment is the grant: no module
+    permission needed (nothing assigned: two empty lists)."""
+
+    def check_flasher_permission(self, user):
+        pass
+
+    def get(self, request):
+        return Response(assignments.assigned_for(request))
+
+
+class _StaffView(_FlasherView):
+    def check_flasher_permission(self, user):
+        assignments.check_staff(user)
+
+
+class AssignmentsView(_StaffView):
+    """GET assignments/ (the staff page's data) / POST assignments/ (assign)."""
+
+    def get(self, request):
+        return Response(assignments.overview(request))
+
+    def post(self, request):
+        return Response(assignments.assign(request, request.data))
+
+
+class AssignmentsRemoveView(_StaffView):
+    """POST assignments/remove/ {"ids": [...]}."""
+
+    def post(self, request):
+        return Response(assignments.remove(request, request.data))

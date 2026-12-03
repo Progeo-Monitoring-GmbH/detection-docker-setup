@@ -22,6 +22,7 @@ from progeo.decorator import holds_permission
 from progeo.flasher import crypto
 from progeo.flasher.common import DB, audit
 from progeo.flasher.models import (
+    FlasherAssignment,
     FlasherAudit,
     FlasherProfile,
     FlasherProfileVersion,
@@ -282,10 +283,23 @@ class FlasherAuditAdmin(ViewOnlyAdminMixin, admin.ModelAdmin):
     readonly_fields = fields
 
 
+class FlasherAssignmentAdmin(ViewOnlyAdminMixin, admin.ModelAdmin):
+    """Which profiles and routers staff assigned to which user - managed on
+    /staff/flasher/ in the portal (audited there)."""
+
+    list_display = ("user", "profile", "router", "include_credentials", "assigned_at", "assigned_by")
+    list_filter = ("include_credentials",)
+    search_fields = ("user__username", "profile__name", "router__serial")
+    list_select_related = ("user", "profile", "router", "assigned_by")
+    fields = list_display
+    readonly_fields = fields
+
+
 FLASHER_ADMINS = [
     (RouterRecord, RouterRecordAdmin),
     (RouterReport, RouterReportAdmin),
     (FlasherProfile, FlasherProfileAdmin),
+    (FlasherAssignment, FlasherAssignmentAdmin),
     (FlasherAudit, FlasherAuditAdmin),
 ]
 for _model, _admin in FLASHER_ADMINS:

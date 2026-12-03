@@ -907,6 +907,7 @@ const nl: Partial<Record<keyof typeof en, string>> = {
   sidebar_factory_sensors: 'dm-sensoren',
   sidebar_production: 'dm-productie',
   sidebar_measure_events: 'Meetgebeurtenissen',
+  sidebar_flasher_assignments: 'LUA Flasher',
   sidebar_database_usage: 'Databasegebruik',
   sidebar_user_activity: 'Gebruikersactiviteit',
   sidebar_escalations: 'Escalaties',

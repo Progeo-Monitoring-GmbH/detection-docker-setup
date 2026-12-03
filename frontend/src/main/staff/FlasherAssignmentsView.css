@@ -1,0 +1,40 @@
+/* /staff/flasher/ (FlasherAssignmentsView) and its assign modal. */
+
+.fa-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.fa-hint {
+  margin-left: 6px;
+  font-size: 11.5px;
+  color: #8b8383;
+}
+
+/* The picked user - above DataTable's own row background. */
+.fa-page .rdt_TableRow.fa-selected-row {
+  background-color: var(--progeo-track-soft);
+  font-weight: 500;
+}
+
+.fa-page .alert.fa-note {
+  padding: 8px 12px;
+  font-size: 12.5px;
+}
+
+.fa-pick {
+  margin-top: 12px;
+}
+
+.fa-credentials-switch {
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+/* Up to half the screen (wider than Bootstrap's default). */
+@media (min-width: 992px) {
+  .modal-dialog.fa-modal {
+    max-width: 50vw;
+  }
+}

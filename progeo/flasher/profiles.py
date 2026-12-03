@@ -7,7 +7,10 @@ columns to filter and to check the access.
 
 Access: module_flasher_enabled and the location of the project number
 (as the manuSensor app checks it: LocationViewSet._find_location); staff and
-superusers any project - also one without a location yet.
+superusers any project - also one without a location yet. A profile staff
+assigned to the user (FlasherAssignment, assignments.py) also without the
+location: read it and save it with its project number unchanged - deleting
+it still needs the location.
 
 Optimistic locking: PUT carries base_version, the version it is based on -
 another one is a 409 with the current state, the server merges nothing."""
@@ -21,13 +24,13 @@ from django.db.models import F
 from django.utils import timezone
 
 from progeo.flasher import crypto
-from progeo.flasher.common import DB, FlasherError, audit, bad_request, iso, json_object, not_found
-from progeo.flasher.models import FlasherAudit, FlasherProfile, FlasherProfileVersion
+from progeo.flasher.common import DB, FlasherError, audit, bad_request, iso, json_object, not_found, t
+from progeo.flasher.models import FlasherAssignment, FlasherAudit, FlasherProfile, FlasherProfileVersion
 
 Action = FlasherAudit.Action
 KINDS = {choice.value for choice in FlasherProfile.Kind}
 MAX_CONTENT_BYTES = 256 * 1024
-CONFLICT = "Das Profil wurde inzwischen geändert."
+CONFLICT = t("Das Profil wurde inzwischen geändert.", "The profile has been changed in the meantime.")
 
 # The M5's config.py (helper/device_provisioning._m5_config_entries).
 M5_PROJECT_NAMES = ("PLATFORM_PROJECT_ID", "PROJECT_ID")
@@ -81,35 +84,36 @@ def identity(kind, config, config_py):
 def _clean(data):
     """The content of a PUT body: kind, name, board_read_at, content
     ({"config", "config_py"}), device_hash, project_id - and base_version."""
-    json_object(data, "Profil")
+    json_object(data, t("Profil", "Profile"))
     kind = data.get("kind")
     if kind not in KINDS:
-        raise bad_request("kind: \"lua\" oder \"m5\" erwartet.")
+        raise bad_request(t("kind: \"lua\" oder \"m5\" erwartet.", "kind: \"lua\" or \"m5\" expected."))
     name = data.get("name")
     if not isinstance(name, str) or not name.strip() or len(name) > 255:
-        raise bad_request("name fehlt oder ist zu lang.")
+        raise bad_request(t("name fehlt oder ist zu lang.", "name is missing or too long."))
     config, config_py = data.get("config"), data.get("config_py")
     if kind == "lua":
         if not isinstance(config, dict):
-            raise bad_request("config: JSON-Objekt erwartet (LUA-Profil).")
+            raise bad_request(t("config: JSON-Objekt erwartet (LUA-Profil).", "config: JSON object expected (LUA profile)."))
         config_py = None
     else:
         if not isinstance(config_py, str) or not config_py.strip():
-            raise bad_request("config_py: Text erwartet (M5-Profil).")
+            raise bad_request(t("config_py: Text erwartet (M5-Profil).", "config_py: text expected (M5 profile)."))
         config = None
     content = {"config": config, "config_py": config_py}
     if len(json.dumps(content, ensure_ascii=False).encode()) > MAX_CONTENT_BYTES:
-        raise bad_request("Konfiguration zu groß.")
+        raise bad_request(t("Konfiguration zu groß.", "Configuration too large."))
     board_read_at = data.get("board_read_at")
     if isinstance(board_read_at, dict | list):
-        raise bad_request("board_read_at: einzelner Wert erwartet.")
+        raise bad_request(t("board_read_at: einzelner Wert erwartet.", "board_read_at: single value expected."))
     base_version = data.get("base_version") or 0
     if isinstance(base_version, bool) or not isinstance(base_version, int) or base_version < 0:
-        raise bad_request("base_version: ganze Zahl erwartet.")
+        raise bad_request(t("base_version: ganze Zahl erwartet.", "base_version: whole number expected."))
     device_hash, project_id = identity(kind, config, config_py)
     if project_id is None:
         where = "device.project_id" if kind == "lua" else "PLATFORM_PROJECT_ID"
-        raise bad_request(f"Projektnummer fehlt in der Konfiguration ({where}).")
+        raise bad_request(t(f"Projektnummer fehlt in der Konfiguration ({where}).",
+                                f"Project number missing in the configuration ({where})."))
     return {
         "kind": kind, "name": name, "board_read_at": board_read_at, "content": content,
         "device_hash": device_hash, "project_id": project_id,
@@ -137,7 +141,22 @@ def allowed_projects(request, project_ids):
 
 def check_access(request, project_id):
     if project_id not in allowed_projects(request, {project_id}):
-        raise FlasherError(403, f"Kein Zugriff auf den Standort von Projekt {project_id}.")
+        raise FlasherError(403, t(f"Kein Zugriff auf den Standort von Projekt {project_id}.",
+                                f"No access to the location of project {project_id}."))
+
+
+def assigned_ids(user, ids):
+    """The ids of `ids` whose profile staff assigned to `user`."""
+    if not getattr(user, "is_authenticated", False) or not ids:
+        return set()
+    return set(FlasherAssignment.objects.using(DB).filter(user=user, profile_id__in=ids)
+               .values_list("profile_id", flat=True))
+
+
+def check_profile_access(request, profile):
+    """Access to a stored profile: assigned to the user, or its location."""
+    if profile.id not in assigned_ids(request.user, [profile.id]):
+        check_access(request, profile.project_id)
 
 
 # ---------------------------------------------------------------------------- answers
@@ -176,8 +195,9 @@ def _profiles():
 # ---------------------------------------------------------------------------- reads
 
 def list_profiles(request, project=None, changed_since=None):
-    """GET profiles/: the profiles of the projects the user may open;
-    with changed_since also the deleted ones (as stubs)."""
+    """GET profiles/: the profiles of the projects the user may open and
+    those assigned to the user; with changed_since also the deleted ones
+    (as stubs)."""
     rows = _profiles().order_by("updated_at")
     if project:
         rows = rows.filter(project_id=normalize_project(project))
@@ -187,7 +207,8 @@ def list_profiles(request, project=None, changed_since=None):
         rows = rows.filter(deleted_at__isnull=True)
     rows = list(rows)
     allowed = allowed_projects(request, {profile.project_id for profile in rows})
-    visible = [profile for profile in rows if profile.project_id in allowed]
+    assigned = assigned_ids(request.user, [profile.id for profile in rows if profile.project_id not in allowed])
+    visible = [profile for profile in rows if profile.project_id in allowed or profile.id in assigned]
     current = {
         row.profile_id: row for row in FlasherProfileVersion.objects.using(DB).filter(
             profile_id__in=[profile.id for profile in visible if profile.deleted_at is None],
@@ -204,8 +225,8 @@ def list_profiles(request, project=None, changed_since=None):
 def get_profile(request, profile_id):
     profile = _profiles().filter(pk=profile_id).first()
     if profile is None or profile.deleted_at is not None:
-        raise not_found("Profil unbekannt.")
-    check_access(request, profile.project_id)
+        raise not_found(t("Profil unbekannt.", "Unknown profile."))
+    check_profile_access(request, profile)
     result = answer(profile, _current_row(profile))
     audit(request.user, Action.PROFILE_READ, profile_id=profile.id, version=profile.version)
     return result
@@ -250,8 +271,12 @@ def _add_version(profile, cleaned, user, deleted=False, content=None):
 def save_profile(request, profile_id, data):
     """PUT profiles/<id>/. Returns the stored profile's answer."""
     cleaned, base_version = _clean(data)
-    check_access(request, cleaned["project_id"])
     user = request.user
+    # An assigned profile may be saved without the location - but only with
+    # its project number unchanged (it can't be moved to a foreign project).
+    assigned = profile_id in assigned_ids(user, [profile_id])
+    if not assigned:
+        check_access(request, cleaned["project_id"])
     try:
         with transaction.atomic(using=DB):
             profile = _profiles().select_for_update(of=("self",)).filter(pk=profile_id).first()
@@ -260,8 +285,12 @@ def save_profile(request, profile_id, data):
                 _add_version(profile, cleaned, user)
                 audit(user, Action.PROFILE_SAVED, profile_id=profile.id, version=profile.version, new=True)
                 return answer(profile, _current_row(profile))
-            # Also the project it belongs to now - no taking over a foreign profile.
-            check_access(request, profile.project_id)
+            if assigned:
+                if cleaned["project_id"] != profile.project_id:
+                    check_access(request, cleaned["project_id"])
+            else:
+                # Also the project it belongs to now - no taking over a foreign profile.
+                check_access(request, profile.project_id)
             row = _current_row(profile)
             if _same(profile, row, cleaned):
                 # A repeat (the answer got lost): no new version.
@@ -276,7 +305,8 @@ def save_profile(request, profile_id, data):
     except IntegrityError:
         # Created at the same moment by another request: the app tries again
         # (5xx) and then gets the 200 of a repeat or the 409.
-        raise FlasherError(503, "Das Profil wird gerade gespeichert, bitte erneut versuchen.") from None
+        raise FlasherError(503, t("Das Profil wird gerade gespeichert, bitte erneut versuchen.",
+                                  "The profile is being saved right now, please try again.")) from None
 
 
 def delete_profile(request, profile_id):
@@ -284,7 +314,7 @@ def delete_profile(request, profile_id):
     with transaction.atomic(using=DB):
         profile = _profiles().select_for_update(of=("self",)).filter(pk=profile_id).first()
         if profile is None:
-            raise not_found("Profil unbekannt.")
+            raise not_found(t("Profil unbekannt.", "Unknown profile."))
         check_access(request, profile.project_id)
         if profile.deleted_at is None:
             row = _current_row(profile)

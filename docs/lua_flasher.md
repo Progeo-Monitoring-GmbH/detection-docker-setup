@@ -41,9 +41,8 @@ Datei-Sicherung, aber das ist kein Ersatz für den Server.
 Nicht nötig (die App nutzt es nicht mehr oder noch nicht): `routers/templates/` (Vorlagen sind
 geparkt, `DRAFT.md` 4), Firmware-Kanäle (laufen bereits über den Firmware-Server), `jobs/<id>/routers`.
 
-**Pfad:** Die App ruft heute `/api/routers/...` auf (`RouterBackend.kt`). Vorschlag: `/v1/flasher/...`,
-passend zu `/v1/werk/`; die App wird dann angepasst (eine Stelle). Falls ihr lieber `/api/routers/`
-nehmt, bitte kurz Bescheid geben.
+**Pfad:** `/v1/flasher/...`, passend zu `/v1/werk/`. Die App ist umgestellt (`RouterBackend.BASE`).
+Nur `api/routers/templates/` ist noch der alte Pfad; Vorlagen sind geparkt.
 
 ## 2. Gemeinsame Regeln
 
@@ -289,6 +288,41 @@ auf der die Änderung beruht. Bei einem neuen Profil ist `base_version` 0 oder f
 ### 4.4 `DELETE /v1/flasher/profiles/<id>/`
 
 Weich löschen: Markierung, Versionen bleiben. Antwort 200 `{"deleted": true}`.
+
+## 4a. Zuweisungen an einzelne Nutzer
+
+Staff (`is_staff` oder `is_superuser`) weist im Portal unter **`/staff/flasher/`** einzelnen Nutzern
+Profile und Router zu (`FlasherAssignment`, `progeo/flasher/assignments.py`). Die App des Nutzers lädt
+sie selbst.
+
+| Endpunkt | Wer | Zweck |
+|---|---|---|
+| `GET /v1/flasher/assigned/` | jeder angemeldete Nutzer | `{"profiles": [...], "routers": [...]}`: was ihm zugewiesen ist |
+| `GET /v1/flasher/assignments/` | Staff | Zuweisungen, Nutzer (mit Rechten), Profile (**ohne** Konfiguration), Router |
+| `POST /v1/flasher/assignments/` | Staff | `{"user", "profiles": [ids], "routers": [serials], "include_credentials"}` |
+| `POST /v1/flasher/assignments/remove/` | Staff | `{"ids": [...]}` |
+
+Was eine Zuweisung erlaubt:
+- **Profil:** lesen (auch in `GET profiles/` und `GET profiles/<id>/`) und speichern, auch außerhalb
+  der eigenen Standorte. Die Projektnummer darf dabei nicht geändert werden. Löschen braucht weiter
+  den Standort.
+- **Router:** der Datensatz in `GET assigned/`. Die neueste Version der Zugangsdaten ist nur dabei, wenn
+  die Zuweisung `include_credentials` hat oder der Nutzer `module_routers_credentials` hält. Dann
+  liefert auch `GET routers/<serial>/` die Zugangsdaten.
+- `GET assigned/` braucht **kein** Modulrecht: Die Zuweisung ist die Freigabe. Ein Nutzer ohne
+  `module_flasher_enabled` lädt das Zugewiesene, kann aber nichts hochladen.
+- Gelöschte Profile werden nicht ausgeliefert. Jede Zuweisung, jedes Entfernen und jedes Ausliefern
+  wird protokolliert (`assignment_added`/`assignment_removed`, `profile_read`/`credentials_read` mit
+  `assigned: true`).
+
+Die App (`AssignedSync`, `AssignedMerge`) prüft beim Start, nach jedem Login, beim Öffnen der
+Profilliste und mit dem täglichen Sync. Regel: **Was auf dem Handy liegt, wird nie überschrieben.**
+- Ein Profil, das das Handy unter diesem Namen schon mit **anderem** Inhalt hat, kommt als
+  Server-Kopie daneben und ist als **abweichend** markiert. Bei gleichem Inhalt kommt nichts dazu.
+- Die unveränderte Server-Kopie folgt dem Server: Neuere Versionen ersetzen sie, eine entfernte
+  Zuweisung entfernt sie. Wird die Kopie auf dem Handy bearbeitet, gehört sie danach dem Handy.
+- Router laufen wie bei `GET routers/<serial>/`: Es gilt der Stand des Servers, außer das Handy hat
+  noch ungesendete Änderungen für diesen Router.
 
 ## 5. Aufgabenliste
 

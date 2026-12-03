@@ -79,6 +79,16 @@ export default class axiosConfig {
     });
     watchAxios(this.axiosHolder);
 
+    // The portal's language, not the browser's: the backend answers its
+    // texts in it (e.g. the LUA Flasher's reasons, docs/lua_flasher.md).
+    this.axiosHolder.interceptors.request.use((config) => {
+      const language = i18n.resolvedLanguage || i18n.language;
+      if (language && !config.headers.has('Accept-Language')) {
+        config.headers.set('Accept-Language', language);
+      }
+      return config;
+    });
+
     // An expired access token is renewed and the request retried once. This
     // covers tabs asleep past the token lifetime; CoreAuthProvider also
     // renews proactively. Only Bearer sessions refresh - an explicit "Token"

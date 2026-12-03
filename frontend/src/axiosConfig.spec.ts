@@ -39,6 +39,39 @@ describe('axiosConfig.holder', () => {
   });
 });
 
+describe('Accept-Language', () => {
+  const sentLanguage = async (headers?: Record<string, string>) => {
+    const originalAdapter = axiosConfig.holder.defaults.adapter;
+    let sent: unknown;
+    axiosConfig.holder.defaults.adapter = async (config) => {
+      sent = config.headers.get('Accept-Language');
+      return { data: {}, status: 200, statusText: 'OK', headers: {}, config };
+    };
+    try {
+      await axiosConfig.holder.get('/v1/flasher/assignments/', { headers });
+    } finally {
+      axiosConfig.holder.defaults.adapter = originalAdapter;
+    }
+    return sent;
+  };
+
+  it("sends the portal's language, so the backend answers in it", async () => {
+    const before = i18n.language;
+    try {
+      await i18n.changeLanguage('en');
+      expect(await sentLanguage()).toBe('en');
+      await i18n.changeLanguage('de');
+      expect(await sentLanguage()).toBe('de');
+    } finally {
+      await i18n.changeLanguage(before);
+    }
+  });
+
+  it('keeps a language the caller set itself', async () => {
+    expect(await sentLanguage({ 'Accept-Language': 'nl' })).toBe('nl');
+  });
+});
+
 describe('perform_get', () => {
   it('calls the success callback with the response', async () => {
     const response = okResponse({ id: 1 });

@@ -17,6 +17,7 @@ import {
   People,
   Rulers,
   Plug,
+  Router,
   Sliders,
   Terminal,
 } from 'react-bootstrap-icons';
@@ -131,6 +132,13 @@ const ADMIN_MODULES: ModuleDef[] = [
     // Potential events - not the Activity of the usage sessions below.
     icon: LightningCharge,
     to: '/staff/measure-events/',
+  },
+  {
+    // The LUA Flasher app: which profiles and routers each user's app loads.
+    key: 'flasher-assignments',
+    labelKey: 'sidebar_flasher_assignments',
+    icon: Router,
+    to: '/staff/flasher/',
   },
   {
     // How the project databases are used - which are dead.

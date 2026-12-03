@@ -87,6 +87,8 @@ describe('APP_ROUTE_ACCESS', () => {
         '/staff/production/',
         // Any staff, as /v1/measure-events/.
         '/staff/measure-events/',
+        // Any staff, as /v1/flasher/assignments/.
+        '/staff/flasher/',
       ].sort(),
     );
 

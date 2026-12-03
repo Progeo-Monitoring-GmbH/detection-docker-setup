@@ -6,6 +6,9 @@ as JSON), not by the URL resolver."""
 from django.urls import re_path
 
 from progeo.flasher.views import (
+    AssignedView,
+    AssignmentsRemoveView,
+    AssignmentsView,
     ProfilesView,
     ProfileView,
     RouterBackupsView,
@@ -26,4 +29,8 @@ urlpatterns = [
     re_path(rf'^routers/{SERIAL}/backups/?$', RouterBackupsView.as_view()),
     re_path(r'^profiles/?$', ProfilesView.as_view()),
     re_path(rf'^profiles/{PROFILE}/?$', ProfileView.as_view()),
+    # What staff assigned to the user (the app) - and managing it (staff).
+    re_path(r'^assigned/?$', AssignedView.as_view()),
+    re_path(r'^assignments/?$', AssignmentsView.as_view()),
+    re_path(r'^assignments/remove/?$', AssignmentsRemoveView.as_view()),
 ]

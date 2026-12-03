@@ -129,6 +129,9 @@ const ProductionView = React.lazy(
 const MeasureEventsView = React.lazy(
   () => import('./main/staff/MeasureEventsView.tsx'),
 );
+const FlasherAssignmentsView = React.lazy(
+  () => import('./main/staff/FlasherAssignmentsView.tsx'),
+);
 const ScreenReviewView = React.lazy(
   () => import('./main/ScreenReviewView.tsx'),
 );
@@ -338,6 +341,11 @@ const CoreRoutes = () => {
           <Route
             path="/staff/measure-events/"
             element={guard('/staff/measure-events/', <MeasureEventsView />)}
+          />
+          {/* LUA Flasher app: assign device profiles and routers to single users. */}
+          <Route
+            path="/staff/flasher/"
+            element={guard('/staff/flasher/', <FlasherAssignmentsView />)}
           />
           <Route
             path="/review/screens/"

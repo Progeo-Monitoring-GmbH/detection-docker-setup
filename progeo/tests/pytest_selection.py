@@ -35,7 +35,7 @@ AREA_MODULES = {
         controller_qrcodes controller_wifi device_commands device_thresholds device_legacy_query
         device_lorawan device_overview device_provisioning device_statistics_api device_sms device_status_job m5_device
         firmware_update firmware_upload manusensor dm_orders production production_overview server_time werk_app
-        flasher_routers flasher_profiles flasher_admin
+        flasher_routers flasher_profiles flasher_admin flasher_assignments flasher_language
     """,
     "exports": "exports lageplan_export",
     "integrations": """

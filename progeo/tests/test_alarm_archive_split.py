@@ -3,6 +3,7 @@ archiving splits it, the evaluation and cleanup_alarms keep the parts apart."""
 from datetime import timedelta
 
 import pytest
+from django.core.management import CommandError, call_command
 from django.utils import timezone
 
 from progeo.helper.alarm_archive_split import split_alarms_at_archive
@@ -119,3 +120,31 @@ def test_the_live_check_ends_a_test_phase_alarm_once_real_data_arrives(device):
     alarm.refresh_from_db(using=f.DB)
     assert alarm.normalized_at == test_phase.last_fetched
     assert alarm.status == ProgeoAlarm.Status.GELOEST
+
+
+def test_the_command_refuses_every_database_without_all():
+    with pytest.raises(CommandError, match="--all"):
+        call_command("split_archived_alarms", pause=0)
+
+
+def test_the_command_dry_run_changes_nothing(device):
+    _episode(device)
+
+    call_command("split_archived_alarms", location=device.location_id, dry_run=True, pause=0)
+
+    assert ProgeoAlarm.objects.using(f.DB).filter(measurement__device=device).count() == 1
+
+
+def test_the_command_splits_only_alarms_overlapping_the_archived_span(device):
+    _episode(device)
+    later =f.make_measurement(device, pairs=(300,), fetched_at=_days_ago(2))
+    unrelated = ProgeoAlarm.objects.using(f.DB).create(
+        measurement=later, sensor_id=1, threshold=100, max_value=300,
+        triggered_at=later.last_fetched, still_active_at=later.last_fetched,
+    )
+
+    call_command("split_archived_alarms", location=device.location_id, pause=0)
+
+    assert ProgeoAlarm.objects.using(f.DB).filter(measurement__device=device).count() == 3
+    unrelated.refresh_from_db(using=f.DB)
+    assert unrelated.measurement_id == later.pk

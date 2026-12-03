@@ -11,6 +11,8 @@ only (progeo/router.py).
   device_config.lua as JSON, M5 config.py as text); the content of every
   version encrypted in FlasherProfileVersion, the profile row keeps what is
   needed to list and filter (device hash, project number, version).
+- FlasherAssignment: a profile or a router a staff member assigned to one
+  user - the app loads them (GET assigned/), also beyond the user's locations.
 - FlasherAudit: who wrote what and who was handed credentials - never values.
 """
 
@@ -186,6 +188,42 @@ class FlasherProfileVersion(models.Model):
         return f"{self.name} v{self.version}{' (gelöscht)' if self.deleted else ''}"
 
 
+class FlasherAssignment(models.Model):
+    """A profile OR a router assigned to one user by staff (/staff/flasher/).
+    The user's app loads what is assigned to it (GET assigned/) - a profile
+    also outside the user's locations, a router with its credentials only
+    when `include_credentials` (else module_routers_credentials decides)."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="flasher_assignments")
+    profile = models.ForeignKey(FlasherProfile, on_delete=models.CASCADE, null=True, blank=True,
+                                related_name="assignments")
+    router = models.ForeignKey(RouterRecord, on_delete=models.CASCADE, null=True, blank=True,
+                               related_name="assignments")
+    # Routers only: the user's app gets the newest credentials too.
+    include_credentials = models.BooleanField(default=False)
+    assigned_at = models.DateTimeField(auto_now_add=True)
+    assigned_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+
+    class Meta:
+        verbose_name = "assignment"
+        ordering = ("user", "-assigned_at")
+        constraints = [
+            models.CheckConstraint(
+                condition=(models.Q(profile__isnull=False, router__isnull=True)
+                           | models.Q(profile__isnull=True, router__isnull=False)),
+                name="flasher_assignment_profile_xor_router",
+            ),
+            models.UniqueConstraint(fields=["user", "profile"], condition=models.Q(profile__isnull=False),
+                                    name="flasher_assignment_profile_unique"),
+            models.UniqueConstraint(fields=["user", "router"], condition=models.Q(router__isnull=False),
+                                    name="flasher_assignment_router_unique"),
+        ]
+
+    def __str__(self):
+        target = self.profile.name if self.profile_id else self.router.serial
+        return f"{self.user.username}: {target}"
+
+
 class FlasherAudit(models.Model):
     """Who did what: every write, every time credentials (or a profile, a
     backup) were handed out - the subject, never a value."""
@@ -202,6 +240,8 @@ class FlasherAudit(models.Model):
         PROFILE_DELETED = "profile_deleted", "Profil gelöscht"
         PROFILE_READ = "profile_read", "Profil ausgeliefert"
         PROFILE_REVEALED = "profile_revealed", "Profil im Admin angezeigt"
+        ASSIGNMENT_ADDED = "assignment_added", "Zuweisung angelegt"
+        ASSIGNMENT_REMOVED = "assignment_removed", "Zuweisung entfernt"
 
     at = models.DateTimeField(auto_now_add=True, db_index=True)
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
