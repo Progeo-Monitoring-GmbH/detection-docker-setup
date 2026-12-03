@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.backends import ModelBackend
 from django.core.exceptions import PermissionDenied
@@ -132,8 +133,9 @@ class TransferTokenAuthentication(BaseAuthentication):
     """Data transfer by devices / forwarders with a LimitedToken - the ONLY
     place these tokens count (the ingest actions list this class; it is not
     a default authentication class). The token comes as `?token=<raw_hash>`
-    (legacy devices, e.g. POST /v1/device/sample/query/?token=...) or as
-    "Authorization: Token <raw_hash>".
+    (e.g. POST /v1/device/sample/imei/?token=... of the forwarders) or as
+    "Authorization: Token <raw_hash>"; POST /v1/device/sample/query/ takes it
+    in the body (BodyTransferTokenAuthentication).
 
     request.user becomes a TransferPrincipal (no authority anywhere),
     request.auth the token. Refused: unknown, disabled and demo-link tokens,
@@ -185,6 +187,54 @@ class TransferTokenAuthentication(BaseAuthentication):
 
     def authenticate_header(self, request):
         return self.keyword
+
+
+TOKEN_FIELD = "token"
+
+
+class BodyTransferTokenAuthentication(TransferTokenAuthentication):
+    """TransferTokenAuthentication for an ingest action whose senders put the
+    token into the request itself: the body field "token" (form or JSON) or
+    "Authorization: Token" - not the URL, whose query string lands in access
+    logs, proxies and monitoring. POST /v1/device/sample/query/.
+
+    ?token= still counts while settings.LEGACY_QUERY_URL_TOKEN is on (senders
+    not yet switched), each use logged with the token's id - never the token -
+    so the log shows who still has to move it. Off: refused, with what to do.
+    Body and URL with two different tokens: refused (which one was meant?)."""
+
+    def authenticate(self, request):
+        auth = get_authorization_header(request).split()
+        if auth and auth[0].lower() == self.keyword.lower().encode():
+            return super().authenticate(request)
+
+        body_key = _body_token(request)
+        url_key = request.query_params.get(TOKEN_FIELD)
+        if body_key:
+            if url_key and url_key != body_key:
+                raise exceptions.AuthenticationFailed(_("Two different tokens in the body and the URL."))
+            return self.authenticate_credentials(request, body_key)
+        if not url_key:
+            return None
+        if not settings.LEGACY_QUERY_URL_TOKEN:
+            raise exceptions.AuthenticationFailed(
+                _('Send the token in the body (field "token") or as "Authorization: Token", not in the URL.')
+            )
+        principal, token = self.authenticate_credentials(request, url_key)
+        from progeo.helper.basics import wlog
+
+        wlog(f"token {token.pk} came in the URL of {request.path} - move it into the body (field "
+             f'"{TOKEN_FIELD}")', tag="[transfer]")
+        return principal, token
+
+
+def _body_token(request):
+    """The "token" field of a form or JSON object body - None for any other body."""
+    data = request.data
+    value = data.get(TOKEN_FIELD) if hasattr(data, "get") else None
+    if not isinstance(value, str):
+        return None
+    return value.strip() or None
 
 
 def _count_use(token, using):

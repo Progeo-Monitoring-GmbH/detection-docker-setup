@@ -17,7 +17,7 @@ from progeo.v1.models import Account, LimitedToken
 
 class Command(BaseCommand):
     help = (
-        "Transfer tokens: the ?token= of devices and forwarders sending data to\n"
+        "Transfer tokens of devices and forwarders sending data to\n"
         "the ingest endpoints (/v1/device/sample/*, /v1/device/lorawan/<project>/,\n"
         "/v1/device/forward/measurement/). They have no authority anywhere else\n"
         "(TransferTokenAuthentication). Give every device its own token: the list\n"
@@ -70,7 +70,8 @@ class Command(BaseCommand):
             valid_until=valid_until,
         )
         self.stdout.write(self.style.SUCCESS(f"Transfer token {token.pk} ({label}): {token.raw_hash}"))
-        self.stdout.write(f"  e.g. POST /v1/device/sample/query/?token={token.raw_hash}")
+        self.stdout.write(f"  e.g. POST /v1/device/sample/query/ with the body field token={token.raw_hash}")
+        self.stdout.write(f"  or the header 'Authorization: Token {token.raw_hash}'")
 
     def _list(self):
         tokens = LimitedToken.objects.using(DEFAULT_DB_ALIAS).exclude(

@@ -15,6 +15,7 @@ from rest_framework.response import Response
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from progeo.authentication import (
+    BodyTransferTokenAuthentication,
     ExpiringTokenAuthentication,
     IsDeviceTransferToken,
     IsTransferRequest,
@@ -505,16 +506,22 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
         return RequestSuccess({"data": request.data})
 
 
-    @action(detail=False, url_path="sample/query", authentication_classes=[TransferTokenAuthentication],
+    @action(detail=False, url_path="sample/query", authentication_classes=[BodyTransferTokenAuthentication],
             permission_classes=[IsTransferRequest], methods=["POST"])
     def catch_legacy_data_query(self, request, *args, **kwargs):
+        """A legacy controller payload: the "Y" CSV, the transfer token in the
+        body field "token" (or "Authorization: Token"; ?token= only while
+        settings.LEGACY_QUERY_URL_TOKEN is on)."""
         data = request.data.get("Y")
         try:
             measurement = ingest_legacy_query(data)
         except (TypeError, ValueError) as exc:
             return RequestFailed({"reason": f"Invalid legacy data: {exc}"})
 
-        return RequestSuccess({"data": request.data, "measurement": asdict(measurement)})
+        # The echo of the request - without the token.
+        echo = request.data.copy()
+        echo.pop("token", None)
+        return RequestSuccess({"data": echo, "measurement": asdict(measurement)})
 
 
     @action(detail=False, url_path="legacy/fetch", methods=["POST"])

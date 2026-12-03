@@ -190,6 +190,11 @@ DRF_TOKEN_MAX_AGE_DAYS = parse_int(os.getenv("DRF_TOKEN_MAX_AGE_DAYS"), 30)
 # JWT refresh tokens of /api/token/ (rotated on every refresh): how long a
 # client - the mobile app above all - stays logged in without being used.
 JWT_REFRESH_TOKEN_DAYS = max(1, parse_int(os.getenv("JWT_REFRESH_TOKEN_DAYS"), 1))
+# POST /v1/device/sample/query/: the transfer token belongs in the body (field
+# "token") or the Authorization header. Senders that still put it in the URL
+# (?token=, lands in access logs) are accepted and logged as such until this
+# is 0 - switch off once the log shows none (authentication.BodyTransferTokenAuthentication).
+LEGACY_QUERY_URL_TOKEN = parse_boolean(os.getenv("LEGACY_QUERY_URL_TOKEN", "1"))
 # Two-factor authentication (helper/two_factor.py): the name authenticator
 # apps show, and whether staff/superusers must set it up before they can use
 # the portal (TwoFactorRequiredMiddleware) - switch on once staff know.
