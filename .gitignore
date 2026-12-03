@@ -62,7 +62,6 @@ auto_lageplan_previews/
 cosign.*
 .superpowers/
 docs/superpowers/
-docs/archived/*
-docs/todos/*
+docs/archived/
+docs/todo/
 docs/SECURITY.md
-
