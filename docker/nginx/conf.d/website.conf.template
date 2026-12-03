@@ -4,7 +4,9 @@
 #
 # - /GeobaseWEB/ goes to the old hosting (snippets/geobase_oldhost.conf): the
 #   geologger PCs keep talking to the old PHP folders, Basic Auth included.
-# - Everything else goes to the website on Netlify (snippets/website_proxy.conf).
+# - Everything else goes to the website on Netlify (snippets/website_proxy.conf),
+#   via apex-loadbalancer.netlify.com - the ALIAS record Netlify asks for, done
+#   here because progeo.com must point to this server.
 #
 # A proxy, not a redirect: the geologgers neither follow redirects nor all
 # speak TLS, and Netlify picks the site by host name, not by address.

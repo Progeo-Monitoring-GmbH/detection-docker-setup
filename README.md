@@ -307,7 +307,9 @@ docker compose restart progeo-backend
 | Path | Goes to | Why |
 | --- | --- | --- |
 | `/GeobaseWEB/...` (http and https) | the old hosting `92.204.43.24`, host name `progeo.com` ([geobase_oldhost.conf](docker/nginx/snippets/geobase_oldhost.conf)) | The geologger PCs keep using the old PHP folders, Basic Auth included. Plain http without a redirect, as before. |
-| everything else | the website on Netlify `75.2.60.5` ([website_proxy.conf](docker/nginx/snippets/website_proxy.conf)) | Netlify picks the site by host name. Plain http is redirected to https first. |
+| everything else | the website on Netlify, `apex-loadbalancer.netlify.com` resolved at runtime ([website_proxy.conf](docker/nginx/snippets/website_proxy.conf)) | Netlify picks the site by host name. Plain http is redirected to https first. |
+
+Netlify asks for `progeo.com ALIAS apex-loadbalancer.netlify.com`. Don't set it, even at a DNS provider that offers ALIAS: `progeo.com` must point to this server, or GeobaseWEB breaks. nginx follows that name instead. Netlify's domain settings will keep showing the DNS as not configured; that warning is expected.
 
 Both are proxied, not redirected: the geologgers follow no redirects. `api.`, `dashboard.` and the matrix names are unchanged. `progeo.stthomas.de` is not usable as the GeobaseWEB target: it is only a wildcard DNS entry and answers 404 everywhere.
 
