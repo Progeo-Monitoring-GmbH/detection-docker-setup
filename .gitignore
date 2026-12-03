@@ -58,8 +58,11 @@ coverage_html_report/
 coverage.xml
 # Attack paths and open findings: only into the repository once fixed or on purpose
 # (install.sh is fetched from raw.githubusercontent.com, so the repository is likely public).
-docs/SECURITY_AUDIT.md
 auto_lageplan_previews/
 cosign.*
 .superpowers/
 docs/superpowers/
+docs/archived/*
+docs/todos/*
+docs/SECURITY.md
+
