@@ -138,3 +138,26 @@ class ProgeoFavoriteLocation(models.Model):
 
     def __str__(self):
         return f"⭐ User={self.user_id}, Location={self.location_id}"
+
+
+class ProgeoRecentLocation(models.Model):
+    """A location a user opened - the quick filter "recently visited" next to
+    the favorites bar: one row per user and location, `visited` moved on with
+    every visit, only the RECENT_MAX newest kept. In "default" with the
+    locations."""
+
+    RECENT_MAX = 50
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
+    location = models.ForeignKey(ProgeoLocation, on_delete=models.CASCADE, related_name="+")
+    visited = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-visited", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "location"], name="progeo_recent_user_location"),
+        ]
+        indexes = [models.Index(fields=["user", "-visited"], name="progeo_recent_user_visited")]
+
+    def __str__(self):
+        return f"🕘 User={self.user_id}, Location={self.location_id}, {self.visited:%Y-%m-%d %H:%M}"

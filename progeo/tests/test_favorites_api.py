@@ -3,7 +3,7 @@ they were pinned. Staff pin any location, customers the ones they see."""
 import pytest
 
 from progeo.tests import factories as f
-from progeo.v1.models import ProgeoFavoriteLocation
+from progeo.v1.models import ProgeoFavoriteLocation, ProgeoRecentLocation
 
 URL = "/v1/favorite/"
 
@@ -113,3 +113,71 @@ def test_invalid_requests_are_refused(api_client, staff):
     assert api_client.post(URL, {"location": "x"}, format="json").status_code == 400
     assert api_client.post(URL, {"location": 999999999}, format="json").status_code == 404
     assert api_client.post(URL, {"location": location.pk, "favorite": "yes"}, format="json").status_code == 400
+
+
+# -- recently visited: /v1/favorite/recent/ ------------------------------------------
+
+RECENT_URL = f"{URL}recent/"
+
+
+def _visit(api_client, location):
+    return api_client.post(RECENT_URL, {"location": location.pk}, format="json")
+
+
+def _recent(api_client):
+    return [row["location"] for row in api_client.get(RECENT_URL).json()["recent"]]
+
+
+def test_visits_are_listed_newest_first_once_each(api_client, staff):
+    account = f.make_account()
+    first = f.make_location(account, name="Halle Nord", project_id=4711, city="Köln")
+    second = f.make_location(account, name="Halle Süd")
+
+    for location in (first, second, first):
+        assert _visit(api_client, location).status_code == 200
+
+    body = api_client.get(RECENT_URL).json()
+    assert body["max"] == 50
+    assert [row["location"] for row in body["recent"]] == [first.pk, second.pk]
+    row = body["recent"][0]
+    assert {key: row[key] for key in ("name", "project_id", "city")} == {
+        "name": "Halle Nord", "project_id": 4711, "city": "Köln"}
+
+
+def test_only_the_last_fifty_visits_are_kept(api_client, staff):
+    account = f.make_account()
+    locations = [f.make_location(account) for _ in range(52)]
+
+    for location in locations:
+        _visit(api_client, location)
+
+    assert _recent(api_client) == [location.pk for location in reversed(locations[2:])]
+    assert ProgeoRecentLocation.objects.using(f.DB).filter(user_id=staff.pk).count() == 50
+
+
+def test_visits_are_per_user(api_client, staff):
+    _visit(api_client, f.make_location(f.make_account()))
+
+    api_client.force_authenticate(user=f.make_user(staff=True))
+
+    assert _recent(api_client) == []
+
+
+def test_customers_record_only_what_they_see_and_lose_lost_locations(api_client):
+    account = f.make_account()
+    own = f.make_location(account)
+    user = f.make_user(accounts=[account])
+    api_client.force_authenticate(user=user)
+
+    assert _visit(api_client, f.make_location(f.make_account())).status_code == 404
+    assert _visit(api_client, own).status_code == 200
+    assert _recent(api_client) == [own.pk]
+
+    account.users.remove(user)
+
+    assert _recent(api_client) == []
+
+
+def test_invalid_visits_are_refused(api_client, staff):
+    assert api_client.post(RECENT_URL, {"location": "x"}, format="json").status_code == 400
+    assert api_client.post(RECENT_URL, {"location": 999999999}, format="json").status_code == 404

@@ -122,3 +122,104 @@ export const useFavorites = () => {
     toggle,
   };
 };
+
+// -- recently visited ------------------------------------------------------------
+
+/**
+ * The locations the user opened last (/v1/favorite/recent/, at most 50 -
+ * kept per user on the server): the quick filter of the favorites bar. Loaded
+ * whenever the filter opens (a visit in another tab counts too); every
+ * location the portal opens is recorded (useRecordVisit). Not for the demo
+ * user - its locations live in the demo database.
+ */
+
+export type RecentLocation = FavoriteLocation & { visited: string };
+
+type RecentState = {
+  /** The login the list belongs to (tokenUserKey). */
+  session: string | null;
+  recent: RecentLocation[];
+  loading: boolean;
+};
+
+const RECENT_URL = '/v1/favorite/recent/';
+
+let recentState: RecentState = { session: null, recent: [], loading: false };
+const recentListeners = createListeners();
+
+const setRecentState = (change: Partial<RecentState>) => {
+  recentState = { ...recentState, ...change };
+  recentListeners.notify();
+};
+
+const getRecentState = () => recentState;
+
+type RecentResponse = { data?: { recent?: RecentLocation[] } };
+
+export const useRecentLocations = () => {
+  const auth = useAuth();
+  const enabled = Boolean(auth?.user) && !isDemoUser(auth?.user);
+  const session = tokenUserKey(auth?.token) || null;
+  const current = useSyncExternalStore(recentListeners.subscribe, getRecentState);
+
+  const load = () => {
+    if (!enabled || !session) {
+      return;
+    }
+    if (recentState.session !== session) {
+      // Another login: never show the previous user's list, not even briefly.
+      setRecentState({ session, recent: [] });
+    }
+    setRecentState({ loading: true });
+    void axiosConfig.perform_get(
+      auth,
+      RECENT_URL,
+      (response: RecentResponse) => {
+        if (recentState.session === session) {
+          setRecentState({ recent: response?.data?.recent ?? [], loading: false });
+        }
+      },
+      () => setRecentState({ loading: false }),
+    );
+  };
+
+  return {
+    enabled,
+    recent: enabled && current.session === session ? current.recent : [],
+    loading: current.loading,
+    load,
+  };
+};
+
+/** Record that the portal opened `locationId` (NaN: none yet) - once per location opened. */
+export const useRecordVisit = (locationId: number) => {
+  const auth = useAuth();
+  const enabled = Boolean(auth?.user) && !isDemoUser(auth?.user);
+  useEffect(() => {
+    if (!enabled || !Number.isFinite(locationId)) {
+      return;
+    }
+    // A lost visit is no error worth a message.
+    void axiosConfig.perform_post(auth, RECENT_URL, { location: locationId }, () => undefined, () => undefined);
+    // Per location opened - `auth` changes with the path.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, locationId]);
+};
+
+const searchable = (value: string) =>
+  value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+/** The rows matching every word of `query` in number, name or city (accents and case ignored). */
+export const filterRecent = <Row extends FavoriteLocation>(rows: Row[], query: string): Row[] => {
+  const words = searchable(query).split(/\s+/).filter(Boolean);
+  if (words.length === 0) {
+    return rows;
+  }
+  return rows.filter((row) => {
+    const text = searchable([row.project_id, row.name, row.city].filter((part) => part != null).join(' '));
+    return words.every((word) => text.includes(word));
+  });
+};

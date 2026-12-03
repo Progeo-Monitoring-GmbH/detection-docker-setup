@@ -23,6 +23,8 @@ const state = vi.hoisted(() => ({
   params: { projectId: '4711' } as Record<string, string>,
   pathname: '/project/4711/status',
   navigate: vi.fn(),
+  // The location ids the layout recorded as visited (useRecordVisit).
+  visits: [] as number[],
 }));
 
 vi.mock('react-router', () => ({
@@ -54,7 +56,10 @@ vi.mock('../axiosConfig', () => ({
         : fail({ message: 'x', response: { status: state.errorStatus, data: {} } }),
   },
 }));
-vi.mock('./favorites', () => ({ isStaffUser: () => state.staff }));
+vi.mock('./favorites', () => ({
+  isStaffUser: () => state.staff,
+  useRecordVisit: (locationId: number) => state.visits.push(locationId),
+}));
 // The shell's other parts don't matter here.
 vi.mock('../components/sidebar/LocationSidebar', () => ({ default: () => null }));
 vi.mock('../components/topbar/TopBar', () => ({ default: () => null }));
@@ -80,6 +85,7 @@ beforeEach(() => {
   state.params = { projectId: '4711' };
   state.pathname = '/project/4711/status';
   state.navigate.mockReset();
+  state.visits = [];
 });
 
 afterEach(() => {
@@ -159,5 +165,16 @@ describe('LocationPortalLayout', () => {
     expect(state.navigate).not.toHaveBeenCalled();
     expect(container.querySelector('[data-testid="outlet"]')).not.toBeNull();
     expect(title()!.textContent).toContain('#4711');
+  });
+
+  it('records the visit once the location is loaded - not before, not without access', () => {
+    act(() => root.render(<LocationPortalLayout />));
+    expect(state.visits[0]).toBeNaN();
+    expect(state.visits[state.visits.length - 1]).toBe(5);
+
+    state.visits = [];
+    state.errorStatus = 404;
+    act(() => root.render(<LocationPortalLayout key="other" />));
+    expect(state.visits.every((id) => Number.isNaN(id))).toBe(true);
   });
 });

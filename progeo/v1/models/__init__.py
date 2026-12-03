@@ -80,6 +80,7 @@ from progeo.v1.models.access import (
     ProgeoAccess,
     ProgeoAccessIndex,
     ProgeoFavoriteLocation,
+    ProgeoRecentLocation,
 )
 from progeo.v1.models.notifications import (
     EMail,
@@ -121,9 +122,9 @@ __all__ = [
     "DeviceSms",
     "Durations",
     "EMail",
-    "GeobaseEvent",
     "EmailSuppression",
     "EventOrigin",
+    "GeobaseEvent",
     "LimitedToken",
     "LoginLink",
     "Messenger",
@@ -158,6 +159,7 @@ __all__ = [
     "ProgeoQA",
     "ProgeoRainEvent",
     "ProgeoReadinessSnapshot",
+    "ProgeoRecentLocation",
     "ProgeoSensorMapping",
     "RootModel",
     "ScreenReviewMark",

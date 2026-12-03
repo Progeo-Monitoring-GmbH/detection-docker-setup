@@ -1,7 +1,9 @@
 from django.contrib.auth.models import User
 from django.db import connections, transaction
+from django.utils import timezone
 from rest_framework import viewsets
 from rest_framework.authentication import SessionAuthentication
+from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework_simplejwt.authentication import JWTAuthentication
@@ -17,11 +19,12 @@ from progeo.helper.location_access import (
     single_access_location_ids,
 )
 from progeo.helper.safe_cache import cache_delete, cache_get, cache_set
-from progeo.v1.models import Account, ProgeoFavoriteLocation, ProgeoLocation
+from progeo.v1.models import Account, ProgeoFavoriteLocation, ProgeoLocation, ProgeoRecentLocation
 
-# Favorites, like the locations they point to, live in "default".
+# Favorites and recent visits, like the locations they point to, live in "default".
 DB = "default"
 FAVORITES_MAX = ProgeoFavoriteLocation.FAVORITES_MAX
+RECENT_MAX = ProgeoRecentLocation.RECENT_MAX
 # The favorites bar is fetched on every page load and changes rarely: serve it
 # from the shared cache for a short while, invalidated on every toggle.
 FAVORITES_CACHE_SECONDS = 300
@@ -175,3 +178,58 @@ class FavoriteViewSet(viewsets.ViewSet):
                 ProgeoFavoriteLocation.objects.using(DB).create(user_id=user.pk, location=location)
         forget_favorites(user.pk)
         return self._favorites(user)
+
+    @action(detail=False, url_path="recent", methods=["GET", "POST"])
+    def recent(self, request, *args, **kwargs):
+        """The locations the user visited last (the quick filter of the
+        favorites bar), newest first, at most RECENT_MAX:
+
+            GET  /v1/favorite/recent/   {"recent": [{location, name, project_id, city, visited}], "max": RECENT_MAX}
+            POST /v1/favorite/recent/   {location} - a visit: moves it to the top
+
+        The demo user keeps none (its locations live in the demo database)."""
+        user = request.user
+        if request.method == "POST":
+            return self._visit(user, request.data if hasattr(request.data, "get") else {})
+        if is_demo_user(user):
+            return RequestSuccess({"recent": [], "max": RECENT_MAX})
+        rows = _visible(user, list(
+            ProgeoRecentLocation.objects.using(DB)
+            .filter(user_id=user.pk, location__merged_at__isnull=True)
+            .order_by("-visited", "-id")
+            .values_list("location_id", "location__account_id", "location__name", "location__project_id",
+                         "location__city", "visited")[:RECENT_MAX]
+        ))
+        return RequestSuccess({
+            "recent": [
+                {"location": location_id, "name": name, "project_id": project_id, "city": city,
+                 "visited": visited.isoformat()}
+                for location_id, _account_id, name, project_id, city, visited in rows
+            ],
+            "max": RECENT_MAX,
+        })
+
+    @staticmethod
+    def _visit(user, data):
+        try:
+            location_id = int(data.get("location"))
+        except (TypeError, ValueError):
+            return RequestFailed({"reason": "location required"})
+        if is_demo_user(user):
+            return RequestSuccess({})
+        location = ProgeoLocation.objects.using(DB).filter(pk=location_id).first()
+        if location is None or not can_see_location(user, location):
+            return Response({"success": False, "reason": "Location not found"}, status=404)
+        # One statement - two tabs opening the same location can't collide
+        # on the (user, location) constraint.
+        ProgeoRecentLocation.objects.using(DB).bulk_create(
+            [ProgeoRecentLocation(user_id=user.pk, location_id=location.pk, visited=timezone.now())],
+            update_conflicts=True, unique_fields=["user", "location"], update_fields=["visited"],
+        )
+        stale = list(
+            ProgeoRecentLocation.objects.using(DB).filter(user_id=user.pk)
+            .order_by("-visited", "-id").values_list("id", flat=True)[RECENT_MAX:]
+        )
+        if stale:
+            ProgeoRecentLocation.objects.using(DB).filter(id__in=stale).delete()
+        return RequestSuccess({})

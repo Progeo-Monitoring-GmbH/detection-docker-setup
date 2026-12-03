@@ -15,7 +15,7 @@ from progeo.v1.admin_tools import (
     related,
     user_label,
 )
-from progeo.v1.models import ProgeoAccess, ProgeoAccessIndex, ProgeoFavoriteLocation
+from progeo.v1.models import ProgeoAccess, ProgeoAccessIndex, ProgeoFavoriteLocation, ProgeoRecentLocation
 
 
 class TransportFilter(BitmaskFilter):
@@ -96,6 +96,21 @@ class ProgeoFavoriteLocationAdmin(admin.ModelAdmin):
         return obj.location.project_id
 
 
+class ProgeoRecentLocationAdmin(ProgeoFavoriteLocationAdmin):
+    """The locations each user visited last (the quick filter next to the
+    favorites bar) - kept by the frontend's visits, read-only here."""
+    list_display = ("visited", "user", "location_name", "project_id")
+    list_display_links = ("visited", "location_name")
+    list_filter = (("user", admin.RelatedOnlyFieldListFilter), ("visited", admin.DateFieldListFilter))
+    ordering = ("user__username", "-visited", "-pk")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
 # ==============================================================================================
 
 
@@ -103,4 +118,5 @@ register_models.extend([
     {"model": ProgeoAccess, "admin": ProgeoAccessAdmin, "custom": True},
     {"model": ProgeoAccessIndex, "admin": ProgeoAccessIndexAdmin, "custom": True},
     {"model": ProgeoFavoriteLocation, "admin": ProgeoFavoriteLocationAdmin, "custom": True},
+    {"model": ProgeoRecentLocation, "admin": ProgeoRecentLocationAdmin, "custom": True},
 ])

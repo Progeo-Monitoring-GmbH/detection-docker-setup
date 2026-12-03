@@ -3073,6 +3073,12 @@ const de: Record<keyof typeof en, string> = {
   favorites_full:
     'Höchstens {{max}} Favoriten - bitte erst einen entfernen.',
   favorites_failed: 'Favorit konnte nicht gespeichert werden',
+  favorites_empty: 'Noch keine Favoriten - mit dem Stern eines Objekts merken.',
+  recent_filter_label: 'Zuletzt besuchte Objekte',
+  recent_filter_placeholder: 'Zuletzt besucht filtern …',
+  recent_loading: 'Wird geladen …',
+  recent_empty: 'Noch keine weiteren besuchten Objekte',
+  recent_no_match: 'Kein besuchtes Objekt passt',
   locations_title: 'Objektübersicht',
   locations_count: '{{count}} von {{total}}',
   locations_search_placeholder:

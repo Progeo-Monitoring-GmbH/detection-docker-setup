@@ -2980,6 +2980,12 @@ const en = {
   favorites_count: '{{count}} of {{max}} favorites',
   favorites_full: 'At most {{max}} favorites - remove one first.',
   favorites_failed: 'Could not save the favorite',
+  favorites_empty: 'No favorites yet - pin an object with its star.',
+  recent_filter_label: 'Recently visited objects',
+  recent_filter_placeholder: 'Filter recently visited …',
+  recent_loading: 'Loading …',
+  recent_empty: 'No other visited objects yet',
+  recent_no_match: 'No visited object matches',
   locations_title: 'Object overview',
   locations_count: '{{count}} of {{total}}',
   locations_search_placeholder:

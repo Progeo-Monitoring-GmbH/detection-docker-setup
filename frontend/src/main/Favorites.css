@@ -1,34 +1,68 @@
-/* Favorite locations: the bar at the top of every page (FavoritesBar.tsx)
-   and the star that pins a location (FavoriteStar.tsx). Theme variables:
+/* Favorite locations: the bar at the top of every page (FavoritesBar.tsx),
+   its quick filter over the last visited locations (RecentFilter.tsx) and
+   the star that pins a location (FavoriteStar.tsx). Theme variables:
    scss/main.css. */
 
 /* -- FavoritesBar ---------------------------------------------------------------- */
 
 .favorites-bar {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 8px;
-  flex-wrap: wrap;
   padding: 8px 12px;
   background: var(--progeo-panel-bg);
   border-radius: var(--progeo-radius-panel);
   box-shadow: var(--progeo-shadow-panel);
 }
 
+/* Title (+ count), the hint without favorites, the quick filter on the right. */
+.favorites-bar-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 31px;
+}
+
 .favorites-bar-title {
   font-size: 12px;
   font-weight: 600;
   color: #8b8383;
-  margin-right: 4px;
+  white-space: nowrap;
+}
+
+.favorites-bar-count {
+  margin-left: 6px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.favorites-bar-empty {
+  font-size: 12px;
+  color: #8b8383;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Equally wide tiles, as many per row as fit. */
+.favorites-bar-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 6px 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .favorites-bar-pill {
+  display: flex;
+  align-items: center;
+  min-width: 0;
   border-radius: var(--progeo-radius-pill);
   background: var(--progeo-surface);
   color: var(--progeo-blue);
   font-size: 13px;
   font-weight: 500;
-  max-width: 260px;
 }
 
 /* The favorite of the open location. */
@@ -40,15 +74,30 @@
 /* Takes the pill's colour, also on hover (over the global a:hover). */
 .favorites-bar-link,
 .favorites-bar-link:hover {
+  display: flex;
+  align-items: baseline;
+  flex: 1 1 auto;
+  min-width: 0;
   color: inherit;
   text-decoration: none;
   padding: 5px 4px 5px 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* The project numbers line up from tile to tile. */
+.favorites-bar-number {
+  flex: none;
+  margin-right: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.favorites-bar-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .favorites-bar-remove {
+  flex: none;
   border: none;
   background: transparent;
   color: inherit;
@@ -56,6 +105,97 @@
   padding: 5px 10px 5px 6px;
   line-height: 0;
   cursor: pointer;
+}
+
+.favorites-bar-remove:hover:not(:disabled),
+.favorites-bar-remove:focus-visible {
+  opacity: 1;
+}
+
+/* -- RecentFilter (quick filter over the last visited locations) ------------------ */
+
+.recent-filter {
+  position: relative;
+  flex: 0 1 300px;
+  min-width: 200px;
+  margin-left: auto;
+}
+
+.recent-filter .recent-filter-icon {
+  background: var(--progeo-surface);
+  color: #8b8383;
+}
+
+.recent-filter .recent-filter-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  left: auto;
+  z-index: 1050;
+  width: max(100%, 360px);
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
+  padding: 4px 0;
+  font-size: 13px;
+}
+
+.recent-filter .recent-filter-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 12px;
+}
+
+.recent-filter-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recent-filter-name strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.recent-filter-city {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: #8b8383;
+}
+
+.recent-filter .recent-filter-item.active .recent-filter-city {
+  color: inherit;
+  opacity: 0.8;
+}
+
+.recent-filter .recent-filter-notice {
+  font-size: 12px;
+  color: #8b8383;
+}
+
+/* Phones: the filter takes its own line, the tiles get narrower. */
+@media (max-width: 640px) {
+  .favorites-bar-head {
+    flex-wrap: wrap;
+  }
+
+  .recent-filter {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+
+  .recent-filter .recent-filter-menu {
+    width: 100%;
+  }
+
+  .favorites-bar-grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
 }
 
 /* -- FavoriteStar ---------------------------------------------------------------- */

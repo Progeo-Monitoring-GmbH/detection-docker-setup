@@ -9,6 +9,7 @@ from progeo.v1.admin.access import (
     ProgeoAccessAdmin,
     ProgeoAccessIndexAdmin,
     ProgeoFavoriteLocationAdmin,
+    ProgeoRecentLocationAdmin,
     TransportFilter,
 )
 from progeo.v1.admin.accounts import (
@@ -153,6 +154,7 @@ __all__ = [
     "ProgeoQAAdmin",
     "ProgeoRainEventAdmin",
     "ProgeoReadinessSnapshotAdmin",
+    "ProgeoRecentLocationAdmin",
     "ProgeoSensorMappingAdmin",
     "ReadinessFilter",
     "ReviewDoneFilter",

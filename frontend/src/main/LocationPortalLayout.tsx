@@ -17,7 +17,7 @@ import LocationAdminActions from './LocationAdminActions';
 import FavoritesBar from './FavoritesBar';
 import LocationGroupBar from './LocationGroupBar';
 import ImpersonationBanner from './ImpersonationBanner';
-import { isStaffUser } from './favorites';
+import { isStaffUser, useRecordVisit } from './favorites';
 import type { LocationDetail } from './locationTypes';
 import { getProjectTypeLabel } from './projectType';
 import './LocationPortalLayout.css';
@@ -101,6 +101,8 @@ const LocationPortalLayout = () => {
 
   // The pk once loaded - the tabs only render then (NaN on the overview).
   const locationId = location?.id ?? Number.NaN;
+  // The quick filter "recently visited" of the favorites bar.
+  useRecordVisit(locationId);
   const mobile = typeof window !== 'undefined' && window.innerWidth < 860;
   const staff = isStaffUser(auth?.user);
   // "#4711 · smartex® dm" and "Street 1, 12345 City" under the name.
