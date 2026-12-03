@@ -12,6 +12,7 @@ import json
 
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied
+from django.db.models import Case, IntegerField, Value, When
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.template.response import TemplateResponse
@@ -19,7 +20,7 @@ from django.urls import path, reverse
 from django.utils.html import format_html
 
 from progeo.decorator import holds_permission
-from progeo.flasher import crypto
+from progeo.flasher import crypto, report_html
 from progeo.flasher.common import DB, audit
 from progeo.flasher.models import (
     FlasherAssignment,
@@ -31,6 +32,7 @@ from progeo.flasher.models import (
     RouterRecord,
     RouterReport,
 )
+from progeo.flasher.reports import RATING_RANK
 from progeo.v1.admin import register_models
 from progeo.v1.admin_tools import ReadOnlyAdminMixin, ReadOnlyInline, ViewOnlyAdminMixin, pretty_json
 
@@ -76,16 +78,55 @@ class CredentialsInline(ReadOnlyInline):
         return format_html('<a href="{}">anzeigen (wird protokolliert)</a>', url)
 
 
-class ReportInline(ReadOnlyInline):
+def _rank(field):
+    """A quality or rating column as number (excellent 4 ... none 0, unknown -1) - to sort by."""
+    return Case(*[When(**{field: value}, then=Value(rank)) for value, rank in RATING_RANK.items()],
+                default=Value(-1), output_field=IntegerField())
+
+
+class ReportColumns:
+    """The columns of a report read from it (reports.extract) - list and inline."""
+
+    @admin.display(description="Mobilfunk", ordering="mobile_rank")
+    def mobile(self, obj):
+        return report_html.badge(obj.mobile_quality)
+
+    @admin.display(description="RSRP", ordering="mobile_rsrp")
+    def rsrp(self, obj):
+        return report_html.num(obj.mobile_rsrp, 0, "dBm")
+
+    @admin.display(description="SINR", ordering="mobile_sinr")
+    def sinr(self, obj):
+        return report_html.num(obj.mobile_sinr, 0, "dB")
+
+    @admin.display(description="WLAN", ordering="wifi_rank")
+    def wifi(self, obj):
+        return report_html.badge(obj.wifi_rating)
+
+    @admin.display(description="RSSI Median", ordering="wifi_rssi_median_dbm")
+    def rssi(self, obj):
+        return report_html.num(obj.wifi_rssi_median_dbm, 0, "dBm")
+
+    @admin.display(description="Verlust", ordering="wifi_loss_pct")
+    def loss(self, obj):
+        return report_html.num(obj.wifi_loss_pct, 2, "%")
+
+    @admin.display(description="RTT p95", ordering="wifi_rtt_p95_ms")
+    def rtt_p95(self, obj):
+        return report_html.num(obj.wifi_rtt_p95_ms, 1, "ms")
+
+
+class ReportInline(ReportColumns, ReadOnlyInline):
     model = RouterReport
-    fields = ("created", "received_at", "received_by", "summary")
+    fields = ("created", "received_at", "received_by", "firmware", "mobile", "rsrp", "sinr", "wifi", "rssi", "loss",
+              "rtt_p95", "steps")
     readonly_fields = fields
     ordering = ("-created",)
 
-    @admin.display(description="Bericht")
-    def summary(self, obj):
-        data = obj.data or {}
-        return f"{data.get('firmware') or '?'} · {data.get('wifi_ssid') or '?'} · {', '.join(data.get('steps_done') or [])}"
+    @admin.display(description="Schritte")
+    def steps(self, obj):
+        steps = (obj.data or {}).get("steps_done")
+        return ", ".join(str(step) for step in steps) if isinstance(steps, list) else report_html.plain(steps)
 
 
 class BackupInline(ReadOnlyInline):
@@ -190,24 +231,62 @@ class RouterRecordAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
         )
 
 
-class RouterReportAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
-    """Installation reports - by serial number and date."""
+class RouterReportAdmin(ReportColumns, ReadOnlyAdminMixin, admin.ModelAdmin):
+    """Installation reports - by serial number and date, with the values read
+    from them (mobile quality, Wi-Fi rating) to filter and sort by; the page
+    of one shows the report as tables and its Wi-Fi measurement as a chart,
+    the JSON as sent below."""
 
-    list_display = ("router", "created", "firmware", "ssid", "received_by")
-    list_filter = (("created", admin.DateFieldListFilter),)
-    search_fields = ("router__serial",)
+    list_display = ("router", "created", "mobile", "rsrp", "sinr", "wifi", "rssi", "loss", "rtt_p95",
+                    "received_by")
+    list_filter = ("mobile_quality", "wifi_rating", ("created", admin.DateFieldListFilter))
+    search_fields = ("router__serial", "firmware", "mobile_operator")
     list_select_related = ("router", "received_by")
     date_hierarchy = "created"
-    fields = ("router", "created", "created_text", "data_json", "received_at", "received_by")
-    readonly_fields = fields
+    fieldsets = (
+        (None, {"fields": ("router", "created", "created_text", "received_at", "received_by")}),
+        ("Gerät", {"fields": ("device",)}),
+        ("Mobilfunk", {"fields": ("modems",)}),
+        ("Installation", {"fields": ("steps_done", "note")}),
+        ("WLAN-Messung", {"fields": ("wifi_summary", "wifi_points_table", "wifi_chart", "wifi_problem")}),
+        ("Bericht wie gesendet (JSON)", {"classes": ("collapse",), "fields": ("data_json",)}),
+    )
+    readonly_fields = (
+        "router", "created", "created_text", "received_at", "received_by", "device", "modems", "steps_done", "note",
+        "wifi_summary", "wifi_points_table", "wifi_chart", "wifi_problem", "data_json",
+    )
 
-    @admin.display(description="Firmware")
-    def firmware(self, obj):
-        return (obj.data or {}).get("firmware")
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(mobile_rank=_rank("mobile_quality"),
+                                                      wifi_rank=_rank("wifi_rating"))
 
-    @admin.display(description="SSID")
-    def ssid(self, obj):
-        return (obj.data or {}).get("wifi_ssid")
+    @admin.display(description="Gerät")
+    def device(self, obj):
+        return report_html.device_table(obj.data or {})
+
+    @admin.display(description="Modems")
+    def modems(self, obj):
+        return report_html.modems_table(obj.data or {})
+
+    @admin.display(description="Schritte")
+    def steps_done(self, obj):
+        return report_html.steps_html(obj.data or {})
+
+    @admin.display(description="Notiz")
+    def note(self, obj):
+        return report_html.note_html(obj.data or {})
+
+    @admin.display(description="Übersicht")
+    def wifi_summary(self, obj):
+        return report_html.wifi_summary(obj.data or {})
+
+    @admin.display(description="Messpunkte")
+    def wifi_points_table(self, obj):
+        return report_html.wifi_points_table(obj.data or {})
+
+    @admin.display(description="Verlauf")
+    def wifi_chart(self, obj):
+        return report_html.wifi_chart(obj.data or {}) or "keine Zeitreihe"
 
     @admin.display(description="Bericht")
     def data_json(self, obj):

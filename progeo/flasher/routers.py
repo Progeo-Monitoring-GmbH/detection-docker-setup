@@ -14,7 +14,7 @@ import json
 
 from django.db import IntegrityError, transaction
 
-from progeo.flasher import crypto
+from progeo.flasher import crypto, reports
 from progeo.flasher.common import DB, audit, bad_request, check_serial, json_object, parse_time, t
 from progeo.flasher.models import (
     FlasherAssignment,
@@ -237,19 +237,27 @@ def _created(data, serial):
 
 
 def store_report(serial, data, user):
-    """POST routers/<serial>/reports/ - once per (serial, created). Returns created."""
+    """POST routers/<serial>/reports/ - once per (serial, created), as sent,
+    with the values read from it (reports.extract - never a reason to refuse
+    a report). Returns created."""
+    from progeo.helper.basics import wlog
+
     check_serial(serial)
     created, text = _created(data, serial)
     if _json_size(data) > MAX_REPORT_BYTES:
         raise bad_request(t("Bericht zu groß.", "Report too large."))
+    columns = reports.extract(data)
     with transaction.atomic(using=DB):
         record = _locked(serial)
         _report, new = RouterReport.objects.using(DB).get_or_create(
             router=record, created=created,
             defaults={"created_text": text, "data": data,
-                      "received_by": user if getattr(user, "is_authenticated", False) else None},
+                      "received_by": user if getattr(user, "is_authenticated", False) else None, **columns},
         )
         audit(user, Action.REPORT_STORED, serial=serial, created=text, new=new)
+    if new and columns["wifi_problem"]:
+        wlog(f"Router {serial}, report {text}: WLAN-Messung unvollstaendig - {columns['wifi_problem']}",
+             tag="[FLASHER]")
     return new
 
 

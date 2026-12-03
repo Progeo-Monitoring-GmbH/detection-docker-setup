@@ -6,7 +6,8 @@ only (progeo/router.py).
 - RouterCredentials: its credentials, one encrypted row per version - never
   changed, never deleted (an old version may be the only way back in).
 - RouterReport, RouterBackup: installation reports and the router's own
-  backup (sysupgrade archive, encrypted), unique by (router, created).
+  backup (sysupgrade archive, encrypted), unique by (router, created). A
+  report keeps its JSON as sent plus the values read from it (reports.py).
 - FlasherProfile, FlasherProfileVersion: a device's configuration (LUA
   device_config.lua as JSON, M5 config.py as text); the content of every
   version encrypted in FlasherProfileVersion, the profile row keeps what is
@@ -83,8 +84,20 @@ class RouterCredentials(models.Model):
         return f"{self.router.serial} v{self.version}"
 
 
+class Rating(models.TextChoices):
+    """A modem's quality and a Wi-Fi measurement's rating, as the app sends them."""
+
+    EXCELLENT = "excellent", "sehr gut"
+    GOOD = "good", "gut"
+    FAIR = "fair", "mäßig"
+    POOR = "poor", "schlecht"
+    NONE = "none", "keine"
+
+
 class RouterReport(models.Model):
-    """An installation report (RouterController.sendReport), as the app sent it."""
+    """An installation report (RouterController.sendReport), as the app sent it
+    (`data`, the source of truth) - and the values read from it to list,
+    filter and sort by (reports.extract, filled when it is stored)."""
 
     router = models.ForeignKey(RouterRecord, on_delete=models.CASCADE, related_name="reports")
     created = models.DateTimeField()
@@ -93,6 +106,29 @@ class RouterReport(models.Model):
     data = models.JSONField()
     received_at = models.DateTimeField(auto_now_add=True)
     received_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+
+    # Read from `data` (reports.COLUMNS) - None where the report has no value.
+    firmware = models.CharField("Firmware", max_length=255, null=True, blank=True)
+    # The best modem (quality), the first of equals.
+    mobile_operator = models.CharField("Netzbetreiber", max_length=255, null=True, blank=True)
+    mobile_technology = models.CharField("Mobilfunk-Technik", max_length=32, null=True, blank=True)
+    mobile_band = models.CharField("Band", max_length=32, null=True, blank=True)
+    mobile_rsrp = models.FloatField("RSRP (dBm)", null=True, blank=True)
+    mobile_sinr = models.FloatField("SINR (dB)", null=True, blank=True)
+    mobile_quality = models.CharField("Mobilfunk", max_length=16, choices=Rating.choices, null=True, blank=True,
+                                      db_index=True)
+    # wifi_measurement.summary of the app's Wi-Fi measurement.
+    wifi_rating = models.CharField("WLAN", max_length=16, choices=Rating.choices, null=True, blank=True,
+                                   db_index=True)
+    wifi_rssi_median_dbm = models.FloatField("RSSI Median (dBm)", null=True, blank=True)
+    wifi_rssi_min_dbm = models.FloatField("RSSI Minimum (dBm)", null=True, blank=True)
+    wifi_rtt_median_ms = models.FloatField("RTT Median (ms)", null=True, blank=True)
+    wifi_rtt_p95_ms = models.FloatField("RTT p95 (ms)", null=True, blank=True)
+    wifi_loss_pct = models.FloatField("Paketverlust (%)", null=True, blank=True)
+    wifi_duration_s = models.FloatField("Messdauer (s)", null=True, blank=True)
+    wifi_points = models.PositiveIntegerField("Messpunkte", null=True, blank=True)
+    # What was wrong with wifi_measurement (field names, no values).
+    wifi_problem = models.CharField("Fehler in der WLAN-Messung", max_length=255, null=True, blank=True)
 
     class Meta:
         verbose_name = "router report"

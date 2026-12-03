@@ -203,13 +203,87 @@ Installationsbericht, so wie die App ihn baut (`RouterController.sendReport`):
               "rsrq": -11, "sinr": 9, "quality": "good", "iccid": "…", "sim_state": "inserted"}],
   "dhcp_clients": 1,
   "phone": "samsung SM-A546B",
-  "note": "Antenne an der Nordwand"
+  "note": "Antenne an der Nordwand",
+  "wifi_measurement": { … }
 }
 ```
 
-- Als JSON speichern, eindeutig über `(serial, created)`. Antwort 200 `{"stored": true}`.
-- Im Admin listbar, nach Seriennummer und Datum filterbar. Später (nicht jetzt): Verknüpfung mit
-  Standort/Projekt, PDF für den Kunden.
+`quality` eines Modems ist eine von `"excellent"`, `"good"`, `"fair"`, `"poor"`, `"none"`.
+
+**WLAN-Messung (`wifi_measurement`, optional).** Die App misst das WLAN des Routers vom Handy aus:
+ICMP-Ping an den Router alle 100 ms, dazu RSSI und Link-Geschwindigkeit von Android. Fehlt der
+Schlüssel, gab es keine Messung. Format, Version 1:
+
+```json
+"wifi_measurement": {
+  "version": 1,
+  "started": "2026-12-03T18:40:00+01:00",
+  "duration_s": 312.4,
+  "ssid": "smartex7011-1",
+  "frequency_mhz": 2437,
+  "probe": {"method": "icmp", "interval_ms": 100, "timeout_ms": 1000},
+  "summary": STATS,
+  "points": [
+    {"label": "Keller, Sensor 3", "start_s": 0.0, "end_s": 45.2, "summary": STATS}
+  ],
+  "series": {
+    "bucket_s": 1.0,
+    "t_s":            [0.0, 1.0, 2.0],
+    "sent":           [10, 10, 10],
+    "lost":           [0, 1, 0],
+    "rtt_median_ms":  [3.1, 4.0, null],
+    "rtt_max_ms":     [5.2, 210.0, null],
+    "rssi_dbm":       [-61, -62, null],
+    "link_mbps":      [72, 72, null]
+  }
+}
+```
+
+mit `STATS`:
+
+```json
+{"sent": 450, "lost": 2, "loss_pct": 0.44,
+ "rtt_median_ms": 3.2, "rtt_p95_ms": 11.8, "rtt_max_ms": 210.0, "jitter_ms": 1.9,
+ "rssi_median_dbm": -61, "rssi_min_dbm": -70, "rssi_max_dbm": -55,
+ "link_median_mbps": 72, "rating": "good"}
+```
+
+- `probe.method`: `"icmp"`, oder `"tcp"`, wenn Ping nicht geht. `frequency_mhz` darf `null` sein.
+- In `STATS` darf jeder Wert außer `sent`, `lost`, `loss_pct` und `rating` `null` sein.
+- `rating` wie `quality` oben. Die Schwellen der App: RSSI ≥ −60 `excellent`, ≥ −67 `good`, ≥ −75
+  `fair`, sonst `poor`. Verlust stuft ab: über 1 % höchstens `fair`, über 5 % `poor`. `"none"` heißt:
+  keine Messwerte.
+- `points`: die benannten Messpunkte, Zeiten in Sekunden ab `started`. Darf leer sein.
+- `series`: ein Wert je Intervall von `bucket_s` Sekunden, ab `t_s` (Beginn des Intervalls). Alle
+  Reihen sind gleich lang, höchstens 3600 Werte; bei längeren Messungen macht die App `bucket_s`
+  größer. `null` heißt: kein Messwert in diesem Intervall.
+
+**Was der Server mit einem Bericht macht.**
+- Speichert ihn als JSON, so wie er kam, eindeutig über `(serial, created)`. Antwort 200
+  `{"stored": true}`. Ein zweites Senden mit demselben `created` ändert nichts, auch wenn der Inhalt
+  anders ist.
+- Abgelehnt (400) wird ein Bericht nur aus den bisherigen Gründen: kein JSON-Objekt, `serial` passt
+  nicht zum Pfad, `created` fehlt oder ist keine ISO-Zeit, größer als 512 KB. Eine fehlende oder
+  kaputte `wifi_measurement` ist nie ein Grund.
+- Liest beim Speichern Werte aus dem Bericht in eigene Spalten (`progeo/flasher/reports.py`), damit
+  der Admin danach filtern und sortieren kann:
+  - `firmware`;
+  - Mobilfunk vom besten Modem (beste `quality`, bei Gleichstand das erste): Betreiber, Technik, Band,
+    RSRP, SINR, `quality`;
+  - WLAN aus `wifi_measurement.summary`: `rating`, RSSI Median und Minimum, RTT Median und p95,
+    `loss_pct` (fehlt er, aus `lost`/`sent` gerechnet), dazu `duration_s` und die Zahl der Messpunkte.
+
+  Fehlt ein Wert oder passt er nicht zum Format, bleibt die Spalte leer. Was an der WLAN-Messung nicht
+  stimmte (nur Feldnamen, keine Werte), steht im Bericht unter „Fehler in der WLAN-Messung“ und im Log
+  (`[FLASHER]`). Die Berichte von vor dieser Änderung hat die Migration `flasher.0003_report_values`
+  genauso nachgetragen.
+- Admin („Router reports“): Liste mit Router, Datum, Mobilfunk-Qualität mit RSRP/SINR, WLAN-Bewertung
+  mit RSSI Median, Verlust und RTT p95; filterbar nach Mobilfunk-Qualität, WLAN-Bewertung und Datum,
+  suchbar nach Seriennummer, Firmware und Betreiber. Die Seite eines Berichts zeigt Gerät, Modems,
+  Schritte, Notiz, die WLAN-Übersicht, die Messpunkte und den Verlauf als Diagramm (RTT Median und
+  Max, Paketverlust je Intervall, RSSI mit den Schwellen der App, Messpunkte als Abschnitte), darunter
+  das JSON wie gesendet (eingeklappt). Die Router-Seite listet die Berichte mit denselben Werten.
+- Später (nicht jetzt): Verknüpfung mit Standort/Projekt, PDF für den Kunden.
 
 ### 3.5 `POST /v1/flasher/routers/<serial>/backups/`
 
