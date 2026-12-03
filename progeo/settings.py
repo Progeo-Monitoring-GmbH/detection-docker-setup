@@ -704,7 +704,8 @@ FIRMWARE_DIR = os.path.join(MEDIA_ROOT, "firmware")
 FIRMWARE_UPLOAD_TOKEN = (os.getenv("FIRMWARE_UPLOAD_TOKEN") or "").strip()
 # Weekly check for new Teltonika router firmware (helper/router_firmware.py,
 # task check_router_firmware, only with FLASHER_ENABLED): downloads into
-# FIRMWARE_DIR/routers/; the signed routers/channel.json stays manual.
+# FIRMWARE_DIR/routers/; the signed routers/channel.json comes from router_channel.sh
+# of the Lua repo through the upload API (FIRMWARE_UPLOAD_TOKEN).
 # Models as "<model>:<firmware family>,...". Track: "stable" (what Teltonika
 # ships and updates to by default) or "latest". KEEP: newest images per family
 # that stay besides those the channel lists. NOTIFY: mail addresses, empty = log only.

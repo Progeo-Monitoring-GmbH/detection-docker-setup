@@ -13,12 +13,16 @@ date and MD5. The images come from firmware.teltonika-networks.com, the same
 links the wiki page shows.
 
 This only downloads. The app installs an image only once it is listed in the
-signed routers/channel.json, and signing stays a manual step: the key is not on
-the server, and which version is approved is a decision ("latest" is not a
-policy, DRAFT.md section 6 of the app). Next to every image an <image>.json
-holds what its channel entry needs (id, version, family, models, url, size,
-sha256); nginx serves only the .bin files and channel.json(.sig), never these
-or the hidden temp files.
+signed routers/channel.json, and signing stays with the release manager: the
+key is not on the server, and which version is approved is a decision
+("latest" is not a policy, DRAFT.md section 6 of the app). Next to every image
+an <image>.json holds what its channel entry needs (id, version, family,
+models, url, size, sha256); nginx serves only the .bin files and
+channel.json(.sig), never these or the hidden temp files.
+
+The upload API (v1/viewsets/firmware_viewset.py) hands these entries to the
+release script (scripts/router_channel.sh of the Lua repo; images()) and
+stores the channel it signed (store_channel()).
 """
 import contextlib
 import hashlib
@@ -31,6 +35,9 @@ from datetime import UTC, datetime
 
 import requests
 from django.conf import settings
+
+from progeo.helper import firmware
+from progeo.helper.firmware import FirmwareError
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +59,11 @@ FAMILY = re.compile(r"[A-Z0-9]{2,16}")
 MD5 = re.compile(r"[0-9a-f]{32}")
 DATE = re.compile(r"(\d{4})\.(\d{2})\.(\d{2})")
 FIELD = re.compile(r"^\|\s*([a-z0-9_]+)\s*=\s*(.*?)\s*$", re.M)
+# The image names nginx serves (docker/nginx/snippets/firmware.conf).
+IMAGE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.bin")
+MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}")
+# FirmwareChannel.SUPPORTED_FORMAT of the app: it refuses a newer format.
+CHANNEL_FORMAT = 1
 
 
 class RouterFirmwareError(Exception):
@@ -225,6 +237,120 @@ def prune(families, keep, dry_run=False):
     return deleted
 
 
+# ---------------------------------------------------------------------------- channel
+
+
+def images():
+    """The entries of the <image>.json files whose image is here: what the
+    release script may put into the channel. Per family the newest first; an
+    image without a readable .json is left out (the next check() writes it)."""
+    path = directory()
+    found = []
+    for name in os.listdir(path):
+        if not IMAGE_NAME.fullmatch(name) or not os.path.isfile(os.path.join(path, name)):
+            continue
+        try:
+            with open(os.path.join(path, name + ".json"), encoding="utf-8") as f:
+                entry = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(entry, dict) and entry.get("url") == f"{SUBDIR}/{name}":
+            found.append(entry)
+    return sorted(
+        found,
+        key=lambda e: (str(e.get("family")), [-n for n in _version_key(os.path.basename(e["url"]))]),
+    )
+
+
+def store_channel(content, signature):
+    """Replaces routers/channel.json and its .sig with what the release script
+    signed (FirmwareChannel of the app). Every listed image must be stored with
+    the size and sha256 it states, and every approval must name a listed image
+    made for that model: the app would refuse anything else too, but only on
+    site. -> {"images": n, "approved": n}"""
+    if len(content) > firmware.MAX_CHANNEL_SIZE:
+        raise FirmwareError(f"Channel file larger than {firmware.MAX_CHANNEL_SIZE} bytes", status=413)
+    try:
+        data = json.loads(content)
+    except ValueError:
+        raise FirmwareError("Channel file is not valid JSON") from None
+    if not isinstance(data, dict) or data.get("format") != CHANNEL_FORMAT:
+        raise FirmwareError(f"Channel file must be an object with \"format\": {CHANNEL_FORMAT}")
+    listed_images, approved = data.get("images"), data.get("approved")
+    if not isinstance(listed_images, list) or not isinstance(approved, list):
+        raise FirmwareError("Channel file needs an \"images\" and an \"approved\" list")
+
+    path = directory()
+    models_of = {}
+    for entry in listed_images:
+        image_id, models = _check_listed_image(entry, path)
+        if image_id in models_of:
+            raise FirmwareError(f"Image {image_id!r} is listed twice")
+        models_of[image_id] = {m.upper() for m in models}
+    approvals = set()
+    for approval in approved:
+        approvals.add(_check_approval(approval, models_of, approvals))
+    signature = firmware._checked_signature(signature)
+
+    # Signature first, as for the bundle channels: an app that fetches in
+    # between gets a pair that does not verify and tries again.
+    firmware._replace(os.path.join(path, "channel.json.sig"), signature)
+    firmware._replace(os.path.join(path, "channel.json"), content)
+    return {"images": len(models_of), "approved": len(approved)}
+
+
+def _check_listed_image(entry, path):
+    """-> (id, models) of an "images" entry whose file is stored as stated."""
+    if not isinstance(entry, dict):
+        raise FirmwareError("Every entry of \"images\" must be an object")
+    image_id, url = entry.get("id"), entry.get("url")
+    if not isinstance(image_id, str) or not image_id.strip():
+        raise FirmwareError("Every image needs an \"id\"")
+    name = url.removeprefix(f"{SUBDIR}/") if isinstance(url, str) else ""
+    if url != f"{SUBDIR}/{name}" or not IMAGE_NAME.fullmatch(name):
+        raise FirmwareError(f"Invalid image url {url!r} (expected {SUBDIR}/<name>.bin)")
+    family, version = entry.get("family"), entry.get("version")
+    if not isinstance(family, str) or not FAMILY.fullmatch(family):
+        raise FirmwareError(f"{image_id}: invalid \"family\" {family!r}")
+    # FirmwareVersion of the app: "<family>_<type>_<numbers>", same family.
+    if not isinstance(version, str) or not re.fullmatch(rf"{re.escape(family)}_[A-Z]+_\d+(?:\.\d+)+", version):
+        raise FirmwareError(f"{image_id}: \"version\" {version!r} is not {family}_R_<numbers>")
+    models = entry.get("models")
+    if not isinstance(models, list) or not models or not all(isinstance(m, str) and MODEL.fullmatch(m) for m in models):
+        raise FirmwareError(f"{image_id}: \"models\" must be a list of model names")
+    file = os.path.join(path, name)
+    if not os.path.isfile(file):
+        raise FirmwareError(f"{name} is not on the server")
+    sha256 = entry.get("sha256")
+    if (
+        type(entry.get("size")) is not int
+        or entry["size"] != os.path.getsize(file)
+        or not isinstance(sha256, str)
+        or sha256.lower() != firmware._sha256(file)
+    ):
+        raise FirmwareError(f"size or sha256 of {name} do not match the stored image")
+    return image_id, models
+
+
+def _check_approval(approval, models_of, seen):
+    """-> the (model, product code prefix) key of an "approved" entry."""
+    if not isinstance(approval, dict):
+        raise FirmwareError("Every entry of \"approved\" must be an object")
+    model, image, prefix = approval.get("model"), approval.get("image"), approval.get("product_code_prefix")
+    if not isinstance(model, str) or not MODEL.fullmatch(model):
+        raise FirmwareError(f"Invalid approved model {model!r}")
+    if image not in models_of:
+        raise FirmwareError(f"{model}: approved image {image!r} is not in \"images\"")
+    if model.upper() not in models_of[image]:
+        raise FirmwareError(f"{model}: image {image} is not made for this model")
+    if prefix is not None and (not isinstance(prefix, str) or not prefix.strip()):
+        raise FirmwareError(f"{model}: \"product_code_prefix\" must be a non-empty text or left out")
+    key = (model.upper(), prefix.upper() if prefix else None)
+    if key in seen:
+        raise FirmwareError(f"{model}{f' ({prefix})' if prefix else ''} is approved twice")
+    return key
+
+
 # ---------------------------------------------------------------------------- check
 
 
@@ -325,8 +451,9 @@ def notify(result):
                 pass
         lines += [
             "",
-            "The app does not offer it yet: add the entry from the image's .json to",
-            f"{SUBDIR}/channel.json, approve it for the models, and sign the channel.",
+            "The app does not offer it yet: approve it for the models with",
+            "scripts/router_channel.ps1 -Approve <model>=<image id> of the Lua repo,",
+            f"which signs and uploads {SUBDIR}/channel.json.",
         ]
     if result["failed"]:
         lines += ["", "Problems:"] + [f"  {item}" for item in result["failed"]]

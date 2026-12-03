@@ -4,6 +4,9 @@ called by release.sh / promote.sh. nginx serves the stored files publicly at
 
   POST bundles/              multipart: bundle (zip), sig, optional sha256
   POST channels/<channel>/   multipart: channel (json), sig
+  GET  routers/images/       the stored router images with their channel entries
+  POST routers/channel/      multipart: channel (json), sig  (router_channel.sh,
+                             helper/router_firmware.py)
 
 Each part may be a file (curl -F sig=@x.sig) or a plain field. No user login:
 "Authorization: Bearer <FIRMWARE_UPLOAD_TOKEN>"; 404 while the token is empty.
@@ -15,7 +18,7 @@ from rest_framework.exceptions import AuthenticationFailed, NotFound
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from progeo.helper import firmware
+from progeo.helper import firmware, router_firmware
 from progeo.helper.basics import RequestFailed, RequestSuccess, ilog
 
 
@@ -75,5 +78,21 @@ class FirmwareChannelUploadView(_FirmwareUploadView):
             return RequestFailed({"reason": "Missing file 'channel'"})
         result = firmware.store_channel(channel, content, _part(request, "sig", firmware.MAX_SIGNATURE_SIZE))
         ilog(f"channel {channel} published: {result['bundles']} bundles, latest {result['latest']}",
+             tag="[FIRMWARE]")
+        return RequestSuccess(result)
+
+
+class RouterFirmwareImagesView(_FirmwareUploadView):
+    def get(self, request, *args, **kwargs):
+        return RequestSuccess({"images": router_firmware.images()})
+
+
+class RouterFirmwareChannelUploadView(_FirmwareUploadView):
+    def post(self, request, *args, **kwargs):
+        content = _part(request, "channel", firmware.MAX_CHANNEL_SIZE)
+        if not content:
+            return RequestFailed({"reason": "Missing file 'channel'"})
+        result = router_firmware.store_channel(content, _part(request, "sig", firmware.MAX_SIGNATURE_SIZE))
+        ilog(f"router channel published: {result['images']} images, {result['approved']} approvals",
              tag="[FIRMWARE]")
         return RequestSuccess(result)

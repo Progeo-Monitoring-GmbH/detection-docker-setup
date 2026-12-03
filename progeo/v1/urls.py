@@ -16,6 +16,8 @@ from progeo.v1.viewsets.favorite_viewset import FavoriteViewSet
 from progeo.v1.viewsets.firmware_viewset import (
     FirmwareBundleUploadView,
     FirmwareChannelUploadView,
+    RouterFirmwareChannelUploadView,
+    RouterFirmwareImagesView,
 )
 from progeo.v1.viewsets.interface_viewset import InterfaceViewSet
 from progeo.v1.viewsets.location_selection_viewset import LocationSelectionViewSet
@@ -124,6 +126,9 @@ urlpatterns = [
     # Flash bundle uploads (release.sh); nginx serves them at /firmware/.
     re_path(r'^firmware/bundles/$', FirmwareBundleUploadView.as_view(), name='firmware_bundle_upload'),
     re_path(r'^firmware/channels/(?P<channel>[^/]+)/$', FirmwareChannelUploadView.as_view(), name='firmware_channel_upload'),
+    # Router firmware channel (router_channel.sh); nginx serves it at /firmware/routers/.
+    re_path(r'^firmware/routers/images/$', RouterFirmwareImagesView.as_view(), name='router_firmware_images'),
+    re_path(r'^firmware/routers/channel/$', RouterFirmwareChannelUploadView.as_view(), name='router_firmware_channel_upload'),
     # UI tests on staging (helper/e2e.py) - 404 unless E2E_DEMO_PASSWORD is set.
     re_path(r'^e2e/info/$', E2EInfoView.as_view(), name='e2e_info'),
     re_path(r'^e2e/notification-link/$', E2ENotificationLinkView.as_view(), name='e2e_notification_link'),

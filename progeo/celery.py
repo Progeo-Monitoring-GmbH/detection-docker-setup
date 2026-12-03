@@ -157,7 +157,7 @@ if settings.FLASHER_ENABLED:
         "task": "progeo.tasks.check_router_firmware",
         # New Teltonika RutOS images for the field app's routers into
         # media/firmware/routers/ (helper/router_firmware.py) - Mondays 05:20,
-        # clear of the nightly tasks; signing the channel stays manual.
+        # clear of the nightly tasks; the channel is signed by the release manager.
         "schedule": crontab(day_of_week="mon", hour=5, minute=20),
     }
 if settings.WERK_ENABLED:

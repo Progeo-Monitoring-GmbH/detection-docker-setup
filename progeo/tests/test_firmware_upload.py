@@ -205,3 +205,111 @@ def test_m5_bundles_are_uploaded_but_never_listed_for_lua_devices(api_client, fi
     other["device"] = "m5-ain4"
     assert _channel(api_client, json.dumps(other).encode(), channel="other").status_code == 200
     assert [bundle["channels"] for bundle in list_bundles()] == [["beta"]]
+
+
+# --- router firmware (helper/router_firmware.py, router_channel.sh of the Lua repo)
+
+ROUTER_IMAGE = b"RutOS image bytes " * 100
+
+
+def _router_image(firmware_dir, version="RUT2M_R_00.07.18", family="RUT2M", models=("RUT241",), content=ROUTER_IMAGE,
+                  json_file=True):
+    """Stores routers/<version>_WEBUI.bin and, like check(), its .json -> the channel entry."""
+    routers = firmware_dir / "routers"
+    routers.mkdir(exist_ok=True)
+    name = f"{version}_WEBUI.bin"
+    (routers / name).write_bytes(content)
+    entry = {"id": version, "version": version, "family": family, "models": list(models), "url": f"routers/{name}",
+             "size": len(content), "sha256": hashlib.sha256(content).hexdigest(), "md5": "0" * 32, "track": "stable"}
+    if json_file:
+        (routers / f"{name}.json").write_text(json.dumps(entry))
+    return entry
+
+
+def _router_channel_file(images, approved, **changes):
+    return json.dumps({"format": 1, "updated": "2026-12-04T10:00:00Z", "images": images, "approved": approved,
+                       **changes}).encode()
+
+
+def _router_channel(api_client, content, sig=SIG, token=TOKEN):
+    data = {"channel": SimpleUploadedFile("channel.json", content), "sig": SimpleUploadedFile("channel.json.sig", sig)}
+    return api_client.post("/v1/firmware/routers/channel/", data, format="multipart",
+                           HTTP_AUTHORIZATION=f"Bearer {token}")
+
+
+def test_router_images_are_listed_newest_first_per_family(api_client, firmware_dir):
+    older = _router_image(firmware_dir, version="RUT2M_R_00.07.9")
+    newer = _router_image(firmware_dir, version="RUT2M_R_00.07.18")
+    other = _router_image(firmware_dir, version="RUT9M_R_00.07.18", family="RUT9M", models=("RUT901",))
+    _router_image(firmware_dir, version="RUT2M_R_00.07.20", json_file=False)  # its .json comes with the next check
+    (firmware_dir / "routers" / ".download-x").write_bytes(b"partial")
+
+    response = api_client.get("/v1/firmware/routers/images/", HTTP_AUTHORIZATION=f"Bearer {TOKEN}")
+
+    assert response.status_code == 200, response.content
+    assert response.json() == {"success": True, "images": [newer, older, other]}
+
+
+def test_router_images_need_the_token(api_client, firmware_dir):
+    assert api_client.get("/v1/firmware/routers/images/", HTTP_AUTHORIZATION="Bearer wrong").status_code == 401
+    assert _router_channel(api_client, b"{}", token="wrong").status_code == 401
+
+
+def test_router_channel_is_published_with_its_signature(api_client, firmware_dir):
+    entry = _router_image(firmware_dir, models=("RUT241", "RUT200"))
+    content = _router_channel_file([entry], [{"model": "RUT241", "image": entry["id"]},
+                                             {"model": "RUT241", "image": entry["id"], "product_code_prefix": "RUT2410"}])
+
+    response = _router_channel(api_client, content)
+
+    assert response.status_code == 200, response.content
+    assert response.json() == {"success": True, "images": 1, "approved": 2}
+    assert (firmware_dir / "routers" / "channel.json").read_bytes() == content
+    assert (firmware_dir / "routers" / "channel.json.sig").read_bytes() == SIG
+    assert not [n for n in os.listdir(firmware_dir / "routers") if n.startswith(".")]
+
+    # replaced by the next one; an empty channel withdraws every approval
+    empty = _router_channel_file([], [])
+    assert _router_channel(api_client, empty, sig=b"2026-a:bmV3").status_code == 200
+    assert (firmware_dir / "routers" / "channel.json").read_bytes() == empty
+
+
+def _with(entry, **changes):
+    return {**entry, **changes}
+
+
+@pytest.mark.parametrize("change, reason", [
+    (lambda e: (b"{not json"), "not valid JSON"),
+    (lambda e: _router_channel_file([e], [], format=2), '"format": 1'),
+    (lambda e: _router_channel_file([e], None), '"approved" list'),
+    (lambda e: _router_channel_file([_with(e, size=1)], []), "do not match"),
+    (lambda e: _router_channel_file([_with(e, sha256="0" * 64)], []), "do not match"),
+    (lambda e: _router_channel_file([_with(e, url="routers/RUT2M_R_00.07.99_WEBUI.bin")], []), "not on the server"),
+    (lambda e: _router_channel_file([_with(e, url="../channels/beta.json")], []), "Invalid image url"),
+    (lambda e: _router_channel_file([_with(e, version="00.07.18")], []), '"version"'),
+    (lambda e: _router_channel_file([_with(e, version="RUT9M_R_00.07.18")], []), '"version"'),
+    (lambda e: _router_channel_file([_with(e, models=[])], []), '"models"'),
+    (lambda e: _router_channel_file([e, e], []), "listed twice"),
+    (lambda e: _router_channel_file([e], [{"model": "RUT241", "image": "RUT2M_R_00.07.99"}]), 'not in "images"'),
+    (lambda e: _router_channel_file([e], [{"model": "RUT901", "image": e["id"]}]), "not made for this model"),
+    (lambda e: _router_channel_file([e], [{"model": "RUT241", "image": e["id"]}] * 2), "approved twice"),
+    (lambda e: _router_channel_file([e], [{"model": "RUT241", "image": e["id"], "product_code_prefix": ""}]),
+     "product_code_prefix"),
+])
+def test_router_channel_that_the_app_could_not_use_is_refused(api_client, firmware_dir, change, reason):
+    entry = _router_image(firmware_dir)
+
+    response = _router_channel(api_client, change(entry))
+
+    assert response.status_code == 400
+    assert reason in response.json()["reason"]
+    assert not (firmware_dir / "routers" / "channel.json").exists()
+
+
+@pytest.mark.parametrize("sig", [b"", b"no key id"])
+def test_router_channel_without_a_valid_signature_is_refused(api_client, firmware_dir, sig):
+    entry = _router_image(firmware_dir)
+    response = _router_channel(api_client, _router_channel_file([entry], [{"model": "RUT241", "image": entry["id"]}]),
+                               sig=sig)
+    assert response.status_code == 400
+    assert not (firmware_dir / "routers" / "channel.json").exists()
