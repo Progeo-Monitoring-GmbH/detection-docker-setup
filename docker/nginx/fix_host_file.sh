@@ -68,6 +68,21 @@ if [ -f /etc/nginx/conf.d/progeo.conf.template ]; then
   rm /etc/nginx/conf.d/progeo.conf.template
 fi
 
+# Public website (progeo.com): GeobaseWEB to the old hosting, the rest to
+# Netlify (conf.d/website.conf.template). Only with TLS - its 443 block needs
+# the certificate, and HTTP-only mode would give it a second port 80 block.
+WEBSITE_SERVER_NAMES="$(unique_names ${WEBSITE_NAMES:-})"
+export WEBSITE_SERVER_NAMES
+if [ -f /etc/nginx/conf.d/website.conf.template ]; then
+  if [ -n "${WEBSITE_SERVER_NAMES}" ] && [ "${ENABLE_SSL}" != "false" ] && [ "${CERT_MODE}" != "none" ]; then
+    envsubst '\$WEBSITE_SERVER_NAMES \$CERT_FILE \$CERT_KEY \$CERT_PATH' < /etc/nginx/conf.d/website.conf.template > /etc/nginx/conf.d/website.conf
+    echo "website block '${WEBSITE_SERVER_NAMES}': GeobaseWEB -> old hosting, rest -> Netlify"
+  elif [ -n "${WEBSITE_SERVER_NAMES}" ]; then
+    echo "WEBSITE_NAMES ignored: SSL is disabled"
+  fi
+  rm /etc/nginx/conf.d/website.conf.template
+fi
+
 if [ "${ENABLE_SSL}" = "false" ] || [ "${CERT_MODE}" = "none" ]; then
   if [ -f /etc/nginx/conf.d/progeo.conf ]; then
     # HTTP-only mode: remove TLS directives and listen on 80 only.

@@ -300,6 +300,38 @@ docker compose restart progeo-backend
 - Result: `logs/backend/staging-import.log`, and `logs/backend/staging_import.json` (last run, bundle, error). A failed run raises the `CronJobFailed` alert. A failed import is retried the next night.
 - `import_live_backup --apply` refuses to run while `STAGING_REMOTE_HOST` is set: that server is the live server.
 
+## Website progeo.com (live server)
+
+`progeo.com` and `www.progeo.com` point to the live server. Its nginx splits the requests ([website.conf.template](docker/nginx/conf.d/website.conf.template)):
+
+| Path | Goes to | Why |
+| --- | --- | --- |
+| `/GeobaseWEB/...` (http and https) | the old hosting `92.204.43.24`, host name `progeo.com` ([geobase_oldhost.conf](docker/nginx/snippets/geobase_oldhost.conf)) | The geologger PCs keep using the old PHP folders, Basic Auth included. Plain http without a redirect, as before. |
+| everything else | the website on Netlify `75.2.60.5` ([website_proxy.conf](docker/nginx/snippets/website_proxy.conf)) | Netlify picks the site by host name. Plain http is redirected to https first. |
+
+Both are proxied, not redirected: the geologgers follow no redirects. `api.`, `dashboard.` and the matrix names are unchanged. `progeo.stthomas.de` is not usable as the GeobaseWEB target: it is only a wildcard DNS entry and answers 404 everywhere.
+
+It depends on the old hosting package keeping `progeo.com` registered. If the package is cancelled, GeobaseWEB stops working.
+
+**Switching over:**
+
+1. In the live server's `.env`, set `WEBSITE_NAMES="progeo.com www.progeo.com"`. Then deploy the new nginx image and run `docker compose up -d --force-recreate progeo-nginx`. The start log shows `website block 'progeo.com www.progeo.com'`. The block needs `ENABLE_SSL=true`.
+2. Test before touching the DNS (`-k`: the certificate does not list progeo.com yet). All three requests must answer like the live site does today:
+   ```bash
+   curl -sI -H "Host: progeo.com" http://5.189.146.243/GeobaseWEB/Afvalzorg/catch.php      # 401, realm "GeoBaseWEB"
+   curl -skI --resolve progeo.com:443:5.189.146.243 https://progeo.com/GeobaseWEB/Afvalzorg/index.html   # 401
+   curl -skI --resolve progeo.com:443:5.189.146.243 https://progeo.com/                    # 200, server: Netlify
+   ```
+3. At Strato, set the A record of `progeo.com` to `5.189.146.243` (TTL is 150 s). `www` is a CNAME and follows. MX (`smtpin.rzone.de`) and SPF don't depend on the A record.
+4. Once the DNS answers with the new address, add the names to the existing certificate. Pass **all** names it holds already (`sudo certbot certificates`). Otherwise certbot makes a second certificate that nginx doesn't use:
+   ```bash
+   sudo certbot certonly --webroot -w /var/www/certbot --expand --cert-name api.progeo.com \
+     -d api.progeo.com -d dashboard.progeo.com <other names it already has> -d progeo.com -d www.progeo.com
+   docker exec progeo-nginx nginx -s reload
+   ```
+   Until then, browsers show a certificate warning on `https://progeo.com`. The geologgers on plain http are not affected.
+5. Rollback: set the A record back to `92.204.43.24`.
+
 ## Usage analysis
 
 `ACTIVITY_TRACKING_ENABLED=1` in `.env` records how normal users use the portal (`ProgeoActivity`, [progeo/helper/activity.py](progeo/helper/activity.py)): logins, page views with the time the page was visible, and clicks (the element's `data-testid`, never its text). Off by default.
