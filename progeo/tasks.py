@@ -990,6 +990,19 @@ def refresh_legacy_gprs_state():
     return len(refresh()["projects"])
 
 
+@shared_task(time_limit=30 * 60, soft_time_limit=25 * 60)
+def check_router_firmware(dry_run=False):
+    """Weekly: Teltonika's current RutOS release of our router models, the image
+    downloaded into media/firmware/routers/ when it is new, a mail to
+    ROUTER_FIRMWARE_NOTIFY (helper/router_firmware.py). Returns the summary."""
+    from progeo.helper import router_firmware
+
+    result = router_firmware.check(dry_run=dry_run)
+    if not dry_run:
+        router_firmware.notify(result)
+    return result
+
+
 @shared_task(time_limit=10 * 60, soft_time_limit=9 * 60, ignore_result=True)
 def warm_favorite_locations(user_id: int):
     """After a login: the user's favorite locations loaded in the background,

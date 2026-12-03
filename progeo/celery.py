@@ -152,6 +152,14 @@ if not settings.PROGEO_CONFIG_EVALUATE_INSTANTLY:
         # (It used to say minute="*/67", which only ever matches minute 0.)
         "schedule": crontab(minute=10),
     }
+if settings.FLASHER_ENABLED:
+    celery_instance.conf.beat_schedule["check-router-firmware-weekly"] = {
+        "task": "progeo.tasks.check_router_firmware",
+        # New Teltonika RutOS images for the field app's routers into
+        # media/firmware/routers/ (helper/router_firmware.py) - Mondays 05:20,
+        # clear of the nightly tasks; signing the channel stays manual.
+        "schedule": crontab(day_of_week="mon", hour=5, minute=20),
+    }
 if settings.WERK_ENABLED:
     # The Werk module's tasks (progeo/werk/tasks.py) - only with the module on.
     celery_instance.conf.beat_schedule.update({

@@ -702,6 +702,20 @@ FINE_TUNE_DIR = os.path.join(MEDIA_ROOT, os.getenv("FINE_TUNE_DIR", "fine-tune")
 FIRMWARE_DIR = os.path.join(MEDIA_ROOT, "firmware")
 # Bearer token of the upload API /v1/firmware/ (release.sh); empty = API off (404).
 FIRMWARE_UPLOAD_TOKEN = (os.getenv("FIRMWARE_UPLOAD_TOKEN") or "").strip()
+# Weekly check for new Teltonika router firmware (helper/router_firmware.py,
+# task check_router_firmware, only with FLASHER_ENABLED): downloads into
+# FIRMWARE_DIR/routers/; the signed routers/channel.json stays manual.
+# Models as "<model>:<firmware family>,...". Track: "stable" (what Teltonika
+# ships and updates to by default) or "latest". KEEP: newest images per family
+# that stay besides those the channel lists. NOTIFY: mail addresses, empty = log only.
+ROUTER_FIRMWARE_MODELS = dict(
+    item.split(":", 1) for item in (
+        part.strip() for part in os.getenv("ROUTER_FIRMWARE_MODELS", "RUT241:RUT2M,RUT901:RUT9M,RUT986:RUTE").split(",")
+    ) if ":" in item
+)
+ROUTER_FIRMWARE_TRACK = os.getenv("ROUTER_FIRMWARE_TRACK", "stable").strip().lower()
+ROUTER_FIRMWARE_KEEP = parse_int(os.getenv("ROUTER_FIRMWARE_KEEP"), 3)
+ROUTER_FIRMWARE_NOTIFY = [a.strip() for a in os.getenv("ROUTER_FIRMWARE_NOTIFY", "").split(",") if a.strip()]
 
 dyn_backups = {}
 for db in DJANGO_DATABASES:
