@@ -10,7 +10,7 @@ import {
   severityColor,
   type VerdachtsstelleCluster,
 } from './locationStatusData';
-import { anlageColor, kpiSummaryOf } from './locationStatusViewData';
+import { anlageColor, kpiSummaryOf, objektstatusOf } from './locationStatusViewData';
 import { formatRatio, formatReading, formatThreshold } from '../components/device/readingUnit';
 import useReadingUnit from '../components/device/useReadingUnit';
 
@@ -97,6 +97,7 @@ const StatusKpis = ({
     threshold,
   );
   const anlageLoading = anlage.state === 'loading';
+  const objektstatus = objektstatusOf(worstSeverity, openCount, anlage.state);
 
   return (
     <KpiStrip
@@ -105,13 +106,11 @@ const StatusKpis = ({
         {
           testId: 'status-kpi-objektstatus',
           label: t('status_kpi_objektstatus'),
-          value: worstSeverity
-            ? t(`ui_severity_${worstSeverity}` as const)
-            : t('status_kpi_ok'),
-          note: openCount
-            ? t('status_kpi_note_open', { count: openCount })
-            : t('status_kpi_note_none'),
-          valueColor: severityColor(worstSeverity),
+          value: objektstatus.valueKey ? t(objektstatus.valueKey) : '–',
+          note: objektstatus.noteKey
+            ? t(objektstatus.noteKey, objektstatus.noteOptions ?? {})
+            : undefined,
+          valueColor: objektstatus.color ?? severityColor(worstSeverity),
         },
         {
           testId: 'status-kpi-verdachtsstellen',

@@ -89,18 +89,19 @@ describe('LocationSidebar carries the selected location', () => {
   it('takes ?location= to the hubs whose first page selects one', () => {
     render('/device/overview?location=42');
 
-    // Geraete -> the device overview, Inbetriebnahme -> the checklist.
+    // Geraete -> the device overview; checklist and Lageplan stay single entries.
     expect(href('devices')).toBe('/device/overview?location=42');
-    expect(href('commissioning')).toBe('/checklist/location/?location=42');
+    expect(href('checklist')).toBe('/checklist/location/?location=42');
+    expect(href('lageplan')).toBe('/site-plan/wizard/?location=42');
     // Other hubs stay plain.
     expect(href('alarms')).toBe('/alarms/report/');
   });
 
-  it("marks the hub active on any of its pages, its link carrying the location", () => {
+  it('marks the page active although its link carries the location', () => {
     render('/site-plan/wizard/?location=7&plan=3');
 
     const link = container.querySelector(
-      '[data-testid="sidebar-link"][data-test-key="commissioning"]',
+      '[data-testid="sidebar-link"][data-test-key="lageplan"]',
     )!;
     expect(link.getAttribute('aria-current')).toBe('page');
     expect(href('devices')).toBe('/device/overview?location=7');
@@ -134,7 +135,7 @@ describe('LocationSidebar carries the selected location', () => {
     render('/map/');
 
     expect(href('devices')).toBe('/device/overview');
-    expect(href('commissioning')).toBe('/checklist/location/');
+    expect(href('lageplan')).toBe('/site-plan/wizard/');
   });
 
   it('ignores anything but a location pk', () => {

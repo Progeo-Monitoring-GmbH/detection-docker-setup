@@ -69,7 +69,7 @@ export const LageplanLocationStep = ({
 );
 
 type LageplanPlansStepProps = {
-  locationId: number | null;
+  locationId: number;
   hasImage: boolean;
   plans: WizardLageplan[];
   selectedPlan: WizardLageplan | null;
@@ -311,64 +311,58 @@ export const LageplanPlansStep = ({
       )
     }
   >
-    {locationId === null ? (
-      <Notice tone="warning" testId="lageplan-wizard-plans-need-location">
-        Select a location in step 1 first.
-      </Notice>
-    ) : (
-      <div className="d-flex flex-column gap-3">
-        {plans.length === 0 && !isProcessing && (
-          <Notice testId="lageplan-wizard-no-plans">
-            This location has no Lageplan yet - upload the first one below.
-          </Notice>
-        )}
-        {plans.length > 0 && (
-          <div className="lageplan-tiles" data-testid="lageplan-wizard-plans">
-            {plans.map((plan, index) => (
-              <PlanTile
-                key={plan.id}
-                plan={plan}
-                index={index}
-                planCount={plans.length}
-                selected={plan.id === selectedPlanId}
-                isProcessing={isProcessing}
-                pointCount={pointsOnPlan(plan.id)}
-                onSelect={() => onSelectPlan(plan.id)}
-                onMove={(delta) => onMovePlan(index, delta)}
-                onRename={() => onRenamePlan(plan)}
-                onRemove={() => onRemovePlan(plan)}
-              />
-            ))}
-            {!addingPlan && (
-              <button
-                type="button"
-                onClick={() => onAddingPlanChange(true)}
-                className="lageplan-tile lageplan-tile--add"
-                data-testid="lageplan-wizard-add-plan"
-              >
-                <span className="lageplan-tile-add-icon">
-                  <PlusLg size={15} />
-                </span>
-                Add Lageplan
-              </button>
-            )}
-          </div>
-        )}
-        {(addingPlan || plans.length === 0) && (
-          <PlanUpload
-            locationId={locationId}
-            planCount={plans.length}
-            onCancel={() => onAddingPlanChange(false)}
-            onSourceUpload={onSourceUpload}
-          />
-        )}
-        {selectedPlan && !selectedPlan.url && (
-          <Notice tone="warning" testId="lageplan-wizard-plan-no-file">
-            The selected Lageplan has no file - pick another one or upload a new
-            plan.
-          </Notice>
-        )}
-      </div>
-    )}
+    <div className="d-flex flex-column gap-3">
+      {plans.length === 0 && !isProcessing && (
+        <Notice testId="lageplan-wizard-no-plans">
+          This location has no Lageplan yet - upload the first one below.
+        </Notice>
+      )}
+      {plans.length > 0 && (
+        <div className="lageplan-tiles" data-testid="lageplan-wizard-plans">
+          {plans.map((plan, index) => (
+            <PlanTile
+              key={plan.id}
+              plan={plan}
+              index={index}
+              planCount={plans.length}
+              selected={plan.id === selectedPlanId}
+              isProcessing={isProcessing}
+              pointCount={pointsOnPlan(plan.id)}
+              onSelect={() => onSelectPlan(plan.id)}
+              onMove={(delta) => onMovePlan(index, delta)}
+              onRename={() => onRenamePlan(plan)}
+              onRemove={() => onRemovePlan(plan)}
+            />
+          ))}
+          {!addingPlan && (
+            <button
+              type="button"
+              onClick={() => onAddingPlanChange(true)}
+              className="lageplan-tile lageplan-tile--add"
+              data-testid="lageplan-wizard-add-plan"
+            >
+              <span className="lageplan-tile-add-icon">
+                <PlusLg size={15} />
+              </span>
+              Add Lageplan
+            </button>
+          )}
+        </div>
+      )}
+      {(addingPlan || plans.length === 0) && (
+        <PlanUpload
+          locationId={locationId}
+          planCount={plans.length}
+          onCancel={() => onAddingPlanChange(false)}
+          onSourceUpload={onSourceUpload}
+        />
+      )}
+      {selectedPlan && !selectedPlan.url && (
+        <Notice tone="warning" testId="lageplan-wizard-plan-no-file">
+          The selected Lageplan has no file - pick another one or upload a new
+          plan.
+        </Notice>
+      )}
+    </div>
   </StepCard>
 );

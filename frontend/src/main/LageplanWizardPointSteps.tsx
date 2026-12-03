@@ -219,7 +219,6 @@ export const LageplanManualSensorPlacement = ({
 };
 
 type LageplanPointsStepProps = {
-  locationId: number | null;
   measurePoints: MeasurePoint[];
   placementDirty: boolean;
   isProcessing: boolean;
@@ -243,7 +242,6 @@ type LageplanPointsStepProps = {
 type PendingImport = { files: string; send: () => void; cancel: () => void };
 
 export const LageplanPointsStep = ({
-  locationId,
   measurePoints,
   placementDirty,
   isProcessing,
@@ -281,114 +279,106 @@ export const LageplanPointsStep = ({
       title="Measure points"
       done={measurePoints.length > 0 && !placementDirty}
       actions={
-        locationId !== null && (
-          <span className="d-flex align-items-center gap-2">
-            <span
-              className="lageplan-muted"
-              data-testid="lageplan-wizard-point-count"
-            >
-              {measurePoints.length} measure point(s) stored
-            </span>
-            {measurePoints.length > 0 && (
-              <PillButton
-                variant="ghost"
-                label="Clear measure points"
-                disabled={isProcessing}
-                onClick={onClear}
-                testId="lageplan-wizard-points-clear"
-              />
-            )}
+        <span className="d-flex align-items-center gap-2">
+          <span
+            className="lageplan-muted"
+            data-testid="lageplan-wizard-point-count"
+          >
+            {measurePoints.length} measure point(s) stored
           </span>
-        )
+          {measurePoints.length > 0 && (
+            <PillButton
+              variant="ghost"
+              label="Clear measure points"
+              disabled={isProcessing}
+              onClick={onClear}
+              testId="lageplan-wizard-points-clear"
+            />
+          )}
+        </span>
       }
     >
-      {locationId === null ? (
-        <Notice tone="warning" testId="lageplan-wizard-points-need-location">
-          Select a location in step 1 first.
-        </Notice>
-      ) : (
-        <div className="d-flex flex-column gap-3">
-          <div className="lageplan-sources">
-            <div>
-              <SegmentedControl
-                options={POINT_SOURCES}
-                value={pointSource}
-                onChange={(value) => onPointSourceChange(value as PointSource)}
-                testId="lageplan-wizard-point-source"
-              />
-            </div>
+      <div className="d-flex flex-column gap-3">
+        <div className="lageplan-sources">
+          <div>
+            <SegmentedControl
+              options={POINT_SOURCES}
+              value={pointSource}
+              onChange={(value) => onPointSourceChange(value as PointSource)}
+              testId="lageplan-wizard-point-source"
+            />
           </div>
-
-          {pointSource === 'cad' && (
-            <CadUploadDropbox
-              auth={auth}
-              url="/v1/status/measure_points/upload_cad/"
-              accept="cad"
-              testId="lageplan-wizard-import-cad"
-              confirmUpload={confirmUpload}
-              hint="Drop a DWG/DXF file here, or click to choose"
-              maxSizeMB={100}
-              instantFileUpload={true}
-              withPreview={false}
-              payload={importPayload}
-              callBackProcessing={onCadUpload}
-            />
-          )}
-          {pointSource === 'json' && (
-            <RedDropbox
-              auth={auth}
-              url="/v1/status/measure_points/from_json/"
-              accept="json"
-              testId="lageplan-wizard-import-json"
-              confirmUpload={confirmUpload}
-              hint="Drop a JSON file here, or click to choose"
-              instantFileUpload={true}
-              withPreview={false}
-              payload={importPayload}
-              callBackProcessing={onJsonUpload}
-            />
-          )}
-          {pointSource === 'txt' && (
-            <CadUploadDropbox
-              auth={auth}
-              url="/v1/status/measure_points/upload_cad/"
-              accept="text"
-              testId="lageplan-wizard-import-txt"
-              confirmUpload={confirmUpload}
-              hint="Drop a TXT file here, or click to choose"
-              instantFileUpload={true}
-              withPreview={false}
-              payload={importPayload}
-              callBackProcessing={onCadUpload}
-            />
-          )}
-          {pointSource === 'manual' && manualSensors}
-
-          {pointSource !== 'manual' &&
-            plans.length > 1 &&
-            selectedPlanId !== null && (
-              <Notice testId="lageplan-wizard-import-target">
-                Imported points go onto “{planNameOf(selectedPlanId)}” and
-                replace the {pointsOnPlan(selectedPlanId)} point(s) on it - the
-                points on the other plans stay.
-              </Notice>
-            )}
-          {cadPayload && pointSource !== 'manual' && (
-            <Notice tone="success" testId="lageplan-wizard-import-done">
-              Import complete: {cadPayload.stored} points stored
-              {cadPayload.lageplan_id != null
-                ? ` on “${planNameOf(cadPayload.lageplan_id)}”`
-                : ''}
-              .
-            </Notice>
-          )}
-          {cadPayload?.warning && pointSource !== 'manual' && (
-            <Notice tone="warning" testId="lageplan-wizard-import-warning">
-              {cadPayload.warning}
-            </Notice>
-          )}
         </div>
-      )}
+
+        {pointSource === 'cad' && (
+          <CadUploadDropbox
+            auth={auth}
+            url="/v1/status/measure_points/upload_cad/"
+            accept="cad"
+            testId="lageplan-wizard-import-cad"
+            confirmUpload={confirmUpload}
+            hint="Drop a DWG/DXF file here, or click to choose"
+            maxSizeMB={100}
+            instantFileUpload={true}
+            withPreview={false}
+            payload={importPayload}
+            callBackProcessing={onCadUpload}
+          />
+        )}
+        {pointSource === 'json' && (
+          <RedDropbox
+            auth={auth}
+            url="/v1/status/measure_points/from_json/"
+            accept="json"
+            testId="lageplan-wizard-import-json"
+            confirmUpload={confirmUpload}
+            hint="Drop a JSON file here, or click to choose"
+            instantFileUpload={true}
+            withPreview={false}
+            payload={importPayload}
+            callBackProcessing={onJsonUpload}
+          />
+        )}
+        {pointSource === 'txt' && (
+          <CadUploadDropbox
+            auth={auth}
+            url="/v1/status/measure_points/upload_cad/"
+            accept="text"
+            testId="lageplan-wizard-import-txt"
+            confirmUpload={confirmUpload}
+            hint="Drop a TXT file here, or click to choose"
+            instantFileUpload={true}
+            withPreview={false}
+            payload={importPayload}
+            callBackProcessing={onCadUpload}
+          />
+        )}
+        {pointSource === 'manual' && manualSensors}
+
+        {pointSource !== 'manual' &&
+          plans.length > 1 &&
+          selectedPlanId !== null && (
+            <Notice testId="lageplan-wizard-import-target">
+              Imported points go onto “{planNameOf(selectedPlanId)}” and
+              replace the {pointsOnPlan(selectedPlanId)} point(s) on it - the
+              points on the other plans stay.
+            </Notice>
+          )}
+        {cadPayload && pointSource !== 'manual' && (
+          <Notice tone="success" testId="lageplan-wizard-import-done">
+            Import complete: {cadPayload.stored} points stored
+            {cadPayload.lageplan_id != null
+              ? ` on “${planNameOf(cadPayload.lageplan_id)}”`
+              : ''}
+            .
+          </Notice>
+        )}
+        {cadPayload?.warning && pointSource !== 'manual' && (
+          <Notice tone="warning" testId="lageplan-wizard-import-warning">
+            {cadPayload.warning}
+          </Notice>
+        )}
+      </div>
       <ConfirmDialog
         show={pendingImport !== null}
         testId="lageplan-wizard-import-dialog"

@@ -15,6 +15,7 @@ import { isTimeRange, type StatusRange, TIME_RANGE_DAYS } from './timeRanges';
 import type { LiveMeasurements } from './useLocationLiveRevision';
 import { readingRatio } from '../components/device/readingUnit';
 import type { DeviceKind } from './locationTypes';
+import type { Severity } from '../components/ui/kit/SeverityBadge';
 
 /**
  * The status page's (LocationStatusView.tsx) own calculations - its range,
@@ -145,6 +146,39 @@ const ANLAGE_COLOR: Record<AnlageState, string> = {
 
 /** Colour of the Anlage tile's value. */
 export const anlageColor = (state: AnlageState) => ANLAGE_COLOR[state];
+
+/**
+ * The Objektstatus tile: the worst open severity; without one "OK" - but only
+ * once the installation is known to have measured. Without any measurement
+ * (or when the range could not be loaded) nothing is known, so not "OK";
+ * while the range loads a dash.
+ */
+export const objektstatusOf = (
+  worstSeverity: Severity | null,
+  openCount: number,
+  anlage: AnlageState,
+): {
+  /** i18n key of the value; null: a dash. */
+  valueKey: string | null;
+  noteKey: string | null;
+  noteOptions?: { count: number };
+  /** null: the severity's own colour (severityColor). */
+  color: string | null;
+} => {
+  const note = openCount
+    ? { noteKey: 'status_kpi_note_open', noteOptions: { count: openCount } }
+    : { noteKey: 'status_kpi_note_none' };
+  if (worstSeverity) {
+    return { valueKey: `ui_severity_${worstSeverity}`, ...note, color: null };
+  }
+  if (anlage === 'unknown') {
+    return { valueKey: 'status_kpi_objektstatus_unknown', noteKey: 'status_kpi_note_no_data', color: ANLAGE_COLOR.unknown };
+  }
+  if (anlage === 'loading') {
+    return { valueKey: null, noteKey: null, color: ANLAGE_COLOR.loading };
+  }
+  return { valueKey: 'status_kpi_ok', ...note, color: null };
+};
 
 /** The toast for new measurements: its i18n key and options, and variant. */
 export const liveMeasurementToast = ({

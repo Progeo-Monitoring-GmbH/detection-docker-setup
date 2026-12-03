@@ -12,6 +12,7 @@ const LOCATION = { id: 7, project_id: 7078, name: 'Halle 7', project_type: 1 };
 vi.mock('../axiosConfig', () => ({
   default: {
     perform_get: (_auth: unknown, url: string, ok: (response: unknown) => void) => {
+      requested.push(url);
       if (url === '/v1/location/min/') {
         ok({ data: [{ ...LOCATION, project_type: product.type }] });
       } else if (url.startsWith('/v1/status/measure_points/')) {
@@ -23,6 +24,8 @@ vi.mock('../axiosConfig', () => ({
   },
 }));
 const product = vi.hoisted(() => ({ type: 1 }));
+// Every GET the wizard sends.
+const requested = vi.hoisted(() => [] as string[]);
 // Stable objects, as the real hooks give: the wizard reloads when `auth` changes.
 const hooks = vi.hoisted(() => ({
   auth: { user: { is_staff: true } },
@@ -58,6 +61,8 @@ vi.mock('./DeviceInputsStep', async () => {
 });
 
 const { default: LageplanWizardView } = await import('./LageplanWizardView');
+// Steps 2 ff. are lazy - loaded here once, so a render shows them right away.
+await import('./LageplanWizardLocationSteps');
 
 let container: HTMLDivElement;
 let root: Root;
@@ -135,6 +140,20 @@ describe('LageplanWizardView anchors', () => {
       'lageplan_wizard_hint_location',
     );
     expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+  });
+});
+
+describe('LageplanWizardView without a location', () => {
+  it('shows only step 1 - steps 2 ff. are neither mounted nor fetched', async () => {
+    requested.length = 0;
+    await render('/site-plan/wizard/');
+
+    const steps = [...container.querySelectorAll('section[data-testid^="lageplan-wizard-step-"]')].map((step) =>
+      step.getAttribute('data-testid'),
+    );
+    expect(steps).toEqual(['lageplan-wizard-step-1']);
+    expect(container.querySelector('[data-testid="lageplan-wizard-steps-loading"]')).toBeNull();
+    expect(requested.filter((url) => url !== '/v1/location/min/')).toEqual([]);
   });
 });
 

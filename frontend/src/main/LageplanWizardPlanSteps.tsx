@@ -251,7 +251,7 @@ export const LageplanKlemmlisteStep = ({
   onNamesApplied,
 }: {
   auth: AuthContextType;
-  locationId: number | null;
+  locationId: number;
   devices: WizardDevice[];
   staff: boolean;
   onNamesApplied: () => void;
@@ -261,25 +261,19 @@ export const LageplanKlemmlisteStep = ({
     step="klemmliste"
     title={staff ? 'MEA documents and Klemmliste' : 'Klemmliste'}
   >
-    {locationId === null ? (
-      <Notice tone="warning" testId="lageplan-wizard-klemmliste-needs-location">
-        Select a location in step 1 first.
-      </Notice>
-    ) : (
-      <LageplanKlemmliste
-        // A new location starts the step afresh: its documents, no Klemmliste of the last one.
-        key={locationId}
-        auth={auth}
-        locationId={locationId}
-        devices={devices.map((device) => ({
-          id: device.id,
-          label: deviceLabel(device),
-          first_sensor_order: device.first_sensor_order,
-        }))}
-        staff={staff}
-        // The new names show on the plan and in the sensor list.
-        onNamesApplied={onNamesApplied}
-      />
-    )}
+    <LageplanKlemmliste
+      // A new location starts the step afresh: its documents, no Klemmliste of the last one.
+      key={locationId}
+      auth={auth}
+      locationId={locationId}
+      devices={devices.map((device) => ({
+        id: device.id,
+        label: deviceLabel(device),
+        first_sensor_order: device.first_sensor_order,
+      }))}
+      staff={staff}
+      // The new names show on the plan and in the sensor list.
+      onNamesApplied={onNamesApplied}
+    />
   </StepCard>
 );

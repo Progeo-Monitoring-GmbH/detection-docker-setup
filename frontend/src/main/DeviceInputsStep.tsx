@@ -354,7 +354,7 @@ const DeviceSections = ({
 };
 
 type DeviceInputsStepProps = {
-  locationId: number | null;
+  locationId: number;
   /** Changes when the wizard reloads the location (an import, a Klemmliste). */
   reloadKey?: number;
   /** After saving: the points' devices changed. */
@@ -386,10 +386,6 @@ const DeviceInputsStep = ({ locationId, reloadKey = 0, onSaved }: DeviceInputsSt
   };
 
   useEffect(() => {
-    if (locationId === null) {
-      show(null);
-      return;
-    }
     setLoading(true);
     void axiosConfig.perform_get(
       auth,
@@ -413,9 +409,6 @@ const DeviceInputsStep = ({ locationId, reloadKey = 0, onSaved }: DeviceInputsSt
   const dirty = isDirty(drafts, answer);
 
   const save = () => {
-    if (locationId === null) {
-      return;
-    }
     setSaving(true);
     void axiosConfig.perform_post(
       auth,
@@ -442,66 +435,60 @@ const DeviceInputsStep = ({ locationId, reloadKey = 0, onSaved }: DeviceInputsSt
       title="Device"
       done={drafts.length > 0 && !dirty && missing.length === 0 && doubled.length === 0}
       actions={
-        locationId !== null && (
-          <>
-            <span className="lageplan-muted" data-testid="device-inputs-summary">
-              {drafts.length} device(s) · {sensors.length} sensor(s)
-              {sensors.length > 0 && missing.length === 0 && doubled.length === 0 ? ' · all assigned' : ''}
-              {missing.length > 0 ? ` · ${missing.length} without input` : ''}
-            </span>
-            {drafts.length > 0 && dirty && (
-              <PillButton
-                variant="ghost"
-                icon={<XCircle size={13} />}
-                label="Discard"
-                title="Back to what is saved"
-                onClick={() => answer && setDrafts(draftsFrom(answer))}
-                disabled={saving}
-                testId="device-inputs-discard"
-              />
-            )}
-            {drafts.length > 0 && (
-              <PillButton
-                variant="ghost"
-                icon={<ArrowCounterclockwise size={13} />}
-                label="Reset"
-                title="Every device counts from its first sensor number again, input by input - save to keep it"
-                onClick={() => setDrafts((current) => current.map(resetDraft))}
-                disabled={saving}
-                testId="device-inputs-reset"
-              />
-            )}
-            {drafts.length > 0 && (
-              <PillButton
-                variant="ghost"
-                icon={<Eraser size={13} />}
-                label="Clear"
-                title="Every input free - then add sections or apply a Klemmliste; save to keep it"
-                onClick={() => setDrafts((current) => current.map(clearDraft))}
-                disabled={saving}
-                testId="device-inputs-clear"
-              />
-            )}
-            {drafts.length > 0 && (
-              <PillButton
-                icon={saving ? <Spinner size="sm" animation="border" /> : <Save size={13} />}
-                label="Save"
-                variant={dirty ? 'accent' : undefined}
-                title="Save which sensor each input measures - and connect the points to their devices"
-                onClick={() => (missing.length ? setConfirmIncomplete(true) : save())}
-                disabled={saving || !dirty || doubled.length > 0}
-                testId="device-inputs-save"
-              />
-            )}
-          </>
-        )
+        <>
+          <span className="lageplan-muted" data-testid="device-inputs-summary">
+            {drafts.length} device(s) · {sensors.length} sensor(s)
+            {sensors.length > 0 && missing.length === 0 && doubled.length === 0 ? ' · all assigned' : ''}
+            {missing.length > 0 ? ` · ${missing.length} without input` : ''}
+          </span>
+          {drafts.length > 0 && dirty && (
+            <PillButton
+              variant="ghost"
+              icon={<XCircle size={13} />}
+              label="Discard"
+              title="Back to what is saved"
+              onClick={() => answer && setDrafts(draftsFrom(answer))}
+              disabled={saving}
+              testId="device-inputs-discard"
+            />
+          )}
+          {drafts.length > 0 && (
+            <PillButton
+              variant="ghost"
+              icon={<ArrowCounterclockwise size={13} />}
+              label="Reset"
+              title="Every device counts from its first sensor number again, input by input - save to keep it"
+              onClick={() => setDrafts((current) => current.map(resetDraft))}
+              disabled={saving}
+              testId="device-inputs-reset"
+            />
+          )}
+          {drafts.length > 0 && (
+            <PillButton
+              variant="ghost"
+              icon={<Eraser size={13} />}
+              label="Clear"
+              title="Every input free - then add sections or apply a Klemmliste; save to keep it"
+              onClick={() => setDrafts((current) => current.map(clearDraft))}
+              disabled={saving}
+              testId="device-inputs-clear"
+            />
+          )}
+          {drafts.length > 0 && (
+            <PillButton
+              icon={saving ? <Spinner size="sm" animation="border" /> : <Save size={13} />}
+              label="Save"
+              variant={dirty ? 'accent' : undefined}
+              title="Save which sensor each input measures - and connect the points to their devices"
+              onClick={() => (missing.length ? setConfirmIncomplete(true) : save())}
+              disabled={saving || !dirty || doubled.length > 0}
+              testId="device-inputs-save"
+            />
+          )}
+        </>
       }
     >
-      {locationId === null ? (
-        <Notice tone="warning" testId="device-inputs-need-location">
-          Select a location in step 1 first.
-        </Notice>
-      ) : loading && !answer ? (
+      {loading && !answer ? (
         <Spinner size="sm" animation="border" data-testid="device-inputs-loading" />
       ) : drafts.length === 0 ? (
         <Notice testId="device-inputs-no-devices">

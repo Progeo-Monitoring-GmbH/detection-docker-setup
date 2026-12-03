@@ -72,10 +72,16 @@ describe('HubTabBar', () => {
   });
 
   it('shows only the pages the user may open', () => {
-    access.denied.add('/staff/measure-events/');
+    access.denied.add('/insights/databases/');
     render('/escalations/12');
 
-    expect(tabs()).toEqual(['alarm-report', 'escalations', 'threshold-fine-tune']);
+    expect(tabs()).toEqual(['alarm-report', 'escalations']);
+  });
+
+  it('shows nothing on a page with its own sidebar entry', () => {
+    render('/staff/thresholds/');
+
+    expect(container.querySelector('[data-testid="hub-tab-bar"]')).toBeNull();
   });
 
   it('shows nothing where the user may open a single page of the hub', () => {

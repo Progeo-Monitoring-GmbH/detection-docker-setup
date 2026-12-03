@@ -11,6 +11,7 @@ import {
   heatmapStepOf,
   kpiSummaryOf,
   liveMeasurementToast,
+  objektstatusOf,
   openCountOf,
   planFramesOf,
   rangeDaysOf,
@@ -195,6 +196,39 @@ describe('anlageColor', () => {
     expect(anlageColor('offline')).toBe('#C44D26');
     expect(anlageColor('unknown')).toBe('#8B8383');
     expect(anlageColor('loading')).toBe('#8B8383');
+  });
+});
+
+describe('objektstatusOf', () => {
+  it('is not OK while no measurement is known - unknown, grey, "no data"', () => {
+    expect(objektstatusOf(null, 0, 'unknown')).toEqual({
+      valueKey: 'status_kpi_objektstatus_unknown',
+      noteKey: 'status_kpi_note_no_data',
+      color: '#8B8383',
+    });
+  });
+
+  it('shows a dash while the installation state loads', () => {
+    expect(objektstatusOf(null, 0, 'loading')).toEqual({ valueKey: null, noteKey: null, color: '#8B8383' });
+  });
+
+  it('is OK once the installation has measured, online or offline', () => {
+    for (const state of ['online', 'offline'] as const) {
+      expect(objektstatusOf(null, 0, state)).toEqual({
+        valueKey: 'status_kpi_ok',
+        noteKey: 'status_kpi_note_none',
+        color: null,
+      });
+    }
+  });
+
+  it('shows the worst open severity whatever the installation state', () => {
+    expect(objektstatusOf('kritisch', 2, 'unknown')).toEqual({
+      valueKey: 'ui_severity_kritisch',
+      noteKey: 'status_kpi_note_open',
+      noteOptions: { count: 2 },
+      color: null,
+    });
   });
 });
 

@@ -24,7 +24,6 @@ import {
   Server,
   Sliders,
   Terminal,
-  Tools,
 } from 'react-bootstrap-icons';
 import { type AccessRule, CUSTOMER_ADMIN, routeRule } from '../../main/access';
 
@@ -79,6 +78,14 @@ type HubDef = {
 };
 
 type HubGroupDef = { key: string; labelKey: string; hubs: HubDef[] };
+
+/** A page that keeps its own sidebar entry - a hub of one, without tabs. */
+const single = (page: HubPageDef): HubDef => ({
+  key: page.key,
+  labelKey: page.labelKey,
+  icon: page.icon,
+  pages: [page],
+});
 
 /**
  * "Objektverwaltung": object managers always (it is their /management/);
@@ -176,58 +183,50 @@ export const HUB_GROUPS: HubGroupDef[] = [
             icon: ExclamationTriangle,
             to: '/escalations/',
           },
-          {
-            // The detected disturbance / leak events, rated by staff.
-            key: 'measure_events',
-            labelKey: 'sidebar_measure_events',
-            icon: LightningCharge,
-            to: '/staff/measure-events/',
-          },
-          {
-            // The findings of fine_tune_thresholds - pick and apply alarm thresholds.
-            key: 'threshold-fine-tune',
-            labelKey: 'sidebar_threshold_fine_tune',
-            tabLabelKey: 'sidebar_tab_thresholds',
-            icon: Sliders,
-            to: '/staff/thresholds/',
-          },
         ],
       },
+      single({
+        // The detected disturbance / leak events, rated by staff.
+        key: 'measure_events',
+        labelKey: 'sidebar_measure_events',
+        icon: LightningCharge,
+        to: '/staff/measure-events/',
+      }),
+      single({
+        // The findings of fine_tune_thresholds - pick and apply alarm thresholds.
+        key: 'threshold-fine-tune',
+        labelKey: 'sidebar_threshold_fine_tune',
+        icon: Sliders,
+        to: '/staff/thresholds/',
+      }),
     ],
   },
   {
     key: 'operations',
     labelKey: 'sidebar_group_operations',
     hubs: [
-      {
-        // Getting a location running: is it ready, its Lageplan, the installers' app.
-        key: 'commissioning',
-        labelKey: 'sidebar_hub_commissioning',
-        icon: Tools,
-        pages: [
-          {
-            key: 'checklist',
-            labelKey: 'sidebar_checklist',
-            icon: ListCheck,
-            to: '/checklist/location/',
-            carriesLocation: true,
-          },
-          {
-            key: 'lageplan',
-            labelKey: 'sidebar_lageplan_wizard',
-            icon: Layers,
-            to: '/site-plan/wizard/',
-            carriesLocation: true,
-          },
-          {
-            // The LUA Flasher app: which profiles and routers each user's app loads.
-            key: 'flasher-assignments',
-            labelKey: 'sidebar_flasher_assignments',
-            icon: Router,
-            to: '/staff/flasher/',
-          },
-        ],
-      },
+      single({
+        // "Is the location ready?" - its checklist and score.
+        key: 'checklist',
+        labelKey: 'sidebar_checklist',
+        icon: ListCheck,
+        to: '/checklist/location/',
+        carriesLocation: true,
+      }),
+      single({
+        key: 'lageplan',
+        labelKey: 'sidebar_lageplan_wizard',
+        icon: Layers,
+        to: '/site-plan/wizard/',
+        carriesLocation: true,
+      }),
+      single({
+        // The LUA Flasher app: which profiles and routers each user's app loads.
+        key: 'flasher-assignments',
+        labelKey: 'sidebar_flasher_assignments',
+        icon: Router,
+        to: '/staff/flasher/',
+      }),
       {
         key: 'dm',
         labelKey: 'sidebar_hub_dm',
