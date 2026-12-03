@@ -45,6 +45,11 @@ allowed-confusables = ["σ", "×", "−", "–", "‐"]
 "progeo/werk/migrations/*" = ["RUF012", "I001", "E501"]
 "progeo/werk/models.py" = ["RUF012", "DJ001"]
 "progeo/werk/manusensor_views.py" = ["RUF012"]
+"progeo/flasher/migrations/*" = ["RUF012", "I001", "E501"]
+# DJ001: the app's fields are handed back as sent - null stays null, not "".
+"progeo/flasher/models.py" = ["RUF012", "DJ001"]
+"progeo/flasher/views.py" = ["RUF012"]
+"progeo/flasher/admin.py" = ["RUF012"]
 "progeo/router.py" = ["RUF012"]
 "progeo/v1/admin/*" = ["RUF012"]
 # DJ001 (null=True on CharField/TextField): dropping null=True needs a data

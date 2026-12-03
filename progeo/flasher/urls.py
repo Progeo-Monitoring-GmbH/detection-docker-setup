@@ -1,0 +1,29 @@
+"""The routes of the LUA Flasher module, under /v1/flasher/ (progeo/v1/urls.py,
+only with FLASHER_ENABLED) - docs/lua_flasher.md. The trailing slash is
+optional; a malformed serial or profile id is answered by the view (400/404
+as JSON), not by the URL resolver."""
+
+from django.urls import re_path
+
+from progeo.flasher.views import (
+    ProfilesView,
+    ProfileView,
+    RouterBackupsView,
+    RouterCredentialsView,
+    RouterReportsView,
+    RoutersView,
+    RouterView,
+)
+
+SERIAL = r'(?P<serial>[^/]{1,64})'
+PROFILE = r'(?P<profile_id>[^/]{1,64})'
+
+urlpatterns = [
+    re_path(r'^routers/?$', RoutersView.as_view()),
+    re_path(rf'^routers/{SERIAL}/?$', RouterView.as_view()),
+    re_path(rf'^routers/{SERIAL}/credentials/?$', RouterCredentialsView.as_view()),
+    re_path(rf'^routers/{SERIAL}/reports/?$', RouterReportsView.as_view()),
+    re_path(rf'^routers/{SERIAL}/backups/?$', RouterBackupsView.as_view()),
+    re_path(r'^profiles/?$', ProfilesView.as_view()),
+    re_path(rf'^profiles/{PROFILE}/?$', ProfileView.as_view()),
+]

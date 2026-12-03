@@ -9,10 +9,13 @@ history and the process list):
   ROTATE_OLD_SECRET_KEY                      required
   ROTATE_OLD_TWO_FACTOR_ENCRYPTION_KEY       optional (empty: from SECRET_KEY)
   ROTATE_OLD_DEVICE_COMMAND_ENCRYPTION_KEY   optional (empty: from SECRET_KEY)
+  ROTATE_OLD_FLASHER_ENCRYPTION_KEY          optional (empty: from SECRET_KEY)
 
 Re-encrypted: the 2FA keys (TwoFactorDevice.secret, helper/two_factor.py)
-and the device commands' payloads/results/files (ProgeoDeviceCommand, in
-"default" and every project database). A value the new key already reads is
+the device commands' payloads/results/files (ProgeoDeviceCommand, in
+"default" and every project database) and the LUA Flasher's router
+credentials, router backups and device profiles (progeo/flasher - by SQL on
+its tables, so also while FLASHER_ENABLED is off). A value the new key already reads is
 left as it is - running it twice is safe. A value neither key reads is left
 too and counted as "unreadable".
 
@@ -30,10 +33,17 @@ import os
 from django.core.management.base import BaseCommand, CommandError
 from django.db import DEFAULT_DB_ALIAS, transaction
 
+from progeo.flasher import crypto as flasher_crypto
 from progeo.helper import device_commands, two_factor
 
 PREFIX = "fernet:"
 COMMAND_FIELDS = ("payload_encrypted", "result_encrypted", "files_encrypted")
+# The LUA Flasher's encrypted columns (progeo/flasher/models.py): table, column.
+FLASHER_COLUMNS = (
+    ("flasher_routercredentials", "secret"),
+    ("flasher_routerbackup", "content"),
+    ("flasher_flasherprofileversion", "content"),
+)
 
 
 def close_connection(alias):
@@ -91,6 +101,10 @@ class Command(BaseCommand):
         self._two_factor(two_factor.fernet_for(old_2fa), two_factor.fernet_for(two_factor.key_secret()), apply)
         self._device_commands(device_commands.fernet_for(old_cmd),
                               device_commands.fernet_for(device_commands.key_secret()), apply)
+        old_flasher = flasher_crypto.key_secret(os.environ.get("ROTATE_OLD_FLASHER_ENCRYPTION_KEY", ""),
+                                                old_secret_key)
+        self._flasher(flasher_crypto.fernet_for(old_flasher),
+                      flasher_crypto.fernet_for(flasher_crypto.key_secret()), apply)
         if options["logout_everyone"]:
             self._logout_everyone(apply)
         if options["superuser_password"]:
@@ -145,6 +159,29 @@ class Command(BaseCommand):
                 if changed and apply:
                     command.save(using=alias, update_fields=changed)
         return counts
+
+    def _flasher(self, old, new, apply):
+        """The LUA Flasher's secrets - by SQL, row by row (a router backup is
+        up to 10 MB): its tables exist also while the app is switched off."""
+        from django.db import connections
+
+        connection = connections[DEFAULT_DB_ALIAS]
+        tables = set(connection.introspection.table_names())
+        counts = Counts()
+        for table, column in FLASHER_COLUMNS:
+            if table not in tables:
+                continue
+            with transaction.atomic(using=DEFAULT_DB_ALIAS), connection.cursor() as cursor:
+                cursor.execute(f"SELECT id FROM {table} ORDER BY id")
+                for (pk,) in cursor.fetchall():
+                    cursor.execute(f"SELECT {column} FROM {table} WHERE id = %s FOR UPDATE", [pk])
+                    kind, value = _rotate(cursor.fetchone()[0], old, new)
+                    if kind == "plain":
+                        continue
+                    counts.add(kind)
+                    if kind == "rotated" and apply:
+                        cursor.execute(f"UPDATE {table} SET {column} = %s WHERE id = %s", [value, pk])
+        self.stdout.write(f"LUA Flasher secrets - {counts.text()}")
 
     def _logout_everyone(self, apply):
         from progeo.helper import logout_all

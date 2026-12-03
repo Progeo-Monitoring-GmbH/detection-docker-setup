@@ -176,8 +176,11 @@ INSTALLED_APPS = [
     "progeo",
     # The tests cover the Werk module - on here (off by default: settings.WERK_ENABLED).
     "progeo.werk",
+    # ... and the LUA Flasher module (off by default: settings.FLASHER_ENABLED).
+    "progeo.flasher",
 ]
 WERK_ENABLED = True
+FLASHER_ENABLED = True
 # No background warm-up after the logins of the tests (test_login_warmup.py switches it on).
 LOGIN_WARMUP_ENABLED = False
 

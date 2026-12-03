@@ -200,6 +200,9 @@ TWO_FACTOR_ISSUER = os.getenv("TWO_FACTOR_ISSUER", "ProGeo")
 TWO_FACTOR_ENCRYPTION_KEY = os.getenv("TWO_FACTOR_ENCRYPTION_KEY", "")
 # The same for the device commands' payloads/results (helper/device_commands.py).
 DEVICE_COMMAND_ENCRYPTION_KEY = os.getenv("DEVICE_COMMAND_ENCRYPTION_KEY", "")
+# The same for the LUA Flasher's router credentials, device profiles and router
+# backups (progeo/flasher/crypto.py).
+FLASHER_ENCRYPTION_KEY = os.getenv("FLASHER_ENCRYPTION_KEY", "")
 TWO_FACTOR_REQUIRED_FOR_STAFF = parse_boolean(os.getenv("TWO_FACTOR_REQUIRED_FOR_STAFF", "0"))
 # Usage analysis of normal users (helper/activity.py, ProgeoActivity): page
 # views, their duration, clicks, logins - only with the user's consent
@@ -311,6 +314,13 @@ INSTALLED_APPS = [
 WERK_ENABLED = parse_boolean(os.getenv("WERK_ENABLED", "0"))
 if WERK_ENABLED:
     INSTALLED_APPS.append("progeo.werk")
+# The LUA Flasher module (progeo/flasher, docs/lua_flasher.md): the routers and
+# device profiles of the Android app "LUA Flasher". Off unless django.env sets
+# FLASHER_ENABLED=1: then its models, /v1/flasher/ routes and admin pages are
+# loaded ("default" only - progeo/router.py).
+FLASHER_ENABLED = parse_boolean(os.getenv("FLASHER_ENABLED", "0"))
+if FLASHER_ENABLED:
+    INSTALLED_APPS.append("progeo.flasher")
 
 # The debug toolbar shows SQL, settings and headers: only with DEBUG on.
 if DEBUG:

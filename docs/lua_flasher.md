@@ -1,0 +1,329 @@
+# SPEC: Router und Profile der App „LUA Flasher“ – Backend
+
+Stand: 03.12.2026 · Gegenstück zur Android-App **LUA Flasher** (Repo `android-lua-flash`, Reiter
+*Profiles* und *Routers*; Konzept in `DRAFT.md`, Client in `app/.../router/RouterBackend.kt`).
+
+## 0. Warum das dringend ist
+
+Die App richtet Teltonika-Router (RUT241, RUT901, RUT986) auf der Baustelle ein: Firmware, neues WLAN,
+**neues Admin-Passwort**. Dazu verwaltet sie **Profile**, die `device_config.lua` einer microBOX
+(LUA) bzw. die `config.py` eines M5Stack, mit WLAN-Passwort und Upload-Token des Geräts.
+
+Beides liegt heute **nur auf dem Handy**: Für Profile gibt es keinen Endpunkt. Die Router-Endpunkte
+ruft die App seit dem 25.11. auf; sie fehlen im Backend, also bleiben die Aufträge in der Warteschlange
+der App (Stand 03.12.: 9 Router, 25 Aufträge).
+
+Folgen, wenn das Handy verloren geht, zurückgesetzt oder die App deinstalliert wird:
+- Die Router-Passwörter, die die App gesetzt hat, sind weg. Hineinkommen geht dann nur noch per
+  Werksreset vor Ort.
+- Bei einem halb abgeschlossenen Passwortwechsel kennt **nur das Handy** das neue Passwort (Fall
+  heute: Router 6009511745).
+- Kollegen können einen Router, den jemand anderes eingerichtet hat, nicht öffnen.
+
+Am 03.12. wurden die Daten per adb vom Testhandy gerettet. Die App hat jetzt eine verschlüsselte
+Datei-Sicherung, aber das ist kein Ersatz für den Server.
+
+## 1. Überblick
+
+| # | Endpunkt | Zweck | Priorität |
+|---|---|---|---|
+| 3.1 | `GET /v1/flasher/routers/<serial>/` | Router-Datensatz, mit Zugangsdaten, wenn erlaubt | **hoch** |
+| 3.2 | `POST /v1/flasher/routers/<serial>/` | Datensatz anlegen/ändern (ohne Geheimnisse) | **hoch** |
+| 3.3 | `POST /v1/flasher/routers/<serial>/credentials/` | Zugangsdaten speichern (versioniert) | **hoch** |
+| 3.4 | `POST /v1/flasher/routers/<serial>/reports/` | Installationsbericht | mittel |
+| 3.5 | `POST /v1/flasher/routers/<serial>/backups/` | Konfig-Sicherung des Routers (Datei) | mittel |
+| 3.6 | `GET /v1/flasher/routers/` | Liste ohne Geheimnisse (neues Handy, Übersicht) | niedrig |
+| 4.1 | `GET /v1/flasher/profiles/` | Profile, gefiltert nach Projekt / Änderungsdatum | **hoch** |
+| 4.2 | `GET /v1/flasher/profiles/<id>/` | ein Profil | **hoch** |
+| 4.3 | `PUT /v1/flasher/profiles/<id>/` | Profil anlegen/ändern (mit Versionsprüfung) | **hoch** |
+| 4.4 | `DELETE /v1/flasher/profiles/<id>/` | Profil löschen (weich) | mittel |
+
+Nicht nötig (die App nutzt es nicht mehr oder noch nicht): `routers/templates/` (Vorlagen sind
+geparkt, `DRAFT.md` 4), Firmware-Kanäle (laufen bereits über den Firmware-Server), `jobs/<id>/routers`.
+
+**Pfad:** Die App ruft heute `/api/routers/...` auf (`RouterBackend.kt`). Vorschlag: `/v1/flasher/...`,
+passend zu `/v1/werk/`; die App wird dann angepasst (eine Stelle). Falls ihr lieber `/api/routers/`
+nehmt, bitte kurz Bescheid geben.
+
+## 2. Gemeinsame Regeln
+
+**Modul.** Alles in einem eigenen Modul `progeo/flasher` (Modelle, Views, URLs, Admin, Tests unter
+`progeo/flasher/tests/`), wie `progeo/werk`. Abschaltbar über `FLASHER_ENABLED` in `django.env`
+(Standard aus, dann gibt es keine `/v1/flasher/`-Routen).
+
+**Anmeldung.** JWT wie die übrigen App-Endpunkte (`JWTAuthentication`, `ExpiringTokenAuthentication`).
+Der Demo-Nutzer darf nichts schreiben (`DemoReadOnlyMiddleware` greift schon).
+
+**Rechte.** Neue Modulrechte in `progeo/v1/models/base.py` und eine Migration, die die Zeilen anlegt
+(wie `0066_module_mini_admin.py`):
+
+| Recht | Bedeutung |
+|---|---|
+| `module_flasher_enabled` | Router-Datensätze und Profile lesen und schreiben, Zugangsdaten **schreiben** |
+| `module_routers_credentials` | Router-Zugangsdaten **lesen** (der Name steht so schon in der App) |
+
+Profile zusätzlich nur mit Zugriff auf den Standort der Projektnummer (`device.project_id` im Profil),
+dieselbe Prüfung wie bei `module_manusensor_enabled` in `werk/manusensor_views.py`. Router sind keinem
+Projekt zugeordnet: Zugriff hat jeder mit `module_flasher_enabled`.
+
+**Antworten.** Was der App-Client (`progeo-core`, `BackendClient.execute`) erwartet:
+- **Erfolg (2xx): immer ein JSON-Body.** Ein leerer Body (z. B. 204) gilt in der App als Fehler.
+  Ohne sinnvolle Antwort: `{"stored": true}`.
+- **400:** `{"reason": "<Text für den Nutzer>"}`; die App zeigt `reason` an.
+- **403:** `{"missing_permissions": ["module_…"]}` (wie `require_module_permissions`).
+- **404:** unbekannter Router/unbekanntes Profil. Bei `GET routers/<serial>/` ist das der Normalfall
+  für einen neuen Router, kein Fehler.
+- **409:** nur bei Profilen, Versionskonflikt (4.3).
+- 401 ⇒ die App erneuert das Token und wiederholt; 5xx und Netzfehler ⇒ sie versucht es später.
+
+**Idempotenz (wichtig).** Die App schickt aus einer Warteschlange, der Reihe nach, und wiederholt einen
+Auftrag, wenn die Antwort verloren ging. Jeder POST muss deshalb **mehrfach gesendet dasselbe Ergebnis**
+haben:
+- Datensatz: Upsert.
+- Zugangsdaten: neue Version nur, wenn anders als die letzte.
+- Berichte und Sicherungen: eindeutig über `(serial, created)`, doppelt gesendet heißt einmal gespeichert.
+
+**Geheimnisse.** Router-Passwörter, WLAN-Schlüssel und Profil-Konfigurationen (enthalten WLAN-Passwort
+und Geräte-Token) nur **verschlüsselt** speichern:
+- **Muster:** wie `helper/device_commands.py`, Fernet mit eigenem Schlüssel `FLASHER_ENCRYPTION_KEY`
+  (leer ⇒ aus `SECRET_KEY` abgeleitet, eigener Präfix im Ableitungstext).
+- **Rotation:** In `rotate_encryption_keys` und `scripts/rotate_secrets.sh` aufnehmen, Eintrag in
+  `django.env.template`.
+- **Unlesbare Werte:** Anders als `device_commands.decrypt` darf ein nicht entschlüsselbarer Wert **nie
+  als „leer“ an die App gehen und nie überschrieben werden**. Sonst hält die App „kein Passwort“ für
+  den Stand und sperrt sich aus. Stattdessen HTTP 500 mit Log-Eintrag.
+- **Nicht ins Log und nicht in Fehlertexte:** keine Passwörter, Schlüssel oder Konfigurationen (auch
+  nicht in Sentry-Breadcrumbs).
+
+**Audit.** Jeder Schreibzugriff und **jedes Ausliefern von Zugangsdaten** wird protokolliert: Nutzer,
+Zeit, Seriennummer bzw. Profil, Aktion. Werte werden nicht protokolliert.
+
+## 3. Router
+
+Schlüssel ist die **Seriennummer** (10 Ziffern, vom Geräteaufkleber). JSON-Felder in `snake_case`,
+genau so, wie die App sie sendet (`RouterStore.json`). Unbekannte Felder bitte speichern und
+zurückgeben, nicht verwerfen.
+
+### 3.1 `GET /v1/flasher/routers/<serial>/`
+
+Antwort 200, der Datensatz (Beispiel):
+
+```json
+{
+  "serial": "6009511745",
+  "model": "RUT901",
+  "product_code": "RUT901000000",
+  "imei": "860000000000000",
+  "mac": "20:97:27:00:00:01",
+  "batch": "0123",
+  "firmware": "RUT9M_R_00.07.24.8",
+  "cert_fingerprint": "AB:CD:…",
+  "username": "admin",
+  "access": {"ssid": "smartex7011-1", "lan_ip": "192.168.1.1"},
+  "pending_access": null,
+  "factory_access": {"ssid": "RUT901_0001"},
+  "template_id": null,
+  "template_version": null,
+  "overrides": {},
+  "last_seen": "2026-11-26T09:47:15+01:00",
+  "note": null,
+  "credentials": {
+    "username": "admin",
+    "password": "…",
+    "pending_password": "…",
+    "factory_password": "…",
+    "template_wifi_key": null,
+    "wifi_key": "…",
+    "pending_wifi_key": null,
+    "factory_wifi_key": "…"
+  }
+}
+```
+
+- `credentials` nur mit `module_routers_credentials`, sonst fehlt der Schlüssel ganz. Inhalt: die
+  **neueste** Version aus 3.3.
+- 404, wenn der Router unbekannt ist.
+
+### 3.2 `POST /v1/flasher/routers/<serial>/`
+
+Body: der Datensatz wie oben, **ohne** `credentials` und ohne Schlüssel in `access`/`pending_access`/
+`factory_access` (die App entfernt sie vorher). Upsert. `serial` im Body muss zum Pfad passen
+(sonst 400).
+- Antwort 200: der gespeicherte Datensatz (ohne `credentials`).
+- Felder, die im Body fehlen, bleiben auf dem Server unverändert. Ein `null` setzt das Feld auf leer.
+
+### 3.3 `POST /v1/flasher/routers/<serial>/credentials/`
+
+Body (alle Felder vorhanden, `null` erlaubt):
+
+```json
+{
+  "username": "admin",
+  "password": null,
+  "pending_password": "…",
+  "factory_password": "…",
+  "template_wifi_key": null,
+  "wifi_key": "…",
+  "pending_wifi_key": null,
+  "factory_wifi_key": "…"
+}
+```
+
+- Gespeichert wird als **neue Version**: eine Zeile mit Zeitpunkt und Nutzer, Inhalt verschlüsselt.
+  Alte Versionen **nie löschen und nie überschreiben**. Wenn ein Wechsel schiefgeht, ist eine alte
+  Version der einzige Weg zurück in den Router.
+- Identisch mit der letzten Version ⇒ keine neue Zeile (Idempotenz).
+- Legt den Datensatz an, falls er noch nicht existiert. Die App sendet 3.2 zwar immer vorher, aber
+  verlasst euch nicht darauf.
+- Antwort 200: `{"stored": true, "version": 7}`. **Keine Geheimnisse im Echo.**
+- Schreiben braucht `module_flasher_enabled`, nicht `module_routers_credentials`. Der Installateur
+  muss neue Passwörter ablegen können, auch wenn er sie später nicht lesen darf.
+- Der Ablauf eines Passwortwechsels aus Sicht des Servers:
+  1. `pending_password` gesetzt, `password` alt.
+  2. Später `password` = neu, `pending_password` = null.
+
+  Beides sind normale Versionen, der Server braucht keine eigene Logik dafür.
+- Admin: eine Seite mit den Versionen (Zeit, Nutzer, welche Felder sich geändert haben). Werte nur auf
+  ausdrücklichen Klick, und dieser Klick wird protokolliert.
+
+### 3.4 `POST /v1/flasher/routers/<serial>/reports/`
+
+Installationsbericht, so wie die App ihn baut (`RouterController.sendReport`):
+
+```json
+{
+  "serial": "6009511745",
+  "created": "2026-11-25T16:41:40+01:00",
+  "model": "RUT901", "product_code": "…", "imei": "…", "mac": "…",
+  "firmware": "RUT9M_R_00.07.24.8",
+  "wifi_ssid": "smartex7011-1",
+  "template_id": null,
+  "own_password": true,
+  "steps_done": ["firmware", "wifi", "password", "mobile"],
+  "modems": [{"operator": "…", "technology": "LTE", "band": "B20", "rssi": -71, "rsrp": -98,
+              "rsrq": -11, "sinr": 9, "quality": "good", "iccid": "…", "sim_state": "inserted"}],
+  "dhcp_clients": 1,
+  "phone": "samsung SM-A546B",
+  "note": "Antenne an der Nordwand"
+}
+```
+
+- Als JSON speichern, eindeutig über `(serial, created)`. Antwort 200 `{"stored": true}`.
+- Im Admin listbar, nach Seriennummer und Datum filterbar. Später (nicht jetzt): Verknüpfung mit
+  Standort/Projekt, PDF für den Kunden.
+
+### 3.5 `POST /v1/flasher/routers/<serial>/backups/`
+
+```json
+{"created": "2026-11-25T16:40:02+01:00", "file_name": "backup-RUT901-2026-11-25.tar.gz", "content_base64": "…"}
+```
+
+- RutOS-Sicherung (`sysupgrade`-Archiv), typisch unter 1 MB; bis 10 MB annehmen (sonst 400 mit
+  `reason`).
+- Die Datei enthält WLAN-Schlüssel und Passwort-Hashes, also **verschlüsselt ablegen**. Herunterladen
+  nur mit `module_routers_credentials`.
+- Eindeutig über `(serial, created)`. Antwort 200 `{"stored": true}`.
+
+### 3.6 `GET /v1/flasher/routers/` (später)
+
+`{"routers": [<Datensatz ohne credentials>, …]}`, optional `?changed_since=<ISO-Zeit>`. Damit kann ein
+neues Handy die Router der Kollegen laden. Die Zugangsdaten holt es dann einzeln über 3.1.
+
+## 4. Profile
+
+Ein Profil ist die Konfiguration **eines Geräts**:
+- **LUA (microBOX):** `device_config.lua` als JSON-Baum (Abschnitte `wifi`, `device`, `measurement`,
+  `control`, `portal`, `firmware`, optional `router`).
+- **M5Stack:** die `config.py` als Text.
+
+Schlüssel ist die **UUID, die die App vergibt** (`id`). Der Name ist der Device-Hash, z. B. `7011-01`.
+Geheim sind darin u. a. `wifi.pwd`, `portal.pwd`, `router.pwd` und `control.token` (Upload-Token des
+Geräts). Deshalb wird die **ganze Konfiguration** verschlüsselt gespeichert.
+
+Format einer Antwort:
+
+```json
+{
+  "id": "a04991f3-c76a-4388-a436-8f1ce5ab9fb9",
+  "kind": "lua",
+  "name": "7011-01",
+  "device_hash": "7011-01",
+  "project_id": "7011",
+  "config": {"wifi": {"ssid": "smartex7011-1", "pwd": "…"}, "device": {"device_hash": "7011-01", "project_id": "7011"}, "control": {"token": "…"}},
+  "config_py": null,
+  "board_read_at": null,
+  "version": 3,
+  "updated_at": "2026-12-03T13:28:00+01:00",
+  "updated_by": "j.mueller"
+}
+```
+
+- `kind`: `lua` (dann `config`) oder `m5` (dann `config_py` als Text, `config` = null).
+- `device_hash` und `project_id` liest der Server aus der Konfiguration: bei LUA `device.device_hash`
+  und `device.project_id`, bei M5 die Werte in `config.py`. Er speichert sie unverschlüsselt als
+  Spalten zum Filtern. Das sind keine Geheimnisse.
+
+### 4.1 `GET /v1/flasher/profiles/?project=<nr>&changed_since=<ISO-Zeit>`
+
+`{"profiles": [<Profil>, …]}`: nur Profile von Projekten, deren Standort der Nutzer öffnen darf. Beide
+Filter sind optional. Gelöschte Profile (4.4) erscheinen mit `changed_since` als
+`{"id": "…", "deleted": true, "version": n}`, damit die App sie auch löschen kann.
+
+### 4.2 `GET /v1/flasher/profiles/<id>/`
+
+Das Profil; 404, wenn unbekannt oder gelöscht. 403, wenn der Standort nicht erlaubt ist.
+
+### 4.3 `PUT /v1/flasher/profiles/<id>/`
+
+Body: `kind`, `name`, `config` bzw. `config_py`, `board_read_at` sowie `base_version`, die Version,
+auf der die Änderung beruht. Bei einem neuen Profil ist `base_version` 0 oder fehlt.
+- Passt `base_version` zur aktuellen Version (oder das Profil ist neu), wird gespeichert, `version`
+  + 1. Antwort 200: das gespeicherte Profil.
+- Sonst **409** `{"reason": "Das Profil wurde inzwischen geändert.", "current": <Profil>}`. Die App
+  zeigt dann beide Stände; der Server mischt nichts.
+- Identischer Inhalt wie die aktuelle Version ⇒ 200 ohne neue Version (Idempotenz).
+- Kein Zugriff auf den Standort von `project_id` ⇒ 403. Fehlt `project_id` ⇒ 400 `reason`.
+- Ältere Versionen aufbewahren (wie 3.3): Ein versehentlich überschriebenes WLAN-Passwort oder Token
+  muss wiederherstellbar sein.
+
+### 4.4 `DELETE /v1/flasher/profiles/<id>/`
+
+Weich löschen: Markierung, Versionen bleiben. Antwort 200 `{"deleted": true}`.
+
+## 5. Aufgabenliste
+
+1. Modul `progeo/flasher` mit Schalter `FLASHER_ENABLED`, URLs unter `/v1/flasher/`.
+2. Rechte `module_flasher_enabled` und `module_routers_credentials` (base.py und Migration); in der
+   Rechteverwaltung des Portals sichtbar machen.
+3. Schlüssel `FLASHER_ENCRYPTION_KEY`, Verschlüsselungshelfer, Aufnahme in `rotate_encryption_keys`,
+   `rotate_secrets.sh` und `django.env.template`.
+4. Modelle:
+   - `RouterRecord`: Seriennummer, Felder aus 3.1, Rest-JSON für unbekannte Felder.
+   - `RouterCredentials`: versioniert, verschlüsselt.
+   - `RouterReport`, `RouterBackup`: eindeutig über `(serial, created)`.
+   - `FlasherProfile`: versioniert, verschlüsselt, mit `device_hash`, `project_id` und Löschmarke.
+   - Audit-Einträge.
+5. Endpunkte 3.1–3.5 und 4.1–4.4 (3.6 später), mit den Antwortformaten aus Abschnitt 2.
+6. Admin-Seiten: Router mit Berichten und Zugangsdaten-Versionen (Werte nur per protokolliertem Klick),
+   Profile mit Versionen.
+7. Tests unter `progeo/flasher/tests/`, mindestens:
+   - Doppelt gesendeter POST (3.2–3.5) ergibt genau einen Eintrag bzw. eine Version.
+   - `credentials` fehlt ohne `module_routers_credentials`; mit dem Recht ist es die neueste Version,
+     und das Ausliefern wird protokolliert.
+   - Eine nicht entschlüsselbare Version führt zu 500, nicht zu `null`-Werten, und wird nicht
+     überschrieben.
+   - Profil: 409 bei veralteter `base_version`, 403 bei fremdem Standort, 200 ohne neue Version bei
+     gleichem Inhalt.
+   - Keine Geheimnisse in Logs, Fehlertexten und Echo-Antworten.
+   - Erfolgsantworten haben immer einen JSON-Body.
+8. Bescheid an die App-Seite, wenn 3.1–3.3 auf Staging laufen. Die App stellt den Pfad um, und die 25
+   wartenden Aufträge vom Testhandy laufen dann als erster echter Test durch.
+
+## 6. Offene Fragen an das Backend-Team
+
+- Pfad `/v1/flasher/` oder `/api/routers/` (Abschnitt 1)?
+- Sollen Router einem Standort zugeordnet werden (dann Zugriff wie bei Profilen)? Die App kennt heute
+  keinen; sinnvoll wäre die Projektnummer aus dem verknüpften Profil (gleiche SSID).
+- Profile stammen meist aus dem Konfigurations-QR-Code, den das Backend selbst erzeugt
+  (`/setup/controller/qrcodes/`). Soll der Server beim Speichern prüfen, ob `control.token` zum Gerät
+  `device_hash` passt?

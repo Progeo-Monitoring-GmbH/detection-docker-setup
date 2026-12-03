@@ -133,3 +133,8 @@ if settings.WERK_ENABLED:
     # The Werk module (progeo/werk/urls.py): manuSensor app, factory values,
     # production record - only with WERK_ENABLED (django.env).
     urlpatterns.append(re_path(r'^werk/', include('progeo.werk.urls')))
+
+if settings.FLASHER_ENABLED:
+    # The LUA Flasher module (progeo/flasher/urls.py, docs/lua_flasher.md): the
+    # routers and device profiles of the Android app - only with FLASHER_ENABLED.
+    urlpatterns.append(re_path(r'^flasher/', include('progeo.flasher.urls')))

@@ -1,0 +1,20 @@
+{% extends "admin/base_site.html" %}
+{% comment %}
+  The LUA Flasher's secrets in the admin (flasher/admin.py): first a button -
+  the values only after it (POST), and that click is written to the audit log.
+{% endcomment %}
+{% block content %}
+<div id="content-main">
+  <p><a href="{{ back_url }}">&larr; {{ back_label }}</a></p>
+  <h2>{{ subject }}</h2>
+  {% if values is None %}
+    <p>{{ warning }}</p>
+    <form method="post">{% csrf_token %}
+      <input type="submit" value="{{ button }}" class="default">
+    </form>
+  {% else %}
+    <p>{{ warning }}</p>
+    <pre style="white-space: pre-wrap; padding: 1em; border: 1px solid var(--hairline-color);">{{ values }}</pre>
+  {% endif %}
+</div>
+{% endblock %}

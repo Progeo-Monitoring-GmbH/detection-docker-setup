@@ -71,12 +71,32 @@ def _before_breadcrumb(crumb, hint):
     return scrub_secrets(crumb)
 
 
+# Requests whose bodies are secrets (router passwords, device profiles of the
+# LUA Flasher, progeo/flasher): their events carry neither the body nor the
+# local variables of the stack frames.
+SECRET_BODY_PATHS = ("/v1/flasher/",)
+
+
+def _without_secret_bodies(event):
+    request = event.get("request")
+    if not isinstance(request, dict) or not any(path in str(request.get("url", "")) for path in SECRET_BODY_PATHS):
+        return
+    request.pop("data", None)
+    for exception in (event.get("exception") or {}).get("values") or []:
+        for frame in (exception.get("stacktrace") or {}).get("frames") or []:
+            frame.pop("vars", None)
+    for thread in (event.get("threads") or {}).get("values") or []:
+        for frame in (thread.get("stacktrace") or {}).get("frames") or []:
+            frame.pop("vars", None)
+
+
 def _before_send(event, hint):
     # A deployment stops the web process with SIGTERM: whatever still runs or
     # fails during shutdown is not worth an issue (the shutdown message is).
     if _shutting_down and not _is_shutdown_event(event):
         return None
 
+    _without_secret_bodies(event)
     request = event.get("request")
     if request:
         if request.get("query_string"):

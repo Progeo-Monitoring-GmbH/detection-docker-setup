@@ -1,0 +1,294 @@
+"""Admins of the LUA Flasher module (docs/lua_flasher.md) - loaded only with
+the app installed (settings.FLASHER_ENABLED).
+
+The pages never show a secret: a credentials version lists when, who and
+which fields changed; a profile version its metadata. The values only on an
+explicit click (a button, then POST), each written to the audit log
+(FlasherAudit), for who holds the permission (superusers pass):
+credentials and backups module_routers_credentials, profiles
+module_flasher_enabled. Nothing here changes a stored secret."""
+
+import json
+
+from django.contrib import admin
+from django.core.exceptions import PermissionDenied
+from django.http import Http404, HttpResponse
+from django.shortcuts import get_object_or_404
+from django.template.response import TemplateResponse
+from django.urls import path, reverse
+from django.utils.html import format_html
+
+from progeo.decorator import holds_permission
+from progeo.flasher import crypto
+from progeo.flasher.common import DB, audit
+from progeo.flasher.models import (
+    FlasherAudit,
+    FlasherProfile,
+    FlasherProfileVersion,
+    RouterBackup,
+    RouterCredentials,
+    RouterRecord,
+    RouterReport,
+)
+from progeo.v1.admin import register_models
+from progeo.v1.admin_tools import ReadOnlyAdminMixin, ReadOnlyInline, ViewOnlyAdminMixin, pretty_json
+
+CREDENTIALS_PERMISSION = "module_routers_credentials"
+PROFILE_PERMISSION = "module_flasher_enabled"
+UNREADABLE = "Nicht entschlüsselbar mit dem aktuellen Schlüssel (FLASHER_ENCRYPTION_KEY / SECRET_KEY geändert?)."
+
+
+def _require(request, code):
+    if not holds_permission(request.user, code):
+        raise PermissionDenied
+
+
+def _reveal_page(request, model_admin, *, subject, warning, button, back_url, back_label, reveal):
+    """GET: a button. POST: `reveal()` (logs the click itself) - the values."""
+    values = None
+    if request.method == "POST":
+        try:
+            values = reveal()
+        except crypto.Unreadable:
+            values = UNREADABLE
+    context = {
+        **model_admin.admin_site.each_context(request),
+        "title": subject, "subject": subject, "warning": warning, "button": button,
+        "back_url": back_url, "back_label": back_label, "values": values,
+    }
+    return TemplateResponse(request, "flasher/admin_reveal.html", context)
+
+
+# ============================================================================== routers
+
+
+class CredentialsInline(ReadOnlyInline):
+    model = RouterCredentials
+    fields = ("version", "created_at", "created_by", "changed_fields", "values")
+    readonly_fields = fields
+    ordering = ("-version",)
+    show_change_link = False
+
+    @admin.display(description="Werte")
+    def values(self, obj):
+        url = reverse("admin:flasher_routerrecord_credentials", args=[obj.router_id, obj.version])
+        return format_html('<a href="{}">anzeigen (wird protokolliert)</a>', url)
+
+
+class ReportInline(ReadOnlyInline):
+    model = RouterReport
+    fields = ("created", "received_at", "received_by", "summary")
+    readonly_fields = fields
+    ordering = ("-created",)
+
+    @admin.display(description="Bericht")
+    def summary(self, obj):
+        data = obj.data or {}
+        return f"{data.get('firmware') or '?'} · {data.get('wifi_ssid') or '?'} · {', '.join(data.get('steps_done') or [])}"
+
+
+class BackupInline(ReadOnlyInline):
+    model = RouterBackup
+    fields = ("created", "file_name", "size", "received_by", "download")
+    readonly_fields = fields
+    ordering = ("-created",)
+    show_change_link = False
+
+    @admin.display(description="Datei")
+    def download(self, obj):
+        url = reverse("admin:flasher_routerrecord_backup", args=[obj.router_id, obj.pk])
+        return format_html('<a href="{}">herunterladen (wird protokolliert)</a>', url)
+
+
+class RouterRecordAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
+    """The routers the app set up - with their credentials versions (values
+    on a logged click), reports and backups. Written by the app only."""
+
+    list_display = ("serial", "model", "firmware", "ssid", "last_seen", "updated_at", "updated_by")
+    list_filter = ("model",)
+    search_fields = ("serial", "imei", "mac", "model", "note")
+    list_select_related = ("updated_by",)
+    readonly_fields = (
+        "serial", "model", "product_code", "imei", "mac", "batch", "firmware", "cert_fingerprint", "username",
+        "access_json", "pending_access_json", "factory_access_json", "template_id", "template_version",
+        "overrides_json", "last_seen", "note", "extra_json", "created_at", "updated_at", "updated_by",
+    )
+    fields = readonly_fields
+    inlines = (CredentialsInline, ReportInline, BackupInline)
+
+    @admin.display(description="SSID")
+    def ssid(self, obj):
+        return (obj.access or {}).get("ssid")
+
+    @admin.display(description="access")
+    def access_json(self, obj):
+        return pretty_json(obj.access)
+
+    @admin.display(description="pending_access")
+    def pending_access_json(self, obj):
+        return pretty_json(obj.pending_access)
+
+    @admin.display(description="factory_access")
+    def factory_access_json(self, obj):
+        return pretty_json(obj.factory_access)
+
+    @admin.display(description="overrides")
+    def overrides_json(self, obj):
+        return pretty_json(obj.overrides)
+
+    @admin.display(description="unbekannte Felder")
+    def extra_json(self, obj):
+        return pretty_json(obj.extra)
+
+    def get_urls(self):
+        view = self.admin_site.admin_view
+        return [
+            path("<int:pk>/credentials/<int:version>/", view(self.credentials_view),
+                 name="flasher_routerrecord_credentials"),
+            path("<int:pk>/backup/<int:backup_pk>/", view(self.backup_view), name="flasher_routerrecord_backup"),
+            *super().get_urls(),
+        ]
+
+    def credentials_view(self, request, pk, version):
+        _require(request, CREDENTIALS_PERMISSION)
+        row = get_object_or_404(RouterCredentials.objects.using(DB).select_related("router"),
+                                router_id=pk, version=version)
+
+        def reveal():
+            audit(request.user, FlasherAudit.Action.CREDENTIALS_REVEALED, serial=row.router.serial,
+                  version=row.version)
+            return json.dumps(crypto.decrypt_json(row.secret), indent=2, ensure_ascii=False)
+
+        return _reveal_page(
+            request, self, subject=f"Router {row.router.serial} – Zugangsdaten Version {row.version}",
+            warning="Das Anzeigen wird mit Ihrem Namen protokolliert.", button="Zugangsdaten anzeigen",
+            back_url=reverse("admin:flasher_routerrecord_change", args=[pk]), back_label=row.router.serial,
+            reveal=reveal,
+        )
+
+    def backup_view(self, request, pk, backup_pk):
+        _require(request, CREDENTIALS_PERMISSION)
+        backup = get_object_or_404(RouterBackup.objects.using(DB).select_related("router"), router_id=pk,
+                                   pk=backup_pk)
+        if request.method == "POST":
+            try:
+                content = crypto.decrypt_bytes(backup.content)
+            except crypto.Unreadable:
+                raise Http404(UNREADABLE) from None
+            audit(request.user, FlasherAudit.Action.BACKUP_DOWNLOADED, serial=backup.router.serial,
+                  created=backup.created_text)
+            response = HttpResponse(content, content_type="application/octet-stream")
+            response["Content-Disposition"] = f'attachment; filename="{backup.file_name.replace(chr(34), "")}"'
+            return response
+        return _reveal_page(
+            request, self, subject=f"Router {backup.router.serial} – Sicherung {backup.file_name}",
+            warning="Die Sicherung enthält WLAN-Schlüssel und Passwort-Hashes. Das Herunterladen wird "
+                    "mit Ihrem Namen protokolliert.", button="Herunterladen",
+            back_url=reverse("admin:flasher_routerrecord_change", args=[pk]), back_label=backup.router.serial,
+            reveal=lambda: None,
+        )
+
+
+class RouterReportAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
+    """Installation reports - by serial number and date."""
+
+    list_display = ("router", "created", "firmware", "ssid", "received_by")
+    list_filter = (("created", admin.DateFieldListFilter),)
+    search_fields = ("router__serial",)
+    list_select_related = ("router", "received_by")
+    date_hierarchy = "created"
+    fields = ("router", "created", "created_text", "data_json", "received_at", "received_by")
+    readonly_fields = fields
+
+    @admin.display(description="Firmware")
+    def firmware(self, obj):
+        return (obj.data or {}).get("firmware")
+
+    @admin.display(description="SSID")
+    def ssid(self, obj):
+        return (obj.data or {}).get("wifi_ssid")
+
+    @admin.display(description="Bericht")
+    def data_json(self, obj):
+        return pretty_json(obj.data)
+
+
+# ============================================================================== profiles
+
+
+class ProfileVersionInline(ReadOnlyInline):
+    model = FlasherProfileVersion
+    fields = ("version", "created_at", "created_by", "name", "project_id", "deleted", "values")
+    readonly_fields = fields
+    ordering = ("-version",)
+    show_change_link = False
+
+    @admin.display(description="Konfiguration")
+    def values(self, obj):
+        url = reverse("admin:flasher_flasherprofile_version", args=[obj.profile_id, obj.version])
+        return format_html('<a href="{}">anzeigen (wird protokolliert)</a>', url)
+
+
+class FlasherProfileAdmin(ViewOnlyAdminMixin, admin.ModelAdmin):
+    """Device profiles with their versions - the configuration on a logged
+    click. Deleted (soft) by the app; the versions stay."""
+
+    list_display = ("name", "kind", "project_id", "device_hash", "version", "deleted_at", "updated_at",
+                    "updated_by")
+    list_filter = ("kind", ("deleted_at", admin.EmptyFieldListFilter))
+    search_fields = ("name", "device_hash", "project_id")
+    list_select_related = ("updated_by",)
+    fields = ("id", "kind", "name", "device_hash", "project_id", "board_read_at", "version", "deleted_at",
+              "created_at", "updated_at", "updated_by")
+    readonly_fields = fields
+    inlines = (ProfileVersionInline,)
+
+    def get_urls(self):
+        return [
+            path("<uuid:pk>/version/<int:version>/", self.admin_site.admin_view(self.version_view),
+                 name="flasher_flasherprofile_version"),
+            *super().get_urls(),
+        ]
+
+    def version_view(self, request, pk, version):
+        _require(request, PROFILE_PERMISSION)
+        row = get_object_or_404(FlasherProfileVersion.objects.using(DB), profile_id=pk, version=version)
+
+        def reveal():
+            audit(request.user, FlasherAudit.Action.PROFILE_REVEALED, profile_id=row.profile_id,
+                  version=row.version)
+            content = crypto.decrypt_json(row.content)
+            if content.get("config_py") is not None:
+                return content["config_py"]
+            return json.dumps(content.get("config"), indent=2, ensure_ascii=False)
+
+        return _reveal_page(
+            request, self, subject=f"Profil {row.name} – Version {row.version}",
+            warning="Die Konfiguration enthält WLAN-Passwörter und den Geräte-Token. Das Anzeigen wird mit "
+                    "Ihrem Namen protokolliert.", button="Konfiguration anzeigen",
+            back_url=reverse("admin:flasher_flasherprofile_change", args=[pk]), back_label=row.name,
+            reveal=reveal,
+        )
+
+
+class FlasherAuditAdmin(ViewOnlyAdminMixin, admin.ModelAdmin):
+    """Who wrote what, who was handed credentials - never values."""
+
+    list_display = ("at", "username", "action", "serial", "profile_id", "detail")
+    list_filter = ("action",)
+    search_fields = ("username", "serial", "profile_id")
+    date_hierarchy = "at"
+    fields = ("at", "user", "username", "action", "serial", "profile_id", "detail")
+    readonly_fields = fields
+
+
+FLASHER_ADMINS = [
+    (RouterRecord, RouterRecordAdmin),
+    (RouterReport, RouterReportAdmin),
+    (FlasherProfile, FlasherProfileAdmin),
+    (FlasherAudit, FlasherAuditAdmin),
+]
+for _model, _admin in FLASHER_ADMINS:
+    register_models.append({"model": _model, "admin": _admin, "custom": True})
+    if not admin.site.is_registered(_model):
+        admin.site.register(_model, _admin)
