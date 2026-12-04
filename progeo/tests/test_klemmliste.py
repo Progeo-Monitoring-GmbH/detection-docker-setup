@@ -386,6 +386,33 @@ def test_an_mple_list_reads_an_input_typo_that_breaks_the_run_as_the_free_input(
     assert (positions[15], positions[16], positions[17], positions[32]) == ("1-15", "70-1", "70-2", "72-2")
 
 
+def test_an_mple_list_with_the_mple_in_a_sensor_line_column(klemmliste, tmp_path):
+    """The English MEA lists of project 7084: no "MPLE" column - "Sensor / line"
+    holds "MPLE 53" (merged over its rows), "Measurement point" A1, A2, ... in
+    every MPLE, "GE" rows (block / GE) between the MPLEs. The name is <MPLE>-<POS>."""
+    columns = [(30, 40, "EP"), (70, 75, "Sensor / line"), (145, 80, "Measurement point"), (225, 70, "Color code"),
+               (295, 50, "MUX card"), (345, 25, "PIN")]
+
+    def build(doc):
+        rows = [("EP 8", "MPLE 53", "A1", "red", "MUX 1", 1),
+                ("", "", "A2", "red one", "MUX 1", 2),
+                ("", "", "A3", "red 2 wide", "MUX 1", 3),
+                ("", "GE", "GE 15", "", "block", "GE"),
+                ("", "", "GE 15", "", "block", "GE"),
+                ("", "GE", "GE 16", "", "block", "GE"),
+                ("", "", "GE 16", "", "block", "GE"),
+                ("EP 9", "MPLE 54", "A1", "red", "MUX 1", 4),
+                ("", "", "A2", "red one", "MUX 1", 5)]
+        _text_table(doc.new_page(), 40, columns, rows, ruled=True)
+
+    result = klemmliste.read_klemmliste(_pdf(tmp_path / "Klemmliste_MEA3_7084_EN.pdf", build))
+
+    assert result["warnings"] == []
+    assert _positions(result) == {1: "53-1", 2: "53-2", 3: "53-3", 4: "54-1", 5: "54-2"}
+    assert result["rows"][3] == {"sensor": "54-1", "mux": 1, "pin": 4, "position": 4, "page": 1, "unit": None,
+                                 "mple": 54, "point": 1}
+
+
 def test_a_list_without_mple_keeps_the_first_of_an_input_taken_twice(klemmliste, tmp_path):
     def build(doc):
         _text_table(doc.new_page(), 40, [(40, 120, "Sensor"), (160, 60, "MUX Karte"), (220, 40, "PIN")],

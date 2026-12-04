@@ -48,7 +48,8 @@ right after it, when that one has no PIN of its own but is labelled where
 MUX and PIN stand ("block" / "GE") - a sum or a heading leaves them empty.
 
 MPLE lists (Messpunktleisten) number their Messpunkte per MPLE (A1, A2, ...
-in every one): with an "MPLE" column the name is <MPLE>-<POS> ("149-7" for
+in every one): with an "MPLE" column - or a sensor column holding "MPLE 53"
+("Sensor / line", project 7084) - the name is <MPLE>-<POS> ("149-7" for
 Messpunkt A7 of MPLE 149), the MPLE carried down its merged cell; the row
 also carries "mple" (149) and "point" (7) - the backend finds the measure
 point by them (helper/klemmliste_names.mple_sources). They also have two
@@ -72,7 +73,8 @@ HEADER_SYNONYMS = (
              "karte")),
     ("pin", ("pinnr", "pinnummer", "pin", "eingang", "kanal")),
     ("sensor", ("sensorname", "sensorbezeichnung", "sensor", "dmleitung", "dmcable", "dmkabel", "dmsensor",
-                "sensorleitung", "sensorcable", "leitung", "messpunkt", "messstelle", "bezeichnung")),
+                "sensorleitung", "sensorcable", "leitung", "messpunkt", "measurementpoint", "measuringpoint",
+                "messstelle", "bezeichnung")),
     # Optional: the controller of the row, when one list covers several.
     ("unit", ("measuringunit", "measurementunit", "messeinheit", "mea", "einheit", "unit")),
     # Optional: the MPLE (Messpunktleiste) of the row - its Messpunkte (A1, A2,
@@ -90,6 +92,9 @@ COLUMNS = ("sensor", "mux", "pin")
 PIN_CELL_RE = re.compile(r"^\d{1,2}$")
 MUX_CELL_RE = re.compile(r"^(?:mux|karte|m)\s*[-_.:]?\s*\d{1,2}$", re.IGNORECASE)
 SENSOR_CELL_RE = re.compile(r"^[^\W\d_]{1,8}\s*[-_. /]?\s*\d{1,4}[^\W\d_]?$")
+# An MPLE cell under another header ("Sensor / line": "MPLE 53") - the prefix is dropped from the name.
+MPLE_CELL_RE = re.compile(r"^mple\s*[-_.:]?\s*\d{1,4}$", re.IGNORECASE)
+MPLE_PREFIX_RE = re.compile(r"^mple\s*[-_.:]?\s*(?=\d)", re.IGNORECASE)
 # A column is taken when this share of its filled cells fits (and enough are filled).
 PIN_SHARE, MUX_SHARE, SENSOR_SHARE = 0.8, 0.8, 0.6
 MIN_FILLED = 3
@@ -228,7 +233,7 @@ def find_columns(header_rows, data_rows, width) -> dict | None:
     cells = [" ".join(str(cell or "").split()) for cell in header_rows]
     if any(PIN_CELL_RE.match(cell) or MUX_CELL_RE.match(cell) for cell in cells):
         return None  # a data row ("MUX 1", a PIN), not a header
-    known = header_roles(cells)
+    known = _mple_by_content(cells, data_rows, header_roles(cells))
     mapping = infer_columns(known, data_rows, width)
     if not mapping:
         return None
@@ -236,6 +241,31 @@ def find_columns(header_rows, data_rows, width) -> dict | None:
     if _readable_rows(data_rows, mapping) >= MIN_ROWS:
         return mapping
     return None
+
+
+def _mple_by_content(cells, data_rows, known) -> dict:
+    """`known` with the MPLE column a sensor header hides: the MEA lists of
+    project 7084 have "Sensor / line" holding "MPLE 53" (one merged cell for
+    its rows) left of "Measurement point" (A1, A2, ... in every MPLE). The
+    sensor is then the best other column the header names as one - or the
+    one its content tells. Only the rows with a PIN count - the "GE" rows
+    between the MPLEs ("block" / "GE") name none."""
+    if "mple" in known:
+        return known
+    named = sorted((match[1], index) for index, cell in enumerate(cells)
+                   if (match := header_match(cell)) and match[0] == "sensor")
+    if "pin" in known:
+        data_rows = [row for row in data_rows
+                     if known["pin"] < len(row) and first_number(clean_name(row[known["pin"]])) is not None]
+    for _rank, index in named:
+        values = _filled(data_rows, index)
+        if values and _share(values, lambda value: bool(MPLE_CELL_RE.match(value))) >= MUX_SHARE:
+            others = [other for _rank_, other in named if other != index]
+            known = {role: column for role, column in known.items() if role != "sensor"}
+            if others:
+                known["sensor"] = others[0]
+            return {**known, "mple": index}
+    return known
 
 
 def _filled_sensor_column(cells, data_rows, mapping) -> dict:
@@ -322,7 +352,7 @@ class RowCollector:
             self._mple = None
             if unit_text not in self.units:
                 self.units.append(unit_text)
-        mple_text = clean_name(cells.get("mple"))
+        mple_text = MPLE_PREFIX_RE.sub("", clean_name(cells.get("mple")))
         if mple_text:
             self._mple = mple_text
         mple = None
