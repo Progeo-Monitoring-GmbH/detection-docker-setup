@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import Plot from 'react-plotly.js';
 import {
   FullscreenFrame,
@@ -16,12 +18,18 @@ import {
   heatSensorOf,
   togglesSelection,
   type PlotEvent,
+  type SelectEvent,
 } from './measureEventChartFigure';
 import {
   useChartGestures,
+  useLiveSpan,
   type ChartSelection,
 } from './measureEventChartHooks';
-import type { MeasureEventSensorSeries } from './measureEvents';
+import {
+  formatSpan,
+  type MarkRange,
+  type MeasureEventSensorSeries,
+} from './measureEvents';
 import {
   useEventChart,
   type EventChart,
@@ -47,8 +55,11 @@ const CONFIG = { ...plotConfig, scrollZoom: true };
  * (Open-Meteo, solid; its temperature hidden in the legend until toggled)
  * and the device's own one (dashed) - the day/night cycle; the Open-Meteo
  * attribution below then. The span and markers run over all panes, thin;
- * up to 2 visible days the lines show their points (single-cell spikes).
- * Ctrl + wheel zooms. "Mark a region": a drag selects a time span.
+ * every reading of the window is drawn (full resolution); up to 2 visible
+ * days the lines show their points. Ctrl + wheel zooms, a double click
+ * resets. A drag measures the duration of a span (shown above the chart
+ * and in it until a click, Esc or ✕); "Mark a region": a drag selects the
+ * time span instead.
  */
 const MeasureEventChart = (props: Props) => {
   const { series, rows, selection, view, region } = props;
@@ -103,15 +114,37 @@ const ChartPlot = ({
   fullscreen,
 }: ChartPlotProps) => {
   const gestures = useChartGestures(marking);
+  const span = useLiveSpan();
+  const { measured, clearMeasure } = zoom;
+
+  // Esc drops the measured span.
+  useEffect(() => {
+    if (!measured) {
+      return undefined;
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        clearMeasure();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [measured, clearMeasure]);
 
   const onHover = (event: PlotEvent) =>
     pane.hover(heatSensorOf(event, sensors));
 
   const onClick = (event: PlotEvent) => {
+    clearMeasure();
     const order = heatSensorOf(event, sensors);
     if (order != null) {
       onSelect(order, togglesSelection(event));
     }
+  };
+
+  const onSelected = (event: SelectEvent) => {
+    span.end();
+    zoom.onSelected(event);
   };
 
   return (
@@ -124,6 +157,11 @@ const ChartPlot = ({
         radius={0}
         testId="measure-events-wheel-hint"
       />
+      <SpanBadge
+        live={span.live}
+        measured={marking ? null : measured}
+        onClear={clearMeasure}
+      />
       <Plot
         data={data as never}
         layout={layout as never}
@@ -132,7 +170,9 @@ const ChartPlot = ({
         onHover={onHover as never}
         onClick={onClick as never}
         onRelayout={zoom.onRelayout as never}
-        onSelected={zoom.onSelected as never}
+        onSelecting={span.onSelecting as never}
+        onSelected={onSelected as never}
+        onDeselect={span.end}
         useResizeHandler
         className="me-chart-plot"
         style={{
@@ -140,6 +180,39 @@ const ChartPlot = ({
           height: fullscreen ? '85vh' : `${height}px`,
         }}
       />
+    </div>
+  );
+};
+
+type SpanBadgeProps = {
+  /** The span of a drag in progress. */
+  live: MarkRange | null;
+  /** The span of the last measuring drag. */
+  measured: MarkRange | null;
+  onClear: () => void;
+};
+
+/** The duration of the span being dragged, else of the measured one (with ✕) - none without either. */
+const SpanBadge = ({ live, measured, onClear }: SpanBadgeProps) => {
+  const { t } = useTranslation();
+  const span = live ?? measured;
+  if (!span) {
+    return null;
+  }
+  return (
+    <div className="me-span-badge" data-testid="measure-events-span">
+      {t('me_chart_duration')} <b>{formatSpan(span.to - span.from)}</b>
+      {!live && (
+        <button
+          type="button"
+          className="me-span-badge-clear"
+          onClick={onClear}
+          title={t('me_chart_duration_clear')}
+          aria-label={t('me_chart_duration_clear')}
+        >
+          ×
+        </button>
+      )}
     </div>
   );
 };

@@ -9,9 +9,11 @@ import {
 import {
   baselineDelta,
   draftShape,
+  formatSpan,
   hasValues,
   markerAnnotations,
   markerShapes,
+  measuredShapes,
   onsetCell,
   plotMs,
   plotRange,
@@ -397,6 +399,8 @@ type LayoutArgs = {
   sensors: MeasureEventSensorSeries[];
   selected: number[];
   draft: MarkRange | null;
+  /** The span measured by the last drag (outside marking) - null: none. */
+  measured: MarkRange | null;
   t: TFunction;
 };
 
@@ -438,9 +442,16 @@ const paneAxes = ({
   };
 };
 
-/** The figure's layout: four panes on one time axis, the event's markers, selected rows and the draft region. */
+/**
+ * The figure's layout: four panes on one time axis, the event's markers,
+ * selected rows, the draft region and the measured span.
+ */
 export const chartLayout = (args: LayoutArgs) => {
-  const { times, marks, visibleMs, draft } = args;
+  const { times, marks, visibleMs, draft, measured } = args;
+  const measure =
+    measured && !args.marking
+      ? measuredShapes(measured, formatSpan(measured.to - measured.from))
+    : { shapes: [], annotations: [] };
   return {
     ...baseLayout(args.height, {
       // Room above the top pane for the peak's triangle.
@@ -449,8 +460,9 @@ export const chartLayout = (args: LayoutArgs) => {
       legend: { orientation: 'h', x: 0, y: -0.08, font: { size: 11 } },
       // The nearest point only: a unified box would lie over the event.
       hovermode: 'closest',
-      // A drag marks a region while marking, else it zooms.
-      dragmode: args.marking ? 'select' : 'zoom',
+      // A drag selects a span: the region while marking, else it measures
+      // its duration - zoom is Ctrl + wheel, a double click resets it.
+      dragmode: 'select',
       selectdirection: 'h',
       // The view's zoom survives the swap of the EP/WP sensor; a click on the
       // view toggle sets its range anew.
@@ -471,7 +483,8 @@ export const chartLayout = (args: LayoutArgs) => {
       ),
       ...selectedRows(args.sensors, args.selected).map(rowOutline),
       ...(draft ? [draftShape(draft)] : []),
+      ...measure.shapes,
     ],
-    annotations: markerAnnotations(marks.peakAt),
+    annotations: [...markerAnnotations(marks.peakAt), ...measure.annotations],
   };
 };

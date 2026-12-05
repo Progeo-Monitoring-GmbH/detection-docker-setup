@@ -9,6 +9,7 @@ import zipfile
 import pytest
 from PIL import Image
 
+from progeo.helper import emailhelper
 from progeo.helper import screen_review as review
 from progeo.tests import factories as f
 from progeo.v1.models import ScreenReviewNote
@@ -813,6 +814,54 @@ def test_an_app_user_with_the_app_bug_report_permission_reports_from_the_app(api
     assert (entry["url"], entry["viewport"]) == ("/app/manusensor/devices/12", [411, 862])
     # Like any reporter without the review: the comment is required.
     assert _report(api_client, url="/app/manusensor").status_code == 400
+
+
+@pytest.fixture
+def announced(monkeypatch):
+    """The info mails on bug reports: (recipients, template, context) per report."""
+    from progeo.helper import interface_config, outbound
+
+    sent = []
+    monkeypatch.setattr(interface_config, "get_smtp_config", lambda: {"username": "meldungen@progeo.com"})
+    monkeypatch.setattr(outbound, "dispatch", lambda _task, to, template, context, *rest: sent.append(
+        (to, template, context, rest)))
+    return sent
+
+
+def test_every_bug_report_is_announced_to_the_mail_user(api_client, uploads, announced):
+    customer = f.make_user(first_name="Wiebke", last_name="Sandvoort", email="wiebke.sandvoort@progeo.com",
+                           perms=("module_bugreport_enabled",))
+    api_client.force_authenticate(user=customer)
+
+    body = _report(api_client, comment="Die Karte bleibt grau").json()
+
+    [(to, template, context, rest)] = announced
+    assert (to, template, rest) == (["meldungen@progeo.com"], "bug_report_notice", ("bug_report", "de"))
+    assert context["report"] == {"name": "Wiebke Sandvoort", "email": "wiebke.sandvoort@progeo.com",
+                                 "role": "Kunde", "url": "/location/12/analyse/?tab=heatmap",
+                                 "comment": "Die Karte bleibt grau"}
+    assert context["review_url"].endswith(f"/review/screens/?run={body['run']}&image={body['image']}")
+    mail = emailhelper.render_mail("bug_report_notice", context)
+    assert mail["subject"] == "Neuer Fehlerbericht: Wiebke Sandvoort auf /location/12/analyse/?tab=heatmap"
+    assert "Die Karte bleibt grau" in mail["text"]
+    assert "Screenshot ansehen" in mail["text"]
+
+
+def test_staff_reports_are_announced_too(api_client, uploads, staff, announced):
+    _report(api_client)
+
+    [(_to, _template, context, _rest)] = announced
+    assert (context["report"]["role"], context["report"]["comment"]) == ("Staff", "")
+
+
+def test_without_a_mail_address_as_mail_user_the_report_is_kept_unannounced(api_client, uploads, staff,
+                                                                            announced, monkeypatch):
+    from progeo.helper import interface_config
+
+    monkeypatch.setattr(interface_config, "get_smtp_config", lambda: {"username": "smtp-login"})
+
+    assert _report(api_client).status_code == 200
+    assert announced == []
 
 
 @pytest.mark.parametrize("comment", [None, "   ", "x" * (review.MAX_BUG_COMMENT + 1)])

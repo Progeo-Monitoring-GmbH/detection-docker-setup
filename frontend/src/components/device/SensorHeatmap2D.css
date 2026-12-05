@@ -74,4 +74,29 @@
   background: rgba(255, 255, 255, 0.85);
   color: #094b81;
   pointer-events: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Fixed boxes, numbers right-aligned on their unit: the parts don't push
+   each other around while the cursor moves. */
+.heatmap2d-readout .heatmap2d-readout-x,
+.heatmap2d-readout .heatmap2d-readout-y {
+  display: inline-block;
+  text-align: right;
+}
+
+.heatmap2d-readout .heatmap2d-readout-x {
+  width: 10.5ch; /* "x 999.99 m," */
+}
+
+.heatmap2d-readout .heatmap2d-readout-y {
+  width: 9.5ch; /* "y 999.99 m" */
+}
+
+/* Fixed width for the usual "0.03x der Schwelle"; longer texts (field mode,
+   Dutch) still fit - it is the last part, so it moves nothing. */
+.heatmap2d-readout .heatmap2d-readout-value {
+  display: inline-block;
+  min-width: 19ch;
 }

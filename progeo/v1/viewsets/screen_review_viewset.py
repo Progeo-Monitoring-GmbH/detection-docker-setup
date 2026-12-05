@@ -102,7 +102,8 @@ class ScreenReviewViewSet(viewsets.ViewSet):
         the review editor next (the comment is optional here); anyone else
         needs module_bugreport_enabled (the portal) or
         module_app_bugreport_enabled (the apps, progeo-core) and sends the
-        comment along - it becomes a question on the whole screen."""
+        comment along - it becomes a question on the whole screen. An info
+        mail announces every report (notify_bug_report)."""
         user = request.user
         may_review = staff_permissions_denied(user, review.REVIEW_PERMISSION) is None
         may_report = (holds_permission(user, review.BUGREPORT_PERMISSION)
@@ -128,6 +129,8 @@ class ScreenReviewViewSet(viewsets.ViewSet):
         except review.ReviewError as exc:
             return _failed(str(exc))
         note = review.add_bug_comment(run, image, user, comment) if comment else None
+        # Every report is announced (MAIL_USER) - in the background.
+        review.notify_bug_report(run, image, user, meta, comment)
         return RequestSuccess({"run": run, "image": image, "note": note.pk if note else None})
 
     @require_staff_permissions("module_admin_screen_review")

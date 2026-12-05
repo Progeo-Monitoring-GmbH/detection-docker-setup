@@ -143,7 +143,8 @@ const useSelectionEpoch = (marking: boolean) => {
 
 /**
  * The span shown: the view's (zoomed to the event or the whole window) and a
- * zoom on top of it (Ctrl + wheel or a drag); the box selection of "Mark a region".
+ * zoom on top of it (Ctrl + wheel); a drag's box selection - the region of
+ * "Mark a region", else a span whose duration is measured (`measured`).
  */
 export const useChartView = ({
   view,
@@ -164,11 +165,18 @@ export const useChartView = ({
   // Each click on the view toggle starts afresh: Plotly drops a user zoom (uirevision).
   const [viewEpoch, setViewEpoch] = useState(0);
   const { selectionEpoch, dropSelection } = useSelectionEpoch(marking);
+  // The span of the last measuring drag - of this event only.
+  const [measure, setMeasure] = useState<{
+    onsetAt: string;
+    span: MarkRange;
+  } | null>(null);
+  const measured = measure?.onsetAt === onsetAt ? measure.span : null;
+  const clearMeasure = useCallback(() => setMeasure(null), []);
   const zoomKey = `${view}|${onsetAt}|${viewEpoch}`;
   const visible = (zoom?.key === zoomKey ? zoom.span : null) ?? viewed;
   const visibleMs = visible ? visible.to - visible.from : null;
 
-  // Zoomed by Ctrl + wheel or a drag: the points and the span's least width follow.
+  // Zoomed by Ctrl + wheel (or reset by a double click): the points and the span's least width follow.
   const onRelayout = (event: RelayoutEvent) => {
     const span = relayoutSpan(event);
     if (span === undefined) {
@@ -184,12 +192,15 @@ export const useChartView = ({
     }
     if (marking) {
       onMark(span);
+    } else {
+      setMeasure({ onsetAt, span });
     }
     dropSelection();
   };
 
   const changeView = (next: ChartView) => {
     setZoom(null);
+    setMeasure(null);
     setViewEpoch((epoch) => epoch + 1);
     onViewChange(next);
   };
@@ -199,10 +210,31 @@ export const useChartView = ({
     visibleMs,
     viewEpoch,
     selectionEpoch,
+    measured,
+    clearMeasure,
     onRelayout,
     onSelected,
     changeView,
   };
+};
+
+/**
+ * The span of a drag while it lasts (onSelecting) - shown with its duration
+ * above the chart; Plotly draws the box itself, so the figure isn't built
+ * again on every pointer move. `end()` when the drag is over.
+ */
+export const useLiveSpan = () => {
+  const [live, setLive] = useState<MarkRange | null>(null);
+  const onSelecting = useCallback((event: SelectEvent) => {
+    const span = selectedSpan(event);
+    setLive((previous) =>
+      previous && span && previous.from === span.from && previous.to === span.to
+        ? previous
+        : span,
+    );
+  }, []);
+  const end = useCallback(() => setLive(null), []);
+  return { live, onSelecting, end };
 };
 
 /** "S 12 ●" (founder) / "S 12 ○" (recruit), a check mark once I rated it. */

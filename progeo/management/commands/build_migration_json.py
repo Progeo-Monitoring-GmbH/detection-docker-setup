@@ -29,7 +29,8 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--dir", default=str(DEFAULT_DIR), help="Folder with the bad_*.php.json exports.")
-        parser.add_argument("--logins", help="Login export (JSON list: user id or email + login time).")
+        parser.add_argument("--logins", help="Login export (JSON list: user id or email + login time); "
+                                             "a bare file name is looked up in --dir too.")
         parser.add_argument("--months", type=int, default=36, help="Login window in months (default 36).")
         parser.add_argument("--no-login-filter", action="store_true", help="Take every user, logged in or not.")
         parser.add_argument("--confirmed-only", action="store_true",
@@ -45,9 +46,15 @@ class Command(BaseCommand):
         now = datetime.now(tz=UTC)
         logins = since = None
         if options["logins"]:
-            rows = self._load(Path(options["logins"]))
+            logins_path = Path(options["logins"])
+            if not logins_path.is_file() and not logins_path.is_absolute() and (folder / logins_path).is_file():
+                logins_path = folder / logins_path  # a bare file name means the export folder
+            rows = self._load(logins_path)
             if rows == users:
-                raise CommandError(f"{options['logins']} is the user table again, not the login log.")
+                raise CommandError(
+                    f"{logins_path} is the user table again, not the login log - bad_usrlog.php on the old "
+                    "server exports the wrong table."
+                )
             try:
                 logins = legacy_users.read_logins(rows, users)
             except ValueError as exc:
@@ -65,9 +72,10 @@ class Command(BaseCommand):
             self.stdout.write(f"  {key}: {value}")
         if logins is None:
             self.stdout.write(self.style.WARNING("No login filter - every user with projects is in the file."))
+        stats = document["stats"]
         self.stdout.write(self.style.SUCCESS(
-            f"{len(document['users'])} users with {document['stats'].get('access_rows', 0)} project accesses "
-            f"-> {target}"
+            f"{stats.get('users', 0)} users (invited) + {stats.get('contacts', 0)} contacts (no invite) with "
+            f"{stats.get('access_rows', 0)} accesses on {stats.get('projects', 0)} projects -> {target}"
         ))
 
     @staticmethod

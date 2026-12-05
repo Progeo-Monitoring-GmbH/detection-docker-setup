@@ -142,6 +142,11 @@ export type MeasureEventDetail = {
   /** All reviews - empty until the user rated a sensor of the event. */
   reviews: MeasureEventReview[];
   series: {
+    /**
+     * Every reading of the window (full resolution, uneven steps); a row
+     * without values where the device was silent far longer than usual - the
+     * lines break there. All arrays below hold one value per time.
+     */
     times: string[];
     /** The event's sensors. */
     sensors: MeasureEventSensorSeries[];
@@ -150,9 +155,9 @@ export type MeasureEventDetail = {
     /** All sensors of the device (sorted) - what a region marked on the chart may take. */
     available_sensors: number[];
     /**
-     * The outdoor climate at the location per cell (°C, % rH, °C) - Open-Meteo,
-     * hourly, the half hours between filled; null where missing (no
-     * coordinates, not fetched yet by a search run).
+     * The outdoor climate at the location per reading (°C, % rH, °C) - Open-Meteo,
+     * hourly, interpolated between; null where missing (no coordinates, not
+     * fetched yet by a search run).
      */
     temperature: (number | null)[];
     humidity: (number | null)[];
@@ -646,6 +651,60 @@ export const draftShape = (range: MarkRange, xref = 'x', yref = 'paper') => ({
   fillcolor: NO_FILL,
   line: { width: 1.5, color: SEMANTIC.selection, dash: 'dash' },
   layer: 'above',
+});
+
+/** A measured span's length: "40 s", "45 min", "3 h 05 min", "2 d 03 h 10 min". */
+export const formatSpan = (ms: number) => {
+  if (ms < 60_000) {
+    return `${Math.round(ms / 1000)} s`;
+  }
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 60) {
+    return `${minutes} min`;
+  }
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const rest = `${String(minutes % 60).padStart(2, '0')} min`;
+  return days
+    ? `${days} d ${String(hours).padStart(2, '0')} h ${rest}`
+    : `${hours} h ${rest}`;
+};
+
+/**
+ * A span measured by a drag: lightly filled over the whole height, its
+ * length (`text`) on top - drawn after the drag ends (Plotly's own box shows
+ * while dragging).
+ */
+export const measuredShapes = (range: MarkRange, text: string) => ({
+  shapes: [
+    {
+      type: 'rect',
+      xref: 'x',
+      yref: 'paper',
+      x0: msPlotTime(range.from),
+      x1: msPlotTime(range.to),
+      y0: 0,
+      y1: 1,
+      fillcolor: SEMANTIC.selectionFill,
+      line: { width: 1, color: SEMANTIC.selection },
+      layer: 'above',
+    },
+  ],
+  annotations: [
+    {
+      xref: 'x',
+      yref: 'paper',
+      x: msPlotTime((range.from + range.to) / 2),
+      y: 1,
+      yanchor: 'top',
+      showarrow: false,
+      text: `<b>${text}</b>`,
+      bgcolor: 'rgba(255, 255, 255, 0.9)',
+      bordercolor: SEMANTIC.selection,
+      borderpad: 3,
+      font: { size: 12, color: SEMANTIC.selection },
+    },
+  ],
 });
 
 // ------------------------------------------------------------------ sensors: order, cap, rating

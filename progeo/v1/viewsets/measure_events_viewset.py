@@ -14,9 +14,9 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from progeo.authentication import ExpiringTokenAuthentication
 from progeo.helper.basics import RequestFailed, RequestSuccess
-from progeo.helper.measure_events.climate import on_grid
-from progeo.helper.measure_events.grid import anchored_medians, window_start
-from progeo.helper.measure_events.params import CLASSES, DEFAULT_PARAMS
+from progeo.helper.measure_events import display
+from progeo.helper.measure_events.climate import MAX_GAP_MIN
+from progeo.helper.measure_events.params import CLASSES
 from progeo.helper.measure_events.pipeline import sensor_evidence
 from progeo.helper.measure_events.scan import line_of, plan_layout
 from progeo.helper.measure_events.store import (
@@ -311,8 +311,11 @@ def _plan_map(layout):
 
 
 def _series(db, event):
-    """The 30-min window of the export: onset-3d .. onset+7d, 480 cells (cell
-    144 = onset) - the event's sensors, each with its role ("founder": its own
+    """The window of the export, onset-3d .. onset+7d, at full resolution:
+    every measurement of the device in it (display.py - not the detector's
+    30-min cells, those left gaps for devices measuring less often or
+    unevenly), with rows without values where the device was silent far longer
+    than usual (display.gap_times: the lines break there) - the event's sensors, each with its role ("founder": its own
     edge or spike, "recruit": rising with them; None: not known - an older
     detector run or a region marked by hand), rise, noise and the threshold
     of its role (pipeline.sensor_evidence; None where unknown). available_sensors: the sensor numbers
@@ -320,21 +323,20 @@ def _series(db, event):
     marked on the chart may take.
     temperature/humidity/dew_point: the outdoor climate at the location
     (store.load_climate, Open-Meteo as stored - never fetched here), hourly
-    values filling the half-hour cells (climate.on_grid, like the detector);
-    device_dew_point: the dew point of the device's own sensor
-    (store.load_device_climate); None where missing or implausible.
+    values interpolated at the measurements (display.at_times, samples up to
+    climate.MAX_GAP_MIN apart); device_dew_point: the dew point of the
+    device's own sensor (store.load_device_climate) at its readings; None
+    where missing or implausible.
     climate_source: "open-meteo" when the window holds outdoor values, else None.
     Each sensor's name is its measure point's (None: unnamed), line the measuring line (MPLE)
     of a name "<MPLE>-<POS>" (None: not on one) - which sensors are wired together.
     plan: the device's measure points on its plan for the minimap (_plan_map) - None without any."""
-    step = DEFAULT_PARAMS["step_min"]
-    cells = DEFAULT_PARAMS["window_before_cells"] + DEFAULT_PARAMS["window_after_cells"]
-    # The cells of the export (window.event_window): anchored at the onset, not at the series' start.
-    start64 = window_start(event.onset_at, step, DEFAULT_PARAMS["window_before_cells"])
-    start = start64.astype(datetime)
     period = (event.onset_at - WINDOW_BEFORE, event.onset_at + WINDOW_AFTER)
+    # With the lead before the window: the evidence (rise, noise) needs the baseline.
     ts, ep, wp = load_device_series(db, event.device, *period)
-    climate_ts, temp, rh, dew = load_climate(db, event.device, *period)
+    # A margin on both sides: the first and last readings lie between hourly values too.
+    margin = timedelta(minutes=MAX_GAP_MIN)
+    climate_ts, temp, rh, dew = load_climate(db, event.device, period[0] - margin, period[1] + margin)
     device_ts, _, _, device_dew = load_device_climate(db, event.device, *period)
 
     sensor_map = event.device.sensor_map()
@@ -345,16 +347,19 @@ def _series(db, event):
         if order is not None:
             available.setdefault(order, pair)
 
-    d_grid = anchored_medians(ts, np.abs(wp - ep), start64, cells, step)
-    ep_grid = anchored_medians(ts, ep, start64, cells, step)
-    wp_grid = anchored_medians(ts, wp, start64, cells, step)
+    shown = display.window_rows(ts, *period)
+    times64, positions = display.gap_times(ts[shown])
+    rows = len(times64)
+    d_grid = display.spread(np.abs(wp[shown] - ep[shown]), positions, rows)
+    ep_grid = display.spread(ep[shown], positions, rows)
+    wp_grid = display.spread(wp[shown], positions, rows)
     if d_grid.shape[1]:
         with warnings.catch_warnings():
-            warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN cells
+            warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN rows (the gaps)
             mean = np.nanmean(d_grid, axis=1)
     else:
-        mean = np.full(cells, np.nan)
-    empty = np.full(cells, np.nan)
+        mean = np.full(rows, np.nan)
+    empty = np.full(rows, np.nan)
     # Why each sensor is in the event: founder (its own edge or spike) or recruit (rising with it,
     # store.FOUNDERS_KEY - None where not known), its rise, noise and the threshold of its role.
     # By pair: the pairs never move, the sensor numbers may (a merge).
@@ -380,14 +385,16 @@ def _series(db, event):
             "wp": _listed(wp_grid[:, pair] if known else empty),
         })
     outdoor = {
-        name: on_grid(climate_ts, values, start64, cells, step)
+        name: display.at_times(climate_ts, values, times64, MAX_GAP_MIN)
         for name, values in (("temperature", temp), ("humidity", rh), ("dew_point", dew))
     }
     has_outdoor = any(np.isfinite(values).any() for values in outdoor.values())
-    times = [(start + timedelta(minutes=step * i)).isoformat() for i in range(cells)]
+    # The device's own climate: from the same readings - only at the very times (no gap bridged).
+    device_dew_point = display.at_times(device_ts, device_dew, times64, 0)
+    times = [time.isoformat() for time in times64.astype("datetime64[s]").astype(datetime)]
     return {"times": times, "sensors": sensors, "mean": _listed(mean), "available_sensors": sorted(available),
             **{name: _listed(values) for name, values in outdoor.items()},
-            "device_dew_point": _listed(on_grid(device_ts, device_dew, start64, cells, step)),
+            "device_dew_point": _listed(device_dew_point),
             "climate_source": OUTDOOR_SOURCE if has_outdoor else None,
             "plan": _plan_map(layout)}
 

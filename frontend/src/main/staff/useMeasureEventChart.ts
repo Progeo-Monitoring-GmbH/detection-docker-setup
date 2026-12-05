@@ -35,7 +35,7 @@ type ChartLayoutArgs = Pick<
   /** The span shown and the epochs that make Plotly drop a zoom or a selection box. */
   zoom: Pick<
     LayoutArgs,
-    'viewEpoch' | 'selectionEpoch' | 'viewed' | 'visibleMs'
+    'viewEpoch' | 'selectionEpoch' | 'viewed' | 'visibleMs' | 'measured'
   >;
   region: Pick<LayoutArgs, 'marking' | 'draft'>;
 };
@@ -45,7 +45,7 @@ const useChartLayout = ({
   height,
   hasClimate,
   view,
-  zoom: { viewEpoch, selectionEpoch, viewed, visibleMs },
+  zoom: { viewEpoch, selectionEpoch, viewed, visibleMs, measured },
   region: { marking, draft },
   paneTitle,
   times,
@@ -71,6 +71,7 @@ const useChartLayout = ({
         sensors,
         selected,
         draft,
+        measured,
         t,
       }),
     [
@@ -91,6 +92,7 @@ const useChartLayout = ({
       sensors,
       selected,
       draft,
+      measured,
     ],
   );
 

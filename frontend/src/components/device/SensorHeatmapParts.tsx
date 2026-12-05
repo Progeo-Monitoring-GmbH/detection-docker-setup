@@ -7,7 +7,7 @@ import { areaRectBox } from './heatmapMarkers';
 import { heatReadout, readingColor, type FieldScale } from './heatmapScale';
 import HeatmapDisplayControls from './HeatmapDisplayControls';
 import HeatmapToolbar from './HeatmapToolbar';
-import { formatMeters } from './planMeters';
+import { meterParts } from './planMeters';
 import SensorTooltip from './SensorTooltip';
 import type {
   HeatProfile,
@@ -384,16 +384,23 @@ const CursorReadout = ({
   testId?: string;
 }) => {
   const { t } = useTranslation();
+  // x, y and the value each in a fixed-width box (SensorHeatmap2D.css):
+  // as one string every digit more or less shifted the parts behind it.
+  const [x, y] = meters ? meterParts(meters) : [null, null];
+  const value =
+    heat == null
+      ? null
+      : heatReadout(heat, { fieldScale, absoluteScale, topRatio, t });
   return (
     <div className="heatmap2d-readout small" data-testid={testId}>
-      {[
-        meters ? formatMeters(meters) : null,
-        heat == null
-          ? null
-          : heatReadout(heat, { fieldScale, absoluteScale, topRatio, t }),
-      ]
-        .filter(Boolean)
-        .join(' · ')}
+      {x != null && <span className="heatmap2d-readout-x">{x},</span>}
+      {y != null && <> <span className="heatmap2d-readout-y">{y}</span></>}
+      {value != null && (
+        <>
+          {x != null && ' · '}
+          <span className="heatmap2d-readout-value">{value}</span>
+        </>
+      )}
     </div>
   );
 };

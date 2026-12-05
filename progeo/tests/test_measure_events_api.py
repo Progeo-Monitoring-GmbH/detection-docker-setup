@@ -143,19 +143,21 @@ def test_detail_returns_window_series_and_hides_others_until_own_review(index, s
     assert post(staff_a, f"{index.pk}/review/", {"sensor_orders": [3], "ratings": {"leak": 75}, "comment": "clear"}).status_code == 200
     body = get(staff_b, f"{index.pk}/").json()
     series = body["series"]
-    assert len(series["times"]) == 480 and len(series["mean"]) == 480
+    # Every reading of the 10-day window (30-min data here): onset-3d .. onset+7d, both ends included.
+    rows = len(series["times"])
+    assert rows == 10 * 48 + 1 and len(series["mean"]) == rows
     assert series["sensors"][0]["sensor_order"] == 3
-    assert all(len(series["sensors"][0][key]) == 480 for key in ("d", "ep", "wp"))
+    assert all(len(series["sensors"][0][key]) == rows for key in ("d", "ep", "wp"))
     assert body["reviews"] == [] and body["index"]["review_count"] == 1 and body["my_reviews"] == []
     assert body["event"]["detector_version"] and "features" in body["event"] and "scores" in body["event"]
 
     event = ProgeoMeasureEvent.objects.get(pk=index.event_id)
-    onset_cell = series["times"].index(event.onset_at.replace(minute=event.onset_at.minute // 30 * 30).isoformat())
-    assert onset_cell == 144
+    onset = series["times"].index(event.onset_at.replace(minute=event.onset_at.minute // 30 * 30).isoformat())
+    assert onset == 144
     # the leak raises D after the onset, the mean of all sensors too
     first = series["sensors"][0]["d"]
     assert max(v for v in first[144:200] if v is not None) > 20 > (first[100] or 0)
-    assert any(v is not None for v in series["mean"])
+    assert all(v is not None for v in series["mean"])  # no gap: every reading has values
 
     own = get(staff_a, f"{index.pk}/").json()
     assert [(r["sensor_order"], r["ratings"], r["comment"]) for r in own["my_reviews"]] == [(3, {"leak": 75}, "clear")]
@@ -291,33 +293,58 @@ def test_review_rejects_non_object_body(index, staff_a, body):
     assert post(staff_a, f"{index.pk}/review/", body).status_code == 400
 
 
-@pytest.mark.parametrize("offset_min", [0, 7])
-def test_detail_shows_the_cells_of_the_export_window(index, staff_a, offset_min):
-    """The reviewer sees the cells the export trains on (window.event_window),
-    also for a series that does not start on the 30-min grid."""
+def _detail_of_rows(index, staff_a, ts):
+    """The detail's series for readings at `ts` (D of pair p at row i: i + p) - and the event."""
     import numpy as np
 
-    from progeo.helper.measure_events.window import event_window
-
-    event = ProgeoMeasureEvent.objects.get(pk=index.event_id)
-    first = np.datetime64(event.onset_at, "m") - np.timedelta64(4, "D")
-    ts = first + np.timedelta64(offset_min, "m") + np.arange(12 * 24 * 6) * np.timedelta64(10, "m")
-    number = ((ts - first) // np.timedelta64(30, "m")).astype(float)  # a distinct value per 30-min cell
     ep = np.zeros((len(ts), 10))
-    wp = number[:, None] + np.arange(10)[None, :]
+    wp = np.arange(len(ts), dtype=float)[:, None] + np.arange(10)[None, :]
     with mock.patch("progeo.v1.viewsets.measure_events_viewset.load_device_series",
                     return_value=(ts.astype("datetime64[us]"), ep, wp)):
-        series = get(staff_a, f"{index.pk}/").json()["series"]
+        return get(staff_a, f"{index.pk}/").json()["series"]
 
-    onset_floor = event.onset_at.replace(minute=event.onset_at.minute // 30 * 30, second=0, microsecond=0)
-    assert series["times"][144] == onset_floor.isoformat()
-    d = np.array(series["sensors"][0]["d"], dtype=float)
+
+def test_detail_shows_every_reading_of_the_window_at_full_resolution(index, staff_a):
+    """Each measurement of the window as it is - not the detector's 30-min
+    cells: hourly readings off the grid (7 min past) and a short, uneven
+    stretch left every other cell empty there and the chart drew the event in pieces."""
+    import numpy as np
+
+    event = ProgeoMeasureEvent.objects.get(pk=index.event_id)
+    onset = np.datetime64(event.onset_at, "m")
+    hourly = onset - np.timedelta64(4, "D") + np.timedelta64(7, "m") + np.arange(12 * 24) * np.timedelta64(60, "m")
+    uneven = onset + np.array([20, 31, 47, 95, 101], dtype="timedelta64[m]")
+    ts = np.sort(np.concatenate([hourly, uneven]))
+    series = _detail_of_rows(index, staff_a, ts)
+
+    inside = ts[(ts >= onset - np.timedelta64(3, "D")) & (ts <= onset + np.timedelta64(7, "D"))]
+    assert series["times"] == [str(at) for at in inside.astype("datetime64[s]")]
+    first_row = int(np.flatnonzero(ts == inside[0])[0])
     pair = event.pair_indices[0]
-    assert d[144] == (np.datetime64(onset_floor, "m") - first) // np.timedelta64(30, "m") + pair
-    x, mask, _ = event_window(ts, ep, wp, event.onset_at, event.pair_indices)
-    assert mask[0].all()
-    # The export is D minus its baseline (median of the 144 cells before) over the noise (1 here).
-    np.testing.assert_allclose(d - np.median(d[:144]), x[0, 2])
+    assert series["sensors"][0]["d"] == [float(first_row + i + pair) for i in range(len(inside))]
+    assert None not in series["mean"]
+
+
+def test_detail_breaks_the_lines_at_an_outage(index, staff_a):
+    """Silent far longer than usual (here 6 h of 10-min data): a row without values
+    after the last and before the first reading around it - the lines break there,
+    the heat strip shows nothing; a missed reading (20 min) is no outage."""
+    import numpy as np
+
+    event = ProgeoMeasureEvent.objects.get(pk=index.event_id)
+    onset = np.datetime64(event.onset_at, "m")
+    ts = onset - np.timedelta64(1, "D") + np.arange(2 * 24 * 6) * np.timedelta64(10, "m")
+    ts = np.delete(ts, [10, *range(100, 136)])  # one reading missed, then 6 h + 10 min silent
+    series = _detail_of_rows(index, staff_a, ts)
+
+    times, d = series["times"], series["sensors"][0]["d"]
+    gaps = [i for i, value in enumerate(d) if value is None]
+    assert len(times) == len(ts) + 2 and len(gaps) == 2
+    last, first = np.datetime64(times[gaps[0] - 1]), np.datetime64(times[gaps[1] + 1])
+    assert first - last == np.timedelta64(370, "m")
+    assert np.datetime64(times[gaps[0]]) == last + np.timedelta64(10, "m")
+    assert np.datetime64(times[gaps[1]]) == first - np.timedelta64(10, "m")
+    assert series["mean"][gaps[0]] is None and series["temperature"][gaps[0]] is None
 
 
 def test_review_of_an_event_deleted_meanwhile_is_404(index, staff_a):
@@ -383,10 +410,11 @@ def test_detail_returns_the_outdoor_and_the_device_climate_on_the_same_cells(ind
     ])
     with mock.patch("requests.get", side_effect=AssertionError("the API must not call Open-Meteo")):
         series = get(staff_a, f"{index.pk}/").json()["series"]
-    assert all(len(series[key]) == 480 for key in ("temperature", "humidity", "dew_point", "device_dew_point"))
+    assert all(len(series[key]) == len(series["times"])
+               for key in ("temperature", "humidity", "dew_point", "device_dew_point"))
     assert series["climate_source"] == "open-meteo"
     first_cold = series["times"].index(datetime(2026, 1, 9).isoformat())
-    # The outdoor climate, hourly: the half hours between filled.
+    # The outdoor climate, hourly: interpolated at the readings between (30-min data here).
     assert series["temperature"][first_cold - 2:first_cold + 1] == [4, 5, 6]  # 23:00, 23:30 (between), 00:00
     assert set(series["humidity"]) == {90} and set(series["dew_point"]) == {2.5}
     # The device's own dew point: per row, None without humidity.

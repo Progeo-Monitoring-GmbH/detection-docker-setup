@@ -47,10 +47,16 @@ LANGUAGES = {"DE": "de", "EN": "en", "NL": "nl", "FR": "en"}
 EMAIL, SMS = 1, 2
 ALARM, TIMEOUT, NEWS = 1, 2, 4
 
-_LOGIN_ID_KEYS = ("user_id", "uid", "usr_id", "userid", "id")
+# A plain "id" is never a user id here: in bad_usrlog it numbers the log row.
+_LOGIN_ID_KEYS = ("user_id", "uid", "usr_id", "userid")
 _LOGIN_MAIL_KEYS = ("email", "mail", "user", "login")
-_LOGIN_TIME_KEYS = ("last_login", "lastlogin", "login_time", "logintime", "date", "datum", "zeit", "time", "ts",
-                    "timestamp")
+_LOGIN_TIME_KEYS = ("last_login", "lastlogin", "login_time", "logintime", "logtime", "date", "datum", "zeit", "time",
+                    "ts", "timestamp")
+# bad_usrlog logs every action (activity: "login", "logout", "unzul.
+# Anmeldevers." = failed attempt, "neues System", "Account angelegt", ...);
+# only a successful login counts. Rows without an activity column are logins.
+_LOGIN_ACTIVITY_KEYS = ("activity", "action", "aktion", "event")
+LOGIN_ACTIVITIES = frozenset({"login"})
 _TIME_FORMATS = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d", "%d.%m.%Y %H:%M:%S", "%d.%m.%Y %H:%M",
                  "%d.%m.%Y")
 
@@ -118,12 +124,16 @@ def _parse_time(value) -> datetime | None:
 def read_logins(rows, users) -> dict[str, datetime]:
     """{email: last login} from a login export. Takes whatever the rows name
     the user by - a user id of bad_user or the address - and the time as
-    epoch seconds or a date string; the latest login per user wins.
+    epoch seconds or a date string; the latest login per user wins. Rows
+    with an activity other than a successful login are left out.
     Raises ValueError when no row has both."""
     by_id = {str(user.get("id")): clean_email(user.get("email")) for user in users}
     last: dict[str, datetime] = {}
     for row in rows:
         keys = {str(key).lower(): key for key in row}
+        activity_key = next((keys[k] for k in _LOGIN_ACTIVITY_KEYS if k in keys), None)
+        if activity_key is not None and str(row[activity_key] or "").strip().lower() not in LOGIN_ACTIVITIES:
+            continue
         moment = next((t for k in _LOGIN_TIME_KEYS if k in keys and (t := _parse_time(row[keys[k]]))), None)
         if moment is None:
             continue
@@ -134,7 +144,8 @@ def read_logins(rows, users) -> dict[str, datetime]:
         if email and (email not in last or moment > last[email]):
             last[email] = moment
     if not last:
-        raise ValueError("The login export names no user with a login time")
+        raise ValueError("The login export names no user with a login time "
+                         "(user: email or user_id; time: logtime, last_login, date, ...; activity: login)")
     return last
 
 
@@ -155,14 +166,18 @@ def months_before(moment: datetime, months: int) -> datetime:
 def build(users, relations, projects, logins: dict[str, datetime] | None = None, since: datetime | None = None,
           confirmed_only: bool = False, now: datetime | None = None) -> dict:
     """The migration document: {"version", "generated", "filter", "stats",
-    "users": [...], "skipped": [...], "contacts": [...]}.
+    "users": [...], "skipped": [...]}.
 
-    A user moves when they have a bad_user row with confirm=yes, a valid
-    address that is not ProGeo's, rights other than "a", a login since
-    `since` (when `logins` is given) and at least one customer relation to
-    an existing project. "contacts" are addresses with relations but no
-    login of the old platform (mail recipients, deleted users) - listed for
-    a decision, not imported."""
+    Logins ("kind": "user", "invite": true): a bad_user row with
+    confirm=yes, a valid address that is not ProGeo's, rights other than
+    "a", a login since `since` (when `logins` is given) and at least one
+    customer relation to an existing project.
+
+    Contacts ("kind": "contact", "invite": false): addresses with customer
+    relations but no bad_user row - mail recipients (Mail / DFH) and users
+    deleted from the user table. They become users without the info mail,
+    so their notifications go on; the login filter does not apply to them
+    (they never had a login)."""
     now = now or datetime.now(tz=UTC)
     project_ids = {str(row.get("project_ID")).strip() for row in projects}
 
@@ -181,34 +196,11 @@ def build(users, relations, projects, logins: dict[str, datetime] | None = None,
     stats = Counter()
     result_users, skipped = [], []
 
-    def skip(user, email, reason, **extra):
+    def skip(legacy_id, email, reason, **extra):
         stats[f"skipped_{reason}"] += 1
-        skipped.append({"legacy_id": _int(user.get("id")), "email": email or str(user.get("email") or "").strip(),
-                        "reason": reason, **extra})
+        skipped.append({"legacy_id": legacy_id, "email": email, "reason": reason, **extra})
 
-    for user in sorted(users, key=lambda row: _int(row.get("id")) or 0):
-        email = clean_email(user.get("email"))
-        if email is None:
-            skip(user, None, "invalid_email")
-            continue
-        if len(users_by_email[email]) > 1:
-            skip(user, email, "duplicate_email")
-            continue
-        if email.rsplit("@", 1)[-1] in STAFF_DOMAINS:
-            skip(user, email, "progeo_address", rights=user.get("rights"))
-            continue
-        if user.get("rights") == "a":
-            skip(user, email, "legacy_admin")
-            continue
-        if str(user.get("confirm") or "").strip().lower() != "yes":
-            skip(user, email, "unconfirmed")
-            continue
-        last_login = logins.get(email) if logins is not None else None
-        if logins is not None and (last_login is None or (since is not None and last_login < since)):
-            skip(user, email, "no_recent_login", last_login=last_login.isoformat() if last_login else None)
-            continue
-
-        mobile = clean_mobile(user.get("mobil"))
+    def access_of(email, mobile):
         access, seen = [], set()
         for row in sorted(relations_by_email.get(email, []), key=lambda r: _int(r.get("project_id")) or 0):
             status = str(row.get("status") or "").strip()
@@ -232,12 +224,39 @@ def build(users, relations, projects, logins: dict[str, datetime] | None = None,
             stats[f"relations_{status}"] += 1
             access.append({"project_id": int(project), "transport": transport, "type": events,
                            "legacy_status": status, "confirmed": confirmed})
-        if not access:
-            skip(user, email, "no_projects")
-            continue
+        return access
 
+    for user in sorted(users, key=lambda row: _int(row.get("id")) or 0):
+        legacy_id = _int(user.get("id"))
+        email = clean_email(user.get("email"))
+        if email is None:
+            skip(legacy_id, str(user.get("email") or "").strip(), "invalid_email")
+            continue
+        if len(users_by_email[email]) > 1:
+            skip(legacy_id, email, "duplicate_email")
+            continue
+        if _is_staff_address(email):
+            skip(legacy_id, email, "progeo_address", rights=user.get("rights"))
+            continue
+        if user.get("rights") == "a":
+            skip(legacy_id, email, "legacy_admin")
+            continue
+        if str(user.get("confirm") or "").strip().lower() != "yes":
+            skip(legacy_id, email, "unconfirmed")
+            continue
+        last_login = logins.get(email) if logins is not None else None
+        if logins is not None and (last_login is None or (since is not None and last_login < since)):
+            skip(legacy_id, email, "no_recent_login", last_login=last_login.isoformat() if last_login else None)
+            continue
+        mobile = clean_mobile(user.get("mobil"))
+        access = access_of(email, mobile)
+        if not access:
+            skip(legacy_id, email, "no_projects")
+            continue
         result_users.append({
-            "legacy_id": _int(user.get("id")),
+            "kind": "user",
+            "invite": True,
+            "legacy_id": legacy_id,
             "email": email,
             "first_name": str(user.get("vname") or "").strip(),
             "last_name": str(user.get("name") or "").strip(),
@@ -249,17 +268,36 @@ def build(users, relations, projects, logins: dict[str, datetime] | None = None,
             "last_login": last_login.isoformat() if last_login else None,
             "access": access,
         })
-    stats["users"] = len(result_users)
-    stats["access_rows"] = sum(len(user["access"]) for user in result_users)
 
-    contacts = []
-    for email, rows in sorted(relations_by_email.items()):
-        if email in users_by_email:
+    for email in sorted(set(relations_by_email) - set(users_by_email)):
+        if _is_staff_address(email):
+            skip(None, email, "contact_progeo_address")
             continue
-        states = Counter(str(row.get("status") or "").strip() for row in rows)
-        contacts.append({"email": email, "states": dict(states),
-                         "projects": sorted({_int(row.get("project_id")) for row in rows} - {None})})
-    stats["contacts"] = len(contacts)
+        access = access_of(email, None)
+        if not access:
+            skip(None, email, "contact_no_projects")
+            continue
+        result_users.append({
+            "kind": "contact",
+            "invite": False,
+            "legacy_id": None,
+            "email": email,
+            "first_name": "",
+            "last_name": "",
+            "company": "",
+            "language": None,
+            "mobile": None,
+            "legacy_rights": None,
+            "legacy_owner": "",
+            "last_login": None,
+            "access": access,
+        })
+
+    kinds = Counter(user["kind"] for user in result_users)
+    stats["users"] = kinds["user"]
+    stats["contacts"] = kinds["contact"]
+    stats["access_rows"] = sum(len(user["access"]) for user in result_users)
+    stats["projects"] = len({entry["project_id"] for user in result_users for entry in user["access"]})
 
     return {
         "version": FORMAT_VERSION,
@@ -269,8 +307,11 @@ def build(users, relations, projects, logins: dict[str, datetime] | None = None,
         "stats": dict(sorted(stats.items())),
         "users": result_users,
         "skipped": skipped,
-        "contacts": contacts,
     }
+
+
+def _is_staff_address(email: str) -> bool:
+    return email.rsplit("@", 1)[-1] in STAFF_DOMAINS
 
 
 def _int(value):

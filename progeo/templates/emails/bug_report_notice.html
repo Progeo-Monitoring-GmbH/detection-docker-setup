@@ -1,0 +1,14 @@
+{% extends "emails/base.html" %}
+{# To the SMTP login (MAIL_USER) on every bug report (screen_review.notify_bug_report). #}
+{% block subject %}Neuer Fehlerbericht: {{ report.name }}{% if report.url %} auf {{ report.url }}{% endif %}{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 12px; font-size:20px;">Neuer Fehlerbericht</h1>
+<p style="margin:0 0 12px;">Über den Fehler-Button wurde ein Screenshot gemeldet. Er liegt im Screen-Review bereit.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 8px; font-size:14px;">
+  <tr><td style="padding:2px 16px 2px 0; color:#6E6868;">Von</td><td style="padding:2px 0;"><strong>{{ report.name }}</strong> ({{ report.role }})</td></tr>
+  <tr><td style="padding:2px 16px 2px 0; color:#6E6868;">E-Mail</td><td style="padding:2px 0;">{{ report.email|default:"-" }}</td></tr>
+  <tr><td style="padding:2px 16px 2px 0; color:#6E6868;">Seite</td><td style="padding:2px 0;"><strong>{{ report.url|default:"-" }}</strong></td></tr>
+</table>
+{% if report.comment %}<p style="margin:0 0 12px;"><em>{{ report.comment|linebreaksbr }}</em></p>{% endif %}
+{% include "emails/_button.html" with url=review_url label="Screenshot ansehen" %}
+{% endblock %}

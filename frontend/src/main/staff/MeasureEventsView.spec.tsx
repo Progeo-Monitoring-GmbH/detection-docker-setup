@@ -43,6 +43,8 @@ type PlotProps = {
   onClick?: (event: unknown) => void;
   onRelayout?: (event: unknown) => void;
   onSelected?: (event: unknown) => void;
+  onSelecting?: (event: unknown) => void;
+  onDeselect?: () => void;
   onInitialized?: (figure: unknown, div: HTMLElement) => void;
 };
 
@@ -2424,9 +2426,10 @@ describe('MeasureEventsView: marking a region', () => {
   const select = (from: string, to: string) =>
     act(() => chart().onSelected!({ range: { x: [to, from], y: [0, 1] } }));
 
-  it('"mark region" selects instead of zooming; the panel shows from, to and sensors; the new event opens', async () => {
+  it('"mark region": a drag selects the region; the panel shows from, to and sensors; the new event opens', async () => {
     await renderWithRows([row({ id: 7 })], '?event=7');
-    expect(chart().layout.dragmode).toBe('zoom');
+    // A drag always selects a span (it measures outside marking) - never Plotly's zoom.
+    expect(chart().layout.dragmode).toBe('select');
 
     await click('measure-events-mark');
     expect(chart().layout.dragmode).toBe('select');
@@ -2491,14 +2494,52 @@ describe('MeasureEventsView: marking a region', () => {
 
     await press('Escape');
     expect(byTestId('measure-events-mark-panel')).toBeNull();
-    expect(chart().layout.dragmode).toBe('zoom');
+    expect(chart().layout.dragmode).toBe('select');
     expect(chart().layout.shapes.slice(-1)[0].layer).not.toBe('above');
   });
 
-  it('a selection while not marking does nothing', async () => {
+  it('a drag while not marking measures its duration - live, then in the chart until Esc, ✕ or a click', async () => {
     await renderWithRows([row({ id: 7 })], '?event=7');
+    const badge = () => byTestId('measure-events-span');
+    const measuredLabel = () =>
+      chart().layout.annotations.find((note: { text: string }) =>
+        note.text.includes(' min'),
+      );
+    expect(badge()).toBeNull();
+
+    // While dragging: the duration above the chart, the figure untouched.
+    const layout = chart().layout;
+    act(() =>
+      chart().onSelecting!({
+        range: { x: ['2026-11-20 06:00:00', '2026-11-20 07:45:00'], y: [0, 1] },
+      }),
+    );
+    expect(badge()!.textContent).toBe('me_chart_duration 1 h 45 min');
+    expect(chart().layout).toBe(layout);
+
     select('2026-11-20 06:00:00', '2026-11-20 10:00:00');
     expect(byTestId('measure-events-mark-panel')).toBeNull();
+    expect(badge()!.textContent).toContain('4 h 00 min');
+    expect(measuredLabel()).toMatchObject({ x: '2026-11-20 08:00:00', text: '<b>4 h 00 min</b>' });
+    const shape = chart().layout.shapes.find(
+      (entry: { x0: string; x1: string }) =>
+        entry.x0 === '2026-11-20 06:00:00' && entry.x1 === '2026-11-20 10:00:00',
+    );
+    expect(shape).toMatchObject({ type: 'rect', layer: 'above' });
+
+    await press('Escape');
+    expect(badge()).toBeNull();
+    expect(measuredLabel()).toBeUndefined();
+
+    select('2026-11-20 06:00:00', '2026-11-20 06:40:00');
+    expect(badge()!.textContent).toContain('40 min');
+    act(() => (badge()!.querySelector('button') as HTMLButtonElement).click());
+    expect(badge()).toBeNull();
+
+    select('2026-11-20 06:00:00', '2026-11-22 09:05:00');
+    expect(badge()!.textContent).toContain('2 d 03 h 05 min');
+    act(() => chart().onClick!({ points: [{ curveNumber: 1, pointNumber: [0, 3] }] }));
+    expect(badge()).toBeNull();
   });
 
   it('a refused region keeps the panel and shows the reason', async () => {

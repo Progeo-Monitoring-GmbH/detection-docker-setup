@@ -43,10 +43,12 @@ import zipfile
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from django.conf import settings
 from django.utils import timezone
+
+from progeo.helper.basics import wlog
 
 RUN_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{6}$")
 IMAGE_RE = re.compile(
@@ -609,6 +611,44 @@ def add_bug_comment(run: str, image: str, user, comment: str):
         run=run, image=image, kind=ScreenReviewNote.Kind.NOTE, action=ScreenReviewNote.Action.QUESTION,
         comment=comment, geometry=None, scope=ScreenReviewNote.Scope.SCREEN, author=user,
     )
+
+
+def bug_report_mailbox() -> str | None:
+    """Where bug reports are announced: the SMTP login (MAIL_USER, or the one
+    set in the staff SMTP settings) - None when it is no address."""
+    from progeo.helper.interface_config import get_smtp_config
+
+    address = str(get_smtp_config().get("username") or "").strip()
+    return address if "@" in address else None
+
+
+def notify_bug_report(run: str, image: str, user, meta: dict, comment: str = "") -> bool:
+    """An info mail on a new bug report to bug_report_mailbox(), in the
+    background (outbound.dispatch, the outbound guard's limits apply): who
+    reported which page, their comment and a link to the screenshot in the
+    review. False (logged) without a mailbox."""
+    from progeo.helper import outbound
+    from progeo.helper.emailhelper import portal_url
+    from progeo.tasks import send_template_mail_task
+
+    mailbox = bug_report_mailbox()
+    if mailbox is None:
+        wlog(f"Bug report {run}/{image} not announced: MAIL_USER is no mail address", tag="[screen_review]")
+        return False
+    meta = meta if isinstance(meta, dict) else {}
+    is_staff = bool(user.is_staff or user.is_superuser)
+    context = {
+        "report": {
+            "name": user.get_full_name() or user.username,
+            "email": user.email or "",
+            "role": "Staff" if is_staff and meta.get("view_as_user") is not True else "Kunde",
+            "url": _clean_url(meta.get("url")) or "",
+            "comment": comment or "",
+        },
+        "review_url": portal_url(f"/review/screens/?{urlencode({'run': run, 'image': image})}"),
+    }
+    outbound.dispatch(send_template_mail_task, [mailbox], "bug_report_notice", context, "bug_report", "de")
+    return True
 
 
 def save_bug_report(data: bytes, user, meta: dict, now=None):

@@ -576,8 +576,38 @@
   color: var(--bs-secondary-color);
 }
 
-.me-page .me-chart-body.me-chart-body--marking .js-plotly-plot .nsewdrag {
+/* A drag selects a span: the region while marking, else the measured duration. */
+.me-page .me-chart-body .js-plotly-plot .nsewdrag {
   cursor: crosshair;
+}
+
+/* The duration of the span being dragged / measured, top right over the chart. */
+.me-page .me-chart-body .me-span-badge {
+  position: absolute;
+  top: 4px;
+  right: 16px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--progeo-blue, #094b81);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--progeo-blue, #094b81);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.me-page .me-chart-body .me-span-badge .me-span-badge-clear {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
 }
 
 /* The marked region before it is created: from, to (bold), its sensors. */

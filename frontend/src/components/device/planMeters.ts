@@ -75,7 +75,13 @@ export const pointMeters = (
   return pixelToMeters(...planPixel(nx, ny, plan, size), plan);
 };
 
+/** ["x 12.34 m", "y 3.21 m"] - formatMeters' two halves, for a readout
+ * that gives each its own fixed-width box. */
+export const meterParts = ([x, y]: [number, number]): [string, string] => [
+  `x ${Math.abs(x).toFixed(2)} m`,
+  `y ${Math.abs(y).toFixed(2)} m`,
+];
+
 /** "x 12.34 m, y 3.21 m" - distances from the reference point, always
  * shown as absolute values (the sign/direction is not displayed). */
-export const formatMeters = ([x, y]: [number, number]) =>
-  `x ${Math.abs(x).toFixed(2)} m, y ${Math.abs(y).toFixed(2)} m`;
+export const formatMeters = (meters: [number, number]) => meterParts(meters).join(', ');

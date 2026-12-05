@@ -7,7 +7,7 @@ import pytest
 import requests
 from django.utils import timezone
 
-from progeo.helper import interface_config, messenger, notifications
+from progeo.helper import config_secrets, interface_config, messenger, notifications
 from progeo.tests import factories as f
 from progeo.v1.models import (
     OutboundMessage,
@@ -375,10 +375,13 @@ def test_messenger_config_saves_and_masks_the_token(api_client):
 
     assert body["config"] == {**MATRIX, "access_token": MASK}
     assert body["configured"] is True
-    assert SystemConfig.objects.using(f.DB).get(key="matrix").value == MATRIX
+    stored = SystemConfig.objects.using(f.DB).get(key="matrix").value
+    assert config_secrets.is_encrypted(stored["access_token"])
+    assert {**stored, "access_token": config_secrets.decrypt(stored["access_token"])} == MATRIX
     # A masked token keeps the stored one ...
     api_client.post("/v1/interface/messenger/matrix/", {**MATRIX, "access_token": MASK}, format="json")
-    assert SystemConfig.objects.using(f.DB).get(key="matrix").value["access_token"] == "mx-token"
+    stored_token = SystemConfig.objects.using(f.DB).get(key="matrix").value["access_token"]
+    assert config_secrets.decrypt(stored_token) == "mx-token"
     # ... but never follows the config to another homeserver.
     api_client.post("/v1/interface/messenger/matrix/", {"homeserver": "https://evil.example", "access_token": MASK},
                     format="json")

@@ -208,6 +208,9 @@ DEVICE_COMMAND_ENCRYPTION_KEY = os.getenv("DEVICE_COMMAND_ENCRYPTION_KEY", "")
 # The same for the LUA Flasher's router credentials, device profiles and router
 # backups (progeo/flasher/crypto.py).
 FLASHER_ENCRYPTION_KEY = os.getenv("FLASHER_ENCRYPTION_KEY", "")
+# The same for the secrets of the interface config - SMTP/Esendex passwords,
+# messenger tokens, the white-label owners' SMTP logins (helper/config_secrets.py).
+INTERFACE_ENCRYPTION_KEY = os.getenv("INTERFACE_ENCRYPTION_KEY", "")
 TWO_FACTOR_REQUIRED_FOR_STAFF = parse_boolean(os.getenv("TWO_FACTOR_REQUIRED_FOR_STAFF", "0"))
 # Usage analysis of normal users (helper/activity.py, ProgeoActivity): page
 # views, their duration, clicks, logins - only with the user's consent

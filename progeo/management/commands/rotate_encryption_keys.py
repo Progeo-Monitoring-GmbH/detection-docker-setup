@@ -10,12 +10,15 @@ history and the process list):
   ROTATE_OLD_TWO_FACTOR_ENCRYPTION_KEY       optional (empty: from SECRET_KEY)
   ROTATE_OLD_DEVICE_COMMAND_ENCRYPTION_KEY   optional (empty: from SECRET_KEY)
   ROTATE_OLD_FLASHER_ENCRYPTION_KEY          optional (empty: from SECRET_KEY)
+  ROTATE_OLD_INTERFACE_ENCRYPTION_KEY        optional (empty: from SECRET_KEY)
 
 Re-encrypted: the 2FA keys (TwoFactorDevice.secret, helper/two_factor.py)
 the device commands' payloads/results/files (ProgeoDeviceCommand, in
 "default" and every project database) and the LUA Flasher's router
 credentials, router backups and device profiles (progeo/flasher - by SQL on
-its tables, so also while FLASHER_ENABLED is off). A value the new key already reads is
+its tables, so also while FLASHER_ENABLED is off) and the interface config's
+secrets (SMTP/Esendex passwords, messenger tokens, the owners' SMTP logins -
+helper/config_secrets.py). A value the new key already reads is
 left as it is - running it twice is safe. A value neither key reads is left
 too and counted as "unreadable".
 
@@ -34,7 +37,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import DEFAULT_DB_ALIAS, transaction
 
 from progeo.flasher import crypto as flasher_crypto
-from progeo.helper import device_commands, two_factor
+from progeo.helper import config_secrets, device_commands, interface_config, two_factor
 
 PREFIX = "fernet:"
 COMMAND_FIELDS = ("payload_encrypted", "result_encrypted", "files_encrypted")
@@ -105,6 +108,10 @@ class Command(BaseCommand):
                                                 old_secret_key)
         self._flasher(flasher_crypto.fernet_for(old_flasher),
                       flasher_crypto.fernet_for(flasher_crypto.key_secret()), apply)
+        old_interface = config_secrets.key_secret(os.environ.get("ROTATE_OLD_INTERFACE_ENCRYPTION_KEY", ""),
+                                                  old_secret_key)
+        self._interface(config_secrets.fernet_for(old_interface),
+                        config_secrets.fernet_for(config_secrets.key_secret()), apply)
         if options["logout_everyone"]:
             self._logout_everyone(apply)
         if options["superuser_password"]:
@@ -182,6 +189,27 @@ class Command(BaseCommand):
                     if kind == "rotated" and apply:
                         cursor.execute(f"UPDATE {table} SET {column} = %s WHERE id = %s", [value, pk])
         self.stdout.write(f"LUA Flasher secrets - {counts.text()}")
+
+    def _interface(self, old, new, apply):
+        """The secrets inside the SystemConfig rows (helper/interface_config.py)."""
+        counts = Counts()
+        changed = {}
+        with transaction.atomic(using=DEFAULT_DB_ALIAS):
+            for row, path, value in interface_config.stored_secret_values():
+                kind, rotated = _rotate(value, old, new)
+                if kind == "plain":
+                    continue
+                counts.add(kind)
+                if kind == "rotated":
+                    target = row.value
+                    for part in path[:-1]:
+                        target = target[part]
+                    target[path[-1]] = rotated
+                    changed[row.pk] = row
+            if apply:
+                for row in changed.values():
+                    row.save(update_fields=["value"])
+        self.stdout.write(f"Interface secrets - {counts.text()}")
 
     def _logout_everyone(self, apply):
         from progeo.helper import logout_all

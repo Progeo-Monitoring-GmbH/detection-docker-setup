@@ -8,7 +8,7 @@ HTTP call are replaced by fakes.
 import pytest
 import requests
 
-from progeo.helper import emailhelper, esendex, interface_config, modbus_tcp
+from progeo.helper import config_secrets, emailhelper, esendex, interface_config, modbus_tcp
 from progeo.tests import factories as f
 from progeo.v1.models import SystemConfig
 
@@ -53,6 +53,13 @@ def _login(api_client, *perms, staff=False):
 
 def _stored(key):
     return SystemConfig.objects.using(f.DB).get(key=key).value
+
+
+def _secret(key, field="password"):
+    """The stored secret decrypted - after asserting it is stored encrypted."""
+    stored = _stored(key)[field]
+    assert stored == "" or config_secrets.is_encrypted(stored), "secret stored in plain text"
+    return config_secrets.decrypt(stored)
 
 
 # -- permissions -------------------------------------------------------------
@@ -139,7 +146,8 @@ def test_smtp_post_saves_and_masks_password(api_client):
     assert response.status_code == 200, response.content
     assert response.json()["config"]["password"] == MASK
     assert response.json()["config"]["server"] == "smtp.progeo.com"
-    assert _stored("smtp")["password"] == "s3cret"
+    assert "s3cret" not in str(_stored("smtp"))
+    assert _secret("smtp") == "s3cret"
     assert _stored("smtp")["port"] == 465
     # GET masks it too.
     assert api_client.get("/v1/interface/smtp/").json()["config"]["password"] == MASK
@@ -155,7 +163,8 @@ def test_smtp_masked_or_empty_password_keeps_the_stored_one(api_client, submitte
     api_client.post("/v1/interface/smtp/", {"server": "mail.example", "port": 465, "password": submitted},
                     format="json")
 
-    assert _stored("smtp")["password"] == "keep-me"
+    # Kept - and the plain one from before the encryption now encrypted.
+    assert _secret("smtp") == "keep-me"
     assert _stored("smtp")["port"] == 465
 
 
@@ -465,7 +474,7 @@ def test_sms_post_saves_and_masks_password(api_client):
 
     assert config["password"] == MASK
     assert config["from"] == "Progeo"
-    assert _stored("esendex")["password"] == "pw"
+    assert _secret("esendex") == "pw"
     assert api_client.get("/v1/interface/sms/").json()["config"]["password"] == MASK
 
 
@@ -475,7 +484,8 @@ def test_sms_masked_password_keeps_the_stored_one(api_client):
 
     api_client.post("/v1/interface/sms/", {"username": "new-user", "password": MASK}, format="json")
 
-    assert _stored("esendex") == {**interface_config.DEFAULT_ESENDEX, "username": "new-user", "password": "old"}
+    assert {**_stored("esendex"), "password": _secret("esendex")} == {
+        **interface_config.DEFAULT_ESENDEX, "username": "new-user", "password": "old"}
 
 
 def test_sms_test_requires_the_edit_permission(api_client):

@@ -29,7 +29,7 @@
 # Rotated (generated here, hex - safe in .env, URLs and shell):
 #   django.env: SECRET_KEY, SIGNING_KEY (JWT, HS256), TWO_FACTOR_ENCRYPTION_KEY,
 #               DEVICE_COMMAND_ENCRYPTION_KEY, FLASHER_ENCRYPTION_KEY,
-#               DJANGO_SUPERUSER_PASSWORD (if a superuser
+#               INTERFACE_ENCRYPTION_KEY, DJANGO_SUPERUSER_PASSWORD (if a superuser
 #               is configured), FIRMWARE_UPLOAD_TOKEN (if set)
 #   .env:       POSTGRES_PASSWORD, REDIS_PASSWORD, and if set: METRICS_TOKEN,
 #               FLOWER_PASSWORD, POSTGRES_MONITOR_PASSWORD, GRAFANA_ADMIN_PASSWORD
@@ -51,7 +51,8 @@ DEPLOY_DIR=logs/deploy
 DEPLOY_LOCK="${DEPLOY_DIR}/.lock"
 ROTATION_DIR=secrets/rotation
 
-DJANGO_ALWAYS=(SECRET_KEY SIGNING_KEY TWO_FACTOR_ENCRYPTION_KEY DEVICE_COMMAND_ENCRYPTION_KEY FLASHER_ENCRYPTION_KEY)
+DJANGO_ALWAYS=(SECRET_KEY SIGNING_KEY TWO_FACTOR_ENCRYPTION_KEY DEVICE_COMMAND_ENCRYPTION_KEY FLASHER_ENCRYPTION_KEY
+               INTERFACE_ENCRYPTION_KEY)
 DJANGO_IF_SET=(DJANGO_SUPERUSER_PASSWORD FIRMWARE_UPLOAD_TOKEN)
 ENV_ALWAYS=(POSTGRES_PASSWORD REDIS_PASSWORD)
 ENV_IF_SET=(METRICS_TOKEN FLOWER_PASSWORD POSTGRES_MONITOR_PASSWORD GRAFANA_ADMIN_PASSWORD)
@@ -60,7 +61,8 @@ MANUAL=(AIRTABLE_API_KEY MAIL_PW ESENDEX_PASSWORD WHATSAPP_ACCESS_TOKEN MATRIX_A
         MATRIX_MAS_SECRET MATRIX_MACAROON_SECRET MATRIX_FORM_SECRET MATRIX_MAS_ADMIN_SECRET
         MATRIX_SIGNAL_PROVISIONING_SECRET MATRIX_DB_PASSWORD MATRIX_MAS_DB_PASSWORD)
 # Read from the running backend: the values Django uses right now.
-READ_KEYS=(SECRET_KEY TWO_FACTOR_ENCRYPTION_KEY DEVICE_COMMAND_ENCRYPTION_KEY FLASHER_ENCRYPTION_KEY POSTGRES_USER POSTGRES_DB
+READ_KEYS=(SECRET_KEY TWO_FACTOR_ENCRYPTION_KEY DEVICE_COMMAND_ENCRYPTION_KEY FLASHER_ENCRYPTION_KEY INTERFACE_ENCRYPTION_KEY
+           POSTGRES_USER POSTGRES_DB
            DJANGO_SUPERUSER_USERNAME "${DJANGO_IF_SET[@]}" "${ENV_IF_SET[@]}")
 
 info() { printf '\033[1;34m%s\033[0m\n' "$*"; }
@@ -181,13 +183,14 @@ SQL
 # manage.py rotate_encryption_keys in a one-off backend container (new env files),
 # the old values only in the environment of `docker compose run`.
 re_encrypt() {
-  local old_secret=$1 old_2fa=$2 old_cmd=$3 old_flasher=$4
-  shift 4
+  local old_secret=$1 old_2fa=$2 old_cmd=$3 old_flasher=$4 old_interface=$5
+  shift 5
   ROTATE_OLD_SECRET_KEY=$old_secret ROTATE_OLD_TWO_FACTOR_ENCRYPTION_KEY=$old_2fa \
   ROTATE_OLD_DEVICE_COMMAND_ENCRYPTION_KEY=$old_cmd ROTATE_OLD_FLASHER_ENCRYPTION_KEY=$old_flasher \
+  ROTATE_OLD_INTERFACE_ENCRYPTION_KEY=$old_interface \
     "${compose[@]}" run --rm --no-deps -T \
       -e ROTATE_OLD_SECRET_KEY -e ROTATE_OLD_TWO_FACTOR_ENCRYPTION_KEY -e ROTATE_OLD_DEVICE_COMMAND_ENCRYPTION_KEY \
-      -e ROTATE_OLD_FLASHER_ENCRYPTION_KEY \
+      -e ROTATE_OLD_FLASHER_ENCRYPTION_KEY -e ROTATE_OLD_INTERFACE_ENCRYPTION_KEY \
       progeo-backend /bin/bash "$CONTAINER_ROOT/start-supervisord.sh" manage rotate_encryption_keys "$@"
 }
 
@@ -320,7 +323,8 @@ apply() {
   local extra=()
   [[ -n ${NEW[DJANGO_SUPERUSER_PASSWORD]:-} ]] && extra+=(--superuser-password)
   re_encrypt "${CURRENT[SECRET_KEY]}" "${CURRENT[TWO_FACTOR_ENCRYPTION_KEY]}" \
-      "${CURRENT[DEVICE_COMMAND_ENCRYPTION_KEY]}" "${CURRENT[FLASHER_ENCRYPTION_KEY]}" --apply --logout-everyone ${extra[@]+"${extra[@]}"}
+      "${CURRENT[DEVICE_COMMAND_ENCRYPTION_KEY]}" "${CURRENT[FLASHER_ENCRYPTION_KEY]}" \
+      "${CURRENT[INTERFACE_ENCRYPTION_KEY]}" --apply --logout-everyone ${extra[@]+"${extra[@]}"}
 
   restart_all
   if [[ -n ${NEW[GRAFANA_ADMIN_PASSWORD]:-} ]]; then reset_grafana_password "${NEW[GRAFANA_ADMIN_PASSWORD]}"; fi
@@ -352,8 +356,9 @@ resume() {
   acquire_lock
 
   # The old values as Django read them: .env first, then django.env (of the backup).
-  local key old_secret old_2fa old_cmd old_flasher
-  for key in SECRET_KEY TWO_FACTOR_ENCRYPTION_KEY DEVICE_COMMAND_ENCRYPTION_KEY FLASHER_ENCRYPTION_KEY; do
+  local key old_secret old_2fa old_cmd old_flasher old_interface
+  for key in SECRET_KEY TWO_FACTOR_ENCRYPTION_KEY DEVICE_COMMAND_ENCRYPTION_KEY FLASHER_ENCRYPTION_KEY \
+             INTERFACE_ENCRYPTION_KEY; do
     if grep -qE "^${key}=" "$backup/.env"; then
       printf -v "old_${key}" '%s' "$(file_value "$backup/.env" "$key")"
     else
@@ -364,6 +369,7 @@ resume() {
   old_2fa=$old_TWO_FACTOR_ENCRYPTION_KEY
   old_cmd=$old_DEVICE_COMMAND_ENCRYPTION_KEY
   old_flasher=$old_FLASHER_ENCRYPTION_KEY
+  old_interface=$old_INTERFACE_ENCRYPTION_KEY
   [[ -n $old_secret ]] || die "No SECRET_KEY in ${backup} - refusing."
   [[ $old_secret != "$(env_value SECRET_KEY)" ]] \
     || die "SECRET_KEY in the env files is still the old one - nothing to resume (run --apply)."
@@ -377,7 +383,7 @@ resume() {
   info "Making sure redis runs with its new password..."
   "${compose[@]}" up -d --force-recreate progeo-redis
   info "Re-encrypting, logging everyone out..."
-  re_encrypt "$old_secret" "$old_2fa" "$old_cmd" "$old_flasher" --apply --logout-everyone ${extra[@]+"${extra[@]}"}
+  re_encrypt "$old_secret" "$old_2fa" "$old_cmd" "$old_flasher" "$old_interface" --apply --logout-everyone ${extra[@]+"${extra[@]}"}
 
   restart_all
   local grafana_new
@@ -402,13 +408,14 @@ rollback() {
   CURRENT[POSTGRES_DB]=$(env_value POSTGRES_DB)
   [[ ${CURRENT[POSTGRES_USER]} =~ ^[A-Za-z0-9_]+$ ]] || die "POSTGRES_USER is empty or unusual - refusing."
 
-  local old_pg now_secret now_2fa now_cmd now_flasher
+  local old_pg now_secret now_2fa now_cmd now_flasher now_interface
   old_pg=$(file_value "$backup/.env" POSTGRES_PASSWORD)
   [[ -n $old_pg ]] || die "No POSTGRES_PASSWORD in ${backup}/.env - refusing."
   now_secret=$(env_value SECRET_KEY)
   now_2fa=$(env_value TWO_FACTOR_ENCRYPTION_KEY)
   now_cmd=$(env_value DEVICE_COMMAND_ENCRYPTION_KEY)
   now_flasher=$(env_value FLASHER_ENCRYPTION_KEY)
+  now_interface=$(env_value INTERFACE_ENCRYPTION_KEY)
 
   local undone="${backup}/rolled-back-$(date +%Y%m%d-%H%M%S)"
   mkdir -p "$undone"
@@ -425,7 +432,7 @@ rollback() {
   cp -p "$backup/django.env" "$DJANGO_ENV_FILE"
   "${compose[@]}" up -d --force-recreate progeo-redis
   info "Re-encrypting back to the old keys..."
-  re_encrypt "$now_secret" "$now_2fa" "$now_cmd" "$now_flasher" --apply
+  re_encrypt "$now_secret" "$now_2fa" "$now_cmd" "$now_flasher" "$now_interface" --apply
   restart_all
   local grafana_old
   grafana_old=$(file_value "$ENV_FILE" GRAFANA_ADMIN_PASSWORD)

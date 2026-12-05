@@ -61,6 +61,24 @@ def customer_admin_ids(user_ids) -> set:
     return {user_id for pair in rows for user_id in pair if user_id in user_ids}
 
 
+def grant_customer_admin(user) -> bool:
+    """Give `user` the customer admin permission (directly, beside their
+    other permissions). False - and nothing granted - for staff: they are
+    no customer admins. True also when they hold it already."""
+    if is_staff_admin(user):
+        return False
+    from progeo.helper.permission_version import bump
+    from progeo.v1.viewsets.staff_admin_viewset import _permission_objects
+
+    Through = User.user_permissions.through
+    Through.objects.using(_USER_DB).bulk_create(
+        [Through(user_id=user.pk, permission_id=perm.pk) for perm in _permission_objects({CUSTOMER_ADMIN_PERMISSION})],
+        ignore_conflicts=True,
+    )
+    bump([user.pk])  # bulk writes send no m2m signal: open pages learn it here
+    return True
+
+
 def account_change_refusal(admin, member) -> str | None:
     """Why `admin` may not change the account memberships of `member` - None
     if they may (staff always; customer admins see account_scope)."""

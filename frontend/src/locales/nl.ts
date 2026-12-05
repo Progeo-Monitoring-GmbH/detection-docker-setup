@@ -921,9 +921,18 @@ const nl: Partial<Record<keyof typeof en, string>> = {
   topbar_report_bug_comment_placeholder: 'bijv. de legenda bedekt de schaal',
   topbar_report_bug_preview: 'Screenshot van deze pagina',
   topbar_report_bug_hint: 'Deze screenshot wordt met uw beschrijving meegestuurd.',
+  topbar_report_bug_intro_staff:
+    'Bij de volgende klik op de foutknop rechtsonder wordt een screenshot van deze pagina gemaakt, inclusief een geopend venster. Deze wordt direct in de screen-review opgeslagen; markeer en becommentarieer daar wat niet klopt.',
+  topbar_report_bug_intro_user:
+    'Bij de volgende klik op de foutknop rechtsonder wordt een screenshot van deze pagina gemaakt, inclusief een geopend venster. Daarna beschrijft u wat niet klopt - er wordt pas iets verstuurd met "Versturen".',
+  topbar_report_bug_intro_hint: 'Deze melding staat niet op de screenshot.',
+  topbar_report_bug_intro_report: 'Screenshot maken',
   topbar_report_bug_cancel: 'Annuleren',
   topbar_report_bug_send: 'Versturen',
-  topbar_report_bug_sent: 'Bedankt! Uw melding is bij ons binnengekomen.',
+  topbar_report_bug_thanks_title: 'Hartelijk dank!',
+  topbar_report_bug_thanks:
+    'Bedankt voor uw foutmelding. Deze is verzonden en wordt door ons in behandeling genomen.',
+  topbar_report_bug_thanks_close: 'Sluiten',
   topbar_logout_confirm_title: 'Uitloggen?',
   topbar_logout_confirm_text: 'Wilt u echt uitloggen?',
   topbar_view_as_user: 'Tonen als normale gebruiker',

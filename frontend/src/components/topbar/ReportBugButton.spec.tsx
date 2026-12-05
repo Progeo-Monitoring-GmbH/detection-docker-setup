@@ -55,6 +55,14 @@ const button = () =>
     '[data-testid="report-bug-button"]',
   );
 
+const intro = () => document.body.querySelector('[data-testid="report-bug-intro"]');
+
+/** Unlocks the button (the intro) and reports with its second click. */
+const reportClicks = async () => {
+  await act(async () => button()?.click());
+  await act(async () => button()?.click());
+};
+
 beforeEach(() => {
   state.allowed = true;
   state.bugReport = false;
@@ -97,7 +105,7 @@ describe('ReportBugButton', () => {
     );
     await render();
 
-    await act(async () => button()?.click());
+    await reportClicks();
 
     expect(state.capture).toHaveBeenCalledOnce();
     const [, url, form] = state.post.mock.calls[0];
@@ -125,7 +133,7 @@ describe('ReportBugButton', () => {
     ] as unknown as DOMRectList);
     await render();
 
-    await act(async () => button()?.click());
+    await reportClicks();
 
     const [, , form] = state.post.mock.calls[0];
     expect(JSON.parse((form as FormData).get('meta') as string).modal).toBe(
@@ -133,11 +141,66 @@ describe('ReportBugButton', () => {
     );
   });
 
+  it('is locked: the first click only explains, the next one - on the button above the intro - reports', async () => {
+    state.capture.mockResolvedValue(new Blob(['png']));
+    state.post.mockImplementation((_auth, _url, _form, ok) =>
+      ok({ data: { run: 'bugs-2026-12-05', image: 'pc-staff-de-bug-101500-start.png' } }),
+    );
+    await render();
+
+    await act(async () => button()?.click());
+    expect(intro()).not.toBeNull();
+    expect(intro()?.hasAttribute('data-screenshot-skip')).toBe(true);
+    expect(state.capture).not.toHaveBeenCalled();
+
+    await act(async () => button()?.click());
+    expect(state.capture).toHaveBeenCalledOnce();
+    // The intro is gone - not in the screenshot, not named as its dialog.
+    expect(intro()).toBeNull();
+    const [, , form] = state.post.mock.calls[0];
+    expect(JSON.parse((form as FormData).get('meta') as string).modal).toBeNull();
+  });
+
+  it('reports from the intro, too - and locks again afterwards', async () => {
+    state.capture.mockResolvedValue(new Blob(['png']));
+    state.post.mockImplementation((_auth, _url, _form, ok) =>
+      ok({ data: { run: 'bugs-2026-12-05', image: 'pc-staff-de-bug-101500-start.png' } }),
+    );
+    await render();
+
+    await act(async () => button()?.click());
+    await act(async () =>
+      document.body.querySelector<HTMLButtonElement>('[data-testid="report-bug-intro-report"]')?.click(),
+    );
+    expect(state.capture).toHaveBeenCalledOnce();
+    expect(intro()).toBeNull();
+
+    await act(async () => button()?.click());
+    expect(intro()).not.toBeNull();
+    expect(state.capture).toHaveBeenCalledOnce();
+  });
+
+  it('takes nothing when the intro is cancelled', async () => {
+    await render();
+
+    await act(async () => button()?.click());
+    await act(async () =>
+      document.body.querySelector<HTMLButtonElement>('[data-testid="report-bug-intro-cancel"]')?.click(),
+    );
+
+    expect(intro()).toBeNull();
+    expect(state.capture).not.toHaveBeenCalled();
+    // Locked again: the next click explains first.
+    await act(async () => button()?.click());
+    expect(intro()).not.toBeNull();
+    expect(state.capture).not.toHaveBeenCalled();
+  });
+
   it('says so when the page cannot be rendered - nothing is sent', async () => {
     state.capture.mockRejectedValue(new Error('tainted canvas'));
     await render();
 
-    await act(async () => button()?.click());
+    await reportClicks();
 
     expect(state.post).not.toHaveBeenCalled();
     expect(state.navigate).not.toHaveBeenCalled();
@@ -171,7 +234,7 @@ describe('ReportBugButton without the screen review (module_bugreport_enabled)',
 
   const openDialog = async () => {
     await render();
-    await act(async () => button()?.click());
+    await reportClicks();
   };
 
   it('asks what is wrong before anything is sent', async () => {
@@ -185,7 +248,7 @@ describe('ReportBugButton without the screen review (module_bugreport_enabled)',
     expect(button()?.disabled).toBe(true);
   });
 
-  it('sends the screenshot with the comment and thanks - no review page', async () => {
+  it('sends the screenshot with the comment and thanks in a dialog - no review page', async () => {
     state.post.mockImplementation((_auth, _url, _form, ok) =>
       ok({ data: { run: 'bugs-2026-12-05', image: 'pc-user-de-bug-101500-start.png', note: 7 } }),
     );
@@ -201,12 +264,27 @@ describe('ReportBugButton without the screen review (module_bugreport_enabled)',
     expect((form as FormData).get('comment')).toBe('Legende verdeckt die Skala');
     expect((form as FormData).get('image')).toBeInstanceOf(Blob);
     expect(state.navigate).not.toHaveBeenCalled();
-    expect(state.enqueue).toHaveBeenCalledWith('topbar_report_bug_sent', {
-      variant: 'success',
-    });
     expect(byTestId('report-bug-dialog')).toBeNull();
     expect(button()?.disabled).toBe(false);
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:screen');
+    // Thanks: sent and being looked into - until closed.
+    expect(byTestId('report-bug-thanks')?.textContent).toContain('topbar_report_bug_thanks');
+    await act(async () => byTestId<HTMLButtonElement>('report-bug-thanks-close')?.click());
+    expect(byTestId('report-bug-thanks')).toBeNull();
+  });
+
+  it('shows no thanks when sending fails', async () => {
+    state.post.mockImplementation((_auth, _url, _form, _ok, failed) =>
+      failed(new Error('offline')),
+    );
+    await openDialog();
+
+    await act(async () =>
+      typeInto(byTestId<HTMLTextAreaElement>('report-bug-comment')!, 'Karte leer'),
+    );
+    await act(async () => byTestId<HTMLButtonElement>('report-bug-send')?.click());
+
+    expect(byTestId('report-bug-thanks')).toBeNull();
   });
 
   it('keeps the comment when sending fails', async () => {

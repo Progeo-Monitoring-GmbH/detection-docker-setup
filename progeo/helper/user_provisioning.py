@@ -9,10 +9,12 @@ database (location_db). Account membership would show every location of
 the account - customers of the shared account must not get it. The rows
 double as notification rules: silent unless `notify` (alarm mails).
 """
+from collections import defaultdict
+
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
-from django.db import transaction
+from django.db import connections, transaction
 
 from progeo.helper.account_db import account_db
 from progeo.helper.basics import ilog
@@ -93,39 +95,97 @@ def grant_project_access(user, project_ids, notify: bool = False, dry_run: bool 
     `rules`: {project_id: (transport, type)} for new rows of that project
     (the migration's notification settings) - otherwise `notify` decides.
     Rows the user has already are never changed."""
-    from progeo.helper.location_access import is_account_member
-    from progeo.helper.project_dbs import location_db
-    from progeo.v1.models import ProgeoAccess
+    return grant_project_access_bulk([(user, project_ids, rules)], notify=notify, dry_run=dry_run)[0]
+
+
+def grant_project_access_bulk(entries, notify: bool = False, dry_run: bool = False) -> list[dict]:
+    """grant_project_access for many users at once: `entries` = [(user,
+    project_ids, rules), ...] -> one result per entry, in order.
+
+    With PROJECT_DB_SPLIT the rows live in the project databases - one per
+    project. Row by row, an import of a few hundred users opened ~1000
+    connections, each for a single exists() query. Here the locations are
+    looked up once, the memberships in one query, and every database is
+    visited once for all users: one query for the rows there, one copy of
+    the users it lacks (ensure_users_in), the new rows, then the connection
+    is closed (max_connections). Rows are saved one by one so the access
+    index and caches follow (location_access signals).
+
+    The databases are visited in parallel threads (map_databases) - only
+    in this thread while a transaction is open on "default" (its new users
+    are not visible to the threads' connections)."""
+    from progeo.helper.project_db_signals import ensure_users_in
+    from progeo.helper.project_dbs import location_db, map_databases
+    from progeo.v1.models import Account, ProgeoAccess
 
     default_rule = (
         ProgeoAccess.NotifiTrans.EMAIL if notify else ProgeoAccess.NotifiTrans.SILENT,
         ProgeoAccess.NotifiTypes.ALARM if notify else ProgeoAccess.NotifiTypes.SILENT,
     )
-    rules = rules or {}
-    result = {"granted": [], "existing": [], "missing": []}
-    for project_id, matches in find_project_locations(project_ids).items():
-        transport, events = rules.get(project_id, default_rule)
-        if not matches:
-            result["missing"].append(project_id)
-            continue
-        created = False
-        for location, account in matches:
-            if is_account_member(user, account):
-                continue  # sees it already (multi-access)
-            db_name = location_db(location, account)
-            if ProgeoAccess.objects.using(db_name).filter(location=location, user_id=user.pk).exists():
-                continue
-            created = True
-            if dry_run:
-                continue
-            from progeo.helper.project_db_signals import ensure_users_in
+    entries = [(user, list(project_ids or ()), rules or {}) for user, project_ids, rules in entries]
+    found = find_project_locations(sorted({pid for _user, pids, _rules in entries for pid in pids}))
+    user_ids = {user.pk for user, _pids, _rules in entries if user.pk}
+    members = set(
+        Account.users.through.objects.using(DB).filter(user_id__in=user_ids).values_list("user_id", "account_id")
+    ) if user_ids else set()
 
-            ensure_users_in(db_name, [user.pk])  # a new user is mirrored only after the commit
-            ProgeoAccess(location=location, user_id=user.pk, transport=transport, type=events).save(using=db_name)
-        result["granted" if created else "existing"].append(project_id)
-    if result["granted"] and not dry_run:
-        ilog(f"[provisioning] User {user.pk} got projects {result['granted']}")
-    return result
+    # {database: [(entry index, project_id, location, transport, type)]}
+    by_db = defaultdict(list)
+    results = [{"granted": [], "existing": [], "missing": []} for _entry in entries]
+    created = [set() for _entry in entries]  # project ids with a new row, per entry
+    for index, (user, project_ids, rules) in enumerate(entries):
+        for project_id in project_ids:
+            if not found.get(project_id):
+                results[index]["missing"].append(project_id)
+                continue
+            transport, events = rules.get(project_id, default_rule)
+            for location, account in found[project_id]:
+                if user.pk and (user.pk, account.pk) in members:
+                    continue  # sees it already (multi-access)
+                by_db[location_db(location, account)].append((index, project_id, location, transport, events))
+
+    def visit(db_name):
+        """The new rows of one database -> [(entry index, project_id), ...]."""
+        items = by_db[db_name]
+        ids = {entries[index][0].pk for index, *_rest in items} - {None}
+        have = set(
+            ProgeoAccess.objects.using(db_name)
+            .filter(location_id__in={location.pk for _i, _p, location, *_r in items}, user_id__in=ids)
+            .values_list("location_id", "user_id")
+        ) if ids else set()
+        new, done = [], []
+        for index, project_id, location, transport, events in items:
+            user = entries[index][0]
+            if user.pk and (location.pk, user.pk) in have:
+                continue
+            if user.pk:
+                have.add((location.pk, user.pk))  # the same user twice in one run: one row
+            done.append((index, project_id))
+            new.append((user, location, transport, events))
+        if new and not dry_run:
+            ensure_users_in(db_name, {user.pk for user, *_rest in new})  # mirrored only after the commit
+            for user, location, transport, events in new:
+                ProgeoAccess(location=location, user_id=user.pk, transport=transport, type=events).save(using=db_name)
+        return done
+
+    # In parallel (PROJECT_DB_WORKERS), each connection closed after its
+    # database: the threads read the users from "default" on connections of
+    # their own. Inside an open transaction there - uncommitted users - in
+    # this thread instead.
+    workers = 1 if connections[DB].in_atomic_block else None
+    for done in map_databases(visit, sorted(by_db), workers=workers):
+        for index, project_id in done:
+            created[index].add(project_id)
+
+    for index, (user, project_ids, _rules) in enumerate(entries):
+        result = results[index]
+        for project_id in project_ids:
+            if project_id in result["missing"]:
+                continue
+            result["granted" if project_id in created[index] else "existing"].append(project_id)
+        if result["granted"] and not dry_run:
+            ilog(f"[provisioning] User {user.pk} got projects {result['granted']}")
+    return results
 
 
 def _username_for(email: str) -> str:

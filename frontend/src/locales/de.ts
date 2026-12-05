@@ -2454,9 +2454,18 @@ const de: Record<keyof typeof en, string> = {
   topbar_report_bug_preview: 'Screenshot dieser Seite',
   topbar_report_bug_hint:
     'Dieser Screenshot wird mit Ihrer Beschreibung gesendet.',
+  topbar_report_bug_intro_staff:
+    'Beim nächsten Klick auf den Fehler-Button unten rechts wird ein Screenshot dieser Seite aufgenommen, ein offenes Fenster eingeschlossen. Er wird sofort im Screen-Review gespeichert; dort markieren und kommentieren Sie, was nicht stimmt.',
+  topbar_report_bug_intro_user:
+    'Beim nächsten Klick auf den Fehler-Button unten rechts wird ein Screenshot dieser Seite aufgenommen, ein offenes Fenster eingeschlossen. Danach beschreiben Sie, was nicht stimmt - gesendet wird erst mit „Senden“.',
+  topbar_report_bug_intro_hint: 'Dieser Hinweis ist auf dem Screenshot nicht zu sehen.',
+  topbar_report_bug_intro_report: 'Screenshot aufnehmen',
   topbar_report_bug_cancel: 'Abbrechen',
   topbar_report_bug_send: 'Senden',
-  topbar_report_bug_sent: 'Danke! Ihre Meldung ist bei uns angekommen.',
+  topbar_report_bug_thanks_title: 'Vielen Dank!',
+  topbar_report_bug_thanks:
+    'Danke für Ihren Fehlerbericht. Er wurde erfolgreich übertragen und wird von uns bearbeitet.',
+  topbar_report_bug_thanks_close: 'Schließen',
   topbar_logout_confirm_title: 'Abmelden?',
   topbar_logout_confirm_text: 'Möchten Sie sich wirklich abmelden?',
   topbar_view_as_user: 'Als normaler Benutzer anzeigen',
@@ -2577,7 +2586,9 @@ const de: Record<keyof typeof en, string> = {
   me_chart_sensor: 'Sensor {{order}}',
   me_chart_mean: 'Gerätemittel',
   me_chart_title: 'Gerätemittel · Sensoren als Heatstreifen · EP/WP eines Sensors',
-  me_chart_sub: 'Eine gemeinsame Zeitachse, auf das Ereignis gezoomt. Beginn gestrichelt, Peak ▼, Ende grau gepunktet. Zeile überfahren zeigt unten EP/WP des Sensors, Klick fixiert ihn.',
+  me_chart_sub: 'Eine gemeinsame Zeitachse, auf das Ereignis gezoomt, jede Messung. Beginn gestrichelt, Peak ▼, Ende grau gepunktet. Zeile überfahren zeigt unten EP/WP des Sensors, Klick fixiert ihn. Ziehen misst eine Dauer, Strg + Mausrad zoomt, Doppelklick setzt zurück.',
+  me_chart_duration: 'Dauer',
+  me_chart_duration_clear: 'Messung entfernen (Esc)',
   me_view_event: 'Ereignis',
   me_view_full: 'Ganzes Fenster',
   me_mark_region: 'Bereich markieren',
