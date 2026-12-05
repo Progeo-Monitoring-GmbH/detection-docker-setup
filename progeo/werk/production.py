@@ -37,7 +37,7 @@ from progeo.werk.common import (
     text,
     timestamp,
 )
-from progeo.werk.manusensor import normalize_sensor, parse_project
+from progeo.werk.manusensor import normalize_sensor, normalize_tag_uid, parse_project
 from progeo.werk.models import (
     FactorySensor,
     ProductionEntry,
@@ -52,7 +52,7 @@ MEASURE_LABELS = {"r_platine": "①", "r_aufgespult": "②", "r_kurzschluss": "�
 MEASURE_FIELDS = tuple(f"{name}_{part}" for name in MEASURES for part in ("ohm", "status"))
 # What an entry stores of the app's row (erfasst_von: the account).
 VALUE_FIELDS = (*MEASURE_FIELDS, "metrierung_m", "metrierung_manuell", "messband_rolle", "vorlauf_rolle",
-                "erfasst_von", "erfasst_am", "quelle")
+                "tag_uid", "tag_text", "erfasst_von", "erfasst_am", "quelle")
 SOURCES = ("manuell", "modul")
 MAX_ENTRIES = 1000
 PROGRESS_AIRTABLE_MINUTES = 5
@@ -237,6 +237,13 @@ def _clean_entry(index, row):
     cleaned["metrierung_manuell"] = manual
     for roll in ("messband_rolle", "vorlauf_rolle"):
         cleaned[roll] = text(row.get(roll), f"{prefix}.{roll}", 32)
+    # The NFC tag the app wrote (optional): UID as hex, its text as on the tag.
+    cleaned["tag_uid"] = None
+    if row.get("tag_uid") not in (None, ""):
+        cleaned["tag_uid"] = normalize_tag_uid(row.get("tag_uid"))
+        if cleaned["tag_uid"] is None:
+            raise invalid(f"{prefix}.tag_uid", "Tag-UID muss Hex sein (8-20 Zeichen).")
+    cleaned["tag_text"] = text(row.get("tag_text"), f"{prefix}.tag_text", 100)
     cleaned["erfasst_von"] = text(row.get("erfasst_von"), f"{prefix}.erfasst_von", 150, required=True)
     cleaned["erfasst_am"] = timestamp(row.get("erfasst_am"), f"{prefix}.erfasst_am")
     if row.get("quelle") not in SOURCES:
@@ -288,7 +295,8 @@ def _same(entry, row):
 
 
 def _store_factory_values(project_id, rows):
-    """R_Werk = ① (SPEC 3.1) - the site app sees it right away. One upsert."""
+    """R_Werk = ① (SPEC 3.1) and the tag UID - the site app sees them right
+    away (its check against swapped tags). One upsert each."""
     now = timezone.now()
     sensors = [
         FactorySensor(project_id=project_id, sensor=row["sensor"], r_werk_ohm=row["r_platine_ohm"],
@@ -298,6 +306,20 @@ def _store_factory_values(project_id, rows):
     FactorySensor.objects.using(DB).bulk_create(
         sensors, update_conflicts=True, unique_fields=["project_id", "sensor"],
         update_fields=["r_werk_ohm", "measured_at", "updated_by", "updated_at"])
+    tagged = {row["sensor"]: row for row in rows if project_id is not None and row["tag_uid"]}
+    if not tagged:
+        return
+    # A tag written anew for another sensor of the project is that sensor's now
+    # (a UID belongs to one sensor per project).
+    uids = {row["tag_uid"]: sensor for sensor, row in tagged.items()}
+    for moved in FactorySensor.objects.using(DB).filter(project_id=project_id, tag_uid__in=list(uids)):
+        if uids[moved.tag_uid] != moved.sensor:
+            FactorySensor.objects.using(DB).filter(pk=moved.pk).update(tag_uid=None, updated_at=now)
+    FactorySensor.objects.using(DB).bulk_create(
+        [FactorySensor(project_id=project_id, sensor=sensor, tag_uid=row["tag_uid"], updated_by=row["erfasst_von"],
+                       updated_at=now) for sensor, row in tagged.items()],
+        update_conflicts=True, unique_fields=["project_id", "sensor"],
+        update_fields=["tag_uid", "updated_by", "updated_at"])
 
 
 def save_entries(key, data):
@@ -400,6 +422,8 @@ def entry_json(entry):
         "metrierung_manuell": entry.metrierung_manuell,
         "messband_rolle": entry.messband_rolle,
         "vorlauf_rolle": entry.vorlauf_rolle,
+        "tag_uid": entry.tag_uid,
+        "tag_text": entry.tag_text,
         "erfasst_von": entry.erfasst_von.username if entry.erfasst_von else None,
         "erfasst_am": iso(entry.erfasst_am),
         "quelle": entry.quelle,

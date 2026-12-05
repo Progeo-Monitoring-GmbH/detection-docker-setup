@@ -353,6 +353,45 @@ def test_save_entries_and_read_them_back(api_client, worker):
         "m.muster", 414.5, False)
 
 
+def test_the_written_nfc_tag_is_stored_and_becomes_the_factory_tag_uid(api_client, worker):
+    """manuSensor writes DM1;P=...;S=... on the tag and sends its UID: the site app checks against it."""
+    answer = put_entries(api_client, [entry(1, tag_uid="04a1b2c3d4e5f6", tag_text="DM1;P=24017;S=000001"), entry(2)])
+
+    assert answer.status_code == 200
+    stored = ProductionEntry.objects.using(f.DB).get(sensor_record_id=sensor_record(1))
+    assert (stored.tag_uid, stored.tag_text) == ("04A1B2C3D4E5F6", "DM1;P=24017;S=000001")
+    factory = FactorySensor.objects.using(f.DB).get(project_id=24017, sensor="000001")
+    assert (factory.tag_uid, factory.r_werk_ohm) == ("04A1B2C3D4E5F6", 99870)
+    assert FactorySensor.objects.using(f.DB).get(project_id=24017, sensor="000002").tag_uid is None
+    back = api_client.get(f"{BASE}/eintraege/").json()["eintraege"]
+    assert (back[0]["tag_uid"], back[0]["tag_text"], back[1]["tag_uid"]) == (
+        "04A1B2C3D4E5F6", "DM1;P=24017;S=000001", None)
+    # Sent again unchanged: unchanged.
+    again = put_entries(api_client, [entry(1, tag_uid="04A1B2C3D4E5F6", tag_text="DM1;P=24017;S=000001")])
+    assert again.json()["ergebnisse"][0]["ergebnis"] == "unveraendert"
+
+
+def test_a_tag_written_anew_for_another_sensor_moves_its_uid(api_client, worker):
+    put_entries(api_client, [entry(1, tag_uid="04A1B2C3D4E5F6", tag_text="DM1;P=24017;S=000001")])
+
+    answer = put_entries(api_client, [entry(2, tag_uid="04A1B2C3D4E5F6", tag_text="DM1;P=24017;S=000002",
+                                            erfasst_am="2026-11-26T10:00:00Z")])
+
+    assert answer.status_code == 200
+    uids = dict(FactorySensor.objects.using(f.DB).filter(project_id=24017).values_list("sensor", "tag_uid"))
+    assert (uids["000001"], uids["000002"]) == (None, "04A1B2C3D4E5F6")
+
+
+def test_a_sensor_without_measurements_gets_its_tag_uid_too(api_client, worker):
+    """The tag may be written before ① is measured: the factory row is created with the UID alone."""
+    row = entry(3, r_platine=None, r_aufgespult=None, r_kurzschluss=None, tag_uid="04A1B2C3D4E5F7")
+
+    assert put_entries(api_client, [row]).status_code == 200
+
+    factory = FactorySensor.objects.using(f.DB).get(project_id=24017, sensor="000003")
+    assert (factory.tag_uid, factory.r_werk_ohm) == ("04A1B2C3D4E5F7", None)
+
+
 def test_resend_is_unchanged_and_an_older_change_is_outdated(api_client, worker):
     put_entries(api_client, [entry(1)])
 
@@ -375,6 +414,8 @@ def test_resend_is_unchanged_and_an_older_change_is_outdated(api_client, worker)
     ({"quelle": "scanner"}, "eintraege[1].quelle"),
     ({"erfasst_von": "unbekannt"}, "eintraege[1].erfasst_von"),
     ({"sensor": "3"}, "eintraege[1].sensor"),
+    ({"tag_uid": "04:ZZ"}, "eintraege[1].tag_uid"),
+    ({"tag_text": "x" * 101}, "eintraege[1].tag_text"),
 ])
 def test_invalid_entries_are_422_and_nothing_is_stored(api_client, worker, bad, field):
     answer = put_entries(api_client, [entry(1), entry(2, **bad)])

@@ -136,6 +136,8 @@ z. B. alle geänderten Zeilen). Idempotent: derselbe Inhalt erneut gesendet änd
       "metrierung_manuell": true,                // true = eingegeben, false = von der App weitergerechnet
       "messband_rolle": "MB-0141",               // darf null sein
       "vorlauf_rolle": "VL-0031",                // darf null sein
+      "tag_uid": "04A1B2C3D4E5F6",               // NFC-Tag, den die App beschrieben hat; darf fehlen/null sein
+      "tag_text": "DM1;P=24017;S=001130",        // sein Inhalt (zurückgelesen), höchstens 100 Zeichen
       "erfasst_von": "m.muster",                 // Benutzer, der die Werte eingegeben hat
       "erfasst_am": "2026-11-26T09:41:12Z",      // letzte Änderung der Zeile auf dem Gerät
       "quelle": "manuell"                        // "manuell" | "modul" (später per Bluetooth)
@@ -156,6 +158,11 @@ Regeln:
 - **R_Werk**: Ist ① `ok`, wird `FactorySensor` (project_id = Projekt des Auftrags, sensor)
   angelegt/aktualisiert: `r_werk_ohm = ①`, `measured_at = erfasst_am`, `updated_by = erfasst_von`. Damit
   sieht die Baustellen-App den Werkswert sofort (wie heute über `POST /v1/werk/sensoren/`).
+- **Tag-UID**: Hat die App den NFC-Tag des Sensors beschrieben (`DM1;P=<Projekt>;S=<Sensor>`, mit
+  Zurücklesen), schickt sie `tag_uid` (Hex, 8–20 Zeichen, sonst 422) und `tag_text` mit. `FactorySensor.tag_uid`
+  wird gesetzt (auch ohne ①); die Baustellen-App prüft die UID dagegen (vertauschte oder kopierte Tags). Eine
+  UID gehört je Projekt zu einem Sensor: Wird ein Tag für einen anderen Sensor neu beschrieben, verliert der
+  bisherige sie.
 - Plausibilität wird **nicht** abgelehnt (Werte sind Messergebnisse); nur Formatfehler → 422.
 
 Antwort `200`:
@@ -282,7 +289,8 @@ ihrem Template oder der Demo (`progeo/router.py` `DEFAULT_ONLY_APPS`). Dort lieg
 `SiteMeasurement` (manuSensor). Aus der App `progeo` verschoben am 26.11.2026 (`progeo/migrations/0084`,
 `werk/migrations/0001`–`0002`: Tabellen `werk_*`, Daten bleiben):
 - `ProductionEntry` – je `sensor_record_id` (unique): Auftrag (ID + Record-ID), Projekt, Sensor,
-  die drei Messwerte (ohm + status), Metrierung (+ manuell), Rollen, erfasst_von (FK User), erfasst_am,
+  die drei Messwerte (ohm + status), Metrierung (+ manuell), Rollen, NFC-Tag (tag_uid, tag_text;
+  `werk/migrations/0003`), erfasst_von (FK User), erfasst_am,
   quelle, geraet_id, gespeichert_am, nach_freigabe_geaendert, airtable_synced_at.
 - `ProductionSheet` – (auftrag_record_id, blatt) unique: sensor_record_ids, freigegeben_von,
   freigegeben_am, auffaellig_bestaetigt.

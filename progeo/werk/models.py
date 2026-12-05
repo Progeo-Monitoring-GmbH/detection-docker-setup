@@ -191,6 +191,10 @@ class ProductionEntry(models.Model):
     metrierung_manuell = models.BooleanField(default=False)
     messband_rolle = models.CharField(max_length=32, null=True, blank=True)
     vorlauf_rolle = models.CharField(max_length=32, null=True, blank=True)
+    # The NFC tag the app wrote for the sensor (DM1;P=...;S=..., read back):
+    # its UID also goes to FactorySensor.tag_uid, the site app's check.
+    tag_uid = models.CharField(max_length=20, null=True, blank=True)
+    tag_text = models.CharField(max_length=100, null=True, blank=True)
     erfasst_von = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     erfasst_am = models.DateTimeField()
     quelle = models.CharField(max_length=10)
