@@ -437,9 +437,11 @@ def list_runs() -> list:
 
 BUG_RUN_PREFIX = "bugs-"
 # Who may report: staff with the review (they comment on the review page)
-# and anyone holding this one (their comment comes with the screenshot).
+# and anyone holding one of these (their comment comes with the screenshot):
+# the portal's button, or the apps' (progeo-core BugReportHost).
 REVIEW_PERMISSION = "module_admin_screen_review"
 BUGREPORT_PERMISSION = "module_bugreport_enabled"
+APP_BUGREPORT_PERMISSION = "module_app_bugreport_enabled"
 MAX_BUG_COMMENT = 5000
 # What a report may be: the browser renders the page at CSS pixels (scale 1),
 # the frontend cuts long pages off (reportBug.ts MAX_HEIGHT).
@@ -507,7 +509,7 @@ def _check_png(data: bytes):
             image.verify()
     except ReviewError:
         raise
-    except Exception as exc:  # noqa: BLE001 - Pillow raises many kinds for broken files
+    except Exception as exc:
         raise ReviewError("The screenshot is no valid PNG") from exc
     width, height = size
     if not (0 < width <= MAX_BUG_WIDTH and 0 < height <= MAX_BUG_HEIGHT):

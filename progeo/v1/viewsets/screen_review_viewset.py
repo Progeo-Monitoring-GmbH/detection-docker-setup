@@ -12,7 +12,10 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from progeo.authentication import ExpiringTokenAuthentication
 from progeo.decorator import (
-    holds_permission, permission_denied_response, require_staff_permissions, staff_permissions_denied,
+    holds_permission,
+    permission_denied_response,
+    require_staff_permissions,
+    staff_permissions_denied,
 )
 from progeo.helper import screen_review as review
 from progeo.helper.basics import RequestSuccess, wlog
@@ -43,8 +46,9 @@ class ScreenReviewViewSet(viewsets.ViewSet):
                                                                (JSON: url, device, language, viewport,
                                                                view_as_user, modal, elements) and comment
                                                                -> {run, image, note}; also for non-staff
-                                                               with module_bugreport_enabled (comment
-                                                               required)
+                                                               with module_bugreport_enabled or (the
+                                                               apps) module_app_bugreport_enabled
+                                                               (comment required)
 
     Without the screenshot container (COMPOSE_PROFILES without e2e_screens)
     the runs come from the staging server (helper/screen_review_fetch.py).
@@ -96,11 +100,14 @@ class ScreenReviewViewSet(viewsets.ViewSet):
         """A screenshot of the page a user is on (rendered in their browser)
         into the day's bug run. Staff with the screen review comment on it in
         the review editor next (the comment is optional here); anyone else
-        needs module_bugreport_enabled and sends the comment along - it
-        becomes a question on the whole screen."""
+        needs module_bugreport_enabled (the portal) or
+        module_app_bugreport_enabled (the apps, progeo-core) and sends the
+        comment along - it becomes a question on the whole screen."""
         user = request.user
         may_review = staff_permissions_denied(user, review.REVIEW_PERMISSION) is None
-        if not may_review and not holds_permission(user, review.BUGREPORT_PERMISSION):
+        may_report = (holds_permission(user, review.BUGREPORT_PERMISSION)
+                      or holds_permission(user, review.APP_BUGREPORT_PERMISSION))
+        if not may_review and not may_report:
             return permission_denied_response([review.BUGREPORT_PERMISSION])
         try:
             comment = review.clean_bug_comment(request.data.get("comment"), required=not may_review)

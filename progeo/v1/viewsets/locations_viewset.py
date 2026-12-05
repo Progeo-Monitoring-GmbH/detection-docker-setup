@@ -2712,8 +2712,9 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
     @action(detail=True, url_path="heat-limitations/detect", methods=["POST"])
     def heat_limitations_detect(self, request, pk=None, *args, **kwargs):
         """Staff: proposed heat limitations of a Lageplan (wizard step 6,
-        helper/plan_detect.py) - POST {lageplan_id}: every green outline
-        drawn on the plan (source "marked", nested ones each their own),
+        helper/plan_detect.py) - POST {lageplan_id}: every field green lines
+        enclose on the plan (source "marked": each field of a green grid,
+        nested outlines each their own),
         else the outlines of the buildings on the plan holding its measure
         points (placed by the stored alignment), every area with at least
         one sensor inside; sensors outside every outline get an area around

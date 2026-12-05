@@ -31,6 +31,20 @@ def _is_prefetched(obj, relation):
     return relation in getattr(obj, "_prefetched_objects_cache", {})
 
 
+def _lageplans_db(location):
+    """Project database to read the Lageplans of an unprefetched `location`
+    from - None: through its relation (split off, or the location itself
+    comes from a project database or the demo database, see the routers)."""
+    from django.conf import settings
+
+    from progeo.helper.project_dbs import is_project_alias, project_db_for, split_enabled
+
+    db = location._state.db
+    if not split_enabled() or is_project_alias(db) or db == getattr(settings, "DEMO_DATABASE", None):
+        return None
+    return project_db_for(location)
+
+
 def location_prefetches(db_name, lageplans=True):
     """Prefetches for serializing many locations with LocationSerializer -
     otherwise child_location_ids and lageplans cost queries per location."""
@@ -319,6 +333,12 @@ class LocationSerializer(ProgeoBaseSerializer):
             # Batch callers prefetch them in that order (location_prefetches).
             if _is_prefetched(obj, "lageplans"):
                 lageplans = obj.lageplans.all()
+            elif plans_db := _lageplans_db(obj):
+                # A location of "default" (create/update - DRF's update drops
+                # the prefetch cache): the router would read its plans from
+                # "default" too, but they live in its project database.
+                lageplans = (ProgeoLageplan.objects.using(plans_db)
+                             .filter(location_id=obj.pk).order_by(*LAGEPLAN_ORDER))
             else:
                 lageplans = obj.lageplans.order_by(*LAGEPLAN_ORDER)
             data = ProgeoLageplanSerializer(lageplans, many=True).data

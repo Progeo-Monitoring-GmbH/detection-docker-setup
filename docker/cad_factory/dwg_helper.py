@@ -445,7 +445,7 @@ def _normalize_points_with_grid(raw_points: list[dict[str, int]], coord_margin: 
     tolerance = max(0, round(float(coord_margin) * 10))
     offset_x_values = [point["x"] - ref_x for point in raw_points]
     offset_y_values = [point["y"] - ref_y for point in raw_points]
-    
+
     max_x_offset = max(offset_x_values) if offset_x_values else 0
     max_y_offset = max(offset_y_values) if offset_y_values else 0
 

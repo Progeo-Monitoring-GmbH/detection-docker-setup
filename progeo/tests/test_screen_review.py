@@ -795,6 +795,26 @@ def test_a_customer_with_the_bug_report_permission_reports_with_a_comment(api_cl
     assert api_client.get(f"/v1/screen-review/{body['run']}/").status_code == 403
 
 
+def test_an_app_user_with_the_app_bug_report_permission_reports_from_the_app(api_client, uploads):
+    """progeo-core's BugReportHost: the app screen as /app/<app>/<screen>, no elements."""
+    tester = f.make_user(perms=("module_app_bugreport_enabled",))
+    api_client.force_authenticate(user=tester)
+
+    response = _report(api_client, comment="Liste bleibt leer", url="/app/manusensor/devices/12", device="mobile",
+                       language="de", viewport=[411, 862], view_as_user=False, modal=None, elements=[],
+                       app="ManuSensor", app_version="1.4.0", platform="android")
+
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert re.fullmatch(r"mobile-user-de-bug-\d{6}-app-manusensor-devices-12\.png", body["image"])
+    assert ScreenReviewNote.objects.get(pk=body["note"]).comment == "Liste bleibt leer"
+    manifest = json.loads((uploads / "e2e" / body["run"] / "manifest.json").read_text("utf-8"))
+    [entry] = manifest["images"]
+    assert (entry["url"], entry["viewport"]) == ("/app/manusensor/devices/12", [411, 862])
+    # Like any reporter without the review: the comment is required.
+    assert _report(api_client, url="/app/manusensor").status_code == 400
+
+
 @pytest.mark.parametrize("comment", [None, "   ", "x" * (review.MAX_BUG_COMMENT + 1)])
 def test_a_customers_report_needs_a_fitting_comment(api_client, uploads, comment):
     api_client.force_authenticate(user=f.make_user(perms=("module_bugreport_enabled",)))

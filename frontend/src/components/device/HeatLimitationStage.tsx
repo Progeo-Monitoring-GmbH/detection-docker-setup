@@ -308,7 +308,7 @@ const ProposalBar = ({
               {proposal.areas.length} area(s) found - dashed on the plan
             </div>
             {marked > 0
-              ? `${marked} green outline(s) drawn on the plan (nested ones each their own area)`
+              ? `${marked} field(s) marked green on the plan (each field of a grid, nested ones each their own area)`
               : `${outlines} building outline(s) with sensors`}
             {clusters > 0 && `, ${clusters} around ${proposal.clustered} sensor(s) outside every outline`}.
             {marked === 0 && ' Every area holds at least one sensor.'}

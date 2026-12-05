@@ -285,6 +285,27 @@ def test_heatmap_reads_lageplan_points_and_measurements_of_the_project_database(
 
 @WITH_PROJECT_DBS
 @LOCMEM_CACHE
+def test_saving_a_location_answers_with_the_project_databases_lageplans(api_client, world):
+    """PATCH /v1/location/<pk>/ (the Objekt tab): DRF drops the instance's
+    prefetch cache before serializing, so LocationSerializer.get_lageplans
+    loads them itself - from the project database, not via the router from
+    "default" (live: "[ROUTER] ProgeoLageplan query without project database")."""
+    from progeo.v1.models import ProgeoLageplan
+
+    api_client.force_authenticate(
+        user=f.make_user(staff=True, perms=("module_locations_enabled", "module_locations_edit"))
+    )
+    location = world["location"]
+    ProgeoLageplan.objects.using(ALIAS).create(location_id=location.pk, name="EG", is_active=True)
+    with SPLIT, override_settings(PROJECT_DB_STRICT=True):
+        response = api_client.patch(f"/v1/location/{location.pk}/", {"name": "Halle Süd"}, format="json")
+
+    assert response.status_code == 200, response.content
+    assert [plan["name"] for plan in response.json()["lageplans"]] == ["EG"]
+
+
+@WITH_PROJECT_DBS
+@LOCMEM_CACHE
 def test_single_access_rows_in_the_project_database_grant_the_location(world):
     user = _mirrored_user()
     account = world["account"]

@@ -401,6 +401,58 @@ def test_a_green_outline_without_sensors_is_an_area_too(tmp_path):
     assert [(area.kind, area.sensors) for area in detection.areas] == [("marked", 1), ("marked", 0)]
 
 
+def _sensor_at(*pixels):
+    return [[(x / SIZE[0], y / SIZE[1])] for x, y in pixels]
+
+
+def test_every_field_of_a_green_grid_is_an_area(tmp_path):
+    """Rooms side by side: four sharing their green lines, two each with its
+    own outline next to the other's - each its own area, not one around them
+    all, and the grid is no table."""
+    image = np.full((SIZE[1], SIZE[0], 3), 255, np.uint8)
+    cv2.rectangle(image, (200, 200), (1000, 700), GREEN, 3)
+    cv2.line(image, (600, 200), (600, 700), GREEN, 3)
+    cv2.line(image, (200, 450), (1000, 450), GREEN, 3)
+    cv2.rectangle(image, (1100, 200), (1300, 700), GREEN, 2)
+    cv2.rectangle(image, (1306, 200), (1500, 700), GREEN, 2)
+    path = tmp_path / "grid.png"
+    cv2.imwrite(str(path), cv2.cvtColor(image, cv2.COLOR_RGB2BGR))
+
+    detection = plan_detect.detect_heat_limitations(
+        plan_detect.load_plan_image(str(path)), _sensor_at((400, 300), (800, 600), (1200, 450)))
+
+    assert detection.tables == []
+    assert [(area.kind, area.sensors) for area in detection.areas] == [
+        ("marked", 1), ("marked", 0), ("marked", 1), ("marked", 0), ("marked", 0), ("marked", 1)]
+    boxes = [value for area in sorted(_box(area.points) for area in detection.areas) for value in area]
+    # Fields sharing a line meet in its middle; outlines side by side each
+    # keep theirs up to the gap between them.
+    assert boxes[:16] == pytest.approx([
+        200, 200, 600, 450, 200, 450, 600, 700, 600, 200, 1000, 450, 600, 450, 1000, 700], abs=4)
+    assert boxes[16:] == pytest.approx([1100, 200, 1303, 700, 1303, 200, 1500, 700], abs=5)
+
+
+def test_a_thin_pale_green_line_marks_a_pale_green_fill_does_not(tmp_path):
+    """A small plan's antialiased green line is pale - it counts; a room
+    filled pale green (with a black wall), and a building cut out of a green
+    lawn, are no markings."""
+    image = np.full((SIZE[1], SIZE[0], 3), 255, np.uint8)
+    cv2.rectangle(image, (150, 150), (650, 550), (199, 232, 189), 1)
+    cv2.rectangle(image, (800, 150), (1100, 550), (211, 254, 208), -1)
+    cv2.rectangle(image, (800, 150), (1100, 550), BLACK, 3)
+    cv2.rectangle(image, (1200, 100), (1550, 600), GREEN, -1)
+    cv2.rectangle(image, (1300, 250), (1450, 450), (255, 255, 255), -1)
+    path = tmp_path / "pale.png"
+    cv2.imwrite(str(path), cv2.cvtColor(image, cv2.COLOR_RGB2BGR))
+
+    detection = plan_detect.detect_heat_limitations(
+        plan_detect.load_plan_image(str(path)), _sensor_at((400, 350), (950, 350), (1375, 350)))
+
+    assert [(area.kind, area.sensors) for area in detection.areas] == [
+        ("marked", 1), ("cluster", 1), ("cluster", 1)]
+    assert _box(detection.areas[0].points) == pytest.approx((150, 150, 650, 550), abs=3)
+
+
 def test_a_pdf_is_no_image(tmp_path):
     path = tmp_path / "plan.pdf"
     path.write_bytes(b"%PDF-1.4\n")

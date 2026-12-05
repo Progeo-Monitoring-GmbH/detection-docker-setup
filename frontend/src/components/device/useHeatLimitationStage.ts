@@ -16,8 +16,8 @@ import type { HeatLimitation, SensorHeatmapLageplanData } from './sensorHeatmapT
 import { type AreaRect, usePanZoomGestures } from './useHeatmapViewport';
 import { useLageplanImageState } from './useLageplanImage';
 
-/** An area proposed by heat-limitations/detect/: a green outline drawn on
- * the plan (marked), else a building outline on it, or around sensors outside
+/** An area proposed by heat-limitations/detect/: a field marked by green
+ * lines on the plan (marked), else a building outline on it, or around sensors outside
  * every outline (cluster). */
 export type ProposedArea = Pick<HeatLimitation, 'name' | 'points'> & { sensors: number; source: 'outline' | 'marked' | 'cluster' };
 export type Proposal = { areas: ProposedArea[]; sensors: number; clustered: number };

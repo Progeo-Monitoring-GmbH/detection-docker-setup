@@ -8,8 +8,9 @@ Reading a Lageplan image with OpenCV for the Lageplan wizard.
   thin orange lines (the dm bands), not orange dots;
 - detect_tables: the tables of the plan (legends listing the measure
   points) - never an area; their rows are read by plan_ocr;
-- detect_heat_limitations: areas for the heat limitations - every closed
-  green outline drawn on the plan (nested ones each their own); without
+- detect_heat_limitations: areas for the heat limitations - every region
+  enclosed by green lines drawn on the plan (each field of a green grid,
+  nested outlines each their own); without
   green the outlines of the buildings (several clusters each get their own),
   every one holding at least one sensor, its corners sharp. Sensors outside
   every outline get an area around their cluster, so no sensor's heat is
@@ -51,19 +52,40 @@ ORANGE_MIN_PIXELS = 30
 # Darker than this (grayscale) is a line of the drawing (walls, text, ...).
 INK_GRAY = 200
 
-# Green (OpenCV HSV) - areas marked on the plan by hand: every closed green
-# outline is a heat limitation of its own (also one inside another).
+# Green (OpenCV HSV) - areas marked on the plan by hand: every region green
+# lines enclose is a heat limitation of its own - each field of a green grid
+# (rooms side by side, sharing a line or each with its own outline) and an
+# outline inside another.
 GREEN_HUE = (35, 85)
 GREEN_MIN_SATURATION = 70
+# Paler green (saturation ~50) counts where it is thin: a thin antialiased
+# line on a small plan - thinner than GREEN_PALE_LINE of the longest side
+# (at least 5 px). A pale green fill (a lawn, a coloured room) is no line,
+# nor a bluish one (GREEN_PALE_HUE): the coloured fringe of a grey line.
+GREEN_PALE_SATURATION = 20
+GREEN_PALE_HUE = (40, 65)
+GREEN_PALE_LINE = 0.006
 GREEN_MIN_VALUE = 60
-# Gaps in a green outline up to this share of the longest side are sealed
-# (antialiasing, a dashed pen) - with a square, so the corners stay sharp.
+# Gaps in a green line up to this share of the longest side are sealed
+# (antialiasing, a dashed pen, two outlines side by side) - with a square, so
+# the corners stay sharp.
 GREEN_CLOSE = 0.004
-# A green outline must enclose at least this share of the image (trees,
-# symbols and text are smaller) and be a ring: its hole at least
-# GREEN_RING_HOLE of it - a filled green area (a lawn) is no marking.
+# A marked region must be at least this share of the image (trees, symbols
+# and text are smaller) and this share of the longest side away from its
+# lines somewhere (not the thin strip between two outlines side by side).
+# Narrower than GREEN_NARROW and longer than GREEN_STRIP times its width
+# (area / half width squared): the gap of a double outline, no area - a
+# narrow field of a dm grid is short (up to ~60).
 GREEN_MIN_SHARE = 0.002
-GREEN_RING_HOLE = 0.5
+GREEN_MIN_INSIDE = 0.005
+GREEN_NARROW = 0.01
+GREEN_STRIP = 100
+# A marking line is at most this share of the longest side thick: a region
+# owns the green up to there (neighbours meet in the middle of their line).
+# More than GREEN_FILLED green all around beyond twice that: a hole in a
+# filled green area (a building in a lawn) - no marking.
+GREEN_LINE_MAX = 0.01
+GREEN_FILLED = 0.5
 
 # Gaps in the outline (doors, gates) up to this width are sealed before the
 # inside is filled - fractions of the longest side, tried from small to large
@@ -169,10 +191,17 @@ def load_plan_image(path: str) -> PlanImage:
         (hue >= ORANGE_HUE[0]) & (hue <= ORANGE_HUE[1])
         & (saturation >= ORANGE_MIN_SATURATION) & (value >= ORANGE_MIN_VALUE)
     )
-    green = (
-        (hue >= GREEN_HUE[0]) & (hue <= GREEN_HUE[1])
-        & (saturation >= GREEN_MIN_SATURATION) & (value >= GREEN_MIN_VALUE)
-    )
+    greenish = (hue >= GREEN_HUE[0]) & (hue <= GREEN_HUE[1]) & (value >= GREEN_MIN_VALUE)
+    green = greenish & (saturation >= GREEN_MIN_SATURATION)
+    pale = (
+        (hue >= GREEN_PALE_HUE[0]) & (hue <= GREEN_PALE_HUE[1]) & (value >= GREEN_MIN_VALUE)
+        & (saturation >= GREEN_PALE_SATURATION) & ~green
+    ).astype(np.uint8)
+    if pale.any():
+        # What a square of a line's width fits into is a fill, not a line.
+        width = max(5, round(GREEN_PALE_LINE * max(rgb.shape[:2])) | 1)
+        filled = cv2.morphologyEx(pale, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (width, width)))
+        green |= (pale > 0) & (filled == 0)
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
     ink = (gray < INK_GRAY) & ~orange
     return PlanImage(ink=ink, orange=orange, size=size, green=green)
@@ -499,7 +528,7 @@ class DetectedArea:
     # Normalized to the image (0..1, y down) like ProgeoLageplan.heat_limitations.
     points: list[list[float]]
     sensors: int
-    # "marked": a green outline drawn on the plan; "outline": a building
+    # "marked": a field green lines enclose on the plan; "outline": a building
     # drawn on the plan; "cluster": around sensors outside every outline.
     kind: str
 
@@ -557,8 +586,14 @@ def _runs(flags: np.ndarray) -> list[tuple[int, int]]:
 
 def detect_tables(plan_image: PlanImage) -> list[Table]:
     """The tables drawn on the plan (legends of the measure points, title
-    blocks with rows): grids of thin ruled lines with text in the cells."""
+    blocks with rows): grids of thin ruled lines with text in the cells -
+    drawn in black: a grid of green lines is fields marked for the heat
+    limitations (rooms side by side), no table."""
     ink, _ = plan_image.masks(LIMIT_SIZE)
+    green = plan_image.green_mask(LIMIT_SIZE)
+    if green.any():
+        # With the pale fringe of the green lines (antialiasing).
+        ink = cv2.bitwise_and(ink, cv2.bitwise_not(cv2.dilate(green, np.ones((3, 3), np.uint8))))
     height, width = ink.shape
     longest = max(width, height)
     span = max(15, round(TABLE_RULE_LENGTH * longest))
@@ -825,34 +860,58 @@ def _polygon(mask: np.ndarray, max_points: int, radius: float | None = None) -> 
 
 
 def _green_outlines(plan_image: PlanImage, tables: list, max_points: int) -> list[np.ndarray]:
-    """The closed green outlines drawn on the plan (LIMIT_SIZE pixels): each
-    ring of green at least GREEN_MIN_SHARE of the image - one inside another
-    too, each its own - outside the tables (a legend's colour swatch)."""
+    """The regions green lines enclose on the plan (LIMIT_SIZE pixels): each
+    field of a green grid and each outline inside another its own - at least
+    GREEN_MIN_SHARE of the image and GREEN_MIN_INSIDE wide, not a hole in a
+    filled green area (GREEN_FILLED), outside the tables (a legend's colour
+    swatch). Each reaches to the middle of its lines: neighbours meet there,
+    a single outline keeps its outer edge."""
     green = plan_image.green_mask(LIMIT_SIZE)
     height, width = green.shape
     for left, top, right, bottom in (table.box for table in tables or []):
         green[int(top * height):int(np.ceil(bottom * height)) + 1, int(left * width):int(np.ceil(right * width)) + 1] = 0
     if not green.any():
         return []
-    seal = max(3, round(GREEN_CLOSE * max(width, height)) | 1)
-    green = cv2.morphologyEx(green, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (seal, seal)))
-    # Two levels: every outer edge, its holes below it (a ring inside a
-    # hole is an outer edge of its own).
-    contours, hierarchy = cv2.findContours(green, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
-    outlines = []
-    for index, contour in enumerate(contours):
-        if hierarchy[0][index][3] != -1:
-            continue  # a hole
-        area = cv2.contourArea(contour)
-        if area < GREEN_MIN_SHARE * width * height:
+    longest = max(width, height)
+    seal = max(3, round(GREEN_CLOSE * longest) | 1)
+    green = cv2.morphologyEx(green, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (seal, seal))) > 0
+    # The regions between the lines (4-connected: no leak through a diagonal
+    # line); those reaching the image's edge are enclosed by nothing.
+    count, labels, stats, _ = cv2.connectedComponentsWithStats((~green).astype(np.uint8), connectivity=4)
+    edge = set(np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]])).tolist())
+    line = max(2, round(GREEN_LINE_MAX * longest))
+    reach = 4 * line + 1
+    # The green each region owns: the line pixels nearest to it, up to `line` away.
+    nearest = np.full((height, width), np.inf, np.float32)
+    owner = np.full((height, width), -1, np.int32)
+    regions = []
+    for label in range(1, count):
+        left, top, box_width, box_height, area = stats[label]
+        if label in edge or area < GREEN_MIN_SHARE * width * height:
             continue
-        holes, child = [], hierarchy[0][index][2]
-        while child != -1:
-            holes.append(cv2.contourArea(contours[child]))
-            child = hierarchy[0][child][0]
-        if max(holes, default=0) < GREEN_RING_HOLE * area:
-            continue  # a filled area or a line, no ring
-        polygon = _simplify(contour, max_points)
+        # Its box with room for the band around it - distances there are exact.
+        x0, y0 = max(0, left - reach), max(0, top - reach)
+        x1, y1 = min(width, left + box_width + reach), min(height, top + box_height + reach)
+        hole = (labels[y0:y1, x0:x1] == label).astype(np.uint8)
+        inside = cv2.distanceTransform(hole, cv2.DIST_L2, 3).max()
+        if inside < GREEN_MIN_INSIDE * longest:
+            continue  # a strip between two lines
+        if inside < GREEN_NARROW * longest and area > GREEN_STRIP * inside ** 2:
+            continue  # the gap of a double outline
+        away = cv2.distanceTransform(1 - hole, cv2.DIST_L2, 3)
+        band = (away > 2 * line) & (away <= 4 * line)
+        if band.any() and green[y0:y1, x0:x1][band].mean() > GREEN_FILLED:
+            continue  # a hole in a filled green area
+        index = len(regions)
+        closer = green[y0:y1, x0:x1] & (away <= line) & (away < nearest[y0:y1, x0:x1])
+        nearest[y0:y1, x0:x1][closer] = away[closer]
+        owner[y0:y1, x0:x1][closer] = index
+        regions.append((label, (x0, y0, x1, y1)))
+    outlines = []
+    for index, (label, (x0, y0, x1, y1)) in enumerate(regions):
+        mask = np.zeros((height, width), np.uint8)
+        mask[y0:y1, x0:x1][(labels[y0:y1, x0:x1] == label) | (owner[y0:y1, x0:x1] == index)] = 255
+        polygon = _polygon(mask, max_points)
         if polygon is not None:
             outlines.append(polygon)
     # Top to bottom, left to right.
@@ -943,8 +1002,8 @@ def detect_heat_limitations(plan_image: PlanImage, sensors: list[list[tuple[floa
 
 
 def _marked_areas(marked: list[np.ndarray], anchors: np.ndarray, scale: np.ndarray):
-    """An area for every green outline - with or without sensors (they were
-    drawn on purpose); a sensor inside nested ones counts for each."""
+    """An area for every field marked green - with or without sensors (they
+    were drawn on purpose); a sensor inside nested ones counts for each."""
     areas: list[DetectedArea] = []
     covered = np.zeros(len(anchors), bool)
     for polygon in marked:
