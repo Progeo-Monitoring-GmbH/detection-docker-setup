@@ -4,7 +4,8 @@ import { viewBoxAttribute } from '../components/device/planViewBox';
 import { usePlanViewBox, ZOOM_STEP } from '../components/device/usePlanViewBox';
 import ZoomControls from '../components/device/ZoomControls';
 import { WheelZoomHint } from '../components/ui/wheelZoom';
-import type { ReviewedCable } from './autoRepair';
+import { repeatedTestId } from '../testIds';
+import { mpleLabel, type ReviewedCable } from './autoRepair';
 import { classNames, overviewStatus } from './autoRepairView';
 import { usePlanImage } from './DmTransferStep';
 
@@ -30,19 +31,31 @@ const useImageSize = (src: string | null) => {
   return size && size.src === src ? size : null;
 };
 
-/** One line: its start as dot with the number. `unit`: dots and numbers keep their size on screen. */
+/** What the lines do on the plan: a click selects one (unless the press
+ * moved the plan), hovering highlights it. */
+type LinePick = {
+  onSelect?: (index: number) => void;
+  onHighlight?: (index: number | null) => void;
+  wasDragged: () => boolean;
+};
+
+/** One line: its start as dot with the number - clicked, it is selected (a
+ * wide invisible stroke makes it easy to hit). `unit`: dots and numbers keep
+ * their size on screen. */
 const CableLine = ({
   cable,
   size,
   unit,
   highlighted,
   selected,
+  pick,
 }: {
   cable: ReviewedCable;
   size: { width: number; height: number };
   unit: number;
   highlighted: boolean;
   selected: boolean;
+  pick: LinePick;
 }) => {
   const [[x1, y1], [x2, y2]] = cable.line;
   const [hx, hy] = [x1 * size.width, y1 * size.height];
@@ -53,9 +66,27 @@ const CableLine = ({
         `auto-repair-line--${overviewStatus(cable)}`,
         highlighted && 'auto-repair-line--highlighted',
         selected && 'auto-repair-line--selected',
+        pick.onSelect && 'auto-repair-line--pickable',
       )}
+      onClick={() => {
+        if (!pick.wasDragged()) {
+          pick.onSelect?.(cable.index);
+        }
+      }}
+      onMouseEnter={() => pick.onHighlight?.(cable.index)}
+      onMouseLeave={() => pick.onHighlight?.(null)}
+      {...repeatedTestId('auto-repair-overview-line', cable.index)}
     >
+      <title>{cable.number == null ? 'Line without a number' : mpleLabel(cable.number)}</title>
       <line x1={hx} y1={hy} x2={x2 * size.width} y2={y2 * size.height} vectorEffect="non-scaling-stroke" />
+      <line
+        className="auto-repair-line-hit"
+        x1={hx}
+        y1={hy}
+        x2={x2 * size.width}
+        y2={y2 * size.height}
+        vectorEffect="non-scaling-stroke"
+      />
       <circle cx={hx} cy={hy} r={5 * unit} />
       <text x={hx + 7 * unit} y={hy - 7 * unit} fontSize={15 * unit} strokeWidth={3 * unit}>
         {cable.number ?? '?'}
@@ -73,19 +104,26 @@ const svgClassName = (dragging: boolean, zoomed: boolean) => {
 };
 
 /** The lines over the plan: read ones green, inferred amber, unreadable red,
- * the start as dot with the number - the hovered line stands out. Zoomed and
+ * the start as dot with the number - the hovered line stands out, a clicked
+ * one is selected (onSelect). Zoomed and
  * moved like the other plans (usePlanViewBox: Ctrl + wheel, drag, two fingers). */
 const CableOverview = ({
   imageUrl,
   cables,
   highlighted,
   selected,
+  onSelect,
+  onHighlight,
 }: {
   imageUrl: string | null | undefined;
   cables: ReviewedCable[];
   highlighted: number | null;
   /** The line the next badge numbers. */
   selected: number | null;
+  /** A line clicked on the plan. */
+  onSelect?: (index: number) => void;
+  /** A line hovered on the plan (null: none). */
+  onHighlight?: (index: number | null) => void;
 }) => {
   const src = usePlanImage(imageUrl);
   const size = useImageSize(src);
@@ -128,6 +166,7 @@ const CableOverview = ({
             unit={unit}
             highlighted={highlighted === cable.index}
             selected={selected === cable.index}
+            pick={{ onSelect, onHighlight, wasDragged: view.wasDragged }}
           />
         ))}
       </svg>

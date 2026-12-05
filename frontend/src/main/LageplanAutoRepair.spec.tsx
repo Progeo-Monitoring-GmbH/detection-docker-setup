@@ -165,12 +165,48 @@ describe('LageplanAutoRepair', () => {
         marks: [[0.1, 0.9], [0.3, 0.9], [0.5, 0.9], [0.7, 0.9]],
         // Every point named after its mark - the line given MPLE 01 in the review too.
         names: ['1-1', '1-2', '2-1', '2-2'],
+        // The review is kept with it - to be opened again.
+        review: { result: ANSWER, edits: { 1: { number: 1 } }, created: [] },
       },
     });
     expect(onStored).toHaveBeenCalled();
     // Back to the start; the canvas shows the stored points again.
     expect(byTestId('auto-repair-start')).not.toBeNull();
     expect(previews[previews.length - 1]).toBeNull();
+  });
+
+  it('opens the applied review again for a correction - with its numbers', () => {
+    render();
+    act(() => byTestId('auto-repair-start')!.click());
+    act(() => badge(1)!.click());
+    act(() => byTestId('auto-repair-apply')!.click());
+
+    expect(byTestId('auto-repair-applied')!.textContent).toContain('4 measure point(s) placed');
+    act(() => byTestId('auto-repair-reopen')!.click());
+
+    expect(byTestId('auto-repair-summary')).not.toBeNull();
+    expect(numberCell(1).textContent).toBe('MPLE 01');
+    expect(byTestId('auto-repair-applied')).toBeNull();
+  });
+
+  it('opens a review applied on an earlier visit too', () => {
+    api.statuses = [{
+      lageplan_id: 3,
+      state: 'applied',
+      at: '2026-12-01T10:00:00Z',
+      message: '4 measure point(s) placed on the plan\'s marks',
+      result: ANSWER,
+      review: { edits: { 1: { number: 1, reversed: true } }, created: [9] },
+    } satisfies AutoRepairStatus];
+    render();
+
+    expect(byTestId('auto-repair-applied')).not.toBeNull();
+    // Reading the plan anew stays possible.
+    expect(byTestId('auto-repair-start')).not.toBeNull();
+    act(() => byTestId('auto-repair-reopen')!.click());
+
+    expect(numberCell(1).textContent).toBe('MPLE 01');
+    expect(badges()).toEqual(['MPLE 09']);
   });
 });
 
@@ -225,6 +261,22 @@ describe('LageplanAutoRepair - numbering lines', () => {
 
     act(() => badge(7)!.click());
     expect(numberCell(1).textContent).toBe('MPLE 07');
+  });
+
+  it('adds a badge for every number of a range', () => {
+    render();
+    act(() => byTestId('auto-repair-start')!.click());
+
+    type(byTestId('auto-repair-badge-input') as HTMLInputElement, '50-56');
+    act(() => byTestId('auto-repair-badge-add')!.click());
+
+    expect(badges()).toEqual(['MPLE 01', ...[50, 51, 52, 53, 54, 55, 56].map((number) => `MPLE ${number}`)]);
+
+    // MPLE 1 is a badge, MPLE 2 a line's: only 3 is new.
+    type(byTestId('auto-repair-badge-input') as HTMLInputElement, '1-3');
+    act(() => byTestId('auto-repair-badge-add')!.click());
+    expect(badges()).toContain('MPLE 03');
+    expect(byTestId('auto-repair-badge-skipped')!.textContent).toContain('MPLE 01, MPLE 02');
   });
 });
 
@@ -311,6 +363,31 @@ describe('LageplanAutoRepair - plan overview', () => {
 
     act(() => byTestId('auto-repair-overview-zoom-reset')!.click());
     expect(svg().getAttribute('viewBox')).toBe('0 0 2000 1000');
+    vi.unstubAllGlobals();
+  });
+
+  it('selects a line clicked on the plan', () => {
+    plan.src = 'blob:plan';
+    vi.stubGlobal('Image', class {
+      naturalWidth = 2000;
+      naturalHeight = 1000;
+      onload: (() => void) | null = null;
+      set src(_value: string) {
+        setTimeout(() => this.onload?.(), 0);
+      }
+    });
+    render();
+    act(() => byTestId('auto-repair-start')!.click());
+    wait(0);
+    const line = (index: number) =>
+      container.querySelector(`[data-testid="auto-repair-overview-line"][data-test-key="${index}"]`) as SVGGElement;
+    // The open line is picked first.
+    expect(line(1).getAttribute('class')).toContain('auto-repair-line--selected');
+
+    act(() => line(0).dispatchEvent(new MouseEvent('click', { bubbles: true })));
+
+    expect(line(0).getAttribute('class')).toContain('auto-repair-line--selected');
+    expect(byTestId('auto-repair-selected')!.textContent).toContain('now MPLE 02');
     vi.unstubAllGlobals();
   });
 });

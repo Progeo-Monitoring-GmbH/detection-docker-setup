@@ -11,7 +11,7 @@ import { stageLegendGroups } from './heatLimitationStageLegend';
 import { kindOf } from './heatLimitations';
 import type { HeatLimitation, SensorHeatmapLageplanData } from './sensorHeatmapTypes';
 import type { AreaRect, useHeatmapViewport } from './useHeatmapViewport';
-import type { Proposal, useHeatLimitationProposal, useStageGestures } from './useHeatLimitationStage';
+import type { Proposal, ProposedArea, useHeatLimitationProposal, useStageGestures } from './useHeatLimitationStage';
 import { useHeatLimitationStageState } from './useHeatLimitationStageState';
 import ZoomControls from './ZoomControls';
 import './SensorHeatmap2D.css';
@@ -290,8 +290,10 @@ const ProposalBar = ({
   onDiscard: () => void;
   testId?: string;
 }) => {
-  const outlines = proposal.areas.filter((area) => area.source === 'outline').length;
-  const clusters = proposal.areas.length - outlines;
+  const count = (source: ProposedArea['source']) => proposal.areas.filter((area) => area.source === source).length;
+  const outlines = count('outline');
+  const marked = count('marked');
+  const clusters = count('cluster');
   return (
     <div
       className="image-canvas-action image-canvas-action--align d-flex flex-wrap align-items-center gap-2 mb-2"
@@ -305,9 +307,11 @@ const ProposalBar = ({
             <div className="image-canvas-action-title">
               {proposal.areas.length} area(s) found - dashed on the plan
             </div>
-            {outlines} building outline(s) with sensors
-            {clusters > 0 && `, ${clusters} around ${proposal.clustered} sensor(s) outside every outline`}. Every
-            area holds at least one sensor.
+            {marked > 0
+              ? `${marked} green outline(s) drawn on the plan (nested ones each their own area)`
+              : `${outlines} building outline(s) with sensors`}
+            {clusters > 0 && `, ${clusters} around ${proposal.clustered} sensor(s) outside every outline`}.
+            {marked === 0 && ' Every area holds at least one sensor.'}
             {existing > 0 && ` Apply replaces the ${existing} stored area(s) - cut-outs and hard borders stay.`}
           </>
         )}

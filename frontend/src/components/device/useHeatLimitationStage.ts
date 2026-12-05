@@ -16,9 +16,10 @@ import type { HeatLimitation, SensorHeatmapLageplanData } from './sensorHeatmapT
 import { type AreaRect, usePanZoomGestures } from './useHeatmapViewport';
 import { useLageplanImageState } from './useLageplanImage';
 
-/** An area proposed by heat-limitations/detect/: a building outline on the
- * plan, or around sensors outside every outline (cluster). */
-type ProposedArea = Pick<HeatLimitation, 'name' | 'points'> & { sensors: number; source: 'outline' | 'cluster' };
+/** An area proposed by heat-limitations/detect/: a green outline drawn on
+ * the plan (marked), else a building outline on it, or around sensors outside
+ * every outline (cluster). */
+export type ProposedArea = Pick<HeatLimitation, 'name' | 'points'> & { sensors: number; source: 'outline' | 'marked' | 'cluster' };
 export type Proposal = { areas: ProposedArea[]; sensors: number; clustered: number };
 
 /** The plan's image - its size is the world (image pixels) and the bounds

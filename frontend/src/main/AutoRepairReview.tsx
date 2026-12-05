@@ -4,7 +4,7 @@ import { Form } from 'react-bootstrap';
 import PillButton from '../components/ui/kit/PillButton';
 import SearchableDataTable, { ROW_CLICK, type SearchableColumn } from '../components/ui/kit/SearchableDataTable';
 import { repeatedTestId } from '../testIds';
-import { type AutoOrderResult, mpleLabel, newBadgeProblem, type ReviewedCable } from './autoRepair';
+import { type AutoOrderResult, mpleLabel, newBadges, type ReviewedCable } from './autoRepair';
 import CableOverview from './AutoRepairCableOverview';
 import { STATUS_LABELS, statusOf } from './autoRepairView';
 import type { AutoRepairReview, useAutoRepairPoints } from './useAutoRepair';
@@ -42,7 +42,7 @@ const BadgesHead = ({ selected, onClear }: { selected: ReviewedCable | null; onC
         : click its number
       </span>
     ) : (
-      <span className="auto-repair-muted">Click a line in the table, then its number.</span>
+      <span className="auto-repair-muted">Click a line on the plan or in the table, then its number.</span>
     )}
     {selected?.number != null && (
       <PillButton variant="ghost" label="Remove number" onClick={onClear} testId="auto-repair-clear" />
@@ -50,7 +50,8 @@ const BadgesHead = ({ selected, onClear }: { selected: ReviewedCable | null; onC
   </div>
 );
 
-/** A number no line has, added as a badge - or why it can't be. */
+/** Numbers no line has, added as badges - one ("7") or a range ("50-56":
+ * all seven) - or why they can't be. */
 const NewBadge = ({
   free,
   cables,
@@ -58,16 +59,17 @@ const NewBadge = ({
 }: {
   free: number[];
   cables: ReviewedCable[];
-  onCreate: (number: number) => void;
+  onCreate: (numbers: number[]) => void;
 }) => {
   const [draft, setDraft] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
+  const [skipped, setSkipped] = useState<number[]>([]);
   const create = () => {
-    const number = Number(draft.trim());
-    const reason = draft.trim() ? newBadgeProblem(number, cables, free) : 'A number from 1 up';
-    setProblem(reason);
-    if (!reason) {
-      onCreate(number);
+    const added = newBadges(draft, cables, free);
+    setProblem(added.problem);
+    setSkipped(added.skipped);
+    if (added.numbers.length) {
+      onCreate(added.numbers);
       setDraft('');
     }
   };
@@ -76,14 +78,14 @@ const NewBadge = ({
       <span className="auto-repair-badge-new">
         <Form.Control
           size="sm"
-          type="number"
-          min={1}
+          type="text"
           value={draft}
-          placeholder="New number"
-          aria-label="New MPLE number"
+          placeholder="e.g. 7 or 50-56"
+          aria-label="New MPLE number or range"
           onChange={(event) => {
             setDraft(event.target.value);
             setProblem(null);
+            setSkipped([]);
           }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
@@ -92,11 +94,16 @@ const NewBadge = ({
           }}
           data-testid="auto-repair-badge-input"
         />
-        <PillButton variant="ghost" label="Add badge" onClick={create} testId="auto-repair-badge-add" />
+        <PillButton variant="ghost" label="Add badge(s)" onClick={create} testId="auto-repair-badge-add" />
       </span>
       {problem && (
         <span className="auto-repair-problem" data-testid="auto-repair-badge-problem">
           {problem}
+        </span>
+      )}
+      {skipped.length > 0 && (
+        <span className="auto-repair-muted" data-testid="auto-repair-badge-skipped">
+          Already a line's or a badge: {skipped.map(mpleLabel).join(', ')}
         </span>
       )}
     </>
@@ -121,14 +128,14 @@ const AutoRepairBadges = ({ review }: { review: AutoRepairReview }) => {
             className="auto-repair-badge"
             onClick={() => review.assign(number)}
             disabled={!selected}
-            title={selected ? `Give the selected line ${mpleLabel(number)}` : 'Select a line in the table first'}
+            title={selected ? `Give the selected line ${mpleLabel(number)}` : 'Select a line on the plan or in the table first'}
             {...repeatedTestId('auto-repair-badge', number)}
           >
             {mpleLabel(number)}
           </button>
         ))}
         {!free.length && <span className="auto-repair-muted">No free number - add one:</span>}
-        <NewBadge free={free} cables={review.cables} onCreate={review.addBadge} />
+        <NewBadge free={free} cables={review.cables} onCreate={review.addBadges} />
       </div>
     </div>
   );
@@ -304,7 +311,14 @@ const AutoRepairReviewPanel = ({
       )}
       <AutoRepairBadges review={review} />
       <div className="auto-repair-body">
-        <CableOverview imageUrl={planUrl} cables={cables} highlighted={highlight.value} selected={review.selected} />
+        <CableOverview
+          imageUrl={planUrl}
+          cables={cables}
+          highlighted={highlight.value}
+          selected={review.selected}
+          onSelect={review.setSelected}
+          onHighlight={highlight.set}
+        />
         <div className="auto-repair-table" onMouseLeave={() => highlight.set(null)}>
           <SearchableDataTable<ReviewedCable, number>
             columns={COLUMNS}

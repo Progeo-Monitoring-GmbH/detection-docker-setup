@@ -2,6 +2,8 @@
 auto heat limitations (building outlines holding sensors) - on a synthetic
 plan: a drawing frame with a title block, two buildings (one with a door
 gap), orange dm bands in them."""
+import math
+
 import cv2
 import numpy as np
 import pytest
@@ -309,6 +311,94 @@ def test_thin_fragments_are_cut_off_the_area(tmp_path):
     # Uncleaned it reached to the stub's end (x 850); a corner fillet of a few pixels may stay.
     assert _box(area.points)[2] < BUILDING_A[2] + 20
     assert _box(area.points) == pytest.approx(_box(plain.points), abs=15)
+
+
+# A building with a notch in its top wall (centre line of the 8 px wall).
+NOTCHED = np.array([(200, 150), (700, 150), (700, 400), (1000, 400), (1000, 150), (1400, 150), (1400, 850), (200, 850)])
+
+
+def _notched_plan(path, corners):
+    image = np.full((SIZE[1], SIZE[0], 3), 255, np.uint8)
+    cv2.polylines(image, [np.round(corners).astype(np.int32)], True, BLACK, 8)
+    cv2.imwrite(str(path), image)
+    return plan_detect.load_plan_image(str(path))
+
+
+def _corner_errors(area, corners):
+    """Per corner of the building: the distance to the nearest point of the area."""
+    points = np.array(area.points) * [SIZE[0] - 1, SIZE[1] - 1]
+    return [float(np.hypot(*(points - corner).T).min()) for corner in corners]
+
+
+def test_the_outline_keeps_its_corners(tmp_path):
+    """The gap sealing and cleaning round the corners - the area does not cut
+    across them: every corner (the wall's outer edge) is one point of it."""
+    plan_image = _notched_plan(tmp_path / "notch.png", NOTCHED)
+
+    (area,) = plan_detect.detect_heat_limitations(plan_image, [[(0.3, 0.5), (0.35, 0.5)]]).areas
+
+    assert len(area.points) == len(NOTCHED)
+    # The outer edge of the 8 px wall: 4 px out of its centre line.
+    outer = NOTCHED + np.array([(-4, -4), (4, -4), (4, -4), (-4, -4), (-4, -4), (4, -4), (4, 4), (-4, 4)])
+    assert max(_corner_errors(area, outer)) <= 2
+
+
+def test_a_tilted_outline_keeps_its_corners_too(tmp_path):
+    angle = math.radians(17)
+    rotation = np.array([[math.cos(angle), -math.sin(angle)], [math.sin(angle), math.cos(angle)]])
+    middle = NOTCHED.mean(axis=0)
+    corners = ((NOTCHED - middle) @ rotation.T + middle) * 0.8 + (160, 100)
+    plan_image = _notched_plan(tmp_path / "tilted.png", corners)
+
+    (area,) = plan_detect.detect_heat_limitations(plan_image, [[(0.45, 0.6)]]).areas
+
+    assert len(area.points) == len(NOTCHED)
+    # The wall's outer edge lies up to 4 * sqrt(2) px off its centre line's corners.
+    assert max(_corner_errors(area, corners)) <= 8
+
+
+GREEN = (0, 170, 0)  # RGB
+
+
+def _green_plan(path):
+    """Building A with two green outlines inside, one in the other - and a
+    green lawn (filled), a tree (a small green circle) and a legend swatch
+    in the table, none of them a marking."""
+    image = np.full((SIZE[1], SIZE[0], 3), 255, np.uint8)
+    _walls(image, BUILDING_A)
+    cv2.rectangle(image, (150, 150), (650, 550), GREEN, 3)
+    cv2.rectangle(image, (300, 250), (500, 450), (60, 200, 60), 2)
+    cv2.rectangle(image, (900, 100), (1500, 400), GREEN, -1)
+    cv2.circle(image, (1200, 600), 15, GREEN, 2)
+    _table(image)
+    cv2.rectangle(image, (420, 670), (600, 720), GREEN, 3)
+    cv2.imwrite(str(path), cv2.cvtColor(image, cv2.COLOR_RGB2BGR))
+    return plan_detect.load_plan_image(str(path))
+
+
+def test_every_green_outline_is_an_area_nested_ones_too(tmp_path):
+    plan_image = _green_plan(tmp_path / "green.png")
+    inner, outer_only, outside = (400, 350), (200, 200), (1200, 850)
+
+    detection = plan_detect.detect_heat_limitations(plan_image, [[(x / SIZE[0], y / SIZE[1])] for x, y in (
+        inner, outer_only, outside)])
+
+    # The green outlines instead of the building's walls; the sensor inside
+    # both counts for both, the one outside them gets a cluster.
+    assert [(area.kind, area.sensors) for area in detection.areas] == [("marked", 2), ("marked", 1), ("cluster", 1)]
+    assert _box(detection.areas[0].points) == pytest.approx((150, 150, 650, 550), abs=3)
+    assert _box(detection.areas[1].points) == pytest.approx((300, 250, 500, 450), abs=3)
+    assert [len(area.points) for area in detection.areas[:2]] == [4, 4]
+    assert [area.name for area in detection.areas] == ["Auto 1", "Auto 2", "Auto 3 (sensors)"]
+
+
+def test_a_green_outline_without_sensors_is_an_area_too(tmp_path):
+    """Drawn on purpose: every green outline, whether a sensor lies in it or not."""
+    plan_image = _green_plan(tmp_path / "green.png")
+
+    detection = plan_detect.detect_heat_limitations(plan_image, [[(200 / SIZE[0], 200 / SIZE[1])]])
+
+    assert [(area.kind, area.sensors) for area in detection.areas] == [("marked", 1), ("marked", 0)]
 
 
 def test_a_pdf_is_no_image(tmp_path):

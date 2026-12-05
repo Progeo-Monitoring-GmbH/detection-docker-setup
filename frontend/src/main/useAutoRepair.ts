@@ -17,6 +17,7 @@ import {
   previewPoints,
   reviewedCables,
   type AutoOrderResult,
+  type AutoRepairApplied,
   type AutoRepairStatus,
   type CableEdit,
   type CableEdits,
@@ -83,6 +84,16 @@ export const useAutoRepairReview = (planId: number | null) => {
     setCreatedBadges([]);
   };
 
+  /** An applied review again, for a correction - with the edits and badges
+   * it was applied with (none: a background run applied it as read). */
+  const reopen = (answer: AutoOrderResult, applied?: AutoRepairApplied | null) => {
+    const appliedEdits = applied?.edits ?? {};
+    setResult(answer);
+    setEdits(appliedEdits);
+    setCreatedBadges(applied?.created ?? []);
+    setSelected(nextOpenLine(reviewedCables(answer, appliedEdits), null));
+  };
+
   return {
     shown,
     cables,
@@ -95,13 +106,16 @@ export const useAutoRepairReview = (planId: number | null) => {
     startReview,
     assign,
     clear,
+    reopen,
+    /** The edits and badges of the review - stored with its apply. */
+    applied: { edits, created: createdBadges } satisfies AutoRepairApplied,
     /** The selected line without its number. */
     clearNumber: () => {
       if (selected != null) {
         context.edit(selected, { number: null });
       }
     },
-    addBadge: (number: number) => setCreatedBadges((current) => [...current, number]),
+    addBadges: (numbers: number[]) => setCreatedBadges((current) => [...current, ...numbers]),
   };
 };
 

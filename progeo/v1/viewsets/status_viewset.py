@@ -1317,10 +1317,13 @@ class StatusViewSet(ProgeoModalViewSet):
     def auto_order_apply(self, request, *args, **kwargs):
         """Stores the Auto-Repair: POST {location_id (project id), lageplan_id,
         marks: [[nx, ny], ...] in sensor order, names: ["<MPLE>-<POS>", ...]
-        (optional, one per mark)} - the plan's points, by their number, onto
-        the marks (the numbers with their readings and devices stay, the dots
-        move), named after their mark; marks beyond them get new points,
-        numbered after the location's highest. {moved, created, kept, points}."""
+        (optional, one per mark), review: {result, edits, created} (optional:
+        the review applied - kept as the plan's applied run, so the wizard
+        opens it again for a correction)} - the plan's points, by their
+        number, onto the marks (the numbers with their readings and devices
+        stay, the dots move), named after their mark; marks beyond them get
+        new points, numbered after the location's highest. {moved, created,
+        kept, points}."""
         location, db_name, lageplan, _path, error = self._dm_transfer_plan(request)
         if error:
             return error
@@ -1350,6 +1353,8 @@ class StatusViewSet(ProgeoModalViewSet):
         placed = auto_repair.place_on_marks(location, db_name, lageplan, marks,
                                             [name.strip() for name in names] if names is not None else None)
         points = sorted(placed.pop("points"), key=lambda point: (point.sensor_order, point.pk))
+        if request.data.get("review") is not None:
+            auto_repair.remember_applied(db_name, lageplan.pk, request.data["review"], placed)
         return RequestSuccess({
             "location_id": location.id,
             "lageplan_id": lageplan.pk,

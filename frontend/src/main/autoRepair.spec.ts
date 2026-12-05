@@ -6,6 +6,7 @@ import {
   freeNumbers,
   mpleLabel,
   newBadgeProblem,
+  newBadges,
   newPoints,
   nextOpenLine,
   orderedMarks,
@@ -118,6 +119,22 @@ describe('auto-repair order', () => {
     expect(newBadgeProblem(2, cables, free)).toBe('MPLE 2 belongs to a line already');
     expect(newBadgeProblem(1, cables, free)).toBe('MPLE 1 is a badge already');
     expect(newBadgeProblem(0, cables, free)).toBe('A number from 1 up');
+  });
+
+  it('reads one number or a range of new badges - the taken ones of a range skipped', () => {
+    const answer = result([cable(2, [[0.1, 0.1]])], { missing_numbers: [1] });
+    const cables = reviewedCables(answer, {});
+    const free = freeNumbers(answer, cables);
+
+    expect(newBadges('7', cables, free)).toEqual({ numbers: [7], skipped: [], problem: null });
+    expect(newBadges(' 50 - 56 ', cables, free).numbers).toEqual([50, 51, 52, 53, 54, 55, 56]);
+    expect(newBadges('56–50', cables, free).numbers).toHaveLength(7);
+    expect(newBadges('1-3', cables, free)).toEqual({ numbers: [3], skipped: [1, 2], problem: null });
+    expect(newBadges('2', cables, free).problem).toBe('MPLE 2 belongs to a line already');
+    expect(newBadges('1-2', cables, free).problem).toBe("MPLE 1-2: every number is a line's or a badge already");
+    expect(newBadges('1-500', cables, free).problem).toBe('At most 100 numbers at once');
+    expect(newBadges('5,6', cables, free).problem).toBe('A number from 1 up, or a range like 50-56');
+    expect(newBadges('', cables, free).numbers).toEqual([]);
   });
 
   it('moves on to the next line without a number', () => {

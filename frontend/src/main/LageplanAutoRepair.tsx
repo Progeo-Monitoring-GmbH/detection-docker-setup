@@ -15,7 +15,9 @@ import { Magic } from 'react-bootstrap-icons';
 import { enqueueSnackbar } from 'notistack';
 import { useAuth } from '../../hooks/CoreAuthProvider';
 import axiosConfig from '../axiosConfig';
+import PillButton from '../components/ui/kit/PillButton';
 import { type AutoOrderResult, type AutoRepairStatus, orderedNames } from './autoRepair';
+import { formatRelativeTime } from './dateFormat';
 import AutoRepairReviewPanel from './AutoRepairReview';
 import { requestReason, type MeasurePoint } from './lageplanWizardUtils';
 import { useAutoRepairPoints, useAutoRepairReview, useBackgroundAutoRepair } from './useAutoRepair';
@@ -60,6 +62,33 @@ const BackgroundNotice = ({
   }
   return null;
 };
+
+/** An Auto-Repair applied before (here or by the background run): its
+ * review opens again - to correct a number or a direction. */
+const AppliedNotice = ({
+  applied,
+  disabled,
+  onReopen,
+}: {
+  applied: AutoRepairStatus;
+  disabled: boolean;
+  onReopen: () => void;
+}) => (
+  <div className="lageplan-notice auto-repair-applied" data-testid="auto-repair-applied">
+    <span>
+      Auto-Repair applied{applied.at ? ` (${formatRelativeTime(applied.at)})` : ''}
+      {applied.message ? `: ${applied.message}` : ''}.
+    </span>
+    <PillButton
+      variant="ghost"
+      label="Correct the lines"
+      title="Open the applied review again - numbers, directions and badges as applied"
+      onClick={onReopen}
+      disabled={disabled}
+      testId="auto-repair-reopen"
+    />
+  </div>
+);
 
 /** The start of an Auto-Repair - in the wizard style of the auto functions (Auto-align, ImageCanvasStage.css). */
 const StartAction = ({ busy, disabled, onRead }: { busy: Busy; disabled: boolean; onRead: () => void }) => {
@@ -141,6 +170,11 @@ const LageplanAutoRepair = ({
   );
   const { shown } = review;
   const located = locationId !== null && planId !== null;
+  // Applied before, with its analysis: its review can open again.
+  const applied =
+    background?.state === 'applied' && background.result && background.result.lageplan_id === planId
+      ? background
+      : null;
 
   const read = () => {
     if (!located) {
@@ -178,14 +212,30 @@ const LageplanAutoRepair = ({
     void axiosConfig.perform_post(
       auth,
       '/v1/status/measure_points/auto_order/apply/',
-      // Every point named after its mark ("<MPLE>-<POS>") - the Klemmliste finds it by that name.
-      { location_id: locationId, lageplan_id: planId, marks, names: orderedNames(review.cables) },
+      {
+        location_id: locationId,
+        lageplan_id: planId,
+        marks,
+        // Every point named after its mark ("<MPLE>-<POS>") - the Klemmliste finds it by that name.
+        names: orderedNames(review.cables),
+        // Kept with it: the review opens again for a correction (AppliedNotice).
+        review: { result: shown, ...review.applied },
+      },
       (response) => {
         const moved = Number(response?.data?.moved ?? places.length);
         const made = Number(response?.data?.created ?? created.length);
         enqueueSnackbar(storedMessage(moved, made), { variant: 'success' });
         setBusy(null);
-        setBackground(null);
+        if (shown) {
+          setBackground({
+            lageplan_id: shown.lageplan_id,
+            state: 'applied',
+            at: new Date().toISOString(),
+            message: storedMessage(moved, made).replace(/\.$/, ''),
+            result: shown,
+            review: review.applied,
+          });
+        }
         discard();
         onStored();
       },
@@ -199,6 +249,14 @@ const LageplanAutoRepair = ({
   return (
     <div className="auto-repair" data-testid="auto-repair">
       <BackgroundNotice background={background} running={running} reviewing={shown !== null} />
+
+      {!shown && !running && applied && (
+        <AppliedNotice
+          applied={applied}
+          disabled={busy !== null || !canEdit}
+          onReopen={() => applied.result && review.reopen(applied.result, applied.review)}
+        />
+      )}
 
       {!shown && !running && (
         <StartAction busy={busy} disabled={busy !== null || !canEdit || !located} onRead={read} />

@@ -117,6 +117,44 @@ export const newBadgeProblem = (number: number, cables: ReviewedCable[], free: n
   return null;
 };
 
+/** The most numbers one range of new badges adds - "5-5000" is a typo. */
+export const BADGE_MAX_RANGE = 100;
+
+/**
+ * The new badges typed: one number ("7") or a range ("50-56": all seven,
+ * both ends included; "56-50" too). `numbers` are the ones no line and no
+ * badge has yet, `skipped` the others of a range; `problem` why none can be
+ * added.
+ */
+export const newBadges = (
+  text: string,
+  cables: ReviewedCable[],
+  free: number[],
+): { numbers: number[]; skipped: number[]; problem: string | null } => {
+  const match = /^\s*(\d+)\s*(?:[-–]\s*(\d+)\s*)?$/.exec(text);
+  if (!match) {
+    return { numbers: [], skipped: [], problem: 'A number from 1 up, or a range like 50-56' };
+  }
+  const first = Number(match[1]);
+  const last = match[2] === undefined ? first : Number(match[2]);
+  if (first === last) {
+    const problem = newBadgeProblem(first, cables, free);
+    return { numbers: problem ? [] : [first], skipped: [], problem };
+  }
+  const [low, high] = first < last ? [first, last] : [last, first];
+  if (high - low + 1 > BADGE_MAX_RANGE) {
+    return { numbers: [], skipped: [], problem: `At most ${BADGE_MAX_RANGE} numbers at once` };
+  }
+  const range = Array.from({ length: high - low + 1 }, (_, index) => low + index);
+  const numbers = range.filter((number) => newBadgeProblem(number, cables, free) === null);
+  const skipped = range.filter((number) => !numbers.includes(number));
+  return {
+    numbers,
+    skipped,
+    problem: numbers.length ? null : `MPLE ${low}-${high}: every number is a line's or a badge already`,
+  };
+};
+
 /** The next line still without a number (with sensor marks) after `index` - wrapping around; null when none is left. */
 export const nextOpenLine = (cables: ReviewedCable[], index: number | null): number | null => {
   const open = cables.filter((cable) => cable.number == null && cable.marks.length > 0).map((cable) => cable.index);
@@ -225,9 +263,16 @@ export type AutoRepairStatus = {
   lageplan_id: number;
   state: 'queued' | 'running' | 'applied' | 'review' | 'failed' | null;
   message?: string;
+  /** When the state was reached (ISO). */
+  at?: string;
   placed?: { moved: number; created: number; kept: number } | null;
   result?: AutoOrderResult | null;
+  /** Applied in the wizard: its edits and badges (a background run: none). */
+  review?: AutoRepairApplied | null;
 };
+
+/** What a review was applied with, besides the analysis. */
+export type AutoRepairApplied = { edits: CableEdits; created: number[] };
 
 /** Still going - ask again. */
 export const isRunning = (status: AutoRepairStatus | null) =>

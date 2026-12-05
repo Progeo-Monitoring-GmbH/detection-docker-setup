@@ -192,6 +192,41 @@ def test_apply_places_the_points_on_the_reviewed_marks(editor, location, plan):
 
 
 @pytest.mark.django_db
+def test_apply_keeps_the_review_to_open_it_again(editor, location, plan):
+    """Applied in the wizard: the review stays as the plan's applied run - the
+    wizard opens it again for a correction, also on a later visit."""
+    cache.clear()
+    url = "/v1/status/measure_points/auto_order/status/"
+    query = {"location_id": location.project_id, "lageplan_id": plan.pk}
+    review = {"result": _result(_cable(None, [[0.2, 0.3]]), _cable(2, [[0.4, 0.5]])),
+              "edits": {"0": {"number": 1, "reversed": True}}, "created": [9, "x"]}
+
+    editor.post("/v1/status/measure_points/auto_order/apply/", {
+        **query, "marks": [[0.2, 0.3], [0.4, 0.5]], "review": review,
+    }, format="json")
+    body = editor.get(url, query).json()
+
+    assert (body["state"], body["placed"]) == ("applied", {"moved": 0, "created": 2, "kept": 0})
+    assert body["result"]["cables"] == review["result"]["cables"]
+    assert body["result"]["lageplan_id"] == plan.pk
+    # The badges added: numbers only.
+    assert body["review"] == {"edits": {"0": {"number": 1, "reversed": True}}, "created": [9]}
+    assert "2 measure point(s)" in body["message"]
+
+
+@pytest.mark.django_db
+def test_apply_without_a_valid_review_keeps_no_run(editor, location, plan):
+    cache.clear()
+    query = {"location_id": location.project_id, "lageplan_id": plan.pk}
+
+    editor.post("/v1/status/measure_points/auto_order/apply/", {
+        **query, "marks": [[0.2, 0.3]], "review": {"result": "no analysis"},
+    }, format="json")
+
+    assert editor.get("/v1/status/measure_points/auto_order/status/", query).json()["state"] is None
+
+
+@pytest.mark.django_db
 def test_apply_names_the_points_after_their_marks(editor, location, plan):
     body = {"location_id": location.project_id, "lageplan_id": plan.pk, "marks": [[0.2, 0.3], [0.4, 0.5]]}
 

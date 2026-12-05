@@ -29,6 +29,15 @@
   font-size: 13px;
 }
 
+.lageplan-notice.auto-repair-applied {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  background: var(--bs-success-bg-subtle);
+  color: var(--bs-success-text-emphasis);
+}
+
 .auto-repair-problem {
   color: var(--bs-danger-text-emphasis);
   font-size: 13px;
@@ -242,6 +251,18 @@
 .auto-repair-line--highlighted line {
   stroke-width: 9;
   opacity: 1;
+}
+
+/* The wide invisible stroke a click on a line hits. */
+.auto-repair-line .auto-repair-line-hit {
+  stroke: transparent;
+  stroke-width: 18;
+  opacity: 1;
+  pointer-events: stroke;
+}
+
+.auto-repair-line--pickable {
+  cursor: pointer;
 }
 
 /* The line the next badge numbers. */

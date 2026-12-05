@@ -8,10 +8,12 @@ Reading a Lageplan image with OpenCV for the Lageplan wizard.
   thin orange lines (the dm bands), not orange dots;
 - detect_tables: the tables of the plan (legends listing the measure
   points) - never an area; their rows are read by plan_ocr;
-- detect_heat_limitations: areas for the heat limitations - the outlines of
-  the buildings drawn on the plan (several clusters each get their own),
-  every one holding at least one sensor. Sensors outside every outline get
-  an area around their cluster, so no sensor's heat is cut off.
+- detect_heat_limitations: areas for the heat limitations - every closed
+  green outline drawn on the plan (nested ones each their own); without
+  green the outlines of the buildings (several clusters each get their own),
+  every one holding at least one sensor, its corners sharp. Sensors outside
+  every outline get an area around their cluster, so no sensor's heat is
+  cut off.
 
 The masks (ink, orange) are made at full resolution - a thin line would fade
 away when the image is scaled down first - and then reduced to a working
@@ -48,6 +50,20 @@ ORANGE_MIN_PIXELS = 30
 
 # Darker than this (grayscale) is a line of the drawing (walls, text, ...).
 INK_GRAY = 200
+
+# Green (OpenCV HSV) - areas marked on the plan by hand: every closed green
+# outline is a heat limitation of its own (also one inside another).
+GREEN_HUE = (35, 85)
+GREEN_MIN_SATURATION = 70
+GREEN_MIN_VALUE = 60
+# Gaps in a green outline up to this share of the longest side are sealed
+# (antialiasing, a dashed pen) - with a square, so the corners stay sharp.
+GREEN_CLOSE = 0.004
+# A green outline must enclose at least this share of the image (trees,
+# symbols and text are smaller) and be a ring: its hole at least
+# GREEN_RING_HOLE of it - a filled green area (a lawn) is no marking.
+GREEN_MIN_SHARE = 0.002
+GREEN_RING_HOLE = 0.5
 
 # Gaps in the outline (doors, gates) up to this width are sealed before the
 # inside is filled - fractions of the longest side, tried from small to large
@@ -90,24 +106,36 @@ class PlanDetectError(Exception):
 
 @dataclass
 class PlanImage:
-    """The masks of a plan image: lines of the drawing (ink) and orange, at
-    full resolution (bool), and the size the wizard shows (EXIF rotation applied)."""
+    """The masks of a plan image: lines of the drawing (ink), orange and
+    green, at full resolution (bool), and the size the wizard shows (EXIF
+    rotation applied)."""
 
     ink: np.ndarray
     orange: np.ndarray
     size: tuple[int, int]
+    green: np.ndarray | None = None
 
-    def masks(self, longest: int) -> tuple[np.ndarray, np.ndarray]:
-        """(ink, orange) as uint8 0/255, the longest side `longest` pixels."""
+    def _reduce(self, mask: np.ndarray, longest: int) -> np.ndarray:
+        """`mask` as uint8 0/255, the longest side `longest` pixels - a pixel
+        set where any of its part was."""
         width, height = self.size
         factor = min(1.0, longest / max(width, height))
         work = (max(1, round(width * factor)), max(1, round(height * factor)))
+        if work == (mask.shape[1], mask.shape[0]):
+            return mask.astype(np.uint8) * 255
+        return np.where(cv2.resize(mask.astype(np.uint8) * 255, work, interpolation=cv2.INTER_AREA) > 0, 255, 0) \
+            .astype(np.uint8)
 
+    def green_mask(self, longest: int) -> np.ndarray:
+        """Green as uint8 0/255, the longest side `longest` pixels."""
+        if self.green is None:
+            return np.zeros_like(self._reduce(self.orange, longest))
+        return self._reduce(self.green, longest)
+
+    def masks(self, longest: int) -> tuple[np.ndarray, np.ndarray]:
+        """(ink, orange) as uint8 0/255, the longest side `longest` pixels."""
         def reduce(mask):
-            if work == (mask.shape[1], mask.shape[0]):
-                return mask.astype(np.uint8) * 255
-            return np.where(cv2.resize(mask.astype(np.uint8) * 255, work, interpolation=cv2.INTER_AREA) > 0, 255, 0) \
-                .astype(np.uint8)
+            return self._reduce(mask, longest)
 
         orange = reduce(self.orange)
         # Orange specks (antialiasing, text) are no lines.
@@ -141,9 +169,13 @@ def load_plan_image(path: str) -> PlanImage:
         (hue >= ORANGE_HUE[0]) & (hue <= ORANGE_HUE[1])
         & (saturation >= ORANGE_MIN_SATURATION) & (value >= ORANGE_MIN_VALUE)
     )
+    green = (
+        (hue >= GREEN_HUE[0]) & (hue <= GREEN_HUE[1])
+        & (saturation >= GREEN_MIN_SATURATION) & (value >= GREEN_MIN_VALUE)
+    )
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
     ink = (gray < INK_GRAY) & ~orange
-    return PlanImage(ink=ink, orange=orange, size=size)
+    return PlanImage(ink=ink, orange=orange, size=size, green=green)
 
 
 # ----------------------------------------------------------------- alignment
@@ -467,8 +499,8 @@ class DetectedArea:
     # Normalized to the image (0..1, y down) like ProgeoLageplan.heat_limitations.
     points: list[list[float]]
     sensors: int
-    # "outline": a building drawn on the plan; "cluster": around sensors
-    # outside every outline.
+    # "marked": a green outline drawn on the plan; "outline": a building
+    # drawn on the plan; "cluster": around sensors outside every outline.
     kind: str
 
 
@@ -720,18 +752,111 @@ def _clean_region(mask: np.ndarray, anchors: np.ndarray, radius: int) -> np.ndar
     return filled
 
 
-def _polygon(mask: np.ndarray, max_points: int) -> np.ndarray | None:
-    """The outer outline of `mask` (uint8) as at most max_points corners."""
-    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    if not contours:
+# The morphology (sealing the gaps, cleaning) rounds every corner of an
+# outline by its radius; simplified, the arc became a diagonal across the
+# corner - and dragged the walls beside it askew. The walls stay straight,
+# so _sharpen puts the corners back: the outline is first traced closely
+# (SHARPEN_EPSILON pixels), edges at least SHARPEN_EDGE radii long are
+# walls, and the short edges between two walls (the arc) give way to the
+# point where the walls meet - when they meet at SHARPEN_MIN_ANGLE degrees
+# or more and that point lies within SHARPEN_REACH radii of the arc's ends.
+SHARPEN_EPSILON = 1.5
+SHARPEN_EDGE = 2.5
+SHARPEN_REACH = 4.0
+SHARPEN_MIN_ANGLE = 20
+
+
+def _meeting_point(a0, a1, b0, b1):
+    """Where the line through a0, a1 meets the one through b0, b1 - None if
+    they meet at less than SHARPEN_MIN_ANGLE."""
+    da, db = a1 - a0, b1 - b0
+    cross = da[0] * db[1] - da[1] * db[0]
+    if abs(cross) < math.sin(math.radians(SHARPEN_MIN_ANGLE)) * np.hypot(*da) * np.hypot(*db):
         return None
-    contour = max(contours, key=cv2.contourArea)
+    offset = b0 - a0
+    return a0 + da * (offset[0] * db[1] - offset[1] * db[0]) / cross
+
+
+def _sharpen(points: np.ndarray, radius: float) -> np.ndarray:
+    """`points` (a closed outline) with the corners the morphology rounded
+    by `radius` put back where the walls meet."""
+    count = len(points)
+    following = np.roll(points, -1, axis=0)
+    walls = np.nonzero(np.hypot(*(following - points).T) >= SHARPEN_EDGE * radius)[0]
+    if len(walls) < 3:
+        return points
+    reach = SHARPEN_REACH * radius
+    sharp = []
+    for number, wall in enumerate(walls):
+        after = walls[(number + 1) % len(walls)]
+        # The points between the two walls: the end of one ... the start of the next.
+        between = [(wall + 1 + step) % count for step in range((after - wall - 1) % count + 1)]
+        if len(between) > 1:
+            corner = _meeting_point(points[wall], following[wall], points[after], following[after])
+            if corner is not None and np.hypot(*(corner - points[between[0]])) <= reach \
+                    and np.hypot(*(corner - points[between[-1]])) <= reach:
+                sharp.append(corner)
+                continue
+        sharp.extend(points[between])
+    return np.array(sharp, dtype=np.float32)
+
+
+def _simplify(contour: np.ndarray, max_points: int, radius: float | None = None) -> np.ndarray | None:
+    """`contour` as at most max_points corners - with `radius` the corners
+    the morphology rounded by that much sharpened again (_sharpen)."""
     epsilon = 0.002 * cv2.arcLength(contour, True)
+    if radius:
+        traced = cv2.approxPolyDP(contour, SHARPEN_EPSILON, True).reshape(-1, 2).astype(np.float32)
+        contour = _sharpen(traced, radius).reshape(-1, 1, 2)
     polygon = cv2.approxPolyDP(contour, epsilon, True)
     while len(polygon) > max_points:
         epsilon *= 1.5
         polygon = cv2.approxPolyDP(contour, epsilon, True)
     return polygon.reshape(-1, 2) if len(polygon) >= 3 else None
+
+
+def _polygon(mask: np.ndarray, max_points: int, radius: float | None = None) -> np.ndarray | None:
+    """The outer outline of `mask` (uint8) as at most max_points corners -
+    with `radius` the corners rounded by that much sharpened (_simplify)."""
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return None
+    return _simplify(max(contours, key=cv2.contourArea), max_points, radius)
+
+
+def _green_outlines(plan_image: PlanImage, tables: list, max_points: int) -> list[np.ndarray]:
+    """The closed green outlines drawn on the plan (LIMIT_SIZE pixels): each
+    ring of green at least GREEN_MIN_SHARE of the image - one inside another
+    too, each its own - outside the tables (a legend's colour swatch)."""
+    green = plan_image.green_mask(LIMIT_SIZE)
+    height, width = green.shape
+    for left, top, right, bottom in (table.box for table in tables or []):
+        green[int(top * height):int(np.ceil(bottom * height)) + 1, int(left * width):int(np.ceil(right * width)) + 1] = 0
+    if not green.any():
+        return []
+    seal = max(3, round(GREEN_CLOSE * max(width, height)) | 1)
+    green = cv2.morphologyEx(green, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (seal, seal)))
+    # Two levels: every outer edge, its holes below it (a ring inside a
+    # hole is an outer edge of its own).
+    contours, hierarchy = cv2.findContours(green, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    outlines = []
+    for index, contour in enumerate(contours):
+        if hierarchy[0][index][3] != -1:
+            continue  # a hole
+        area = cv2.contourArea(contour)
+        if area < GREEN_MIN_SHARE * width * height:
+            continue
+        holes, child = [], hierarchy[0][index][2]
+        while child != -1:
+            holes.append(cv2.contourArea(contours[child]))
+            child = hierarchy[0][child][0]
+        if max(holes, default=0) < GREEN_RING_HOLE * area:
+            continue  # a filled area or a line, no ring
+        polygon = _simplify(contour, max_points)
+        if polygon is not None:
+            outlines.append(polygon)
+    # Top to bottom, left to right.
+    return sorted(outlines, key=lambda polygon: (int(polygon[:, 1].min()), int(polygon[:, 0].min())))
 
 
 def _holds(polygon: np.ndarray, point) -> bool:
@@ -793,6 +918,45 @@ def detect_heat_limitations(plan_image: PlanImage, sensors: list[list[tuple[floa
     # Where a sensor is: the middle of its points.
     anchors = np.array([points[len(points) // 2] for points in on_plan])
 
+    marked = _green_outlines(plan_image, tables, max_points)
+    if marked:
+        areas, covered = _marked_areas(marked, anchors, scale)
+    else:
+        areas, covered = _outline_areas(ink, anchors, scale, max_points)
+
+    rest = np.nonzero(~covered)[0]
+    longest = max(width, height)
+    for group in _clusters(anchors[rest], CLUSTER_DISTANCE * longest) if len(rest) else []:
+        members = rest[group]
+        points = np.concatenate([on_plan[index] for index in members]).astype(np.int32)
+        mask = np.zeros((height, width), np.uint8)
+        cv2.fillPoly(mask, [cv2.convexHull(points)], 255)
+        pad = max(2, round(CLUSTER_PAD * longest))
+        mask = cv2.dilate(mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * pad + 1, 2 * pad + 1)))
+        polygon = _polygon(mask, max_points)
+        if polygon is not None:
+            areas.append(DetectedArea("", (polygon / scale).clip(0, 1).round(5).tolist(), len(members), "cluster"))
+
+    for number, area in enumerate(areas, start=1):
+        area.name = f"Auto {number} (sensors)" if area.kind == "cluster" else f"Auto {number}"
+    return Detection(areas=areas, sensors=len(anchors), clustered=len(rest), tables=tables, in_tables=in_tables)
+
+
+def _marked_areas(marked: list[np.ndarray], anchors: np.ndarray, scale: np.ndarray):
+    """An area for every green outline - with or without sensors (they were
+    drawn on purpose); a sensor inside nested ones counts for each."""
+    areas: list[DetectedArea] = []
+    covered = np.zeros(len(anchors), bool)
+    for polygon in marked:
+        inside = [index for index, anchor in enumerate(anchors) if _holds(polygon, anchor)]
+        covered[inside] = True
+        areas.append(DetectedArea("", (polygon / scale).clip(0, 1).round(5).tolist(), len(inside), "marked"))
+    return areas, covered
+
+
+def _outline_areas(ink: np.ndarray, anchors: np.ndarray, scale: np.ndarray, max_points: int):
+    """An area for every building outline holding sensors, its corners sharp."""
+    height, width = ink.shape
     best = None
     for fraction in CLOSE_FRACTIONS:
         kernel = max(3, round(fraction * max(width, height)) | 1)
@@ -811,7 +975,9 @@ def detect_heat_limitations(plan_image: PlanImage, sensors: list[list[tuple[floa
     radius = max(2, round(CLEAN_RADIUS * max(width, height)), kernel // 2)
     for label in sorted(set(labels.tolist()) - {0}):
         region = ((outlines == label) * 255).astype(np.uint8)
-        polygon = _polygon(_clean_region(region, anchors[labels == label], radius), max_points)
+        # The cleaning rounds the corners by its radius, the sealing by half
+        # its kernel - put back by _sharpen.
+        polygon = _polygon(_clean_region(region, anchors[labels == label], radius), max_points, radius)
         if polygon is None:
             continue
         inside = [index for index in np.nonzero(labels == label)[0] if _holds(polygon, anchors[index])]
@@ -819,21 +985,5 @@ def detect_heat_limitations(plan_image: PlanImage, sensors: list[list[tuple[floa
         if not inside:
             continue
         covered[inside] = True
-        areas.append(DetectedArea("", (polygon / scale).round(5).tolist(), len(inside), "outline"))
-
-    rest = np.nonzero(~covered)[0]
-    longest = max(width, height)
-    for group in _clusters(anchors[rest], CLUSTER_DISTANCE * longest) if len(rest) else []:
-        members = rest[group]
-        points = np.concatenate([on_plan[index] for index in members]).astype(np.int32)
-        mask = np.zeros((height, width), np.uint8)
-        cv2.fillPoly(mask, [cv2.convexHull(points)], 255)
-        pad = max(2, round(CLUSTER_PAD * longest))
-        mask = cv2.dilate(mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * pad + 1, 2 * pad + 1)))
-        polygon = _polygon(mask, max_points)
-        if polygon is not None:
-            areas.append(DetectedArea("", (polygon / scale).clip(0, 1).round(5).tolist(), len(members), "cluster"))
-
-    for number, area in enumerate(areas, start=1):
-        area.name = f"Auto {number}" if area.kind == "outline" else f"Auto {number} (sensors)"
-    return Detection(areas=areas, sensors=len(anchors), clustered=len(rest), tables=tables, in_tables=in_tables)
+        areas.append(DetectedArea("", (polygon / scale).clip(0, 1).round(5).tolist(), len(inside), "outline"))
+    return areas, covered

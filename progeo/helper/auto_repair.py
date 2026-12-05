@@ -17,7 +17,9 @@ numbered line by line - MPLE 1 from its head, then MPLE 2, ...
   (settings.AUTO_REPAIR_MX_PEEL, default on).
 
 The state of a plan's run (queued, running, applied, review, failed) and its
-analysis live in the cache (status / the wizard polls them).
+analysis live in the cache (status / the wizard polls them). An applied one -
+by the run or by the wizard (remember_applied, with the review's edits) - is
+kept APPLIED_TTL_SECONDS: the wizard opens it again for a correction.
 """
 from django.conf import settings
 from django.core.cache import cache
@@ -27,6 +29,7 @@ from django.utils import timezone
 from progeo.helper.basics import elog, ilog, wlog
 
 STATUS_TTL_SECONDS = 24 * 3600
+APPLIED_TTL_SECONDS = 30 * 24 * 3600
 
 QUEUED, RUNNING, APPLIED, REVIEW, FAILED = "queued", "running", "applied", "review", "failed"
 
@@ -42,9 +45,42 @@ def status(db_name: str, lageplan_id: int) -> dict | None:
 
 
 def _set_status(db_name: str, lageplan_id: int, state: str, **values) -> dict:
-    entry = {"state": state, "at": timezone.now().isoformat(), "message": "", "result": None, "placed": None, **values}
-    cache.set(_key(db_name, lageplan_id), entry, STATUS_TTL_SECONDS)
+    entry = {"state": state, "at": timezone.now().isoformat(), "message": "", "result": None, "placed": None,
+             "review": None, **values}
+    # An applied run stays longer: the wizard opens it again for a correction.
+    cache.set(_key(db_name, lageplan_id), entry, APPLIED_TTL_SECONDS if state == APPLIED else STATUS_TTL_SECONDS)
     return entry
+
+
+# A review stored with its apply (JSON) - larger is refused.
+REVIEW_MAX_BYTES = 2_000_000
+
+
+def remember_applied(db_name: str, lageplan_id: int, review, placed: dict) -> bool:
+    """The review the wizard applied ({result: the analysis, edits, created:
+    the badges added}) as the plan's applied run - the wizard opens it again
+    for a correction (status). Returns whether it was kept: an analysis that
+    is no dict with cables, or too large, is not."""
+    import json
+
+    if not isinstance(review, dict) or not isinstance(review.get("result"), dict) \
+            or not isinstance(review["result"].get("cables"), list):
+        return False
+    try:
+        size = len(json.dumps(review))
+    except (TypeError, ValueError):
+        return False
+    if size > REVIEW_MAX_BYTES:
+        return False
+    edits = review.get("edits") if isinstance(review.get("edits"), dict) else {}
+    created = [number for number in review.get("created") or [] if isinstance(number, int)] \
+        if isinstance(review.get("created"), list) else []
+    _set_status(db_name, lageplan_id, APPLIED, result={**review["result"], "lageplan_id": int(lageplan_id)},
+                placed={key: placed.get(key, 0) for key in ("moved", "created", "kept")},
+                review={"edits": edits, "created": created},
+                message=f"{placed.get('moved', 0) + placed.get('created', 0)} measure point(s) placed on the "
+                        "plan's marks")
+    return True
 
 
 def _numbered(result: dict) -> list:
