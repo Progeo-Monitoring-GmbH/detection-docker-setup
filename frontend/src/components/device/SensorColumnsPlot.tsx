@@ -58,6 +58,9 @@ type SensorColumnsPlotProps = {
   /** The sensors the second plot follows - tinted in their colour. */
   selected: readonly number[];
   colorOf: (sensor: number) => string;
+  /** Sensors (pair index) pointed out from outside - e.g. a hovered measure
+   * event's: framed orange (only among the shown columns). */
+  highlighted?: readonly number[] | null;
   /** A click on a column: follow the sensor below, or stop. */
   onToggleSensor: (sensor: number) => void;
   /** The y range over all measurements of the period (locked while sliding);
@@ -131,6 +134,7 @@ const SensorColumnsPlot = (props: SensorColumnsPlotProps) => {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
 
   const shown = useMemo(() => shownSensors(count, spread, level, selected), [count, spread, level, selected]);
+  const pointedOut = useMemo(() => new Set(props.highlighted ?? []), [props.highlighted]);
   const { column, plotWidth, zoomed, resetZoom, wheelHint } = useColumnZoom(scrollerRef, shown.length);
 
   // -- y scale ---------------------------------------------------------------
@@ -246,6 +250,7 @@ const SensorColumnsPlot = (props: SensorColumnsPlotProps) => {
                   threshold={thresholdOf(sensor)}
                   selectedColor={selected.includes(sensor) ? props.colorOf(sensor) : null}
                   hovered={hovered === sensor}
+                  pointedOut={pointedOut.has(sensor)}
                   testId={repeatedTestId(`${testId}-selected`, sensor)}
                 />
               ))}

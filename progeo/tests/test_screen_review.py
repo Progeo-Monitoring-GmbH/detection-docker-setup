@@ -627,3 +627,149 @@ def test_a_loose_run_works_through_the_api(api_client, loose_run, staff):
     assert exported.status_code == 200
     names = zipfile.ZipFile(io.BytesIO(exported.content)).namelist()
     assert "screens/05b-profile-editor-values-middle.png" in names
+
+
+# -- bug reports (the top bar's "Report a bug") ------------------------------------------
+
+def _png_bytes(size=(1200, 1800)):
+    output = io.BytesIO()
+    Image.new("RGB", size, (250, 250, 250)).save(output, format="PNG")
+    return output.getvalue()
+
+
+def _report(api_client, data=None, **meta):
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    meta = {"url": "/location/12/analyse/?tab=heatmap", "device": "pc", "language": "en",
+            "viewport": [1440, 900], "elements": [
+                {"t": "topbar-report-bug", "g": "button", "s": "Report a bug", "r": [1300, 8, 32, 32]},
+                {"g": "div", "r": [0, 0, 10, 10]},
+                {"t": "broken", "r": "nowhere"},
+            ], **meta}
+    upload = SimpleUploadedFile("screen.png", _png_bytes() if data is None else data, content_type="image/png")
+    return api_client.post("/v1/screen-review/report/", {"image": upload, "meta": json.dumps(meta)},
+                           format="multipart")
+
+
+def test_a_bug_report_lands_in_the_days_run_ready_for_comments(api_client, uploads, staff):
+    response = _report(api_client)
+
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert body["run"] == review.bug_run_name()
+    assert re.fullmatch(r"pc-staff-en-bug-\d{6}-location-12-analyse\.png", body["image"])
+    folder = uploads / "e2e" / body["run"]
+    assert (folder / "pc" / body["image"]).is_file()
+    saved = json.loads((folder / "pc" / body["image"].replace(".png", ".elements.json")).read_text("utf-8"))
+    # Only elements with a test id or a text, with a box.
+    assert saved == {"elements": [
+        {"r": [1300, 8, 32, 32], "t": "topbar-report-bug", "g": "button", "s": "Report a bug"}]}
+
+    detail = api_client.get(f"/v1/screen-review/{body['run']}/").json()
+    [image] = detail["images"]
+    assert image["file"] == body["image"]
+    assert image["url"] == "/location/12/analyse/?tab=heatmap"
+    assert image["path"] == "/location/12/analyse/"
+    assert (image["device"], image["role"], image["language"]) == ("pc", "staff", "en")
+    assert image["viewport"] == [1440, 900]
+    assert (image["width"], image["height"]) == (1200, 1800)
+    assert image["persona"]["username"] == staff.username
+    assert image["persona"]["is_staff"] is True
+
+    note = api_client.post(f"/v1/screen-review/{body['run']}/notes/", {
+        "image": body["image"], "kind": "area", "action": "select", "comment": "Legende überdeckt die Skala",
+        "geometry": {"x": 1290, "y": 0, "w": 60, "h": 50}}, format="json")
+    assert note.status_code == 200, note.content
+    exported = api_client.get(f"/v1/screen-review/{body['run']}/export/")
+    prompt = zipfile.ZipFile(io.BytesIO(exported.content)).read("PROMPT.md").decode("utf-8")
+    assert "`/location/12/analyse/?tab=heatmap`" in prompt
+    assert 'topbar-report-bug' in prompt
+
+
+def test_reports_of_the_same_second_get_their_own_names(api_client, uploads, staff, monkeypatch):
+    from django.utils import timezone
+
+    moment = timezone.now()
+    monkeypatch.setattr(review.timezone, "now", lambda: moment)
+
+    first = _report(api_client).json()["image"]
+    second = _report(api_client).json()["image"]
+
+    assert second == first.replace(".png", "-2.png")
+    manifest = json.loads((uploads / "e2e" / review.bug_run_name(moment) / "manifest.json").read_text("utf-8"))
+    assert [entry["file"] for entry in manifest["images"]] == [first, second]
+
+
+def test_a_report_shown_as_user_on_a_phone_in_dutch(api_client, uploads, staff):
+    body = _report(api_client, url="/", device="mobile", language="nl", view_as_user=True).json()
+
+    assert re.fullmatch(r"mobile-user-nl-bug-\d{6}-start\.png", body["image"])
+    [image] = api_client.get(f"/v1/screen-review/{body['run']}/").json()["images"]
+    assert (image["device"], image["role"], image["language"]) == ("mobile", "user", "nl")
+
+
+def test_a_report_with_a_dialog_open_names_the_dialog(api_client, uploads, staff, monkeypatch):
+    from django.utils import timezone
+
+    moment = timezone.now()
+    monkeypatch.setattr(review.timezone, "now", lambda: moment)
+
+    first = _report(api_client, url="/staff/?tab=users", modal="staff-user-edit-dialog").json()
+    second = _report(api_client, url="/staff/?tab=users", modal="staff-user-edit-dialog").json()
+
+    assert re.fullmatch(r"pc-staff-en-bug-\d{6}-staff--staff-user-edit-dialog\.png", first["image"])
+    assert second["image"] == first["image"].replace("--", "-2--")
+    detail = api_client.get(f"/v1/screen-review/{first['run']}/").json()
+    image = next(entry for entry in detail["images"] if entry["file"] == first["image"])
+    assert image["modal"]["name"] == "staff-user-edit-dialog"
+    assert image["modal"]["path"] == "/staff/"
+    assert image["url"] == "/staff/?tab=users"
+
+
+def test_a_dialog_name_that_is_no_name_is_left_out(api_client, uploads, staff):
+    body = _report(api_client, url="/", modal="../Evil Dialog").json()
+
+    assert re.fullmatch(r"pc-staff-en-bug-\d{6}-start\.png", body["image"])
+
+
+@pytest.mark.parametrize("meta", [
+    {"url": "https://evil.example/x", "device": "toaster", "language": "xx", "viewport": "big"},
+    {"url": "//evil/x", "language": None, "elements": "none"},
+])
+def test_odd_report_details_fall_back_to_safe_values(api_client, uploads, staff, meta):
+    body = _report(api_client, **meta).json()
+
+    assert re.fullmatch(r"pc-staff-de-bug-\d{6}-start\.png", body["image"])
+    [image] = api_client.get(f"/v1/screen-review/{body['run']}/").json()["images"]
+    assert image["url"] is None
+
+
+@pytest.mark.parametrize("data", [b"GIF89a not a png", b"\x89PNG\r\n\x1a\n broken", None])
+def test_only_pngs_are_taken_as_reports(api_client, uploads, staff, data):
+    if data is None:
+        data = _png_bytes((review.MAX_BUG_WIDTH + 1, 10))
+
+    response = _report(api_client, data=data)
+
+    assert response.status_code == 400
+    assert response.json()["success"] is False
+
+
+def test_a_report_needs_its_image(api_client, uploads, staff):
+    response = api_client.post("/v1/screen-review/report/", {"meta": "{}"}, format="multipart")
+
+    assert response.status_code == 400
+
+
+def test_only_staff_with_the_screen_review_report_bugs(api_client, uploads):
+    api_client.force_authenticate(user=f.make_user(perms=("module_locations_enabled",)))
+    assert _report(api_client).status_code == 403
+
+    api_client.force_authenticate(user=f.make_user(staff=True))
+    assert _report(api_client).status_code == 403
+    assert not (uploads / "e2e" / review.bug_run_name()).exists()
+
+
+def test_the_report_route_is_no_run_name():
+    assert not review.is_run_name("report")
+    assert review.is_run_name(review.bug_run_name())

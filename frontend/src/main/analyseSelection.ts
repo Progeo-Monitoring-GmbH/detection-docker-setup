@@ -36,6 +36,23 @@ export const selectedPositionsOf = (
   );
 
 /**
+ * The pairs (index from 0) of the shown device at the plan positions
+ * `positions` - e.g. a hovered measure event's sensors, sorted. A position of
+ * another device has none.
+ */
+export const pairsOfPositions = (
+  points: readonly SelectionPoint[],
+  positions: readonly number[],
+  shownDevice: number | null,
+): number[] => {
+  const wanted = new Set(positions);
+  const pairs = points.flatMap((point) =>
+    ofDevice(point, shownDevice) && wanted.has(point.pos) ? [pairOf(point)] : [],
+  );
+  return [...new Set(pairs)].sort((a, b) => a - b);
+};
+
+/**
  * Today's sensor number (sensor_order: the plan position) of each selected
  * pair of the shown device, in the order of `sensors` - null for a pair
  * without a plan point. For display only: a past span may have numbered them

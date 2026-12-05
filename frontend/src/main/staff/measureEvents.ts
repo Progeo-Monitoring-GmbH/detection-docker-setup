@@ -383,6 +383,20 @@ export const MANUAL_MAX_SENSORS = 50;
 /** A time span: epoch ms. */
 export type MarkRange = { from: number; to: number };
 
+/** The spans (hours) a moment of the frame slider can become an event over. */
+export const POINT_SPAN_HOURS = [2, 6, 12, 24] as const;
+export const DEFAULT_POINT_SPAN_HOURS = 6;
+
+/**
+ * The region of a manual event at one moment (the frame slider's, epoch
+ * ms): `hours` around it - not beyond `now` (then reaching further back).
+ */
+export const pointRange = (time: number, hours: number, now: number = Date.now()): MarkRange => {
+  const span = hours * HOUR_MS;
+  const to = Math.min(time + span / 2, Math.max(now, time));
+  return { from: to - span, to };
+};
+
 /** Why a region cannot be marked (a translation key), null when it can. */
 export const manualRegionProblem = (range: MarkRange, sensorCount: number) => {
   const span = range.to - range.from;

@@ -44,6 +44,8 @@ export type EventSpan = {
   details?: Array<{ label: string; value: string }>;
   /** Its id for `EventLanes.onOpen` (Ctrl/⌘ + click) - null: not openable. */
   openId?: number | null;
+  /** Its sensors (numbers, as the plan's positions) - pointed out while it is hovered. */
+  sensors?: number[];
 };
 
 /** The measure events' lanes: their legend's title, their classes (in the
@@ -55,6 +57,8 @@ export type EventLanes = {
   kinds: Array<{ key: string; label: string; color: string; help?: ReactNode }>;
   spans: EventSpan[];
   onOpen?: (openId: number) => void;
+  /** The event hovered (or focused) on its lane - null: none any more. */
+  onHover?: (span: EventSpan | null) => void;
 };
 
 /** The lanes' colours - those of the markers on the plan (SuspicionMarkers.css). */

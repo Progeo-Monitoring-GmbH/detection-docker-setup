@@ -114,6 +114,8 @@ export const eventLanesOf = (
         ],
         // Ctrl/⌘ + click shows it in a modal (AnalysePanel) - only once indexed.
         openId: event.id,
+        // Hovered: pointed out on the plan (the location's sensor numbers).
+        sensors: event.sensor_orders,
       },
     ];
   });

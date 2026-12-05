@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSnackbar } from 'notistack';
 import { useAuth } from '../../hooks/CoreAuthProvider';
@@ -64,26 +64,40 @@ const withImageNotes = (
   };
 };
 
-/** The runs and the chosen one (kept on a reload while it still exists, else the first). */
-const useRunList = () => {
+/** The run to show after loading: `preferred` if it is there, else the shown one while it exists, else the first. */
+export const chooseRun = (
+  loaded: ScreenRun[],
+  current: string | null,
+  preferred: string | null = null,
+) => {
+  const exists = (id: string | null) =>
+    id !== null && loaded.some((run) => run.run === id);
+  if (exists(preferred)) {
+    return preferred;
+  }
+  return exists(current) ? current : (loaded[0]?.run ?? null);
+};
+
+/**
+ * The runs and the chosen one. `preferredRun` (a link's ?run=, the top
+ * bar's "Report a bug"): loaded again and chosen - its run may be new.
+ */
+const useRunList = (preferredRun: string | null) => {
   const { t } = useTranslation();
   const auth = useAuth();
   const { enqueueSnackbar } = useSnackbar();
   const [runs, setRuns] = useState<ScreenRun[] | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
+  const loadedOnce = useRef(false);
 
-  const loadRuns = () => {
+  const loadRuns = (preferred: string | null = null) => {
     void axiosConfig.perform_get(
       auth,
       SCREEN_REVIEW_URL,
       (response) => {
         const loaded = (response?.data?.runs ?? []) as ScreenRun[];
         setRuns(loaded);
-        setRunId((current) =>
-          current && loaded.some((run) => run.run === current)
-            ? current
-            : (loaded[0]?.run ?? null),
-        );
+        setRunId((current) => chooseRun(loaded, current, preferred));
       },
       (error) => {
         setRuns([]);
@@ -92,10 +106,15 @@ const useRunList = () => {
     );
   };
   useEffect(() => {
-    loadRuns();
-    // Once - `auth` changes with the path.
+    // On opening, then again for each run a link asks for (not when the
+    // link is cleared) - `auth` changes with the path.
+    if (preferredRun === null && loadedOnce.current) {
+      return;
+    }
+    loadedOnce.current = true;
+    loadRuns(preferredRun);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [preferredRun]);
 
   return { runs, runId, setRunId, loadRuns };
 };
@@ -187,10 +206,10 @@ const useRunExport = (runId: string | null) => {
 };
 
 /** The runs, the chosen one and its screenshots, notes and reviewed marks. */
-export const useScreenRuns = () => {
+export const useScreenRuns = (preferredRun: string | null = null) => {
   const { t } = useTranslation();
   const { enqueueSnackbar } = useSnackbar();
-  const { runs, runId, setRunId, loadRuns } = useRunList();
+  const { runs, runId, setRunId, loadRuns } = useRunList(preferredRun);
   const { detail, setDetail, saveReviewed, updateNotes } = useRunDetail(runId);
   const { exporting, exportZip } = useRunExport(runId);
 

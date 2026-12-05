@@ -235,6 +235,7 @@ export const ColumnBackground = ({
   threshold,
   selectedColor,
   hovered,
+  pointedOut = false,
   testId,
 }: {
   x: number;
@@ -244,6 +245,8 @@ export const ColumnBackground = ({
   /** Followed: the sensor's colour. */
   selectedColor: string | null;
   hovered: boolean;
+  /** Pointed out from outside (a hovered measure event's sensor): an orange frame. */
+  pointedOut?: boolean;
   testId: ReturnType<typeof repeatedTestId>;
 }) => (
   <g>
@@ -254,6 +257,19 @@ export const ColumnBackground = ({
       <rect x={x} y={PLOT_TOP} width={column} height={PLOT_H} fill={selectedColor} opacity={0.16} {...testId} />
     )}
     {hovered && <rect x={x} y={PLOT_TOP} width={column} height={PLOT_H} fill={COLORS.hover} />}
+    {pointedOut && (
+      <rect
+        x={x + 1}
+        y={PLOT_TOP + 1}
+        width={Math.max(column - 2, 1)}
+        height={PLOT_H - 2}
+        fill={COLORS.pointedOut}
+        fillOpacity={0.14}
+        stroke={COLORS.pointedOut}
+        strokeWidth={2}
+        {...repeatedTestId(`${testId['data-testid']}-pointed-out`, testId['data-test-key'])}
+      />
+    )}
   </g>
 );
 

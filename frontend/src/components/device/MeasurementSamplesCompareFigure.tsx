@@ -28,6 +28,7 @@ import {
   compareShapes,
   highlightedTraces,
   sensorTracesOf,
+  sensorUid,
   sumTracesOf,
 } from './measurementSamplesComparePlotly';
 import { thresholdAreaOf } from './sensorThresholdArea';
@@ -61,12 +62,13 @@ type SectionProps = {
 
 type Toggles = ReturnType<typeof useTraceToggles>;
 
-/** The traces of both time plots, the hovered (`highlighted`) line stressed. */
+/** The traces of both time plots, the hovered (`highlighted`) line - or the
+ * lines pointed out from outside - stressed. */
 const useFigureTraces = (
   model: CompareModel,
   toggles: Toggles,
   sensorSeries: TimeSeries,
-  highlighted: string | null,
+  highlighted: string | readonly string[] | null,
 ) => {
   const { t } = useTranslation();
   const { selection, pairSumSeries, sensorTitle } = model;
@@ -201,8 +203,13 @@ const usePlotEvents = (model: CompareModel, sensorSeries: TimeSeries) => {
 
 /** The Plotly figure of both time plots. */
 const ComparePlot = (props: PlotProps) => {
-  const { model, figure, toggles, hover, sensorSeries } = props;
-  const data = useFigureTraces(model, toggles, sensorSeries, hover.highlighted);
+  const { chart, model, figure, toggles, hover, sensorSeries } = props;
+  // The hovered line first; else the sensors pointed out from outside.
+  const pointedOut = React.useMemo(
+    () => (chart.highlightedSensors ?? []).map(sensorUid),
+    [chart.highlightedSensors],
+  );
+  const data = useFigureTraces(model, toggles, sensorSeries, hover.highlighted ?? pointedOut);
   const layout = useFigureLayout(props);
   const events = usePlotEvents(model, sensorSeries);
   return (

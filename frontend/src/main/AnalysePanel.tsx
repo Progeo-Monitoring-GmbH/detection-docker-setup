@@ -52,7 +52,7 @@ const AnalysePanel = (props: AnalysePanelProps) => {
       {/* The exports and the archive are the leak data's - not in the Klima tab. */}
       {!(isSmartexIo && mixed) && <AnalysePanelActions panel={panel} />}
 
-      <AnalysePanelFrame panel={panel} range={range} period={period} />
+      <AnalysePanelFrame panel={panel} range={range} period={period} projectId={location?.project_id} />
 
       {isSmartexIo ? (
         <AnalyseClimateSection

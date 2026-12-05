@@ -908,6 +908,12 @@ const nl: Partial<Record<keyof typeof en, string>> = {
   topbar_info_company: 'ProGeo® Monitoring Systeme und Services GmbH & Co. KG',
   topbar_account_title: 'Mijn account',
   topbar_logout: 'Uitloggen',
+  topbar_report_bug: 'Fout melden',
+  topbar_report_bug_title:
+    'Fout melden: een screenshot van deze pagina naar de screen review - markeer en becommentarieer daar wat niet klopt',
+  topbar_report_bug_saved: 'Screenshot opgeslagen - markeer nu wat niet klopt',
+  topbar_report_bug_capture_failed: 'De pagina kon niet worden vastgelegd',
+  topbar_report_bug_failed: 'Screenshot niet opgeslagen',
   topbar_logout_confirm_title: 'Uitloggen?',
   topbar_logout_confirm_text: 'Wilt u echt uitloggen?',
   topbar_view_as_user: 'Tonen als normale gebruiker',

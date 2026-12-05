@@ -54,6 +54,7 @@ const CompareSensorColumns = ({ chart, model, testId }: SectionProps) => {
       ratioScale={scaled.ratioScale}
       disabledSensors={chart.disabledSensors ?? null}
       selected={selection.selectedSensors}
+      highlighted={chart.highlightedSensors ?? null}
       colorOf={(sensor) => selection.styleOf(sensor).color}
       onToggleSensor={selection.toggleSensor}
       yRange={upperRanges.base}

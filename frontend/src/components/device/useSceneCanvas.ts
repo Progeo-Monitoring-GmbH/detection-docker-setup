@@ -35,11 +35,14 @@ export const useSceneOverlay = (
   {
     highlightedDevice,
     highlightedPosition,
+    highlightedPositions,
     selectedPositions,
     focusedPosition,
   }: {
     highlightedDevice: number | null;
     highlightedPosition: number | null;
+    /** Several sensors pointed out (pos) - e.g. a hovered measure event's. */
+    highlightedPositions?: number[];
     selectedPositions: number[] | undefined;
     focusedPosition: number | null;
   },
@@ -48,6 +51,10 @@ export const useSceneOverlay = (
   const selected = useMemo(
     () => selectedIndexSet(sensors, selectedPositions),
     [sensors, selectedPositions],
+  );
+  const emphasized = useMemo(
+    () => selectedIndexSet(sensors, highlightedPositions),
+    [sensors, highlightedPositions],
   );
   const { hovered, highlighted, focused } = markerIndices(sensors, {
     hoveredPosition: hoveredPosition(hover),
@@ -58,6 +65,7 @@ export const useSceneOverlay = (
   return {
     hovered,
     highlighted,
+    emphasized,
     selected,
     focused,
     cursor: guideCursorOf(hover),
@@ -76,7 +84,7 @@ export const useDrawnScene = (
   view: View | null,
   width: number,
   height: number,
-  { hovered, highlighted, selected, focused, cursor }: SceneOverlay,
+  { hovered, highlighted, emphasized, selected, focused, cursor }: SceneOverlay,
 ) => {
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
@@ -91,7 +99,7 @@ export const useDrawnScene = (
         scene,
         { width, height, dpr },
         view,
-        { hovered, highlighted, selected, focused, cursor },
+        { hovered, highlighted, emphasized, selected, focused, cursor },
         null,
       );
     }
@@ -103,6 +111,7 @@ export const useDrawnScene = (
     height,
     hovered,
     highlighted,
+    emphasized,
     selected,
     focused,
     cursor,

@@ -74,16 +74,22 @@ type FrameSliderProps = {
 type Band = { left: number; right: number };
 
 /** The lane under the pointer (or focused) - its tooltip - of the
- * Verdachtsstellen (reported to `onAlarmHover`) and of the measure events. */
+ * Verdachtsstellen (reported to `onAlarmHover`) and of the measure events
+ * (reported to `events.onHover` with the event). */
 const useLaneHover = (
   highlightedAlarm: string | null | undefined,
   onAlarmHover: ((key: string | null) => void) | undefined,
+  events: EventLanes | null | undefined,
 ) => {
   const [hoveredAlarm, setHoveredAlarm] = useState<string | null>(null);
-  const [hoveredEvent, setHoveredEvent] = useState<string | null>(null);
+  const [hoveredEvent, setHoveredEventKey] = useState<string | null>(null);
   const hoverAlarm = (key: string | null) => {
     setHoveredAlarm(key);
     onAlarmHover?.(key);
+  };
+  const setHoveredEvent = (key: string | null) => {
+    setHoveredEventKey(key);
+    events?.onHover?.(key == null ? null : (events.spans.find((span) => span.key === key) ?? null));
   };
   // The hovered lane and the one pointed out elsewhere are highlighted.
   const highlighted = hoveredAlarm ?? highlightedAlarm ?? null;
@@ -111,7 +117,7 @@ const useFrameSlider = (props: FrameSliderProps) => {
   });
   const hiddenEvents = useHiddenEvents();
   const marks = sliderMarks({ ...props, hiddenEvents: hiddenEvents.hidden });
-  const hover = useLaneHover(props.highlightedAlarm, props.onAlarmHover);
+  const hover = useLaneHover(props.highlightedAlarm, props.onAlarmHover, props.events);
   const selection = useSelectionDrag({
     timestamps,
     timeAt,

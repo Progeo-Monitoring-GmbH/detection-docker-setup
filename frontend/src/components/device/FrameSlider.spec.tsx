@@ -481,6 +481,40 @@ describe('FrameSlider measure events', () => {
     expect(container.querySelector('[data-testid="frame-slider-event-tooltip"]')).toBeNull();
   });
 
+  it('shows the tooltip above - below the slider when it sits in a sticky container', () => {
+    renderEvents([event(2, 3)]);
+    act(() => eventLanes()[0].focus());
+    const tooltip = () => container.querySelector('[data-testid="frame-slider-event-tooltip"]')!;
+    expect(tooltip().classList.contains('frame-slider__lane-tooltip--below')).toBe(false);
+    act(() => eventLanes()[0].blur());
+
+    // A sticky header (the Analyse page): above it nothing can be seen.
+    container.style.position = 'sticky';
+    act(() => eventLanes()[0].focus());
+    expect(tooltip().classList.contains('frame-slider__lane-tooltip--below')).toBe(true);
+    container.style.position = '';
+  });
+
+  it('reports the hovered event with its sensors - and null when it is left', () => {
+    const onHover = vi.fn();
+    const spans = [{ ...event(2, 3), sensors: [3, 4] }];
+    act(() =>
+      root.render(
+        <FrameSlider
+          id="frames"
+          timestamps={TIMESTAMPS}
+          index={0}
+          onChange={() => {}}
+          events={{ title: 'Measure events', kinds: KINDS, spans, onHover }}
+        />,
+      ),
+    );
+    act(() => eventLanes()[0].focus());
+    expect(onHover).toHaveBeenLastCalledWith(expect.objectContaining({ key: 'e2', sensors: [3, 4] }));
+    act(() => eventLanes()[0].blur());
+    expect(onHover).toHaveBeenLastCalledWith(null);
+  });
+
   it('hides a class from its legend entry and shows it again - the entry stays', () => {
     renderEvents([event(2, 3), event(1, 4, 'box')]);
     const toggle = (kind: string) =>

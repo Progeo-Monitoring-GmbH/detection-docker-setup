@@ -1,0 +1,42 @@
+/* ReportBugButton.tsx - staff's "Report a bug", floating at the bottom right
+   above everything: modals (1055), popovers, the cookie banner (2000) and
+   the snackbars (1400) - only the staging frame (10000, no clicks) is higher. */
+
+.report-bug-button {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 9000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--progeo-orange, #eb6834);
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+  opacity: 0.85;
+  transition: opacity 0.15s, transform 0.15s;
+}
+
+.report-bug-button:hover,
+.report-bug-button:focus-visible {
+  opacity: 1;
+  transform: scale(1.08);
+}
+
+.report-bug-button:disabled {
+  cursor: progress;
+  opacity: 1;
+  transform: none;
+}
+
+.report-bug-button .report-bug-spinner {
+  width: 18px;
+  height: 18px;
+  border-width: 2px;
+}

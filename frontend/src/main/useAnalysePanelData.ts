@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ProfileRange } from './NoiseProfilePanel';
 import { combinedPoints, namingOf } from './analyseDevices';
-import { sensorThresholdsOf } from './analyseSelection';
+import { pairsOfPositions, sensorThresholdsOf } from './analyseSelection';
 import type { DeviceKind, LocationDetail } from './locationTypes';
 import useAnalyseEventLanes from './useAnalyseEventLanes';
 import useAnalyseExports from './useAnalyseExports';
@@ -238,16 +238,20 @@ export const useReportLeakReady = ({
 /**
  * The plan's sensors and the measurements' second plot (analyseSelection)
  * - all devices: on the pairs of the combined rows - with the picked
- * sensors, their own thresholds and switching them on / off.
+ * sensors, their own thresholds, switching them on / off and the hovered
+ * measure event's sensors as pairs.
  */
 export const useAnalyseSensors = ({
   locationId,
   data: { heatmapLoad, loads, invalidateHeatmap },
   onDevice,
+  eventSensors = null,
 }: {
   locationId: number;
   data: ReturnType<typeof useAnalysePeriodData>;
   onDevice: (id: number) => void;
+  /** A hovered measure event's sensors (plan positions) - null: none. */
+  eventSensors?: readonly number[] | null;
 }) => {
   const { heatmap } = heatmapLoad;
   const { layout, shownDevice, devices } = loads;
@@ -275,7 +279,12 @@ export const useAnalyseSensors = ({
     sensors: selection.sensors,
     onSwitched: invalidateHeatmap,
   });
-  return { selection, sensorThresholds, sensorSwitch };
+  // The hovered measure event's sensors on the measurement plots (pair index).
+  const eventPairs = useMemo(
+    () => (eventSensors ? pairsOfPositions(points, eventSensors, shownDevice) : null),
+    [points, eventSensors, shownDevice],
+  );
+  return { selection, sensorThresholds, sensorSwitch, eventPairs };
 };
 
 /** A preloaded (hidden) tab listens to no keys - they are the shown one's. */

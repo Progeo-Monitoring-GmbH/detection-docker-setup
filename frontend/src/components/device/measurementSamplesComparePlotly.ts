@@ -72,6 +72,9 @@ const visibility = (shown: ReadonlySet<string>, uid: string) => ({
 
 export type Margin = { l: number; r: number; t: number; b: number };
 
+/** A sensor line's trace uid (pair index). */
+export const sensorUid = (sensor: number) => `sensor-${sensor}`;
+
 /** The second plot's lines: one per selected sensor. */
 export const sensorTracesOf = (
   selectedSensors: number[],
@@ -103,7 +106,7 @@ export const sensorTracesOf = (
       type: 'scatter' as const,
       // Always solid lines; past the 4 hues a few markers tell them apart.
       mode: marker ? ('lines+markers' as const) : ('lines' as const),
-      uid: `sensor-${sensor}`,
+      uid: sensorUid(sensor),
       name: sensorTitle(sensor),
       x: sensorSeries.x,
       y: sensorSeries.pairs.map((values) => values[sensor] ?? null),
@@ -211,22 +214,27 @@ type AnyTrace = {
   opacity?: number;
 };
 
-/** The highlighted line wider, the other lines of its plot faded. */
+/**
+ * The highlighted line (uid) wider, the other lines of its plot faded - or
+ * several (a hovered measure event's sensors): each wider, the rest of their
+ * plots faded. Uids without a trace are left out.
+ */
 export const highlightedTraces = <T extends AnyTrace>(
   all: T[],
-  highlighted: string | null,
+  highlighted: string | readonly string[] | null,
 ): T[] => {
-  const subplot = (trace: T | undefined) =>
-    trace && 'xaxis' in trace ? trace.xaxis : 'x';
-  const highlightedTrace = all.find((trace) => trace.uid === highlighted);
-  if (!highlightedTrace) {
+  const subplot = (trace: T) => ('xaxis' in trace ? trace.xaxis : 'x');
+  const uids = new Set(typeof highlighted === 'string' ? [highlighted] : (highlighted ?? []));
+  const stressed = all.filter((trace) => uids.has(trace.uid));
+  if (!stressed.length) {
     return all;
   }
+  const subplots = new Set(stressed.map(subplot));
   return all.map((trace) => {
-    if (subplot(trace) !== subplot(highlightedTrace)) {
+    if (!subplots.has(subplot(trace))) {
       return trace;
     }
-    if (trace !== highlightedTrace) {
+    if (!uids.has(trace.uid)) {
       return { ...trace, opacity: 0.3 };
     }
     // A line gets wider; a bar trace stays as it is (the others fade).

@@ -30,29 +30,36 @@ PNG beside the folders its shape's (portrait: mobile). describe_image().
 export_zip() gives the commented screenshots (arrows and areas drawn in,
 numbered) and a PROMPT.md - what to change on which screen, for whoever (or
 whatever) works on it next.
+
+Staff's "Report a bug" (the top bar) renders the page they are on in their
+browser and hands it to save_bug_report(): into the day's run
+bugs-<YYYY-MM-DD>/ - commented on the review page like any other screenshot.
 """
 import io
 import json
 import os
 import re
 import zipfile
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.utils import timezone
 
 RUN_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{6}$")
 IMAGE_RE = re.compile(
-    r"^(pc|mobile|tablet|tabletwide)-(user|staff)-(?:(de|en)-)?"
+    # nl: only bug reports (the capture takes de and en).
+    r"^(pc|mobile|tablet|tabletwide)-(user|staff)-(?:(de|en|nl)-)?"
     # The action and the dialog: kebab-case words, joined by "--".
     r"([a-z0-9]+(?:-[a-z0-9]+)*)(?:--([a-z0-9]+(?:-[a-z0-9]+)*))?\.png$"
 )
 # A run made by hand: any folder with a name that is safe in a URL and fits
-# ScreenReviewNote.run. Not "fetch" (the API's own route) and no "x.part"
-# (a download in progress has a dot, screen_review_fetch).
+# ScreenReviewNote.run. Not "fetch" or "report" (the API's own routes) and no
+# "x.part" (a download in progress has a dot, screen_review_fetch).
 RUN_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
-RESERVED_RUN_NAMES = ("fetch",)
+RESERVED_RUN_NAMES = ("fetch", "report")
 # A screenshot without our name pattern: any PNG with a name safe in a URL.
 LOOSE_IMAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.png$")
 # ScreenReviewNote.image holds 200 characters.
@@ -424,6 +431,200 @@ def list_runs() -> list:
         runs.append({"run": path.name, "created": run_created(path).isoformat(), "images": len(_image_files(path)),
                      "notes": notes.get(path.name, 0)})
     return sorted(runs, key=lambda entry: (entry["created"], entry["run"]), reverse=True)
+
+
+# -- bug reports ------------------------------------------------------------------------
+
+BUG_RUN_PREFIX = "bugs-"
+# What a report may be: the browser renders the page at CSS pixels (scale 1),
+# the frontend cuts long pages off (reportBug.ts MAX_HEIGHT).
+MAX_BUG_BYTES = 20 * 1024 * 1024
+MAX_BUG_WIDTH = 4000
+MAX_BUG_HEIGHT = 12000
+# As the capture's elements (capture.mjs ELEMENT_LIMIT).
+MAX_BUG_ELEMENTS = 3000
+BUG_LANGUAGES = ("de", "en", "nl")
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def bug_run_name(now=None) -> str:
+    """The run of the day's bug reports: bugs-<YYYY-MM-DD> (local date)."""
+    now = now or timezone.now()
+    local = timezone.localtime(now) if timezone.is_aware(now) else now
+    return f"{BUG_RUN_PREFIX}{local:%Y-%m-%d}"
+
+
+def _bug_run_dir(run: str) -> Path:
+    base = root().resolve()
+    path = (base / run).resolve()
+    if path.parent != base or not is_run_name(run):
+        raise ReviewError("Run folder outside media/uploads/e2e")
+    created = not path.is_dir()
+    for device in DEVICES:
+        (path / device).mkdir(parents=True, exist_ok=True)
+    if created:
+        _own(path, *(path / device for device in DEVICES))
+    return path
+
+
+@contextmanager
+def _run_lock(folder: Path):
+    """One report at a time writes into a run (its file name, its manifest) -
+    two staff members may report in the same second."""
+    try:
+        import fcntl
+    except ImportError:  # Windows (local development): no lock
+        fcntl = None
+    with open(folder / ".lock", "a", encoding="utf-8") as handle:
+        if fcntl:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if fcntl:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def _check_png(data: bytes):
+    """(width, height) of an uploaded screenshot - raises ReviewError if it is
+    no PNG or too big."""
+    from PIL import Image
+
+    if not isinstance(data, bytes) or not data.startswith(PNG_SIGNATURE):
+        raise ReviewError("The screenshot must be a PNG")
+    if len(data) > MAX_BUG_BYTES:
+        raise ReviewError("The screenshot is too large")
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            size = image.size
+            if image.format != "PNG":
+                raise ReviewError("The screenshot must be a PNG")
+            image.verify()
+    except ReviewError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - Pillow raises many kinds for broken files
+        raise ReviewError("The screenshot is no valid PNG") from exc
+    width, height = size
+    if not (0 < width <= MAX_BUG_WIDTH and 0 < height <= MAX_BUG_HEIGHT):
+        raise ReviewError(f"The screenshot must be at most {MAX_BUG_WIDTH} × {MAX_BUG_HEIGHT} pixels")
+    return size
+
+
+def _clean_url(value):
+    """The page's address without the origin (path, query, hash) - None if it isn't one."""
+    if not isinstance(value, str) or not value.startswith("/") or value.startswith("//") or len(value) > 500:
+        return None
+    return value
+
+
+def _url_slug(url) -> str:
+    """The page in the file name: /location/12/analyse/ -> location-12-analyse."""
+    path = urlsplit(url).path if url else ""
+    slug = re.sub(r"[^a-z0-9]+", "-", path.lower()).strip("-")[:60].strip("-")
+    return slug or "start"
+
+
+def _clean_viewport(value):
+    if (isinstance(value, list) and len(value) == 2
+            and all(isinstance(side, int) and not isinstance(side, bool) and 0 < side <= 20000 for side in value)):
+        return value
+    return None
+
+
+def clean_elements(rows) -> list:
+    """The elements the browser found on the page (as capture.mjs saveElements
+    writes them: {t, k, g, s, r}) - only their known fields, checked."""
+    elements = []
+    for row in rows[:MAX_BUG_ELEMENTS] if isinstance(rows, list) else []:
+        box = row.get("r") if isinstance(row, dict) else None
+        if not (isinstance(box, list) and len(box) == 4
+                and all(isinstance(v, (int, float)) and not isinstance(v, bool) and -1e6 < v < 1e6 for v in box)):
+            continue
+        element = {"r": [round(v) for v in box]}
+        for name, limit in (("t", 200), ("k", 100), ("g", 20), ("s", 80)):
+            if isinstance(row.get(name), str) and row[name]:
+                element[name] = row[name][:limit]
+        if "t" in element or "s" in element:
+            elements.append(element)
+    return elements
+
+
+BUG_MODAL_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+
+
+def _clean_modal_name(value):
+    """The open dialog's name (kebab-case, its test id) - None without one."""
+    return value if isinstance(value, str) and len(value) <= 60 and BUG_MODAL_RE.match(value) else None
+
+
+def _bug_file_name(folder: Path, device, role, language, url, local, modal=None) -> str:
+    """A free name of our pattern: {device}-{role}-{lang}-bug-{HHMMSS}-{page}.png
+    - each report its own action; with a dialog open {...}--{dialog}.png."""
+    base = f"{device}-{role}-{language}-bug-{local:%H%M%S}-{_url_slug(url)}"
+    suffix = f"--{modal}.png" if modal else ".png"
+    taken = {path.name for path, _device in _image_files(folder)}
+    name, number = f"{base}{suffix}", 2
+    while name in taken:
+        name, number = f"{base}-{number}{suffix}", number + 1
+    return name
+
+
+def _append_manifest(folder: Path, run: str, entry: dict):
+    data = _manifest(folder) or {"run": run, "created": timezone.now().isoformat()}
+    if not isinstance(data.get("images"), list):
+        data["images"] = []
+    data["images"].append(entry)
+    temporary = folder / "manifest.json.tmp"
+    temporary.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(temporary, folder / "manifest.json")
+
+
+def save_bug_report(data: bytes, user, meta: dict, now=None):
+    """A staff member's screenshot of the page they are on into the day's run
+    (bug_run_name) - with its manifest entry (url, viewport, who) and its
+    elements, as the capture's screenshots have them. `meta`: {url, device,
+    language, viewport, view_as_user, modal, elements} - `modal`: the open
+    dialog's name, the screenshot then is the window with it (as the
+    capture's dialogs). (run, file name); raises ReviewError."""
+    from progeo.helper import screen_review_elements as elements
+
+    meta = meta if isinstance(meta, dict) else {}
+    width, height = _check_png(data)
+    now = now or timezone.now()
+    local = timezone.localtime(now) if timezone.is_aware(now) else now
+    device = meta.get("device") if meta.get("device") in DEVICES else DEVICES[0]
+    language = meta.get("language") if meta.get("language") in BUG_LANGUAGES else DEFAULT_LANGUAGE
+    # Showing the portal as a normal user: the screenshot is a user's view.
+    role = "user" if meta.get("view_as_user") is True else "staff"
+    url = _clean_url(meta.get("url"))
+    modal = _clean_modal_name(meta.get("modal"))
+    page = urlsplit(url).path if url else None
+    run = bug_run_name(now)
+    folder = _bug_run_dir(run)
+    with _run_lock(folder):
+        name = _bug_file_name(folder, device, role, language, url, local, modal)
+        path = folder / device / name
+        path.write_bytes(data)
+        elements.elements_path(path).write_text(
+            json.dumps({"elements": clean_elements(meta.get("elements"))}), encoding="utf-8")
+        _append_manifest(folder, run, {
+            "file": name,
+            "path": page,
+            "url": url,
+            # Open when reported - no steps that would open it again.
+            "modal": {"name": modal, "path": page, "steps": []} if modal else None,
+            "viewport": _clean_viewport(meta.get("viewport")),
+            "width": width, "height": height,
+            "errors": [],
+            "persona": {
+                "username": user.username,
+                "is_staff": bool(user.is_staff),
+                "is_superuser": bool(user.is_superuser),
+                "permissions": [],
+            },
+            "reported": now.isoformat(),
+        })
+    return run, name
 
 
 # -- notes ------------------------------------------------------------------------------

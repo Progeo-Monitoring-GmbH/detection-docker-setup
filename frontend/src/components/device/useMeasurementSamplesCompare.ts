@@ -333,6 +333,12 @@ export type MeasurementSamplesCompareChartProps = {
   sensors?: number[];
   onSensorsChange?: (sensors: number[]) => void;
   /**
+   * Sensors (pair index) pointed out from outside - a hovered measure
+   * event's: framed on the first plot, their lines stressed on the second
+   * (only those it shows).
+   */
+  highlightedSensors?: readonly number[] | null;
+  /**
    * Staff: a longer history (the last 3 months) for the second plot only -
    * its sensor lines then follow these rows on their own time axis instead
    * of `rows`. null: `rows`.

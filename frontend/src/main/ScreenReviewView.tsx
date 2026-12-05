@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Spinner } from 'react-bootstrap';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router';
 import { useAuth } from '../../hooks/CoreAuthProvider';
 import ConfirmDialog from '../components/ui/kit/ConfirmDialog';
 import PanelCard from '../components/ui/kit/PanelCard';
@@ -220,6 +221,49 @@ const RunExtras = ({
   );
 };
 
+/** ?run=…&image=… (the top bar's "Report a bug"): the screenshot to open - the address is cleaned once it is. */
+const useReviewLink = () => {
+  const [params, setParams] = useSearchParams();
+  return {
+    run: params.get('run'),
+    image: params.get('image'),
+    clear: () => setParams({}, { replace: true }),
+  };
+};
+
+/**
+ * Opens the linked screenshot once its run is shown - with every
+ * screenshot shown (a filter could hide it). A screenshot the run lacks:
+ * the link is dropped.
+ */
+const useOpenLinked = (
+  link: ReturnType<typeof useReviewLink>,
+  shownDetail: RunDetail | null,
+  images: ScreenImage[],
+  cursor: GalleryCursor,
+  resetFilter: () => void,
+) => {
+  useEffect(() => {
+    if (link.image) {
+      resetFilter();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [link.image]);
+  useEffect(() => {
+    if (!link.image || !shownDetail || shownDetail.run !== link.run) {
+      return;
+    }
+    const index = images.findIndex((image) => image.file === link.image);
+    if (index >= 0) {
+      cursor.openAt(index);
+      link.clear();
+    } else if (!shownDetail.images.some((image) => image.file === link.image)) {
+      link.clear();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [link.image, link.run, shownDetail, images]);
+};
+
 /**
  * /review/screens/ (staff): the screenshots of a build - every route, pc and
  * mobile, as a user and as staff (python manage.py e2e_screenshots) - cut
@@ -231,7 +275,8 @@ const ScreenReviewView = () => {
   const { t } = useTranslation();
   const auth = useAuth();
   const isSuperuser = staffFlags(auth?.user).isSuperuser;
-  const screenRuns = useScreenRuns();
+  const link = useReviewLink();
+  const screenRuns = useScreenRuns(link.run);
   const { runs, runId, shownDetail } = screenRuns;
   const [filter, setFilter] = useState<ScreenFilter>(ALL_SCREENS);
   const setFilterPart = (part: Partial<ScreenFilter>) =>
@@ -249,6 +294,9 @@ const ScreenReviewView = () => {
   const { notes, runNotes, reviewedMarks, images, reviewedCount } =
     useRunImages(shownDetail, filter);
   const cursor = useGalleryCursor(images, Boolean(shownDetail));
+  useOpenLinked(link, shownDetail, images, cursor, () =>
+    setFilter(ALL_SCREENS),
+  );
 
   const toggleReviewed = reviewedToggle(
     runId,

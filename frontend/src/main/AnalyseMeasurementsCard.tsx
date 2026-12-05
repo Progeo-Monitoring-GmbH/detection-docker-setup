@@ -22,6 +22,8 @@ type AnalyseMeasurementsCardProps = {
   offlineSpans: { from: number; to: number }[];
   canSwitchSensors: boolean;
   sensors: number[];
+  /** A hovered measure event's sensors (pair index): pointed out on the plots. */
+  highlightedSensors?: number[] | null;
   selectedEnabled: number[];
   selectedDisabled: number[];
   switchingSensors: boolean;
@@ -218,6 +220,7 @@ const MeasurementsChart = ({
   frameTime,
   onFrameTimeChange,
   sensors,
+  highlightedSensors,
   onSensorsChange,
   offerSensorHistory,
   shownSensorHistory,
@@ -243,6 +246,7 @@ const MeasurementsChart = ({
     time={frameTime}
     onTimeChange={onFrameTimeChange}
     sensors={sensors}
+    highlightedSensors={highlightedSensors}
     onSensorsChange={onSensorsChange}
     sensorHistoryRows={offerSensorHistory ? shownSensorHistory : null}
     onToggleSensorHistory={offerSensorHistory ? onToggleSensorHistory : null}

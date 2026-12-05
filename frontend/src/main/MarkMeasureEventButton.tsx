@@ -36,6 +36,34 @@ type MarkMeasureEventButtonProps = {
   sensorNumbers: (number | null)[];
 };
 
+/** The toast after a manual event was created - linking to it on the measure
+ * events page (the toasts sit outside the router: the link navigates itself). */
+export const useMarkedEventToast = () => {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { enqueueSnackbar } = useSnackbar();
+  return (id: number, projectId: number, message: string = t('me_mark_saved')) => {
+    const link = measureEventLink(id, projectId);
+    enqueueSnackbar(
+      <span>
+        {message}{' '}
+        <a
+          href={link}
+          className="mark-event-link"
+          data-testid="analyse-mark-event-link"
+          onClick={(event) => {
+            event.preventDefault();
+            navigate(link);
+          }}
+        >
+          {t('me_mark_open')}
+        </a>
+      </span>,
+      { variant: 'success' },
+    );
+  };
+};
+
 /**
  * Staff on the Analyse page: the picked span and the selected sensors of
  * the shown device as a manual measure event ("Als Ereignis markieren") -
@@ -54,8 +82,8 @@ const MarkMeasureEventButton = ({
 }: MarkMeasureEventButtonProps) => {
   const { t } = useTranslation();
   const auth = useAuth();
-  const navigate = useNavigate();
   const { enqueueSnackbar } = useSnackbar();
+  const toast = useMarkedEventToast();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -80,25 +108,7 @@ const MarkMeasureEventButton = ({
       (response: { data: MeasureEventRow }) => {
         setSaving(false);
         setOpen(false);
-        // The toasts sit outside the router: the link navigates itself.
-        const link = measureEventLink(response.data.id, projectId);
-        enqueueSnackbar(
-          <span>
-            {t('me_mark_saved')}{' '}
-            <a
-              href={link}
-              className="mark-event-link"
-              data-testid="analyse-mark-event-link"
-              onClick={(event) => {
-                event.preventDefault();
-                navigate(link);
-              }}
-            >
-              {t('me_mark_open')}
-            </a>
-          </span>,
-          { variant: 'success' },
-        );
+        toast(response.data.id, projectId);
       },
       (error: unknown) => {
         setSaving(false);

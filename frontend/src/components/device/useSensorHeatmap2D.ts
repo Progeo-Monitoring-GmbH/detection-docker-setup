@@ -81,6 +81,9 @@ export type SensorHeatmap2DProps = {
   /** Sensor (pos, sensor_order) highlighted like `highlightedDevice` - e.g.
    * the one hovered in a Verdachtsstelle's sensor list. */
   highlightedPosition?: number | null;
+  /** Several sensors (pos) highlighted like `highlightedPosition` - e.g. those
+   * of the measure event hovered on the frame slider. */
+  highlightedPositions?: number[];
   /** The pos (sensor_order) of the selected (active) sensors - e.g. those
    * of the measurements' second plot - drawn with a lila ring. */
   selectedPositions?: number[];
@@ -284,6 +287,7 @@ export const useSensorHeatmap2D = (rawProps: SensorHeatmap2DProps) => {
   const overlay = useSceneOverlay(scene, pointer.hover, {
     highlightedDevice: props.highlightedDevice,
     highlightedPosition: props.highlightedPosition,
+    highlightedPositions: props.highlightedPositions,
     selectedPositions: props.selectedPositions,
     focusedPosition: props.focusedPosition,
   });

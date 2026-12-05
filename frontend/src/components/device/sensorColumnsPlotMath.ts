@@ -34,6 +34,8 @@ export const COLORS = {
   baseline: AXIS,
   muted: MUTED,
   hover: SEMANTIC.selectionFill,
+  /** Pointed out from outside (a hovered measure event's sensors) - as on the heatmap. */
+  pointedOut: plotTheme.brandOrange,
 };
 
 /** What a legend entry switches. */

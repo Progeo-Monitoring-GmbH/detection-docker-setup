@@ -34,6 +34,8 @@ type AnalyseHeatmapCardProps = {
   planSwitcher: ReactNode;
   selectedPositions: number[];
   focusedPosition: number | null;
+  /** Sensors pointed out from outside (the measure event hovered on the frame slider). */
+  highlightedPositions?: number[] | null;
   onAreaSelect: (positions: number[]) => void;
   onSensorClick: (position: number) => void;
   time: number | null;
@@ -101,6 +103,7 @@ const HeatmapPlot = ({
   planSwitcher,
   selectedPositions,
   focusedPosition,
+  highlightedPositions,
   onAreaSelect,
   onSensorClick,
   time,
@@ -123,6 +126,7 @@ const HeatmapPlot = ({
       onAreaSelect={onAreaSelect}
       selectedPositions={selectedPositions}
       focusedPosition={focusedPosition}
+      highlightedPositions={highlightedPositions ?? undefined}
       fitPlan
       hideChrome
       heatSpread={heatSpread}

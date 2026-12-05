@@ -44,6 +44,8 @@ type AnalyseFrameControlProps = {
   onSelectionChange?: (selection: ProfileRange | null) => void;
   keyHints: KeyHint[];
   tips: string[];
+  /** Staff: the slider's moment as a measure event (MarkPointEvent). */
+  markPoint?: ReactNode;
 };
 
 /** The leak data's settings: the heatmap resolution, the moving mean and the comparison. */
@@ -160,6 +162,7 @@ const RangeToolbar = (props: AnalyseFrameControlProps) => {
         />
       )}
       {props.noiseBadge}
+      {frameSeconds.length > 0 && props.markPoint}
       {frameSeconds.length > 0 && (
         <span className="ms-auto">
           <UsageHelp

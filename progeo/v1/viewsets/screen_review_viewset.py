@@ -1,3 +1,4 @@
+import json
 import shutil
 
 from django.http import FileResponse, HttpResponse
@@ -36,6 +37,9 @@ class ScreenReviewViewSet(viewsets.ViewSet):
         POST   /v1/screen-review/<run>/reviewed/               {image, reviewed: true|false}
         GET    /v1/screen-review/fetch/                        the fetch from staging: {enabled, state}
         POST   /v1/screen-review/fetch/                        fetch the runs this server lacks (background)
+        POST   /v1/screen-review/report/                       "Report a bug": multipart image (PNG) and meta
+                                                               (JSON: url, device, language, viewport,
+                                                               view_as_user, elements) -> {run, image}
 
     Without the screenshot container (COMPOSE_PROFILES without e2e_screens)
     the runs come from the staging server (helper/screen_review_fetch.py).
@@ -81,6 +85,27 @@ class ScreenReviewViewSet(viewsets.ViewSet):
             wlog(f"[screen_review] fetch not queued ({exc!r}) - fetching inline")
             fetch.run_fetch()
         return RequestSuccess({"enabled": True, "state": fetch.state()})
+
+    @require_staff_permissions("module_admin_screen_review")
+    @action(detail=False, methods=["POST"], url_path="report")
+    def report(self, request, *args, **kwargs):
+        """A screenshot of the page a staff member is on (rendered in their
+        browser) into the day's bug run - they comment on it next."""
+        upload = request.FILES.get("image")
+        if upload is None:
+            return _failed("image (PNG) required")
+        if upload.size > review.MAX_BUG_BYTES:
+            return _failed("The screenshot is too large", 413)
+        meta = request.data.get("meta") or "{}"
+        try:
+            meta = json.loads(meta) if isinstance(meta, str) else {}
+        except ValueError:
+            return _failed("meta must be JSON")
+        try:
+            run, image = review.save_bug_report(upload.read(), request.user, meta)
+        except review.ReviewError as exc:
+            return _failed(str(exc))
+        return RequestSuccess({"run": run, "image": image})
 
     @require_staff_permissions("module_admin_screen_review")
     def retrieve(self, request, run=None, *args, **kwargs):

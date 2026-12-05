@@ -3,6 +3,7 @@
  * lanes of the Verdachtsstellen and the measure events, the selection strip
  * and the lanes' tooltips.
  */
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
 import { OverlayTrigger, Popover } from 'react-bootstrap';
 import { Eye, EyeSlash } from 'react-bootstrap-icons';
@@ -374,6 +375,37 @@ const SelectionBand = ({ at, drag, selection, label, testId }: SelectionProps & 
   </div>
 );
 
+/** Whether `element` sits in a sticky (or fixed) container - e.g. the
+ * Analyse page's frame slider, the page scrolls under it. */
+export const insideStickyContainer = (element: HTMLElement) => {
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    const { position } = window.getComputedStyle(parent);
+    if (position === 'sticky' || position === 'fixed') {
+      return true;
+    }
+  }
+  return false;
+};
+
+/**
+ * Whether a lane's tooltip goes below the slider instead of above it: in a
+ * sticky container (above it is the page's header or nothing visible) or
+ * when it would reach above the window. Decided before it is painted.
+ */
+const useTooltipBelow = (ref: RefObject<HTMLElement | null>) => {
+  const [below, setBelow] = useState(false);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element || below) {
+      return;
+    }
+    if (insideStickyContainer(element) || element.getBoundingClientRect().top < 0) {
+      setBelow(true);
+    }
+  }, [ref, below]);
+  return below;
+};
+
 /** A lane's tooltip - the app's alarm tooltip card (AlarmTooltip.css): its
  * name, `badge` (e.g. a state), its period and duration, its details and
  * `hint` (what a click does). */
@@ -403,9 +435,12 @@ const LaneTooltip = ({
 }) => {
   // The lane's colour - the only inline value.
   const dot = { background: color, borderColor: color };
+  const ref = useRef<HTMLDivElement>(null);
+  const below = useTooltipBelow(ref);
   return (
     <div
-      className="alarm-tooltip frame-slider__lane-tooltip"
+      ref={ref}
+      className={`alarm-tooltip frame-slider__lane-tooltip${below ? ' frame-slider__lane-tooltip--below' : ''}`}
       role="tooltip"
       style={style}
       data-testid={testId}
@@ -510,6 +545,8 @@ export const HoveredLaneTooltip = ({
     <>
       {alarm && (
         <AlarmLaneTooltip
+          // Its own per lane: where it fits is decided anew.
+          key={alarm.alarm.key}
           alarm={alarm.alarm}
           style={tooltipPlace((alarm.at.left + alarm.at.right) / 2)}
           testId={childTestId(testId, 'alarm-tooltip')}
@@ -517,6 +554,7 @@ export const HoveredLaneTooltip = ({
       )}
       {event && (
         <LaneTooltip
+          key={event.event.key}
           title={event.event.label}
           color={marks.eventColors.get(event.event.kind) ?? LANE_COLORS.geloest}
           from={event.event.from}

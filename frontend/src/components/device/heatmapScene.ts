@@ -73,6 +73,9 @@ export type SceneOverlay = {
   hovered: number | null;
   /** Index of the sensor highlighted from outside (highlightedDevice). */
   highlighted: number | null;
+  /** Indices of several sensors highlighted from outside (e.g. a measure
+   * event's, hovered on the frame slider) - drawn like `highlighted`. */
+  emphasized?: ReadonlySet<number>;
   /** Indices of the selected (active) sensors - drawn with a lila ring. */
   selected?: ReadonlySet<number>;
   /** Index of the one focused sensor - a white ring instead of the lila one. */
@@ -282,6 +285,11 @@ const drawMarkerLabel = (
   ctx.fillText(text, sx, textY);
 };
 
+/** Whether the sensor is pointed out from outside - the one highlighted or
+ * one of the emphasized. */
+const isPointedOut = (overlay: SceneOverlay, index: number) =>
+  overlay.highlighted === index || (overlay.emphasized?.has(index) ?? false);
+
 /** The band lines (smartex® dm) at screen size: white-rimmed, red where the
  * sensor reads above its threshold, wider when hovered or highlighted. */
 const drawLines = (ctx: CanvasRenderingContext2D, scene: Scene, view: View, overlay: SceneOverlay) => {
@@ -294,7 +302,8 @@ const drawLines = (ctx: CanvasRenderingContext2D, scene: Scene, view: View, over
     const [x0, y0] = toScreen(view, sensor.wx, sensor.wy);
     const [x1, y1] = toScreen(view, sensor.wxEnd, sensor.wyEnd);
     const state = markerState(scene, index);
-    const emphasized = overlay.hovered === index || overlay.highlighted === index;
+    const pointedOut = isPointedOut(overlay, index);
+    const emphasized = overlay.hovered === index || pointedOut;
     const focused = overlay.focused === index;
     const selected = focused || (overlay.selected?.has(index) ?? false);
     const stroke = (color: string, width: number) => {
@@ -312,7 +321,7 @@ const drawLines = (ctx: CanvasRenderingContext2D, scene: Scene, view: View, over
     }
     stroke(focused ? FOCUS_RING_COLOR : selected ? ACTIVE_RING_COLOR : '#ffffff', selected ? 9 : emphasized ? 8 : 5);
     stroke(
-      overlay.highlighted === index ? plotTheme.brandOrange : state ? MARKER_COLORS[state] : plotTheme.brandBlue,
+      pointedOut ? plotTheme.brandOrange : state ? MARKER_COLORS[state] : plotTheme.brandBlue,
       emphasized ? 5 : 3,
     );
   });
@@ -359,6 +368,12 @@ const drawSensors = (
   if (overlay.focused != null && overlay.focused !== overlay.highlighted && overlay.focused < order.length) {
     order.push(...order.splice(overlay.focused, 1));
   }
+  // The emphasized ones (a measure event's) above the rest, the highlighted one on top.
+  for (const index of overlay.emphasized ?? []) {
+    if (index !== overlay.highlighted && index < order.length) {
+      order.push(...order.splice(order.indexOf(index), 1));
+    }
+  }
   if (overlay.highlighted != null) {
     order.push(...order.splice(order.indexOf(overlay.highlighted), 1));
   }
@@ -376,7 +391,7 @@ const drawSensors = (
     if (sx < -20 || sy < -20 || sx > width + 20 || sy > height + 20) {
       return;
     }
-    const highlighted = overlay.highlighted === index;
+    const highlighted = isPointedOut(overlay, index);
     const hovered = overlay.hovered === index;
     const focused = overlay.focused === index;
     const selected = focused || (overlay.selected?.has(index) ?? false);

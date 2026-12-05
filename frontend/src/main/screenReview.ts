@@ -40,7 +40,8 @@ export type ScreenRun = {
   notes: number;
 };
 
-export type ScreenLanguage = 'de' | 'en';
+/** nl: only bug reports (the top bar's "Report a bug") - the capture takes de and en. */
+export type ScreenLanguage = 'de' | 'en' | 'nl';
 
 /**
  * A step of a dialog's way to open (frontend/e2e/screenshots/routes.mjs):

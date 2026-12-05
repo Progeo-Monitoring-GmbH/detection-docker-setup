@@ -1,5 +1,43 @@
 /* The "mark as event" dialog of the Analyse page: from, to and sensors as a
    two-column list (data bold); on phones one column. */
+/* The same list in the "moment as event" modal (MarkPointEvent). */
+.mark-point-modal .mark-event-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 16px;
+  margin: 0;
+}
+
+.mark-point-modal .mark-event-facts > div {
+  display: contents;
+}
+
+.mark-point-modal .mark-event-facts dt {
+  font-weight: normal;
+  color: var(--bs-secondary-color);
+}
+
+.mark-point-modal .mark-event-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mark-point-modal .mark-event-facts .mark-event-note,
+.mark-point-modal .mark-event-facts .mark-event-problem {
+  display: block;
+  grid-column: 1 / -1;
+  font-size: 13px;
+}
+
+.mark-point-modal .mark-event-facts .mark-event-note {
+  color: var(--bs-secondary-color);
+}
+
+.mark-point-modal .mark-event-facts .mark-event-problem {
+  color: var(--bs-danger-text-emphasis);
+}
+
 .progeo-dialog .mark-event-facts {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -41,12 +79,14 @@
 }
 
 @media (max-width: 640px) {
-  .progeo-dialog .mark-event-facts {
+  .progeo-dialog .mark-event-facts,
+  .mark-point-modal .mark-event-facts {
     grid-template-columns: minmax(0, 1fr);
     gap: 0 0;
   }
 
-  .progeo-dialog .mark-event-facts dd {
+  .progeo-dialog .mark-event-facts dd,
+  .mark-point-modal .mark-event-facts dd {
     margin-bottom: 6px;
   }
 }

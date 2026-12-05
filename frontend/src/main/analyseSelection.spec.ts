@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   planAreaPick,
+  pairsOfPositions,
   planSensorPick,
   selectedPositionsOf,
   sensorNumbersOf,
@@ -24,6 +25,18 @@ describe('selectedPositionsOf', () => {
     expect(selectedPositionsOf(points, [0], 20)).toEqual([3]);
     expect(selectedPositionsOf(points, [4], 10)).toEqual([5]);
     expect(selectedPositionsOf(points, [], 10)).toEqual([]);
+  });
+});
+
+describe('pairsOfPositions', () => {
+  it('is the pairs of the shown device at the plan positions, sorted and once each', () => {
+    expect(pairsOfPositions(points, [4, 1, 2], 10)).toEqual([0, 1, 2]);
+    // pos 5 has no pair: its position is the pair.
+    expect(pairsOfPositions(points, [5, 5], 10)).toEqual([4]);
+    // Another device's position: none.
+    expect(pairsOfPositions(points, [3], 10)).toEqual([]);
+    expect(pairsOfPositions(points, [3, 4], 20)).toEqual([0, 2]);
+    expect(pairsOfPositions(points, [], 10)).toEqual([]);
   });
 });
 

@@ -145,6 +145,7 @@ export const ScreenReviewFilters = ({
           { value: 'all', label: t('screens_language_all') },
           { value: 'de', label: 'DE' },
           { value: 'en', label: 'EN' },
+          { value: 'nl', label: 'NL' },
         ]}
         value={filter.language}
         onChange={(value) =>

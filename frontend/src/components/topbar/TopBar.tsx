@@ -13,6 +13,7 @@ import {
   ReadingUnitPill,
   ViewAsUserPill,
 } from './TopBarMenus';
+import ReportBugButton from './ReportBugButton';
 import { useTopBarProfile } from './useTopBarProfile';
 import './TopBar.css';
 
@@ -159,6 +160,8 @@ const TopBar = () => {
           />
         )}
       <ReadingUnitPill />
+      {/* Floating at the bottom right (a portal) - the top bar is on every portal page. */}
+      <ReportBugButton />
       <InfoMenu {...info} />
       <LanguageMenu {...language} />
       <AccountButton

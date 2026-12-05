@@ -118,7 +118,12 @@ const useAnalysePanel = (input: AnalysePanelInput) => {
   const panelLoads = useAnalysePanelLoads(input, offers, days, device);
   const { data, frames } = panelLoads;
   useReportLeakReady({ days, isSmartexIo: offers.isSmartexIo, data, onReady });
-  const sensors = useAnalyseSensors({ locationId, data, onDevice: device.pickDevice });
+  const sensors = useAnalyseSensors({
+    locationId,
+    data,
+    onDevice: device.pickDevice,
+    eventSensors: panelLoads.eventModal.hoveredSensors,
+  });
   const switchers = deviceSwitchers(device, sensors.selection.changeSensors);
   const archive = usePanelArchive(locationId, profile.profileRange, panelLoads);
   // Keys 1-9 pick the heatmap's Lageplan - while there is more than one.

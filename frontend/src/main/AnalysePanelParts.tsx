@@ -3,6 +3,8 @@ import AnalyseActions from './AnalyseActions';
 import AnalyseDeviceSection from './AnalyseDeviceSection';
 import AnalyseFrameControl from './AnalyseFrameControl';
 import AnalyseNoiseBadge from './AnalyseNoiseBadge';
+import { sensorNumbersOf } from './analyseSelection';
+import MarkPointEvent from './MarkPointEvent';
 import { noiseBadgeOf } from './analyseNoiseView';
 import { pageKeyHintsOf, pageTipsOf } from './analysePageHelp';
 import type { LocationDetail } from './locationTypes';
@@ -66,10 +68,35 @@ type FrameProps = {
   panel: AnalysePanelState;
   range: TimeRange;
   period: ReturnType<typeof useAnalysePeriod>;
+  /** The location's project (for "moment as event"). */
+  projectId?: number | null;
+};
+
+/**
+ * Staff, leak, one device shown: the slider's moment as a manual measure
+ * event of that device's selected sensors (MarkPointEvent) - else nothing.
+ */
+const markPointOf = (panel: AnalysePanelState, projectId: number | null | undefined) => {
+  const { data, frames, selection, isStaff, isSmartexIo, device } = panel;
+  const { shownDevice, shownDeviceName } = data.loads;
+  if (!isStaff || isSmartexIo || device.allDevices || projectId == null || shownDevice == null
+      || frames.frameMs == null) {
+    return null;
+  }
+  return (
+    <MarkPointEvent
+      projectId={projectId}
+      deviceId={shownDevice}
+      deviceName={shownDeviceName}
+      time={frames.frameMs}
+      pairIndices={selection.sensors}
+      sensorNumbers={sensorNumbersOf(data.heatmapLoad.heatmap?.sensor_points ?? [], selection.sensors, shownDevice)}
+    />
+  );
 };
 
 /** The frame slider with the period's settings, the comparison and the page's help. */
-export const AnalysePanelFrame = ({ panel, range, period }: FrameProps) => {
+export const AnalysePanelFrame = ({ panel, range, period, projectId }: FrameProps) => {
   const { t } = useTranslation();
   const { data, frames, comparison, offerNoiseProfiles, profileRange, isSmartexIo } = panel;
   const { loads, noise, heatmapLoad, plans } = data;
@@ -100,6 +127,7 @@ export const AnalysePanelFrame = ({ panel, range, period }: FrameProps) => {
       events={panel.eventModal.events}
       chartZoom={panel.chartZoom}
       {...frameNoiseProps(offerNoiseProfiles, badge, profileRange, panel.setProfileRange)}
+      markPoint={markPointOf(panel, projectId)}
       keyHints={pageKeyHintsOf(t, {
         planHotkeys: panel.planHotkeys,
         planCount: plans.plans.length,
@@ -155,6 +183,8 @@ export const AnalysePanelDevices = ({ panel, location, locationId, range, period
       comparison={panel.comparison}
       noise={data.noise}
       selection={panel.selection}
+      eventSensors={panel.eventModal.hoveredSensors}
+      eventPairs={panel.eventPairs}
       sensorSwitch={panel.sensorSwitch}
       sensorHistory={data.sensorHistory}
       // Not while the period itself already reaches as far back - nor

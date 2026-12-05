@@ -50,6 +50,10 @@ type AnalyseDeviceSectionProps = {
   comparison: ReturnType<typeof useAnalyseCompare>;
   noise: NoiseProfileState;
   selection: ReturnType<typeof useSensorSelection>;
+  /** The sensors of the measure event hovered on the frame slider - pointed out on the plan. */
+  eventSensors?: number[] | null;
+  /** The same sensors as pairs of the shown device - on the measurement plots. */
+  eventPairs?: number[] | null;
   sensorSwitch: ReturnType<typeof useSensorSwitch>;
   sensorHistory: ReturnType<typeof useSensorHistory>;
   offerSensorHistory: boolean;
@@ -85,6 +89,7 @@ const SectionHeatmap = ({
   planHotkeys,
   onPlanChange,
   selection,
+  eventSensors,
   frameTime,
   onFrameTimeChange,
   heatProfile,
@@ -107,6 +112,7 @@ const SectionHeatmap = ({
     planSwitcher={planSwitcherOf(plans, planId, planHotkeys, onPlanChange)}
     selectedPositions={selection.selectedPositions}
     focusedPosition={selection.focusedPosition}
+    highlightedPositions={eventSensors ?? null}
     onAreaSelect={selection.selectPlanArea}
     onSensorClick={selection.selectPlanSensor}
     time={frameTime}
@@ -227,6 +233,7 @@ const SectionMeasurements = (props: AnalyseDeviceSectionProps) => {
       offlineSpans={loads.offline}
       canSwitchSensors={props.canSwitchSensors}
       sensors={selection.sensors}
+      highlightedSensors={props.eventPairs ?? null}
       selectedEnabled={sensorSwitch.selectedEnabled}
       selectedDisabled={sensorSwitch.selectedDisabled}
       switchingSensors={sensorSwitch.switchingSensors}

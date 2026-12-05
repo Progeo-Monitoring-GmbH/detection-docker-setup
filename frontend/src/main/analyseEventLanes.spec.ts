@@ -63,6 +63,8 @@ describe('eventLanesOf', () => {
       label: 'me_class_leak · 82 %',
       kind: 'leak',
       openId: 41,
+      // Pointed out on the plan while hovered.
+      sensors: [3, 4],
     });
     // One device: not named.
     expect(span.details).toEqual([
