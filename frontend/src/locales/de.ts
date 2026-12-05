@@ -2441,10 +2441,22 @@ const de: Record<keyof typeof en, string> = {
   topbar_report_bug_title:
     'Fehler melden: Screenshot dieser Seite in den Screen-Review - dort markieren und kommentieren, was nicht stimmt',
   topbar_report_bug_saved:
-    'Screenshot gespeichert - markiere jetzt, was nicht stimmt',
+    'Screenshot gespeichert - markieren Sie jetzt, was nicht stimmt',
   topbar_report_bug_capture_failed:
     'Die Seite konnte nicht aufgenommen werden',
   topbar_report_bug_failed: 'Screenshot nicht gespeichert',
+  topbar_report_bug_title_user:
+    'Fehler melden: einen Screenshot dieser Seite mit Ihrer Beschreibung an ProGeo senden',
+  topbar_report_bug_page: 'Seite:',
+  topbar_report_bug_comment_label: 'Was stimmt nicht?',
+  topbar_report_bug_comment_placeholder:
+    'z. B. Die Legende verdeckt die Skala',
+  topbar_report_bug_preview: 'Screenshot dieser Seite',
+  topbar_report_bug_hint:
+    'Dieser Screenshot wird mit Ihrer Beschreibung gesendet.',
+  topbar_report_bug_cancel: 'Abbrechen',
+  topbar_report_bug_send: 'Senden',
+  topbar_report_bug_sent: 'Danke! Ihre Meldung ist bei uns angekommen.',
   topbar_logout_confirm_title: 'Abmelden?',
   topbar_logout_confirm_text: 'Möchten Sie sich wirklich abmelden?',
   topbar_view_as_user: 'Als normaler Benutzer anzeigen',
@@ -3915,6 +3927,7 @@ const de: Record<keyof typeof en, string> = {
   staff_permission_group_users: 'Benutzerverwaltung',
   staff_permission_group_notifications: 'Benachrichtigungen',
   staff_permission_group_interfaces: 'Schnittstellen & Integrationen',
+  staff_permission_group_app: 'App',
   staff_permission_group_other: 'Weitere Funktionen',
   staff_permission_preset_label: 'Voreinstellung für {{group}}',
   staff_permission_customize:

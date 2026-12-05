@@ -1,0 +1,22 @@
+/* BugReportDialog.tsx - the screenshot under the comment, scaled down to the
+   dialog (default width: up to half the screen, App.css). */
+
+.bug-report-page {
+  overflow-wrap: anywhere;
+}
+
+.bug-report-preview {
+  display: block;
+  width: 100%;
+  max-height: 40vh;
+  object-fit: contain;
+  object-position: top left;
+  border: 1px solid var(--bs-border-color, #dee2e6);
+  border-radius: 4px;
+}
+
+.bug-report-hint {
+  margin: 0.5rem 0 0;
+  color: var(--bs-secondary-color, #6c757d);
+  font-size: 0.875rem;
+}

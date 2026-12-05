@@ -11,7 +11,9 @@ from rest_framework.response import Response
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from progeo.authentication import ExpiringTokenAuthentication
-from progeo.decorator import require_staff_permissions
+from progeo.decorator import (
+    holds_permission, permission_denied_response, require_staff_permissions, staff_permissions_denied,
+)
 from progeo.helper import screen_review as review
 from progeo.helper.basics import RequestSuccess, wlog
 from progeo.v1.models import ScreenReviewMark, ScreenReviewNote
@@ -37,9 +39,12 @@ class ScreenReviewViewSet(viewsets.ViewSet):
         POST   /v1/screen-review/<run>/reviewed/               {image, reviewed: true|false}
         GET    /v1/screen-review/fetch/                        the fetch from staging: {enabled, state}
         POST   /v1/screen-review/fetch/                        fetch the runs this server lacks (background)
-        POST   /v1/screen-review/report/                       "Report a bug": multipart image (PNG) and meta
+        POST   /v1/screen-review/report/                       "Report a bug": multipart image (PNG), meta
                                                                (JSON: url, device, language, viewport,
-                                                               view_as_user, elements) -> {run, image}
+                                                               view_as_user, modal, elements) and comment
+                                                               -> {run, image, note}; also for non-staff
+                                                               with module_bugreport_enabled (comment
+                                                               required)
 
     Without the screenshot container (COMPOSE_PROFILES without e2e_screens)
     the runs come from the staging server (helper/screen_review_fetch.py).
@@ -86,11 +91,21 @@ class ScreenReviewViewSet(viewsets.ViewSet):
             fetch.run_fetch()
         return RequestSuccess({"enabled": True, "state": fetch.state()})
 
-    @require_staff_permissions("module_admin_screen_review")
     @action(detail=False, methods=["POST"], url_path="report")
     def report(self, request, *args, **kwargs):
-        """A screenshot of the page a staff member is on (rendered in their
-        browser) into the day's bug run - they comment on it next."""
+        """A screenshot of the page a user is on (rendered in their browser)
+        into the day's bug run. Staff with the screen review comment on it in
+        the review editor next (the comment is optional here); anyone else
+        needs module_bugreport_enabled and sends the comment along - it
+        becomes a question on the whole screen."""
+        user = request.user
+        may_review = staff_permissions_denied(user, review.REVIEW_PERMISSION) is None
+        if not may_review and not holds_permission(user, review.BUGREPORT_PERMISSION):
+            return permission_denied_response([review.BUGREPORT_PERMISSION])
+        try:
+            comment = review.clean_bug_comment(request.data.get("comment"), required=not may_review)
+        except review.ReviewError as exc:
+            return _failed(str(exc))
         upload = request.FILES.get("image")
         if upload is None:
             return _failed("image (PNG) required")
@@ -102,10 +117,11 @@ class ScreenReviewViewSet(viewsets.ViewSet):
         except ValueError:
             return _failed("meta must be JSON")
         try:
-            run, image = review.save_bug_report(upload.read(), request.user, meta)
+            run, image = review.save_bug_report(upload.read(), user, meta)
         except review.ReviewError as exc:
             return _failed(str(exc))
-        return RequestSuccess({"run": run, "image": image})
+        note = review.add_bug_comment(run, image, user, comment) if comment else None
+        return RequestSuccess({"run": run, "image": image, "note": note.pk if note else None})
 
     @require_staff_permissions("module_admin_screen_review")
     def retrieve(self, request, run=None, *args, **kwargs):

@@ -436,6 +436,11 @@ def list_runs() -> list:
 # -- bug reports ------------------------------------------------------------------------
 
 BUG_RUN_PREFIX = "bugs-"
+# Who may report: staff with the review (they comment on the review page)
+# and anyone holding this one (their comment comes with the screenshot).
+REVIEW_PERMISSION = "module_admin_screen_review"
+BUGREPORT_PERMISSION = "module_bugreport_enabled"
+MAX_BUG_COMMENT = 5000
 # What a report may be: the browser renders the page at CSS pixels (scale 1),
 # the frontend cuts long pages off (reportBug.ts MAX_HEIGHT).
 MAX_BUG_BYTES = 20 * 1024 * 1024
@@ -579,6 +584,31 @@ def _append_manifest(folder: Path, run: str, entry: dict):
     os.replace(temporary, folder / "manifest.json")
 
 
+def clean_bug_comment(value, required: bool) -> str:
+    """The reporter's comment - raises ReviewError if it is no text, too
+    long, or missing where it is `required` (a reporter without the review
+    page has no other way to say what is wrong)."""
+    if value is not None and not isinstance(value, str):
+        raise ReviewError("comment must be a text")
+    comment = (value or "").strip()
+    if len(comment) > MAX_BUG_COMMENT:
+        raise ReviewError(f"comment must be at most {MAX_BUG_COMMENT} characters")
+    if required and not comment:
+        raise ReviewError("A bug report needs a comment")
+    return comment
+
+
+def add_bug_comment(run: str, image: str, user, comment: str):
+    """The reporter's comment on their screenshot: on the whole screen, a
+    question - something to check, staff decide what to change."""
+    from progeo.v1.models import ScreenReviewNote
+
+    return ScreenReviewNote.objects.create(
+        run=run, image=image, kind=ScreenReviewNote.Kind.NOTE, action=ScreenReviewNote.Action.QUESTION,
+        comment=comment, geometry=None, scope=ScreenReviewNote.Scope.SCREEN, author=user,
+    )
+
+
 def save_bug_report(data: bytes, user, meta: dict, now=None):
     """A staff member's screenshot of the page they are on into the day's run
     (bug_run_name) - with its manifest entry (url, viewport, who) and its
@@ -594,8 +624,10 @@ def save_bug_report(data: bytes, user, meta: dict, now=None):
     local = timezone.localtime(now) if timezone.is_aware(now) else now
     device = meta.get("device") if meta.get("device") in DEVICES else DEVICES[0]
     language = meta.get("language") if meta.get("language") in BUG_LANGUAGES else DEFAULT_LANGUAGE
-    # Showing the portal as a normal user: the screenshot is a user's view.
-    role = "user" if meta.get("view_as_user") is True else "staff"
+    # A customer (module_bugreport_enabled), or staff showing the portal as a
+    # normal user: the screenshot is a user's view.
+    is_staff = bool(user.is_staff or user.is_superuser)
+    role = "user" if meta.get("view_as_user") is True or not is_staff else "staff"
     url = _clean_url(meta.get("url"))
     modal = _clean_modal_name(meta.get("modal"))
     page = urlsplit(url).path if url else None

@@ -271,11 +271,17 @@ export const capturePage = async (): Promise<Blob> => {
   return blob;
 };
 
-/** The upload: the PNG and its meta (JSON). */
-export const reportForm = (image: Blob, meta: BugReportMeta) => {
+/** As the backend's MAX_BUG_COMMENT. */
+export const MAX_COMMENT = 5000;
+
+/** The upload: the PNG, its meta (JSON) and the reporter's comment, if any. */
+export const reportForm = (image: Blob, meta: BugReportMeta, comment = '') => {
   const form = new FormData();
   form.append('image', image, 'screen.png');
   form.append('meta', JSON.stringify(meta));
+  if (comment.trim()) {
+    form.append('comment', comment.trim());
+  }
   return form;
 };
 

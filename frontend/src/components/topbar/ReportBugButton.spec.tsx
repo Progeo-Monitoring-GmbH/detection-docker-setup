@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
   allowed: true,
+  bugReport: false,
   navigate: vi.fn(),
   post: vi.fn(),
   capture: vi.fn(),
@@ -19,7 +20,11 @@ vi.mock('../../../hooks/CoreAuthProvider.tsx', () => ({
   useAuth: () => ({ viewAsUser: false }),
 }));
 vi.mock('../../main/access', () => ({
-  useAccess: () => ({ can: () => state.allowed }),
+  useAccess: () => ({
+    can: () => state.allowed,
+    hasPermission: (code: string) =>
+      code === 'module_bugreport_enabled' && state.bugReport,
+  }),
   routeRule: (route: string) => route,
 }));
 vi.mock('../../axiosConfig', () => ({ default: { perform_post: state.post } }));
@@ -52,6 +57,9 @@ const button = () =>
 
 beforeEach(() => {
   state.allowed = true;
+  state.bugReport = false;
+  URL.createObjectURL = vi.fn(() => 'blob:screen');
+  URL.revokeObjectURL = vi.fn();
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -75,7 +83,7 @@ describe('ReportBugButton', () => {
     expect(button()?.hasAttribute('data-screenshot-skip')).toBe(true);
   });
 
-  it('is not there without the screen review', async () => {
+  it('is not there without the screen review or the bug report permission', async () => {
     state.allowed = false;
     await render();
 
@@ -138,5 +146,91 @@ describe('ReportBugButton', () => {
       { variant: 'error' },
     );
     expect(button()?.disabled).toBe(false);
+  });
+});
+
+const byTestId = <T extends HTMLElement>(id: string) =>
+  document.body.querySelector<T>(`[data-testid="${id}"]`);
+
+/** Types into a controlled field (React listens to the native setter). */
+const typeInto = (field: HTMLTextAreaElement, text: string) => {
+  const setter = Object.getOwnPropertyDescriptor(
+    HTMLTextAreaElement.prototype,
+    'value',
+  )!.set!;
+  setter.call(field, text);
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+};
+
+describe('ReportBugButton without the screen review (module_bugreport_enabled)', () => {
+  beforeEach(() => {
+    state.allowed = false;
+    state.bugReport = true;
+    state.capture.mockResolvedValue(new Blob(['png'], { type: 'image/png' }));
+  });
+
+  const openDialog = async () => {
+    await render();
+    await act(async () => button()?.click());
+  };
+
+  it('asks what is wrong before anything is sent', async () => {
+    await openDialog();
+
+    expect(byTestId('report-bug-dialog')).not.toBeNull();
+    expect(byTestId<HTMLImageElement>('report-bug-preview')?.src).toBe('blob:screen');
+    expect(byTestId<HTMLButtonElement>('report-bug-send')?.disabled).toBe(true);
+    expect(state.post).not.toHaveBeenCalled();
+    // One report at a time.
+    expect(button()?.disabled).toBe(true);
+  });
+
+  it('sends the screenshot with the comment and thanks - no review page', async () => {
+    state.post.mockImplementation((_auth, _url, _form, ok) =>
+      ok({ data: { run: 'bugs-2026-12-05', image: 'pc-user-de-bug-101500-start.png', note: 7 } }),
+    );
+    await openDialog();
+
+    await act(async () =>
+      typeInto(byTestId<HTMLTextAreaElement>('report-bug-comment')!, '  Legende verdeckt die Skala '),
+    );
+    await act(async () => byTestId<HTMLButtonElement>('report-bug-send')?.click());
+
+    const [, url, form] = state.post.mock.calls[0];
+    expect(url).toBe('/v1/screen-review/report/');
+    expect((form as FormData).get('comment')).toBe('Legende verdeckt die Skala');
+    expect((form as FormData).get('image')).toBeInstanceOf(Blob);
+    expect(state.navigate).not.toHaveBeenCalled();
+    expect(state.enqueue).toHaveBeenCalledWith('topbar_report_bug_sent', {
+      variant: 'success',
+    });
+    expect(byTestId('report-bug-dialog')).toBeNull();
+    expect(button()?.disabled).toBe(false);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:screen');
+  });
+
+  it('keeps the comment when sending fails', async () => {
+    state.post.mockImplementation((_auth, _url, _form, _ok, failed) =>
+      failed(new Error('offline')),
+    );
+    await openDialog();
+
+    await act(async () =>
+      typeInto(byTestId<HTMLTextAreaElement>('report-bug-comment')!, 'Karte leer'),
+    );
+    await act(async () => byTestId<HTMLButtonElement>('report-bug-send')?.click());
+
+    expect(byTestId<HTMLTextAreaElement>('report-bug-comment')?.value).toBe('Karte leer');
+    expect(byTestId<HTMLButtonElement>('report-bug-send')?.disabled).toBe(false);
+  });
+
+  it('sends nothing on "Cancel"', async () => {
+    await openDialog();
+
+    await act(async () => byTestId<HTMLButtonElement>('report-bug-cancel')?.click());
+
+    expect(state.post).not.toHaveBeenCalled();
+    expect(button()?.disabled).toBe(false);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:screen');
   });
 });

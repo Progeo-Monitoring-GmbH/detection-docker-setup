@@ -222,6 +222,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       'module_escalations_enabled',
       'module_reports_enabled',
       'module_alarms_enabled',
+      // The floating "Report a bug" - with a comment, without the screen review.
+      'module_bugreport_enabled',
     ],
     presets: {
       none: [],
@@ -232,6 +234,28 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
         'module_testsuite_enabled',
         'module_demo_enabled',
         'module_docker_enabled',
+      ],
+    },
+  },
+  {
+    // What the app may show - granted by hand, no other permission implies them.
+    id: 'app',
+    labelKey: 'staff_permission_group_app',
+    permissions: [
+      'module_app_smartex_enabled',
+      'module_app_m5_enabled',
+      'module_app_router_enabled',
+      'module_app_control_enabled',
+      'module_app_bugreport_enabled',
+    ],
+    presets: {
+      none: [],
+      full: [
+        'module_app_smartex_enabled',
+        'module_app_m5_enabled',
+        'module_app_router_enabled',
+        'module_app_control_enabled',
+        'module_app_bugreport_enabled',
       ],
     },
   },

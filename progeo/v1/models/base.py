@@ -40,6 +40,9 @@ MODULE_PERMISSION_DEFINITIONS = (
     ("module_admin_staff_enabled", "Can access staff management"),
     ("module_admin_insights", "Can access insights module"),
     ("module_admin_screen_review", "Can access screen review"),
+    # The floating "Report a bug" button for anyone (staff with the screen
+    # review have it anyway): a screenshot with a comment into the review.
+    ("module_bugreport_enabled", "Can report bugs: a screenshot of the page with a comment (floating button)"),
     ("module_admin_panel", "Can access admin panel"),
     ("module_testsuite_enabled", "Can access testsuite module"),
     ("module_profile_mail_edit", "Can edit profile mail module"),
@@ -78,6 +81,13 @@ MODULE_PERMISSION_DEFINITIONS = (
     # The LUA Flasher app (progeo/flasher, docs/specs/lua_flasher.md).
     ("module_flasher_enabled", "Can use the LUA Flasher app: routers and device profiles, store router credentials"),
     ("module_routers_credentials", "Can read the router credentials of the LUA Flasher app"),
+    # The parts of the Android app (it shows what the user holds - the
+    # backend endpoints keep their own permissions, module_flasher_enabled).
+    ("module_app_smartex_enabled", "App: smartex devices"),
+    ("module_app_m5_enabled", "App: M5 devices"),
+    ("module_app_router_enabled", "App: routers"),
+    ("module_app_control_enabled", "App: control"),
+    ("module_app_bugreport_enabled", "App: report bugs"),
 )
 
 # Held for real - staff included (holds_permission): the buttons they unlock

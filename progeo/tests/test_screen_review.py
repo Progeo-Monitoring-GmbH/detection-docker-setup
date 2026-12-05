@@ -637,7 +637,7 @@ def _png_bytes(size=(1200, 1800)):
     return output.getvalue()
 
 
-def _report(api_client, data=None, **meta):
+def _report(api_client, data=None, comment=None, **meta):
     from django.core.files.uploadedfile import SimpleUploadedFile
 
     meta = {"url": "/location/12/analyse/?tab=heatmap", "device": "pc", "language": "en",
@@ -647,8 +647,10 @@ def _report(api_client, data=None, **meta):
                 {"t": "broken", "r": "nowhere"},
             ], **meta}
     upload = SimpleUploadedFile("screen.png", _png_bytes() if data is None else data, content_type="image/png")
-    return api_client.post("/v1/screen-review/report/", {"image": upload, "meta": json.dumps(meta)},
-                           format="multipart")
+    form = {"image": upload, "meta": json.dumps(meta)}
+    if comment is not None:
+        form["comment"] = comment
+    return api_client.post("/v1/screen-review/report/", form, format="multipart")
 
 
 def test_a_bug_report_lands_in_the_days_run_ready_for_comments(api_client, uploads, staff):
@@ -761,13 +763,54 @@ def test_a_report_needs_its_image(api_client, uploads, staff):
     assert response.status_code == 400
 
 
-def test_only_staff_with_the_screen_review_report_bugs(api_client, uploads):
+def test_reporting_bugs_needs_the_screen_review_or_the_bug_report_permission(api_client, uploads):
     api_client.force_authenticate(user=f.make_user(perms=("module_locations_enabled",)))
-    assert _report(api_client).status_code == 403
+    assert _report(api_client, comment="Kaart laadt niet").status_code == 403
 
     api_client.force_authenticate(user=f.make_user(staff=True))
-    assert _report(api_client).status_code == 403
+    response = _report(api_client, comment="Karte lädt nicht")
+    assert response.status_code == 403
+    assert response.json()["missing_permissions"] == ["module_bugreport_enabled"]
     assert not (uploads / "e2e" / review.bug_run_name()).exists()
+
+
+def test_a_customer_with_the_bug_report_permission_reports_with_a_comment(api_client, uploads):
+    customer = f.make_user(first_name="Fenna", last_name="Kuipers",
+                           perms=("module_locations_enabled", "module_bugreport_enabled"))
+    api_client.force_authenticate(user=customer)
+
+    body = _report(api_client, comment="  De legenda bedekt de schaal  ", language="nl").json()
+
+    assert re.fullmatch(r"pc-user-nl-bug-\d{6}-location-12-analyse\.png", body["image"])
+    note = ScreenReviewNote.objects.get(pk=body["note"])
+    assert (note.run, note.image, note.author) == (body["run"], body["image"], customer)
+    assert (note.kind, note.action, note.scope) == ("note", "question", "screen")
+    assert note.comment == "De legenda bedekt de schaal"
+    assert note.geometry is None
+    manifest = json.loads((uploads / "e2e" / body["run"] / "manifest.json").read_text("utf-8"))
+    [entry] = manifest["images"]
+    assert entry["persona"]["username"] == customer.username
+    assert entry["persona"]["is_staff"] is False
+    # Not the screen review itself.
+    assert api_client.get(f"/v1/screen-review/{body['run']}/").status_code == 403
+
+
+@pytest.mark.parametrize("comment", [None, "   ", "x" * (review.MAX_BUG_COMMENT + 1)])
+def test_a_customers_report_needs_a_fitting_comment(api_client, uploads, comment):
+    api_client.force_authenticate(user=f.make_user(perms=("module_bugreport_enabled",)))
+
+    response = _report(api_client, comment=comment)
+
+    assert response.status_code == 400
+    assert not (uploads / "e2e" / review.bug_run_name()).exists()
+
+
+def test_staff_may_send_a_comment_along(api_client, uploads, staff):
+    body = _report(api_client, comment="Spalte fehlt").json()
+
+    note = ScreenReviewNote.objects.get(pk=body["note"])
+    assert (note.image, note.author, note.comment) == (body["image"], staff, "Spalte fehlt")
+    assert _report(api_client).json()["note"] is None
 
 
 def test_the_report_route_is_no_run_name():
