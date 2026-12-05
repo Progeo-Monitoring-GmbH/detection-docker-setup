@@ -86,16 +86,25 @@ def find_project_locations(project_ids) -> dict[int, list]:
     return found
 
 
-def grant_project_access(user, project_ids, notify: bool = False, dry_run: bool = False) -> dict:
+def grant_project_access(user, project_ids, notify: bool = False, dry_run: bool = False, rules=None) -> dict:
     """Single access to every location of `project_ids`. Returns
     {"granted": [...], "existing": [...], "missing": [...]} (project ids;
-    "existing": the user had access to all its locations already)."""
+    "existing": the user had access to all its locations already).
+    `rules`: {project_id: (transport, type)} for new rows of that project
+    (the migration's notification settings) - otherwise `notify` decides.
+    Rows the user has already are never changed."""
     from progeo.helper.location_access import is_account_member
     from progeo.helper.project_dbs import location_db
     from progeo.v1.models import ProgeoAccess
 
+    default_rule = (
+        ProgeoAccess.NotifiTrans.EMAIL if notify else ProgeoAccess.NotifiTrans.SILENT,
+        ProgeoAccess.NotifiTypes.ALARM if notify else ProgeoAccess.NotifiTypes.SILENT,
+    )
+    rules = rules or {}
     result = {"granted": [], "existing": [], "missing": []}
     for project_id, matches in find_project_locations(project_ids).items():
+        transport, events = rules.get(project_id, default_rule)
         if not matches:
             result["missing"].append(project_id)
             continue
@@ -112,11 +121,7 @@ def grant_project_access(user, project_ids, notify: bool = False, dry_run: bool 
             from progeo.helper.project_db_signals import ensure_users_in
 
             ensure_users_in(db_name, [user.pk])  # a new user is mirrored only after the commit
-            ProgeoAccess(
-                location=location, user_id=user.pk,
-                transport=ProgeoAccess.NotifiTrans.EMAIL if notify else ProgeoAccess.NotifiTrans.SILENT,
-                type=ProgeoAccess.NotifiTypes.ALARM if notify else ProgeoAccess.NotifiTypes.SILENT,
-            ).save(using=db_name)
+            ProgeoAccess(location=location, user_id=user.pk, transport=transport, type=events).save(using=db_name)
         result["granted" if created else "existing"].append(project_id)
     if result["granted"] and not dry_run:
         ilog(f"[provisioning] User {user.pk} got projects {result['granted']}")
@@ -129,10 +134,25 @@ def _username_for(email: str) -> str:
     return unique_username(email)
 
 
-def provision_user(email, first_name="", last_name="", project_ids=(), notify=False, dry_run=False) -> dict:
+def _fill_profile(user, mobile=None, language=None) -> None:
+    """Mobile number and language for the user's profile - only where it has none yet."""
+    from progeo.v1.models import UserProfile
+
+    start_in_language(user, language)
+    if mobile:
+        profile, _ = UserProfile.objects.using(DB).get_or_create(user_id=user.pk)
+        if not profile.mobile:
+            profile.mobile = str(mobile)[:50]
+            profile.save(using=DB, update_fields=["mobile"])
+
+
+def provision_user(email, first_name="", last_name="", project_ids=(), notify=False, dry_run=False,
+                   rules=None, mobile=None, language=None) -> dict:
     """The user with this address - created if missing (no usable password,
     the default module permissions, no staff rights) - with access to
     `project_ids`. Returns {"user", "created", "projects": grant result}.
+    `rules`: per-project notification settings (grant_project_access);
+    `mobile` / `language` fill the profile where it has none yet.
     Raises ValueError for an invalid address or one used by several users."""
     from progeo.v1.viewsets.staff_admin_viewset import (
         _DEFAULT_USER_PERMISSION_CODES,
@@ -153,7 +173,8 @@ def provision_user(email, first_name="", last_name="", project_ids=(), notify=Fa
     if dry_run:
         if matches:
             return {"user": matches[0], "created": False,
-                    "projects": grant_project_access(matches[0], project_ids, notify=notify, dry_run=True)}
+                    "projects": grant_project_access(matches[0], project_ids, notify=notify, dry_run=True,
+                                                     rules=rules)}
         found = find_project_locations(project_ids)
         return {"user": User(username=email, email=email), "created": True, "projects": {
             "granted": [pid for pid, rows in found.items() if rows],
@@ -174,5 +195,6 @@ def provision_user(email, first_name="", last_name="", project_ids=(), notify=Fa
             defaults = set(_DEFAULT_USER_PERMISSION_CODES)
             _apply_permissions(user, defaults, defaults)
             ilog(f"[provisioning] User {user.pk} ({email}) created")
-    projects = grant_project_access(user, project_ids, notify=notify)
+        _fill_profile(user, mobile=mobile, language=language)
+    projects = grant_project_access(user, project_ids, notify=notify, rules=rules)
     return {"user": user, "created": created, "projects": projects}
