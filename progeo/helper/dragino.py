@@ -17,6 +17,7 @@ from datetime import UTC, datetime, timedelta
 from django.db import DEFAULT_DB_ALIAS, transaction
 from django.utils import timezone
 
+from progeo.helper import heatmap_cache
 from progeo.helper.basics import elog, ilog
 
 DRAGINO_LOG_URL = "https://data-progeo.net/dragino/dragino.txt"
@@ -421,6 +422,9 @@ def import_dragino_sensor(imei, project_id, packets, database=None, apply=False)
                 for field in ("last_updated", "last_fetched"):
                     rows = [measurement for measurement, fields in corrected if field in fields]
                     ProgeoMeasurement.objects.using(database).bulk_update(rows, [field], batch_size=500)
+            if corrected:
+                # Times moved in place (maybe within a day): cached heatmap frames are stale.
+                heatmap_cache.forget_database(database)
         return report
     finally:
         release_connection(database)

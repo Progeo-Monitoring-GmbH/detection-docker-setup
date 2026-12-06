@@ -70,7 +70,8 @@ export const useOpenClusterCount = (
     if (!locationId || !canSeeMeasurements) {
       return;
     }
-    void axiosConfig.perform_get(
+    // Joins the status page's own request of the clusters (useAlarmClusters).
+    void axiosConfig.perform_get_shared(
       authRef.current,
       `/v1/alarm/clusters/?location=${locationId}&days=90`,
       (response) => {

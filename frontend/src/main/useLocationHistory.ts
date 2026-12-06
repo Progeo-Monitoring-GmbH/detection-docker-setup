@@ -10,6 +10,7 @@ import {
 } from '../components/device/sensorHeatmapTypes';
 import { showRequestError } from '../components/ui/Snackbar.jsx';
 import type { DeviceKind } from './locationTypes';
+import { cachedHistory, forgetHistory, keepHistory } from './historyCache';
 
 type LocationHistory = {
   history: SensorHeatmapResponse | null;
@@ -18,6 +19,15 @@ type LocationHistory = {
   loading: boolean;
   /** No permission to see the location's measurements. */
   denied: boolean;
+};
+
+/** The start: the kept history (shown, not loading - the fresh one replaces
+ * it quietly), else nothing yet. */
+const initialHistory = (cacheKey: string | null): LocationHistory => {
+  const kept = cachedHistory(cacheKey);
+  return kept
+    ? { history: kept.history, loadedAt: kept.loadedAt, loading: false, denied: false }
+    : { history: null, loadedAt: null, loading: true, denied: false };
 };
 
 /**
@@ -40,16 +50,21 @@ export const useLocationHistory = (
   /** Only the devices of that kind (&kind=, a location with climate
    * sensors too) - without it all of them. */
   kind?: DeviceKind,
+  /** Keeps the history in this tab's memory (historyCache.ts, per user):
+   * the next visit shows it at once - as on a revision, until the fresh one
+   * is there. Null: nothing kept. */
+  cacheKey: string | null = null,
 ): LocationHistory => {
   const auth = useAuth();
   const { enqueueSnackbar } = useSnackbar();
   const requested = useRef<string | null>(null);
-  const [state, setState] = useState<LocationHistory>({
-    history: null,
-    loadedAt: null,
-    loading: true,
-    denied: false,
-  });
+  const [state, setState] = useState<LocationHistory>(() => initialHistory(cacheKey));
+  // Another location (or user) in the same view: its own start.
+  const [stateKey, setStateKey] = useState(cacheKey);
+  if (stateKey !== cacheKey) {
+    setStateKey(cacheKey);
+    setState(initialHistory(cacheKey));
+  }
 
   useEffect(() => {
     if (!spec) {
@@ -69,25 +84,29 @@ export const useLocationHistory = (
         if (requested.current !== request) {
           return;
         }
-        setState({
-          history: (response?.data || null) as SensorHeatmapResponse | null,
-          loadedAt: Date.now(),
-          loading: false,
-          denied: false,
-        });
+        const history = (response?.data || null) as SensorHeatmapResponse | null;
+        const loadedAt = Date.now();
+        if (history) {
+          keepHistory(cacheKey, { history, loadedAt });
+        }
+        setState({ history, loadedAt, loading: false, denied: false });
       },
       (error) => {
         if (requested.current !== request) {
           return;
         }
         const denied = error?.response?.status === 403;
-        if (!denied) {
-          showRequestError(enqueueSnackbar, 'Could not load heatmap', error);
+        if (denied) {
+          // No access (any more): nothing of it stays - neither kept nor shown.
+          forgetHistory(cacheKey);
+          setState({ history: null, loadedAt: null, loading: false, denied: true });
+          return;
         }
+        showRequestError(enqueueSnackbar, 'Could not load heatmap', error);
         setState((prev) => ({ ...prev, loading: false, denied }));
       },
     );
-  }, [auth, demo, enqueueSnackbar, kind, locationId, profile, revision, spec]);
+  }, [auth, cacheKey, demo, enqueueSnackbar, kind, locationId, profile, revision, spec]);
 
   return state;
 };

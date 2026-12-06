@@ -50,6 +50,7 @@ from progeo.helper import (
     cad_import,
     device_overview,
     device_thresholds,
+    heatmap_cache,
     heatmap_video,
     plan_detect,
     plan_meters,
@@ -502,8 +503,30 @@ def _step_frames(queryset, time_from, time_to, step, starts, profile="diff"):
     thousands of measurements of hundreds of sensors: a wide measurement
     (_is_wide) goes into a numpy matrix of the frames (_FrameMatrix) with a
     few array operations instead of a dict per sensor, a narrow one into a
-    dict per frame as before - the same result, in a fraction of the time."""
-    rows = queryset.filter(last_fetched__gte=time_from, last_fetched__lte=time_to)
+    dict per frame as before - the same result, in a fraction of the time.
+    The status page's whole history goes through helper/heatmap_cache.py,
+    which caches these frames in blocks of a day."""
+    matrix, narrow, total = _fill_frames(
+        queryset.filter(last_fetched__gte=time_from, last_fetched__lte=time_to), time_from, step, starts, profile,
+    )
+    order = sorted(matrix.rows)
+    timestamps = _frame_timestamps(time_from, step, order)
+    if not matrix.layouts:
+        # Only narrow measurements (few sensors): the dicts as they are.
+        return timestamps, _aligned_series([narrow.get(matrix.rows[index], {}) for index in order]), total
+    matrix.merge(narrow)
+    return timestamps, matrix.series(order), total
+
+
+def _frame_timestamps(time_from, step, indexes):
+    """The start times (seconds) of the frames `indexes` (counted from time_from)."""
+    return [(time_from + timedelta(seconds=index * step)).timestamp() for index in indexes]
+
+
+def _fill_frames(rows, time_from, step, starts, profile):
+    """(_FrameMatrix, {row: {sensor: value}} of the narrow measurements,
+    number of measurements) of the measurements `rows`, in frames of `step`
+    seconds counted from time_from - _step_frames' grouping."""
     fields = ("id", "device_id", "last_fetched", "eigenpotenzial", "wirkpotenzial")
     # raw_data (the payload, often far larger than the potentials) only for
     # the measurements that need it: those without stored potentials.
@@ -512,7 +535,7 @@ def _step_frames(queryset, time_from, time_to, step, starts, profile="diff"):
         rows.filter(Q(eigenpotenzial__isnull=True) | Q(wirkpotenzial__isnull=True)).only(*fields, "raw_data"),
     )
     matrix = _FrameMatrix(starts)
-    narrow = {}  # frame index -> {sensor: value} of the narrow measurements
+    narrow = {}  # row -> {sensor: value} of the narrow measurements
     total = 0
     for source in sources:
         for measurement in source.iterator(chunk_size=2000):
@@ -526,15 +549,7 @@ def _step_frames(queryset, time_from, time_to, step, starts, profile="diff"):
             for sensor, value in _sensor_values(measurement, starts, profile).items():
                 if sensor not in frame or abs(value) > abs(frame[sensor]):
                     frame[sensor] = value
-    order = sorted(matrix.rows)
-    timestamps = [(time_from + timedelta(seconds=index * step)).timestamp() for index in order]
-    if not matrix.layouts:
-        # Only narrow measurements (few sensors): the dicts as they are.
-        return timestamps, _aligned_series([narrow.get(matrix.rows[index], {}) for index in order]), total
-    for row, frame in narrow.items():
-        for sensor, value in frame.items():
-            matrix.add_value(row, sensor, value)
-    return timestamps, matrix.series(order), total
+    return matrix, narrow, total
 
 
 class _FrameMatrix:
@@ -622,6 +637,60 @@ class _FrameMatrix:
         if not self.has[row, column] or abs(value) > abs(int(self.values[row, column])):
             self.values[row, column] = value
             self.has[row, column] = True
+
+    def merge(self, narrow):
+        """The narrow measurements' frames ({row: {sensor: value}}, _fill_frames) in."""
+        for row, frame in narrow.items():
+            for sensor, value in frame.items():
+                self.add_value(row, sensor, value)
+
+    def export(self, first, stop):
+        """The frames with an index in [first, stop) as a compact part
+        (helper/heatmap_cache.py stores it): {"indexes": frame indexes - first,
+        "sensors", "values", "has"} - only the sensors with a value there."""
+        import numpy as np
+
+        indexes = sorted(index for index in self.rows if first <= index < stop)
+        rows = np.fromiter((self.rows[index] for index in indexes), dtype=np.intp, count=len(indexes))
+        has = self.has[rows, : len(self.columns)]
+        used = np.flatnonzero(has.any(axis=0)) if len(indexes) else np.empty(0, dtype=np.intp)
+        by_column = {column: sensor for sensor, column in self.columns.items()}
+        values = self.values[rows][:, used]
+        # Readings are small: int32 halves what the cache holds.
+        if values.size and np.iinfo(np.int32).min <= values.min() and values.max() <= np.iinfo(np.int32).max:
+            values = values.astype(np.int32)
+        return {
+            "indexes": np.asarray(indexes, dtype=np.int64) - first,
+            "sensors": np.fromiter((by_column[column] for column in used), dtype=np.int64, count=len(used)),
+            "values": values,
+            "has": has[:, used],
+        }
+
+    @classmethod
+    def from_parts(cls, parts):
+        """A matrix of exported parts [(first index, part)] - each frame in one
+        part only. Built at once (a whole history: hundreds of parts)."""
+        import numpy as np
+
+        matrix = cls({})
+        parts = [(first, part) for first, part in parts if len(part["indexes"])]
+        if not parts:
+            return matrix
+        indexes = np.concatenate([first + part["indexes"] for first, part in parts])
+        sensors = np.unique(np.concatenate([part["sensors"] for _first, part in parts]))
+        matrix.values = np.zeros((len(indexes), max(len(sensors), 1)), dtype=np.int64)
+        matrix.has = np.zeros(matrix.values.shape, dtype=bool)
+        matrix.rows = dict(zip(indexes.tolist(), range(len(indexes)), strict=True))
+        matrix.columns = dict(zip(sensors.tolist(), range(len(sensors)), strict=True))
+        row = 0
+        for _first, part in parts:
+            count = len(part["indexes"])
+            if len(part["sensors"]):
+                cols = np.searchsorted(sensors, part["sensors"])
+                matrix.values[row:row + count, cols] = part["values"]
+                matrix.has[row:row + count, cols] = part["has"]
+            row += count
+        return matrix
 
     def series(self, order):
         """{sensor: values of the frames `order`}, carried as in
@@ -3393,7 +3462,13 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
                                                  kind=kind)
         stepped = None
         if step:
-            stepped = _step_frames(queryset, time_from, time_to, step, starts, profile)
+            # The unchanged days of the window from the cache (blocks of a
+            # day) - the view checked the access to the location before.
+            stepped = heatmap_cache.step_frames(
+                queryset, time_from, time_to, step, starts, profile,
+                db_name=db_name, location_id=location.pk, kind=(kind, lageplan.pk if lageplan else None),
+                shows_archived=ProgeoMeasurement.shows_archived(request.user),
+            )
             queryset = []
         elif time_from:
             queryset = queryset.filter(last_fetched__gte=time_from)

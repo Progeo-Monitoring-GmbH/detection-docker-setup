@@ -32,8 +32,11 @@ export const useAlarmClusters = (
   // Once per location (`auth` changes with the path, no reason to ask again).
   const authRef = useLatestRef(auth);
 
-  const fetchClusters = useCallback(() => {
-    void axiosConfig.perform_get(
+  // `shared`: a request of the same clusters on its way (the sidebar's
+  // alarm count) is joined; after an acknowledgement a fresh one.
+  const fetchClusters = useCallback((shared = true) => {
+    void (shared ? axiosConfig.perform_get_shared : axiosConfig.perform_get).call(
+      axiosConfig,
       authRef.current,
       demo
         ? `/v1/demo/alarm-clusters/?location=${locationId}&days=${ALARM_WINDOW_DAYS}`
@@ -64,7 +67,7 @@ export const useAlarmClusters = (
   // Acknowledging every pending alarm of a cluster, then reloading.
   const { acknowledging, acknowledge } = useAlarmAcknowledge(locationId, () => {
     setLoading(true);
-    fetchClusters();
+    fetchClusters(false);
   });
 
   return { clusters, loading, denied, loadedAt, acknowledging, acknowledge };

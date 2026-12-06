@@ -296,6 +296,40 @@ export default class axiosConfig {
     );
   }
 
+  /** GETs on their way, by login and URL (perform_get_shared). */
+  private static inflight = new Map<string, Promise<AxiosResponse>>();
+
+  /**
+   * perform_get, but a GET of the same URL still on its way (by the same
+   * login) is joined instead of sent again - two parts of a page asking for
+   * the same data at once (the sidebar's alarm count and the status page's
+   * Verdachtsstellen). Only while it runs: nothing is kept, a later call
+   * asks the server again.
+   */
+  static async perform_get_shared(
+    auth: AuthContextType,
+    url: string,
+    callBackSuccess,
+    callBackError = defaultErrorCallback,
+  ) {
+    axiosConfig.updateToken();
+    const login = String(axiosConfig.holder.defaults.headers.common['Authorization'] ?? '');
+    const key = `${login} ${url}`;
+    let request = axiosConfig.inflight.get(key);
+    if (!request) {
+      const started: Promise<AxiosResponse> = axiosConfig.holder.get(url);
+      const drop = () => {
+        if (axiosConfig.inflight.get(key) === started) {
+          axiosConfig.inflight.delete(key);
+        }
+      };
+      started.then(drop, drop);
+      axiosConfig.inflight.set(key, started);
+      request = started;
+    }
+    return axiosConfig.handle(auth, request, callBackSuccess, callBackError);
+  }
+
   static updateToken(token = '') {
     if (token.length) {
       axiosConfig.holder.defaults.headers.common['Authorization'] =

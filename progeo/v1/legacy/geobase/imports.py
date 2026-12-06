@@ -59,6 +59,7 @@ from pathlib import Path
 
 from django.db import transaction
 
+from progeo.helper import heatmap_cache
 from progeo.helper.basics import elog, ilog, wlog
 from progeo.v1.legacy.geobase import lageplan, mdb, storage
 from progeo.v1.legacy.geobase.sites import C2_RUN_FILE_PATTERN, SITES, Station
@@ -655,6 +656,8 @@ def _store_cycle(result, section, station, site, abschnitt, runs, fill_stempel):
         eigenpotenzial=eigen, wirkpotenzial=wirk, raw_data=_cycle_raw_data(base, all_runs, orders),
         last_fetched=when, last_updated=when,
     )
+    # Values changed in place: the cached heatmap frames don't see it.
+    heatmap_cache.forget_database(db_name)
     if added:
         result.updated += 1
 

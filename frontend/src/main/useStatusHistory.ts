@@ -25,6 +25,8 @@ import {
   timeRangeCandidates,
 } from './timeRanges';
 import { useLocationHistory } from './useLocationHistory';
+import { cachedHistory, historyCacheKey } from './historyCache';
+import { useAuth } from '../../hooks/CoreAuthProvider.tsx';
 import type { DeviceKind } from './locationTypes';
 import {
   type LiveMeasurements,
@@ -152,7 +154,8 @@ type HistoryArgs = {
  * only the shown range is loaded (recentWindow, without waiting for the
  * measurement range) and shown, the whole history is asked for once that is
  * there - not alongside, the server would compute both at once - and
- * replaces it.
+ * replaces it. A location visited before in this tab shows its last whole
+ * history at once instead (historyCache.ts) and asks only for the fresh one.
  */
 const useHistorySources = (
   {
@@ -171,8 +174,11 @@ const useHistorySources = (
 ) => {
   const latestSpec = isLatest && !isSmartexIo ? 'latest' : null;
   const withProfile = heatProfile !== 'diff';
-  // The whole history has arrived once - no range's frames are needed any more.
-  const [periodLoaded, setPeriodLoaded] = useState(false);
+  const { user, viewAsUser } = useAuth();
+  const periodKey = isSmartexIo ? null : historyCacheKey(user as { user_id?: unknown } | null, viewAsUser, demo, locationId, 'diff', kind);
+  // The whole history has arrived once (or is kept from the last visit) -
+  // no range's frames are needed any more.
+  const [periodLoaded, setPeriodLoaded] = useState(() => cachedHistory(periodKey) !== null);
   const recentSpec = useMemo(
     () => (isSmartexIo || isLatest || periodLoaded ? null : recentWindow(openedAt, rangeDays)),
     [isSmartexIo, isLatest, periodLoaded, openedAt, rangeDays],
@@ -189,6 +195,7 @@ const useHistorySources = (
     'diff',
     rangeRevision,
     kind,
+    periodKey,
   );
   // The whole history once there - the range's frames until then, and
   // instead when it failed.

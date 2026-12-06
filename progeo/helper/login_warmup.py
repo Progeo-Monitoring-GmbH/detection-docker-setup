@@ -8,12 +8,16 @@ Runs the portal's own requests of a favorite's status page as the user
   its answer is cached per path and user (helper/cacher.search_cache) and
   dropped whenever the location changes - the frontend's request then is a
   cache hit;
-- measurement range, alarm clusters (90 days), computed suspicion clusters
-  (7 days) and the full-history heatmap: their answers are NOT cached (they
-  change with every measurement, alarm, plan or sensor-map edit), but
-  computing them once reads the location's rows into PostgreSQL's memory.
-  The user's own requests then find them there instead of on disk - the
-  slow tail of these views (heatmap p50 0.14 s, p95 1.8 s).
+- the full-history heatmap: its frames are cached per day block
+  (helper/heatmap_cache.py - only the location's past days, keyed by their
+  measurements, so a new or changed measurement is never hidden). Warming
+  it stores them; the status page's recent window and full history then
+  only compute today's block (local measurements: 1259 5.2 s -> 0.3 s);
+- measurement range, alarm clusters (90 days) and computed suspicion
+  clusters (7 days): their answers are NOT cached (they change with every
+  measurement, alarm, plan or sensor-map edit), but computing them once
+  reads the location's rows into PostgreSQL's memory. The user's own
+  requests then find them there instead of on disk.
 
 Nothing is stored that could show the user an outdated state. Once per
 LOGIN_WARMUP_INTERVAL_SECONDS per user (logins in a row, several tabs).
