@@ -1,5 +1,11 @@
-# Optional host-side dependencies for docker/cad_factory reader tests.
-# Keep versions aligned with docker/cad_factory/Dockerfile.
+# Packages of docker/cad_factory: its Dockerfile installs them from here
+# (ezdwg from its patched sdist, same version), and CI's cad-reader-tests.
+# Not `pip install -r` on this file: pymupdf goes in with --no-deps - since
+# 2.0 it requires pymupdf4llm/pymupdf-layout and with them onnxruntime, which
+# has no Python 3.15 wheel. They only serve PyMuPDF's ML layout analyzer,
+# which the reader turns off (klemmliste.py: find_tables(use_layout=False)).
+#   pip install $(grep -E '^[a-z]' requirements-cad-test.txt | grep -v '^pymupdf=' | tr -d '\r')
+#   pip install --no-deps $(grep '^pymupdf=' requirements-cad-test.txt | tr -d '\r')
 ezdxf==1.4.5
-ezdwg==0.21.3
-pymupdf==2.1
+ezdwg==0.22.0
+pymupdf==2.2

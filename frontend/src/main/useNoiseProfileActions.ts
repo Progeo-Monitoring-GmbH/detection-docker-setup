@@ -10,8 +10,8 @@ import {
   type NoiseProfile,
   type NoiseProfileDraft,
   noiseProfileCsv,
-  spanParts,
 } from './noiseProfiles';
+import { formatDuration } from './dateFormat';
 import type { NoiseProfileState } from './useNoiseProfileState';
 
 type NoiseProfileActionsOptions = {
@@ -128,12 +128,10 @@ const useNoiseDraftActions = (
       `/v1/location/${locationId}/noise-profiles/suggest/?device=${shownDevice}&from=${iso(span.from)}&to=${iso(span.to)}`,
       (response) => {
         setNoiseBusy(false);
-        // With the span it was made from: "Profil 06.11.2026 · 7 Tage, 5 Std."
+        // With the span it was made from: "Profil 06.11.2026 · 7 Tage und 5 Stunden"
         const name = t('noise_profile_default_name', {
           date: new Date().toLocaleDateString(),
-          span: spanParts(span.to - span.from)
-            .map(({ unit, count }) => t(`span_${unit}`, { count }))
-            .join(', '),
+          span: formatDuration(span.to - span.from),
         });
         setDraft(suggestedDraft(response?.data ?? {}, shownDevice, name));
         setDraftPreview(true);

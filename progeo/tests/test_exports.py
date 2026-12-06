@@ -261,6 +261,79 @@ def test_steps_with_days_count_from_now(api_client, stepped_location):
     assert sum(1 for value in body["data"]["1"] if value is not None) == len(body["timestamps"])
 
 
+def _frames_as_dicts(queryset, time_from, time_to, step, starts, profile):
+    """_step_frames the plain way: a dict per frame, carried by _aligned_series."""
+    from progeo.v1.viewsets.locations_viewset import _aligned_series, _sensor_values
+
+    frames = {}
+    for measurement in queryset.filter(last_fetched__gte=time_from, last_fetched__lte=time_to):
+        frame = frames.setdefault(int((measurement.last_fetched - time_from).total_seconds() // step), {})
+        for sensor, value in _sensor_values(measurement, starts, profile).items():
+            if sensor not in frame or abs(value) > abs(frame[sensor]):
+                frame[sensor] = value
+    order = sorted(frames)
+    timestamps = [(time_from + timedelta(seconds=index * step)).timestamp() for index in order]
+    return timestamps, _aligned_series([frames[index] for index in order]), len(queryset)
+
+
+@pytest.fixture
+def wide_location():
+    """A device of 40 sensors (the numpy path of _step_frames) - one of its
+    measurements only in raw_data - and one of 3 sensors (41-43) measuring
+    less often, so frames carry its values."""
+    import random
+
+    from progeo.v1.models import ProgeoMeasurement
+
+    rng = random.Random(7)
+    location = f.make_location(f.make_account(), project_id=4346)
+    wide = f.make_device(location, first_sensor_order=1)
+    narrow = f.make_device(location, first_sensor_order=41)
+    start = timezone.now().replace(microsecond=0) - timedelta(days=1)
+    for minute in range(0, 400, 7):
+        at = start + timedelta(minutes=minute)
+        values = {"eigenpotenzial": [rng.randint(0, 400) for _ in range(40)],
+                  "wirkpotenzial": [rng.randint(0, 400) for _ in range(40)]}
+        if minute == 63:
+            raw = [value for pair in zip(values["eigenpotenzial"], values["wirkpotenzial"], strict=True) for value in pair]
+            measurement = f.make_measurement(wide, fetched_at=at)
+            ProgeoMeasurement.objects.using(f.DB).filter(pk=measurement.pk).update(raw_data={"samples": raw})
+        else:
+            f.make_measurement(wide, fetched_at=at, **values)
+        if minute % 3 == 0:
+            f.make_measurement(narrow, pairs=[rng.randint(0, 400) for _ in range(3)], fetched_at=at + timedelta(minutes=1))
+    return location, wide, start
+
+
+@pytest.mark.parametrize("profile", ["diff", "wp", "ep", "sum"])
+@pytest.mark.parametrize("view", ["active", "mask", "raw"])
+def test_steps_of_wide_measurements_equal_the_plain_frames(wide_location, profile, view):
+    from contextlib import nullcontext
+
+    from progeo.helper import noise_profiles
+    from progeo.v1.models import ProgeoMeasurement
+    from progeo.v1.viewsets.locations_viewset import _device_starts, _step_frames
+
+    location, wide, start = wide_location
+    queryset = ProgeoMeasurement.objects.using(f.DB).filter(device__location=location)
+    starts = _device_starts(location, f.DB)
+    # A Störungsprofil covering half of the wide device's sensors.
+    mask = noise_profiles.NoiseMask([150] * 20, [90] * 20)
+    views = {
+        "active": nullcontext,
+        "mask": lambda: noise_profiles.noise_view(masks={wide.pk: mask}),
+        "raw": lambda: noise_profiles.noise_view(raw=True),
+    }
+    end = start + timedelta(hours=8)
+
+    for step in (1800, 3600):
+        with views[view]():
+            expected = _frames_as_dicts(queryset, start, end, step, starts, profile)
+            frames = _step_frames(queryset, start, end, step, starts, profile)
+        assert frames == expected
+        assert sorted(frames[1]) == list(range(1, 44)) and frames[2] == 58 + 20
+
+
 def test_csv_export_leaves_out_climate_rows(api_client, location_with_data):
     from progeo.v1.models import ProgeoDevice
 

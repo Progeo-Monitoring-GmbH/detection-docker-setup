@@ -145,7 +145,8 @@ describe('AlarmFlowTab', () => {
     render();
 
     const reminder = byTestId('alarm-flow-point', '7-2')!.textContent!;
-    expect(reminder).toContain('flow_in(duration=flow_duration_hm(hours=1,minutes=40))');
+    // formatTimeUntil (dateFormat.ts) - its English fallback here, i18next isn't set up.
+    expect(reminder).toContain('in 1 hour and 40 minutes');
     expect(reminder).toContain('flow_planned_reminder');
     expect(byTestId('alarm-flow-next', 7)!.textContent).toContain('flow_day_today');
 

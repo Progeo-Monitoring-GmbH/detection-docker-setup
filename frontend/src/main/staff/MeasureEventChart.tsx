@@ -26,10 +26,10 @@ import {
   type ChartSelection,
 } from './measureEventChartHooks';
 import {
-  formatSpan,
   type MarkRange,
   type MeasureEventSensorSeries,
 } from './measureEvents';
+import { formatDuration } from '../dateFormat';
 import {
   useEventChart,
   type EventChart,
@@ -201,7 +201,7 @@ const SpanBadge = ({ live, measured, onClear }: SpanBadgeProps) => {
   }
   return (
     <div className="me-span-badge" data-testid="measure-events-span">
-      {t('me_chart_duration')} <b>{formatSpan(span.to - span.from)}</b>
+      {t('me_chart_duration')} <b>{formatDuration(span.to - span.from)}</b>
       {!live && (
         <button
           type="button"

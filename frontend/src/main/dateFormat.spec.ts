@@ -1,6 +1,13 @@
 import i18next from 'i18next';
 import { afterEach, describe, expect, it } from 'vitest';
-import { dateLocale, formatDate, formatRelativeTime, toLocalIso } from './dateFormat';
+import {
+  dateLocale,
+  formatDate,
+  formatDuration,
+  formatRelativeTime,
+  formatTimeUntil,
+  toLocalIso,
+} from './dateFormat';
 
 const ms = new Date(2026, 7, 19, 11, 8, 9).getTime();
 
@@ -63,6 +70,42 @@ describe('formatRelativeTime', () => {
     expect(formatRelativeTime(now - 2_000, now)).toBe('just now');
     expect(formatRelativeTime(now + 60_000, now)).toBe('just now');
     expect(formatRelativeTime(null, now)).toBe('–');
+  });
+});
+
+describe('formatTimeUntil', () => {
+  const now = new Date(2026, 7, 19, 11, 8, 9).getTime();
+
+  it('writes out the two largest units, rounded up', () => {
+    expect(formatTimeUntil(now + (3 * 24 + 2) * 3_600_000, now)).toBe('in 3 days and 2 hours');
+    expect(formatTimeUntil(now + 100 * 60_000, now)).toBe('in 1 hour and 40 minutes');
+    expect(formatTimeUntil(now + 4 * 60_000 + 500, now)).toBe('in 4 minutes and 1 second');
+    expect(formatTimeUntil(now + 2 * 3_600_000, now)).toBe('in 2 hours');
+  });
+
+  it('is "any moment" once close or past, a dash without a date', () => {
+    expect(formatTimeUntil(now + 5_000, now)).toBe('any moment');
+    expect(formatTimeUntil(now - 60_000, now)).toBe('any moment');
+    expect(formatTimeUntil(undefined, now)).toBe('–');
+  });
+});
+
+describe('formatDuration', () => {
+  it('writes out the two largest units, a zero smaller one left out', () => {
+    expect(formatDuration(45 * 60_000)).toBe('45 minutes');
+    expect(formatDuration((4 * 60 + 20) * 60_000)).toBe('4 hours and 20 minutes');
+    expect(formatDuration((3 * 24 + 2) * 3_600_000)).toBe('3 days and 2 hours');
+    expect(formatDuration(95_000)).toBe('1 minute and 35 seconds');
+    expect(formatDuration(1_000)).toBe('1 second');
+    expect(formatDuration(0)).toBe('0 seconds');
+  });
+
+  it('is a dash for no, a negative or an endless length', () => {
+    expect(formatDuration(null)).toBe('–');
+    expect(formatDuration(undefined)).toBe('–');
+    expect(formatDuration(-1)).toBe('–');
+    expect(formatDuration(Number.NaN)).toBe('–');
+    expect(formatDuration(Number.POSITIVE_INFINITY)).toBe('–');
   });
 });
 

@@ -653,23 +653,6 @@ export const draftShape = (range: MarkRange, xref = 'x', yref = 'paper') => ({
   layer: 'above',
 });
 
-/** A measured span's length: "40 s", "45 min", "3 h 05 min", "2 d 03 h 10 min". */
-export const formatSpan = (ms: number) => {
-  if (ms < 60_000) {
-    return `${Math.round(ms / 1000)} s`;
-  }
-  const minutes = Math.round(ms / 60_000);
-  if (minutes < 60) {
-    return `${minutes} min`;
-  }
-  const days = Math.floor(minutes / 1440);
-  const hours = Math.floor((minutes % 1440) / 60);
-  const rest = `${String(minutes % 60).padStart(2, '0')} min`;
-  return days
-    ? `${days} d ${String(hours).padStart(2, '0')} h ${rest}`
-    : `${hours} h ${rest}`;
-};
-
 /**
  * A span measured by a drag: lightly filled over the whole height, its
  * length (`text`) on top - drawn after the drag ends (Plotly's own box shows

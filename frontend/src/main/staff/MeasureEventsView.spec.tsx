@@ -2503,7 +2503,7 @@ describe('MeasureEventsView: marking a region', () => {
     const badge = () => byTestId('measure-events-span');
     const measuredLabel = () =>
       chart().layout.annotations.find((note: { text: string }) =>
-        note.text.includes(' min'),
+        note.text.includes(' hour'),
       );
     expect(badge()).toBeNull();
 
@@ -2514,13 +2514,13 @@ describe('MeasureEventsView: marking a region', () => {
         range: { x: ['2026-11-20 06:00:00', '2026-11-20 07:45:00'], y: [0, 1] },
       }),
     );
-    expect(badge()!.textContent).toBe('me_chart_duration 1 h 45 min');
+    expect(badge()!.textContent).toBe('me_chart_duration 1 hour and 45 minutes');
     expect(chart().layout).toBe(layout);
 
     select('2026-11-20 06:00:00', '2026-11-20 10:00:00');
     expect(byTestId('measure-events-mark-panel')).toBeNull();
-    expect(badge()!.textContent).toContain('4 h 00 min');
-    expect(measuredLabel()).toMatchObject({ x: '2026-11-20 08:00:00', text: '<b>4 h 00 min</b>' });
+    expect(badge()!.textContent).toContain('4 hours');
+    expect(measuredLabel()).toMatchObject({ x: '2026-11-20 08:00:00', text: '<b>4 hours</b>' });
     const shape = chart().layout.shapes.find(
       (entry: { x0: string; x1: string }) =>
         entry.x0 === '2026-11-20 06:00:00' && entry.x1 === '2026-11-20 10:00:00',
@@ -2532,12 +2532,13 @@ describe('MeasureEventsView: marking a region', () => {
     expect(measuredLabel()).toBeUndefined();
 
     select('2026-11-20 06:00:00', '2026-11-20 06:40:00');
-    expect(badge()!.textContent).toContain('40 min');
+    expect(badge()!.textContent).toContain('40 minutes');
     act(() => (badge()!.querySelector('button') as HTMLButtonElement).click());
     expect(badge()).toBeNull();
 
     select('2026-11-20 06:00:00', '2026-11-22 09:05:00');
-    expect(badge()!.textContent).toContain('2 d 03 h 05 min');
+    // Two units: the 5 minutes are dropped.
+    expect(badge()!.textContent).toContain('2 days and 3 hours');
     act(() => chart().onClick!({ points: [{ curveNumber: 1, pointNumber: [0, 3] }] }));
     expect(badge()).toBeNull();
   });

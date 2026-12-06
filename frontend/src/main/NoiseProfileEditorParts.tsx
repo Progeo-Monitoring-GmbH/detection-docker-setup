@@ -4,8 +4,8 @@ import { Button, Form, Spinner } from 'react-bootstrap';
 import { ArrowCounterclockwise } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
 import { announceKey } from '../components/ui/KeyHints';
-import { formatDate } from './dateFormat';
-import { describeMaskChange, formatSpan, type MaskChange, type NoiseProfileDraft } from './noiseProfiles';
+import { formatDate, formatDuration } from './dateFormat';
+import { describeMaskChange, type MaskChange, type NoiseProfileDraft } from './noiseProfiles';
 
 type Masks = Pick<NoiseProfileDraft, 'mask_e' | 'mask_w'>;
 
@@ -116,7 +116,7 @@ const DraftSource = ({ draft, from }: { draft: NoiseProfileDraft; from: string }
         from: formatDate(from, 'dateTime'),
         to: draft.source_to ? formatDate(draft.source_to, 'dateTime') : t('noise_profile_now'),
       })}
-      {draft.source_to && ` (${formatSpan(new Date(draft.source_to).getTime() - new Date(from).getTime())})`}
+      {draft.source_to && ` (${formatDuration(new Date(draft.source_to).getTime() - new Date(from).getTime())})`}
     </div>
   );
 };

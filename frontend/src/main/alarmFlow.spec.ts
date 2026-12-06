@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  durationParts,
   mailOutcome,
   minutesUntil,
   nowIndex,
@@ -20,18 +19,10 @@ describe('nowIndex', () => {
   });
 });
 
-describe('minutesUntil and durationParts', () => {
+describe('minutesUntil', () => {
   it('counts down to the next message', () => {
     expect(minutesUntil(local(21, 18, 5), NOW)).toBe(100);
     expect(minutesUntil(local(21, 16, 0), NOW)).toBe(-25);
-  });
-
-  it('keeps the two largest parts', () => {
-    expect(durationParts(100)).toEqual({ hours: 1, minutes: 40 });
-    expect(durationParts(1300)).toEqual({ hours: 21, minutes: 40 });
-    expect(durationParts(3 * 1440 + 125)).toEqual({ days: 3, hours: 2 });
-    expect(durationParts(7)).toEqual({ minutes: 7 });
-    expect(durationParts(-5)).toEqual({ minutes: 0 });
   });
 });
 

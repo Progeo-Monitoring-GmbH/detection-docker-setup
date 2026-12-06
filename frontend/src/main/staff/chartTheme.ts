@@ -13,22 +13,6 @@ export {
   STATUS_COLORS,
 } from '../../styles/chartTheme';
 
-/** 95 s -> "1 min 35 s", 3 h 4 min -> "3 h 04 min". */
-export const formatDuration = (ms: number | null | undefined) => {
-  if (ms == null || !Number.isFinite(ms)) {
-    return '–';
-  }
-  const seconds = Math.round(ms / 1000);
-  if (seconds < 60) {
-    return `${seconds} s`;
-  }
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) {
-    return `${minutes} min ${String(seconds % 60).padStart(2, '0')} s`;
-  }
-  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`;
-};
-
 export const formatBytes = (bytes: number | null | undefined) => {
   if (bytes == null || !Number.isFinite(bytes) || bytes < 0) {
     return '–';

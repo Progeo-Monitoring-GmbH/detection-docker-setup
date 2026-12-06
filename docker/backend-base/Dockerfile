@@ -24,8 +24,7 @@
 # docker/backend/Dockerfile compiles the Python packages in a build stage
 # and copies only the finished venv. Rebuild regularly (--pull): the apk
 # upgrade below takes the fixes Alpine publishes in the meantime.
-# Python 3.15 here only - docker/cad_factory stays on 3.13 (pymupdf needs
-# onnxruntime, which has no 3.15 wheel yet).
+# Python 3.15, as docker/cad_factory.
 FROM python:3.15-alpine3.24 AS runtime
 
 # bash: the start/cron scripts; dcron: the cron daemon supervisord runs;

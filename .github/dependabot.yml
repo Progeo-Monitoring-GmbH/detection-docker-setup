@@ -8,9 +8,8 @@
 version: 2
 updates:
   # Backend: requirements.txt and requirements-cad-test.txt.
-  # requirements-cad-test.txt must stay aligned with the pins in
-  # docker/cad_factory/Dockerfile (ezdxf, pymupdf, ezdwg) - Dependabot does not
-  # see those, so update the Dockerfile by hand when it bumps them.
+  # requirements-cad-test.txt also holds the versions docker/cad_factory/Dockerfile
+  # installs - a bump there updates the image too (rebuild it).
   - package-ecosystem: "pip"
     directory: "/"
     schedule:
@@ -51,9 +50,9 @@ updates:
       docker-minor-patch:
         update-types: ["minor", "patch"]
 
-  # cad_factory: Python patch releases only. A new minor (3.13 -> 3.15) waits
-  # until pymupdf's onnxruntime has wheels for it - then raise it by hand,
-  # with CAD_PYTHON_VERSION in .github/workflows/ci.yml.
+  # cad_factory: Python patch releases only. A new minor (3.15 -> 3.16) needs
+  # ezdxf wheels for it (ezdwg and pymupdf are abi3) - raise it by hand, with
+  # CAD_PYTHON_VERSION in .github/workflows/ci.yml.
   - package-ecosystem: "docker"
     directory: "/docker/cad_factory"
     schedule:

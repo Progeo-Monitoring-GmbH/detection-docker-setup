@@ -191,7 +191,7 @@ describe('FrameSlider alarms', () => {
     expect(tooltip.className).toContain('alarm-tooltip');
     expect(tooltip.querySelector('.alarm-tooltip-title')!.textContent).toBe('Verdachtsstelle A');
     expect(tooltip.textContent).toContain('12, 13');
-    expect(tooltip.textContent).toContain('1h');
+    expect(tooltip.textContent).toContain('1 hour');
     expect(onAlarmHover).toHaveBeenLastCalledWith('a2');
     expect(lane.className).toContain('is-highlighted');
     act(() => lane.blur());
@@ -476,7 +476,7 @@ describe('FrameSlider measure events', () => {
     const tooltip = container.querySelector('[data-testid="frame-slider-event-tooltip"]')!;
     expect(tooltip.querySelector('.alarm-tooltip-title')!.textContent).toBe('Event 2');
     expect(tooltip.textContent).toContain('3, 4');
-    expect(tooltip.textContent).toContain('1h');
+    expect(tooltip.textContent).toContain('1 hour');
     act(() => eventLanes()[0].blur());
     expect(container.querySelector('[data-testid="frame-slider-event-tooltip"]')).toBeNull();
   });

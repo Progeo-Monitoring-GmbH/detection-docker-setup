@@ -14,6 +14,7 @@ from progeo.tests.mailfakes import FakeSMTP, body_of, fake_smtp  # noqa: F401
 from progeo.v1.models import (
     EMail,
     NotificationCase,
+    NotificationCaseEvent,
     NotificationOptOut,
     OutboundMessage,
     ProgeoAccess,
@@ -528,6 +529,52 @@ def test_staff_monitoring_lists_mutes_and_closes(site, live, api_client):
     assert api_client.get("/v1/notification-case/open-count/").data["open"] == open_before - 1
     detail = api_client.get(f"/v1/notification-case/{case.pk}/").data["case"]
     assert [event["kind"] for event in detail["events"]] == ["opened", "muted", "unmuted", "resolved"]
+
+
+def test_activity_feeds_the_protocol_and_the_load_plot(site, api_client):
+    from progeo.helper import notification_activity as activity
+
+    location, _device = site
+    now = at(14)  # its bucket: 12-18 o'clock, the last of 28
+    case = NotificationCase.objects.using(f.DB).create(
+        kind="offline", location_id=location.pk, project_id=4711, location_name="Halle Nord",
+        opened_at=now - timedelta(hours=30))  # yesterday 08:00
+    # Open from 14:00 to 17:00 three days ago: one bucket.
+    NotificationCase.objects.using(f.DB).create(
+        kind="alarm", location_id=location.pk, location_name="Halle Nord", opened_at=now - timedelta(hours=72),
+        state="resolved", resolved_at=now - timedelta(hours=69))
+    # Closed before the plot starts: nowhere.
+    NotificationCase.objects.using(f.DB).create(
+        kind="alarm", location_id=location.pk, opened_at=now - timedelta(days=12),
+        state="resolved", resolved_at=now - timedelta(days=10))
+    staff = f.make_user(staff=True, first_name="Anna", last_name="Beispiel")
+    for kind, hours_ago, data, author in [
+        ("opened", 30, {}, None), ("stage", 29, {"stage": 1, "recipients": 2}, None), ("devices", 28, {}, None),
+        ("muted", 2, {}, staff.pk), ("escalated", 1, {}, None), ("stage", 8 * 24, {"stage": 1}, None),
+    ]:
+        NotificationCaseEvent.objects.using(f.DB).create(
+            case=case, kind=kind, created=now - timedelta(hours=hours_ago), data=data, author_id=author)
+
+    events, total = activity.recent_events(now)
+    # Newest first; the noise ("devices") and what is older than 7 days left out.
+    assert [entry["kind"] for entry in events] == ["escalated", "muted", "stage", "opened"] and total == 4
+    assert events[1]["author"] == "Anna Beispiel"
+    assert events[2]["stage"] == 1 and events[2]["recipients"] == 2
+    assert events[2]["location_name"] == "Halle Nord" and events[2]["case_kind"] == "offline"
+    assert activity.recent_events(now, limit=1)[0][0]["kind"] == "escalated"
+
+    buckets = activity.load(now)
+    assert len(buckets) == 28
+    # The offline case from yesterday's 06-12 bucket on.
+    assert [bucket["offline"] for bucket in buckets[-7:]] == [0, 1, 1, 1, 1, 1, 1]
+    assert [index for index, bucket in enumerate(buckets) if bucket["alarm"]] == [len(buckets) - 13]
+    assert buckets[-1]["escalations"] == 1 and sum(bucket["escalations"] for bucket in buckets) == 1
+
+    api_client.force_authenticate(user=f.make_user())
+    assert api_client.get("/v1/notification-case/activity/").status_code == 403
+    api_client.force_authenticate(user=staff)
+    answer = api_client.get("/v1/notification-case/activity/").data
+    assert answer["bucket_hours"] == 6 and len(answer["load"]) == 28 and answer["window"]["start_hour"] == 9
 
 
 @pytest.mark.parametrize("flags", [{"staff": True}, {"is_superuser": True}], ids=["staff", "superuser"])

@@ -11,9 +11,8 @@ import {
 } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { formatDate } from './dateFormat';
+import { formatDate, formatTimeUntil } from './dateFormat';
 import {
-  durationParts,
   mailOutcome,
   minutesUntil,
   nowIndex,
@@ -43,15 +42,6 @@ const CHANNEL_ICONS: Record<FlowChannel, ReactNode> = {
 const whenText = (iso: string, now: number, t: T) => {
   const day = relativeDay(iso, now);
   return day ? t(`flow_day_${day}`, { time: formatDate(iso, 'time') }) : formatDate(iso, 'dayMonthTime');
-};
-
-/** "1 h 40 min" / "3 Tg 2 h" / "7 min". */
-const durationText = (minutes: number, t: T) => {
-  const parts = durationParts(minutes);
-  if ('days' in parts) {
-    return t('flow_duration_dh', parts);
-  }
-  return 'hours' in parts ? t('flow_duration_hm', parts) : t('flow_duration_m', parts);
 };
 
 const Chip = ({ icon, children, tone }: { icon?: ReactNode; children: ReactNode; tone?: 'fail' | 'warn' }) => (
@@ -162,7 +152,7 @@ const plannedWhen = (point: FlowPlanned, now: number, t: T) => {
         <span className="alarm-flow-paused"><PauseFill aria-hidden /> {t('flow_paused')}</span>
       )}
       <div className={minutes <= 0 ? 'alarm-flow-countdown alarm-flow-countdown--due' : 'alarm-flow-countdown'}>
-        {minutes <= 0 ? t('flow_overdue') : t('flow_in', { duration: durationText(minutes, t) })}
+        {minutes <= 0 ? t('flow_overdue') : formatTimeUntil(point.at, now)}
       </div>
     </>
   );

@@ -416,6 +416,45 @@ def _profile_values(measurement, profile):
     return [e + w for e, w in zip(eigen, wirk, strict=False)]
 
 
+#: From this many stored pairs on a measurement goes through numpy
+#: (_profile_array, _FrameMatrix) - below, plain dicts are faster.
+_NUMPY_MIN_PAIRS = 32
+
+
+def _is_wide(measurement):
+    """Whether the measurement has stored potentials of _NUMPY_MIN_PAIRS sensors or more."""
+    eigen, wirk = measurement.eigenpotenzial, measurement.wirkpotenzial
+    return eigen is not None and wirk is not None and min(len(eigen), len(wirk)) >= _NUMPY_MIN_PAIRS
+
+
+def _profile_array(measurement, profile):
+    """_profile_values of a wide measurement (_is_wide) as an int64 array,
+    computed on arrays - the cleaning by the noise profile included, as
+    get_sample_values / NoiseMask.apply: the same values."""
+    import numpy as np
+
+    from progeo.helper.noise_profiles import mask_for
+
+    eigen, wirk = measurement.eigenpotenzial, measurement.wirkpotenzial
+    pairs = min(len(eigen), len(wirk))
+    eigen = np.asarray(eigen[:pairs], dtype=np.int64)
+    wirk = np.asarray(wirk[:pairs], dtype=np.int64)
+    mask = mask_for(measurement._state.db, measurement.device_id)
+    if mask is not None:
+        floors = np.asarray(mask.interleaved, dtype=np.int64)
+        covered = min(pairs, len(floors) // 2)  # sensors past the mask stay as they are
+        for values, floor in ((eigen, floors[0::2][:covered]), (wirk, floors[1::2][:covered])):
+            part = values[:covered]
+            values[:covered] = np.where(part > floor, part - floor, 0)
+    if profile == "diff":
+        return np.abs(wirk - eigen)
+    if profile == "wp":
+        return wirk
+    if profile == "ep":
+        return eigen
+    return eigen + wirk
+
+
 def _sensor_values(measurement, starts, profile="diff"):
     """{sensor_order: value} of a measurement's pairs (by `profile`, see
     HEAT_PROFILES): `starts` (_device_starts) maps each device's pairs - by
@@ -460,15 +499,10 @@ def _step_frames(queryset, time_from, time_to, step, starts, profile="diff"):
     (timestamps, {sensor: values aligned with timestamps}, number of measurements).
 
     The whole history of a large location (the status page's) is tens of
-    thousands of measurements of hundreds of sensors: the frames are a numpy
-    matrix (frame x sensor), each measurement goes in with a few array
-    operations instead of a dict per sensor, and the carried series are cut
-    out of it at the end - the same result as _sensor_values per frame and
-    _aligned_series, in a fraction of the time."""
-    import numpy as np
-
-    from progeo.helper.sensor_mapping import SensorMap
-
+    thousands of measurements of hundreds of sensors: a wide measurement
+    (_is_wide) goes into a numpy matrix of the frames (_FrameMatrix) with a
+    few array operations instead of a dict per sensor, a narrow one into a
+    dict per frame as before - the same result, in a fraction of the time."""
     rows = queryset.filter(last_fetched__gte=time_from, last_fetched__lte=time_to)
     fields = ("id", "device_id", "last_fetched", "eigenpotenzial", "wirkpotenzial")
     # raw_data (the payload, often far larger than the potentials) only for
@@ -477,82 +511,140 @@ def _step_frames(queryset, time_from, time_to, step, starts, profile="diff"):
         rows.filter(eigenpotenzial__isnull=False, wirkpotenzial__isnull=False).only(*fields),
         rows.filter(Q(eigenpotenzial__isnull=True) | Q(wirkpotenzial__isnull=True)).only(*fields, "raw_data"),
     )
-    columns = {}  # sensor_order -> column
-    frame_rows = {}  # frame index -> row
-    layouts = {}  # (device, mapping version, first, pairs) -> (pair indexes, columns)
-    values = np.zeros((512, 64), dtype=np.int64)
-    has = np.zeros((512, 64), dtype=bool)
+    matrix = _FrameMatrix(starts)
+    narrow = {}  # frame index -> {sensor: value} of the narrow measurements
     total = 0
     for source in sources:
         for measurement in source.iterator(chunk_size=2000):
             total += 1
             index = int((measurement.last_fetched - time_from).total_seconds() // step)
-            row = frame_rows.get(index)
-            if row is None:
-                row = frame_rows[index] = len(frame_rows)
-                if row >= values.shape[0]:
-                    values = np.vstack([values, np.zeros_like(values)])
-                    has = np.vstack([has, np.zeros_like(has)])
-            pairs = _profile_values(measurement, profile)
-            if not pairs:
+            row = matrix.row(index)
+            if _is_wide(measurement):
+                matrix.add(row, measurement, _profile_array(measurement, profile))
                 continue
-            # Which sensor each pair is - as _sensor_values / SensorMap.values.
-            entry = starts.get(measurement.device_id)
-            if isinstance(entry, SensorMap):
-                positions, first = entry.positions_at(measurement.last_fetched), entry.first or 1
-            else:
-                positions, first = None, entry or 1
-            key = (measurement.device_id, id(positions), first, len(pairs))
-            layout = layouts.get(key)
-            if layout is None:
-                if positions is None:
-                    sensors = {first + pair: pair for pair in range(len(pairs))}
-                else:
-                    # A later input of the same sensor wins, as in the dict.
-                    sensors = {positions[pair + 1]: pair for pair in range(len(pairs)) if pair + 1 in positions}
-                cols = []
-                for sensor in sensors:
-                    if sensor not in columns:
-                        columns[sensor] = len(columns)
-                        if columns[sensor] >= values.shape[1]:
-                            values = np.hstack([values, np.zeros_like(values)])
-                            has = np.hstack([has, np.zeros_like(has)])
-                    cols.append(columns[sensor])
-                layout = layouts[key] = (
-                    np.fromiter(sensors.values(), dtype=np.intp, count=len(sensors)),
-                    np.array(cols, dtype=np.intp),
-                )
-            pair_indexes, cols = layout
-            if not len(cols):
-                continue
-            new = np.asarray(pairs, dtype=np.int64)[pair_indexes]
-            # The value farthest from zero of the frame (the first one on a tie).
-            better = ~has[row, cols] | (np.abs(new) > np.abs(values[row, cols]))
-            if better.all():
-                values[row, cols] = new
-                has[row, cols] = True
-            elif better.any():
-                values[row, cols[better]] = new[better]
-                has[row, cols[better]] = True
-    order = sorted(frame_rows)
+            frame = narrow.setdefault(row, {})
+            for sensor, value in _sensor_values(measurement, starts, profile).items():
+                if sensor not in frame or abs(value) > abs(frame[sensor]):
+                    frame[sensor] = value
+    order = sorted(matrix.rows)
     timestamps = [(time_from + timedelta(seconds=index * step)).timestamp() for index in order]
-    if not order or not columns:
-        return timestamps, {}, total
-    selected = np.fromiter((frame_rows[index] for index in order), dtype=np.intp, count=len(order))
-    values = values[selected, : len(columns)]
-    has = has[selected, : len(columns)]
-    # Carried as in _aligned_series: each frame without a value of a sensor
-    # keeps its previous one - the row of the sensor's last value up to it.
-    source_row = np.where(has, np.arange(len(order))[:, None], -1)
-    np.maximum.accumulate(source_row, axis=0, out=source_row)
-    data = {}
-    for sensor in sorted(columns):
-        column = columns[sensor]
-        rows_of = source_row[:, column]
-        before = int(np.count_nonzero(rows_of < 0))  # None before the sensor's first value
-        series = values[rows_of[before:], column].tolist()
-        data[sensor] = [None] * before + series if before else series
-    return timestamps, data, total
+    if not matrix.layouts:
+        # Only narrow measurements (few sensors): the dicts as they are.
+        return timestamps, _aligned_series([narrow.get(matrix.rows[index], {}) for index in order]), total
+    for row, frame in narrow.items():
+        for sensor, value in frame.items():
+            matrix.add_value(row, sensor, value)
+    return timestamps, matrix.series(order), total
+
+
+class _FrameMatrix:
+    """_step_frames' frames as a numpy matrix (frame row x sensor column):
+    per cell the value farthest from zero so far (the first one on a tie)."""
+
+    def __init__(self, starts):
+        import numpy as np
+
+        self.starts = starts
+        self.rows = {}  # frame index -> row
+        self.columns = {}  # sensor_order -> column
+        self.layouts = {}  # (device, mapping version, first, pairs) -> (pair indexes, columns)
+        self.values = np.zeros((512, 64), dtype=np.int64)
+        self.has = np.zeros((512, 64), dtype=bool)
+
+    def row(self, index):
+        """The row of frame `index` - a frame with a measurement is there
+        even without a value."""
+        import numpy as np
+
+        row = self.rows.get(index)
+        if row is None:
+            row = self.rows[index] = len(self.rows)
+            if row >= self.values.shape[0]:
+                self.values = np.vstack([self.values, np.zeros_like(self.values)])
+                self.has = np.vstack([self.has, np.zeros_like(self.has)])
+        return row
+
+    def column(self, sensor):
+        import numpy as np
+
+        column = self.columns.get(sensor)
+        if column is None:
+            column = self.columns[sensor] = len(self.columns)
+            if column >= self.values.shape[1]:
+                self.values = np.hstack([self.values, np.zeros_like(self.values)])
+                self.has = np.hstack([self.has, np.zeros_like(self.has)])
+        return column
+
+    def _layout(self, measurement, pairs):
+        """(pair indexes, columns) of the measurement's sensors - which sensor
+        each pair is, as _sensor_values / SensorMap.values."""
+        import numpy as np
+
+        from progeo.helper.sensor_mapping import SensorMap
+
+        entry = self.starts.get(measurement.device_id)
+        if isinstance(entry, SensorMap):
+            positions, first = entry.positions_at(measurement.last_fetched), entry.first or 1
+        else:
+            positions, first = None, entry or 1
+        key = (measurement.device_id, id(positions), first, pairs)
+        layout = self.layouts.get(key)
+        if layout is None:
+            if positions is None:
+                sensors = {first + pair: pair for pair in range(pairs)}
+            else:
+                # A later input of the same sensor wins, as in the dict.
+                sensors = {positions[pair + 1]: pair for pair in range(pairs) if pair + 1 in positions}
+            layout = self.layouts[key] = (
+                np.fromiter(sensors.values(), dtype=np.intp, count=len(sensors)),
+                np.fromiter((self.column(sensor) for sensor in sensors), dtype=np.intp, count=len(sensors)),
+            )
+        return layout
+
+    def add(self, row, measurement, pairs):
+        """A measurement's pair values (_profile_array) into its frame's row."""
+        import numpy as np
+
+        pair_indexes, cols = self._layout(measurement, len(pairs))
+        if not len(cols):
+            return
+        new = pairs[pair_indexes]
+        better = ~self.has[row, cols] | (np.abs(new) > np.abs(self.values[row, cols]))
+        if better.all():
+            self.values[row, cols] = new
+            self.has[row, cols] = True
+        elif better.any():
+            self.values[row, cols[better]] = new[better]
+            self.has[row, cols[better]] = True
+
+    def add_value(self, row, sensor, value):
+        column = self.column(sensor)
+        if not self.has[row, column] or abs(value) > abs(int(self.values[row, column])):
+            self.values[row, column] = value
+            self.has[row, column] = True
+
+    def series(self, order):
+        """{sensor: values of the frames `order`}, carried as in
+        _aligned_series: a frame without a value of a sensor keeps its
+        previous one, None before its first."""
+        import numpy as np
+
+        if not order or not self.columns:
+            return {}
+        selected = np.fromiter((self.rows[index] for index in order), dtype=np.intp, count=len(order))
+        values = self.values[selected, : len(self.columns)]
+        has = self.has[selected, : len(self.columns)]
+        # Per cell the row of the sensor's last value up to it (-1: none yet).
+        source_row = np.where(has, np.arange(len(order))[:, None], -1)
+        np.maximum.accumulate(source_row, axis=0, out=source_row)
+        data = {}
+        for sensor in sorted(self.columns):
+            column = self.columns[sensor]
+            rows_of = source_row[:, column]
+            before = int(np.count_nonzero(rows_of < 0))
+            series = values[rows_of[before:], column].tolist()
+            data[sensor] = [None] * before + series if before else series
+        return data
 
 
 def _spread_over_window(queryset, limit):

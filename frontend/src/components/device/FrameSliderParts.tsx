@@ -8,8 +8,7 @@ import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent a
 import { OverlayTrigger, Popover } from 'react-bootstrap';
 import { Eye, EyeSlash } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
-import { formatDuration } from '../../main/alarmUtils';
-import { formatDate } from '../../main/dateFormat';
+import { formatDate, formatDuration } from '../../main/dateFormat';
 import { TooltipRow } from '../ui/CursorTooltip';
 import StateBadge from '../ui/kit/StateBadge';
 import { childTestId } from '../../testIds';
@@ -486,7 +485,7 @@ const LaneTooltipRows = ({
     <div className="alarm-tooltip-body">
       <TooltipRow label={t('frame_slider_lane_period')}>{period}</TooltipRow>
       <TooltipRow label={t('frame_slider_lane_duration')}>
-        {formatDuration(Math.max(0, Math.round((to - from) / 1000)))}
+        {formatDuration(Math.max(0, to - from))}
       </TooltipRow>
       {details?.map((detail) => (
         <TooltipRow key={detail.label} label={detail.label}>

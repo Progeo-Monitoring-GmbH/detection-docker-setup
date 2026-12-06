@@ -241,32 +241,6 @@ export const ratingLevel = (measure: RatingMeasure, value: number): RatingLevel 
   return value >= good ? 'good' : value >= fair ? 'fair' : 'poor';
 };
 
-type SpanUnit = 'day' | 'hour' | 'minute';
-
-/**
- * A time span in at most two units, the larger first, zero units left out:
- * 7 d 5 h -> [day 7, hour 5]; 3 d -> [day 3]; 4 h 20 min -> [hour 4,
- * minute 20]. Minutes are rounded, never more precise than that.
- */
-export const spanParts = (ms: number): { unit: SpanUnit; count: number }[] => {
-  const minutes = Math.max(0, Math.round(ms / 60000));
-  const days = Math.floor(minutes / 1440);
-  const hours = Math.floor((minutes % 1440) / 60);
-  const rest = minutes % 60;
-  const parts =
-    days > 0
-      ? [
-          { unit: 'day' as const, count: days },
-          { unit: 'hour' as const, count: hours },
-        ]
-      : [
-          { unit: 'hour' as const, count: hours },
-          { unit: 'minute' as const, count: rest },
-        ];
-  const shown = parts.filter((part) => part.count > 0);
-  return shown.length ? shown : [{ unit: 'minute', count: 0 }];
-};
-
 /** One manual change of a draft's masks, as the editor lists it. */
 export type MaskChange = {
   /** The masks changed: EP, WP or both. */
@@ -315,20 +289,4 @@ export const describeMaskChange = (
     before: meanAt(from, sensors),
     after: meanAt(to, sensors),
   };
-};
-
-/** A time span's length, short: "45 min", "4 h 20 min", "3 d 2 h". */
-export const formatSpan = (ms: number): string => {
-  const minutes = Math.max(0, Math.round(ms / 60000));
-  if (minutes < 60) {
-    return `${minutes} min`;
-  }
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) {
-    const rest = minutes % 60;
-    return rest ? `${hours} h ${rest} min` : `${hours} h`;
-  }
-  const days = Math.floor(hours / 24);
-  const rest = hours % 24;
-  return rest ? `${days} d ${rest} h` : `${days} d`;
 };

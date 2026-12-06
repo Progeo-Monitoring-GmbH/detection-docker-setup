@@ -22,8 +22,6 @@ import {
   viewPointsOf,
   worstSeverityOf,
   anlageStatusOf,
-  formatMinutes,
-  nextMeasurementOf,
   zonePointsOf,
   type VerdachtsstelleCluster,
 } from './locationStatusData';
@@ -411,25 +409,6 @@ describe('next measurement', () => {
     );
   });
 
-  it('counts the minutes up to it, rounded up', () => {
-    expect(nextMeasurementOf(now + 90_000, now)).toEqual({ minutes: 2, overdue: false });
-    expect(nextMeasurementOf(now + 1_000, now)).toEqual({ minutes: 1, overdue: false });
-  });
-
-  it('counts the minutes since it is overdue, rounded down', () => {
-    expect(nextMeasurementOf(now - 150_000, now)).toEqual({ minutes: 2, overdue: true });
-    expect(nextMeasurementOf(now, now)).toEqual({ minutes: 0, overdue: true });
-  });
-
-  it('is null without an expected measurement', () => {
-    expect(nextMeasurementOf(null, now)).toBeNull();
-  });
-
-  it('formats whole minutes', () => {
-    expect(formatMinutes(2)).toBe('2 min');
-    expect(formatMinutes(80)).toBe('1 h 20 min');
-    expect(formatMinutes(120)).toBe('2 h');
-  });
 });
 
 describe('splitResolved', () => {

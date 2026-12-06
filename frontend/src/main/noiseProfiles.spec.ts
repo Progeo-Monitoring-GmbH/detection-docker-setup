@@ -3,13 +3,11 @@ import {
   applyNoiseMask,
   cleanRows,
   describeMaskChange,
-  formatSpan,
   noiseMaskOf,
   noiseProfileCsv,
   paintMask,
   rateNoiseProfile,
   ratingLevel,
-  spanParts,
 } from './noiseProfiles';
 
 const row = (id: number, samples: number[]) => ({
@@ -103,26 +101,6 @@ describe('ratingLevel', () => {
   });
 });
 
-describe('spanParts', () => {
-  const MIN = 60000;
-  const HOUR = 60 * MIN;
-  const DAY = 24 * HOUR;
-
-  it('keeps at most two units, the larger first, and drops zero ones', () => {
-    expect(spanParts(7 * DAY + 5 * HOUR + 40 * MIN)).toEqual([
-      { unit: 'day', count: 7 },
-      { unit: 'hour', count: 5 },
-    ]);
-    expect(spanParts(3 * DAY + 20 * MIN)).toEqual([{ unit: 'day', count: 3 }]);
-    expect(spanParts(4 * HOUR + 20 * MIN)).toEqual([
-      { unit: 'hour', count: 4 },
-      { unit: 'minute', count: 20 },
-    ]);
-    expect(spanParts(45 * MIN)).toEqual([{ unit: 'minute', count: 45 }]);
-    expect(spanParts(0)).toEqual([{ unit: 'minute', count: 0 }]);
-  });
-});
-
 describe('describeMaskChange', () => {
   const base = { mask_e: [10, 20, 30, 40], mask_w: [5, 5, 5, 5] };
 
@@ -144,14 +122,5 @@ describe('describeMaskChange', () => {
 
   it('is nothing for no change', () => {
     expect(describeMaskChange(base, { ...base })).toBeNull();
-  });
-});
-
-describe('formatSpan', () => {
-  it('reads minutes, hours and days', () => {
-    expect(formatSpan(45 * 60000)).toBe('45 min');
-    expect(formatSpan(4 * 3600000 + 20 * 60000)).toBe('4 h 20 min');
-    expect(formatSpan(3 * 86400000)).toBe('3 d');
-    expect(formatSpan(3 * 86400000 + 2 * 3600000)).toBe('3 d 2 h');
   });
 });

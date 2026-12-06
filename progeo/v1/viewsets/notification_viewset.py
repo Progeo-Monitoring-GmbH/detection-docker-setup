@@ -16,6 +16,8 @@ Staff (is_staff or is_superuser) - the monitoring of the cases:
   GET  /v1/notification-case/summary/
   GET  /v1/notification-case/open-count/    {open: n} - the number on the tab of /staff/
   GET  /v1/notification-case/timeline/      the open cases as timelines (helper/notification_timeline.py)
+  GET  /v1/notification-case/activity/      the protocol of all cases and the open cases over 7 days
+                                            (helper/notification_activity.py, the staff "Zeitstrahl")
   GET  /v1/notification-case/<pk>/          with its protocol
   POST /v1/notification-case/<pk>/mute/     {days: n | null (until unmuted)}
   POST /v1/notification-case/<pk>/unmute/
@@ -247,6 +249,17 @@ class NotificationCaseViewSet(viewsets.ViewSet):
             "total": notification_timeline.open_case_count(),
             "limit": notification_timeline.LIMIT,
         })
+
+    @action(detail=False, methods=["GET"])
+    def activity(self, request, *args, **kwargs):
+        """The staff "Zeitstrahl": the recent protocol of every case and the
+        open cases per 6 hours of the last 7 days."""
+        denied = self._denied(request)
+        if denied:
+            return denied
+        from progeo.helper import notification_activity
+
+        return RequestSuccess(notification_activity.activity(timezone.now()))
 
     @action(detail=False, methods=["GET"], url_path="open-count")
     def open_count(self, request, *args, **kwargs):

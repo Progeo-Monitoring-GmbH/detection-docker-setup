@@ -8,44 +8,10 @@ import {
   alarmPeakValue,
   rainSpans,
   alarmSensors,
-  formatDuration,
   parseTimestamp,
 } from './alarmUtils';
 
 const HOUR_MS = 60 * 60 * 1000;
-
-describe('formatDuration', () => {
-  it('formats zero as "0s"', () => {
-    expect(formatDuration(0)).toBe('0s');
-  });
-
-  it('formats seconds only', () => {
-    expect(formatDuration(42)).toBe('42s');
-  });
-
-  it('skips empty units', () => {
-    expect(formatDuration(60)).toBe('1m');
-    expect(formatDuration(3600)).toBe('1h');
-    expect(formatDuration(86400)).toBe('1d');
-    expect(formatDuration(86400 + 5)).toBe('1d 5s');
-    expect(formatDuration(3600 + 60)).toBe('1h 1m');
-  });
-
-  it('formats all units together', () => {
-    expect(formatDuration(86400 + 2 * 3600 + 3 * 60 + 4)).toBe('1d 2h 3m 4s');
-  });
-
-  it('floors fractional seconds', () => {
-    expect(formatDuration(59.9)).toBe('59s');
-    expect(formatDuration(0.4)).toBe('0s');
-  });
-
-  it('returns "-" for negative and non-finite input', () => {
-    expect(formatDuration(-1)).toBe('-');
-    expect(formatDuration(Number.NaN)).toBe('-');
-    expect(formatDuration(Number.POSITIVE_INFINITY)).toBe('-');
-  });
-});
 
 describe('parseTimestamp', () => {
   it('returns null for empty input', () => {

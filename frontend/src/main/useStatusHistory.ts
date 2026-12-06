@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useSnackbar } from 'notistack';
 import { useTranslation } from 'react-i18next';
 import {
@@ -171,6 +171,7 @@ const useHistorySources = (
 ) => {
   const latestSpec = isLatest && !isSmartexIo ? 'latest' : null;
   const withProfile = heatProfile !== 'diff';
+  // The whole history has arrived once - no range's frames are needed any more.
   const [periodLoaded, setPeriodLoaded] = useState(false);
   const recentSpec = useMemo(
     () => (isSmartexIo || isLatest || periodLoaded ? null : recentWindow(openedAt, rangeDays)),
@@ -192,11 +193,11 @@ const useHistorySources = (
   // The whole history once there - the range's frames until then, and
   // instead when it failed.
   const periodHere = period.history !== null;
-  useEffect(() => {
-    if (periodHere) {
-      setPeriodLoaded(true);
-    }
-  }, [periodHere]);
+  if (periodHere && !periodLoaded) {
+    // Set while rendering (react.dev "storing information from previous
+    // renders"): the hook above comes first, an effect would render twice.
+    setPeriodLoaded(true);
+  }
   const periodShown = periodHere ? period : recent;
   const periodProfile = useLocationHistory(
     locationId,

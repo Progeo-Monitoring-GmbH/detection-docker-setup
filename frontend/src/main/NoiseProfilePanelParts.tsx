@@ -3,9 +3,8 @@ import { XLg } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import PillSelect from '../components/ui/kit/PillSelect';
-import { formatDate } from './dateFormat';
+import { formatDate, formatDuration } from './dateFormat';
 import {
-  formatSpan,
   type NoiseProfile,
   type NoiseRating,
   type RatingLevel,
@@ -439,7 +438,7 @@ const RangeSpan = ({ range, onClear }: { range: ProfileRange; onClear: () => voi
         className="rounded-pill px-2 fw-semibold noise-profile-range-length"
         data-testid="noise-profile-range-length"
       >
-        {formatSpan(range.to - range.from)}
+        {formatDuration(range.to - range.from)}
       </span>
       <button
         type="button"

@@ -14,8 +14,8 @@ import PillButton from '../../components/ui/kit/PillButton';
 import PillSelect from '../../components/ui/kit/PillSelect';
 import SearchableDataTable, { progeoTableStyles, type SearchableColumn } from '../../components/ui/kit/SearchableDataTable';
 import { PlotlyTouchScroll } from '../../components/ui/wheelZoom';
-import { formatDate } from '../dateFormat';
-import { ACCENT, baseLayout, CATEGORICAL, formatDuration, median, OTHER, plotConfig, SEQUENTIAL, SERIES } from './chartTheme';
+import { formatDate, formatDuration } from '../dateFormat';
+import { ACCENT, baseLayout, CATEGORICAL, median, OTHER, plotConfig, SEQUENTIAL, SERIES } from './chartTheme';
 import './StaffInsights.css';
 
 /** One tab session of GET /v1/activity/sessions/ (helper/activity.sessions). */

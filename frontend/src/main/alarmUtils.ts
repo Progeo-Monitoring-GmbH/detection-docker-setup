@@ -24,25 +24,6 @@ export type RainEvent = {
   amount?: number | null;
 };
 
-/** Format a duration in seconds as "1d 2h 3m 4s" (skips empty units). */
-export const formatDuration = (seconds: number): string => {
-  if (!Number.isFinite(seconds) || seconds < 0) {
-    return '-';
-  }
-  const total = Math.floor(seconds);
-  const days = Math.floor(total / 86400);
-  const hours = Math.floor((total % 86400) / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const secs = total % 60;
-
-  const parts: string[] = [];
-  if (days > 0) {parts.push(`${days}d`);}
-  if (hours > 0) {parts.push(`${hours}h`);}
-  if (minutes > 0) {parts.push(`${minutes}m`);}
-  if (parts.length === 0 || secs > 0) {parts.push(`${secs}s`);}
-  return parts.join(' ');
-};
-
 /** A finite number, or null for null/undefined/''/NaN (Number(null) is 0). */
 const finiteOrNull = (value: unknown): number | null => {
   if (value == null || value === '') {

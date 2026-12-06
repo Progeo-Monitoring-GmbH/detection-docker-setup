@@ -127,7 +127,7 @@ describe('NoiseProfilePanel', () => {
     expect(createButton().disabled).toBe(true);
 
     onCreate = render({ range: { from: 0, to: 4 * HOUR + 30 * 60_000 } });
-    expect(container.querySelector('[data-testid="noise-profile-range-length"]')!.textContent).toBe('4 h 30 min');
+    expect(container.querySelector('[data-testid="noise-profile-range-length"]')!.textContent).toBe('4 hours and 30 minutes');
     act(() => createButton().click());
     expect(onCreate).toHaveBeenCalledTimes(1);
   });

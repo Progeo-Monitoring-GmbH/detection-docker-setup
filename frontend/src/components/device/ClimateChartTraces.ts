@@ -1,8 +1,8 @@
 import type { TFunction } from 'i18next';
 import { baseLayout, LINE_WIDTH, MUTED, SEMANTIC, SEMANTIC_LINE, SURFACE, xSpikes } from '../../styles/chartTheme';
 import { formatNumber } from '../../main/numberFormat';
-import { formatDate } from '../../main/dateFormat';
-import { formatDuration, type RainEvent, rainSpans } from '../../main/alarmUtils';
+import { formatDate, formatDuration } from '../../main/dateFormat';
+import { type RainEvent, rainSpans } from '../../main/alarmUtils';
 
 /** One device of GET /v1/location/<pk>/climate/ - aligned series, oldest first. */
 export type ClimateDeviceSeries = {
@@ -274,7 +274,7 @@ const rainTooltip = (event: { start: number; end: number; amount?: number | null
     `<span style="color:${RAIN_BORDER}">●</span> <b>${t('climate_rain_legend')}</b><br>` +
     `${t('climate_rain_start')}: ${formatDate(event.start, 'dateTime')}<br>` +
     `${t('climate_rain_end')}: ${formatDate(event.end, 'dateTime')}<br>` +
-    `${t('climate_rain_duration')}: ${formatDuration((event.end - event.start) / 1000)}` +
+    `${t('climate_rain_duration')}: ${formatDuration(event.end - event.start)}` +
     amount
   );
 };

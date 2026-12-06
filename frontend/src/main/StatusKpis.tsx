@@ -2,11 +2,9 @@ import { useEffect, useState } from 'react';
 import { Spinner } from 'react-bootstrap';
 import { useTranslation } from 'react-i18next';
 import KpiStrip from '../components/ui/kit/KpiStrip';
-import { formatRelativeTime } from './dateFormat';
+import { formatRelativeTime, formatTimeUntil } from './dateFormat';
 import {
   type AnlageState,
-  formatMinutes,
-  nextMeasurementOf,
   severityColor,
   type VerdachtsstelleCluster,
 } from './locationStatusData';
@@ -45,23 +43,22 @@ const useTileClock = (ticking: boolean, now: number) => {
  * next one is expected - or how long it is overdue. */
 const useAnlageNote = (anlage: Anlage, tileNow: number) => {
   const { t } = useTranslation();
-  const upcoming =
-    anlage.state === 'online' ? nextMeasurementOf(anlage.next, tileNow) : null;
+  const next = anlage.state === 'online' ? anlage.next : null;
   const last =
     anlage.last != null
       ? t('status_kpi_anlage_last', {
           time: formatRelativeTime(anlage.last, tileNow),
         })
       : t('status_kpi_anlage_last_unknown');
-  const next =
-    upcoming &&
-    t(
-      upcoming.overdue
-        ? 'status_kpi_anlage_next_overdue'
-        : 'status_kpi_anlage_next',
-      { time: formatMinutes(upcoming.minutes) },
-    );
-  return [last, next].filter(Boolean).join(' · ');
+  // "nächste in 4 Minuten" - overdue: "nächste überfällig (erwartet vor 3 Minuten)".
+  const upcoming =
+    next != null &&
+    (next > tileNow
+      ? t('status_kpi_anlage_next', { time: formatTimeUntil(next, tileNow) })
+      : t('status_kpi_anlage_next_overdue', {
+          time: formatRelativeTime(next, tileNow),
+        }));
+  return [last, upcoming].filter(Boolean).join(' · ');
 };
 
 /** Object status, open Verdachtsstellen, highest reading and whether the

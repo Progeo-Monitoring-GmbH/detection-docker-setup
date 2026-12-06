@@ -87,21 +87,6 @@ export const nowIndex = (points: FlowPoint[]) => {
 export const minutesUntil = (iso: string, now: number) =>
   Math.round((Date.parse(iso) - now) / 60000);
 
-/** A duration in minutes as its two largest parts: {days, hours} or {hours, minutes} or {minutes}. */
-export const durationParts = (minutes: number) => {
-  const total = Math.max(0, Math.round(minutes));
-  const days = Math.floor(total / 1440);
-  const hours = Math.floor((total % 1440) / 60);
-  const rest = total % 60;
-  if (days > 0) {
-    return { days, hours };
-  }
-  if (hours > 0) {
-    return { hours, minutes: rest };
-  }
-  return { minutes: rest };
-};
-
 /** "today" / "tomorrow" / "yesterday" / null (another day) - in the browser's time zone. */
 export const relativeDay = (iso: string, now: number): 'today' | 'tomorrow' | 'yesterday' | null => {
   const day = (ms: number) => {

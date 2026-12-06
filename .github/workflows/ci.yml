@@ -55,9 +55,8 @@ env:
   # The versions of the images (docker/backend-base/Dockerfile:
   # python:3.15-alpine3.24, docker/frontend/Dockerfile).
   PYTHON_VERSION: '3.15'
-  # docker/cad_factory/Dockerfile (python:3.13.7-slim-bookworm): its
-  # pymupdf needs onnxruntime, which has no 3.15 wheel yet.
-  CAD_PYTHON_VERSION: '3.13'
+  # docker/cad_factory/Dockerfile (python:3.15.2-slim-trixie).
+  CAD_PYTHON_VERSION: '3.15'
   NODE_VERSION: '24.22.1'
 
 jobs:
@@ -186,8 +185,8 @@ jobs:
           sudo rm -f ~/apt-archives/lock
           sudo chown -R "$(id -u):$(id -g)" ~/apt-archives
 
-      # Without requirements-cad-test.txt (no 3.15 wheels): the CAD reader
-      # tests skip here and run in cad-reader-tests.
+      # Without requirements-cad-test.txt: the CAD reader tests skip here and
+      # run in cad-reader-tests.
       - name: Python packages
         run: |
           python -m pip install --upgrade pip
@@ -212,8 +211,8 @@ jobs:
           if-no-files-found: ignore
 
   # The CAD reader (docker/cad_factory/cad_reader.py, klemmliste.py) runs in
-  # its own container on Python 3.13 - its tests on that Python, with its
-  # packages.
+  # its own container (Python CAD_PYTHON_VERSION) - its tests on that Python,
+  # with its packages.
   cad-reader-tests:
     if: (github.event_name == 'push' && github.ref == 'refs/heads/staging') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]')
     runs-on: ubuntu-24.04
@@ -249,7 +248,9 @@ jobs:
       - name: Python packages
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt -r requirements-cad-test.txt
+          pip install -r requirements.txt $(grep -E '^[a-z]' requirements-cad-test.txt | grep -v '^pymupdf=' | tr -d '\r')
+          # --no-deps: pymupdf 2.x pulls in onnxruntime (no 3.15 wheel) - see requirements-cad-test.txt.
+          pip install --no-deps $(grep '^pymupdf=' requirements-cad-test.txt | tr -d '\r')
 
       - name: Test database (create, migrate from zero, seed)
         run: python manage.py recreate_test_db --settings=progeo.tests.settings --noinput

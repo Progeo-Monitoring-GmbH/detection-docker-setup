@@ -9,7 +9,6 @@ import {
 import {
   baselineDelta,
   draftShape,
-  formatSpan,
   hasValues,
   markerAnnotations,
   markerShapes,
@@ -23,6 +22,7 @@ import {
   type MeasureEventDetail,
   type MeasureEventSensorSeries,
 } from './measureEvents';
+import { formatDuration } from '../dateFormat';
 
 type Series = MeasureEventDetail['series'];
 
@@ -450,7 +450,7 @@ export const chartLayout = (args: LayoutArgs) => {
   const { times, marks, visibleMs, draft, measured } = args;
   const measure =
     measured && !args.marking
-      ? measuredShapes(measured, formatSpan(measured.to - measured.from))
+      ? measuredShapes(measured, formatDuration(measured.to - measured.from))
     : { shapes: [], annotations: [] };
   return {
     ...baseLayout(args.height, {

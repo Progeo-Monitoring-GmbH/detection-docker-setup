@@ -480,8 +480,16 @@ def _cell_text(words, bbox) -> str:
 def _table_rows(page) -> list:
     """The tables PyMuPDF finds on `page`, each as a list of rows of cell texts."""
     try:
-        found = page.find_tables()
+        try:
+            # use_layout=False: PyMuPDF 2.x would gate the finder by its ML layout
+            # analyzer, which needs onnxruntime - not in the image (no Python 3.15
+            # wheel). Without it: the line/text-based finder, as in PyMuPDF 1.x.
+            found = page.find_tables(use_layout=False)
+        except TypeError:  # PyMuPDF 1.x: no use_layout, always line/text-based
+            found = page.find_tables()
     except Exception:  # noqa: BLE001 - no table finder (old PyMuPDF) or a page it chokes on
+        return []
+    if found is None:  # PyMuPDF 2.x reports a failure on stdout and returns None
         return []
     words = page.get_text("words")
     tables = []
