@@ -527,14 +527,15 @@ def _store_legacy_measurement(measurement, project_id, raw_hash, numbered_sensor
     # device gone from this database raises here - and only this is rolled back.
     with transaction.atomic(using=db_name):
         if isinstance(measurement, DataMeasurement):
-            measure = ProgeoMeasurement.objects.using(db_name).create(
-                device_id=device_id, **legacy_measurement_fields(measurement)
-            )
-            # Stamp the measurement with its own datetime (m_date epoch) so imports
-            # can be deduplicated by project_id + datetime.
+            # One INSERT: stamped with its own datetime (m_date epoch, so imports
+            # can be deduplicated by project_id + datetime) before it is written -
+            # create() and then save() wrote every legacy measurement twice
+            # (~9,000 an hour: double WAL, a dead row each for autovacuum).
+            fields = legacy_measurement_fields(measurement)
             parsed_datetime = _legacy_measurement_datetime(measurement)
             if parsed_datetime is not None:
-                measure.last_updated = parsed_datetime
+                fields["last_updated"] = parsed_datetime
+            measure = ProgeoMeasurement.objects.using(db_name).create(device_id=device_id, **fields)
         elif isinstance(measurement, dict):
             data = measurement
             if battery_V is not None:
@@ -568,12 +569,10 @@ def _store_legacy_measurement(measurement, project_id, raw_hash, numbered_sensor
                 if parsed_timestamp is not None:
                     measure.last_updated = parsed_timestamp
                 measure.resistance_idc = sample.get("r_idc_ohm", MAX_JSON_SAFE_RESISTANCE_OHM)
+            measure.save(using=db_name)
 
         else:
             raise TypeError("Measurement must be a DataMeasurement instance or a dict | measurement:", measurement)
-
-
-        measure.save(using=db_name)
     evaluate_measurement_instantly(measure, db_name)
 
     '''

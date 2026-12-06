@@ -164,13 +164,7 @@ def register_project_db(alias):
 
     # connections.settings is the very dict object of settings.DATABASES,
     # so every `for db in DATABASES` loop sees the new alias as well.
-    _register_database(alias)
-
-    connectors = getattr(settings, "DBBACKUP_CONNECTORS", None)
-    if isinstance(connectors, dict) and alias not in connectors and DEFAULT_DB_ALIAS in connectors:
-        connectors[alias] = dict(connectors[DEFAULT_DB_ALIAS])
-
-    return alias
+    return _register_database(alias)
 
 
 def release_connection(alias):
@@ -280,8 +274,8 @@ def register_demo_db(create=False):
             return None
         create_database(name)
         dlog(f"created database {name}", tag="[DEMO_DB]")
-    if not configured:
-        _register_database(alias)
+    # Also when configured: keeps its settings, adds the dbbackup connector.
+    _register_database(alias)
     if create:
         migrate_if_needed(alias)
     return alias
@@ -363,12 +357,21 @@ def template_alias():
 
 
 def _register_database(alias):
+    """Add `alias` to the databases of this process - connection settings
+    copied from "default" - and to the dbbackup connectors. Without a
+    connector dbbackup falls back to its binary one: the dump is named
+    ".psql.bin.gz", which transfer_backups and clean_old_dumps don't know
+    (the demo database's dumps never left the server)."""
     databases = connections.settings
     if alias not in databases:
         config = copy.deepcopy(databases[DEFAULT_DB_ALIAS])
         config["NAME"] = alias
         config.setdefault("TEST", {})["NAME"] = None
         databases[alias] = config
+
+    connectors = getattr(settings, "DBBACKUP_CONNECTORS", None)
+    if isinstance(connectors, dict) and alias not in connectors and DEFAULT_DB_ALIAS in connectors:
+        connectors[alias] = dict(connectors[DEFAULT_DB_ALIAS])
     return alias
 
 

@@ -264,6 +264,27 @@ def test_catch_legacy_data_query_parses_and_saves(api_client):
 
 
 @pytest.mark.django_db(databases=["unit_tests", "default"])
+def test_legacy_measurement_is_written_with_one_insert():
+    """Regression: create() and then save() wrote every legacy measurement
+    twice - INSERT plus an UPDATE of the whole row (both potential arrays,
+    raw_data) only to set last_updated. ~9,000 controller requests an hour."""
+    from django.db import connections
+    from django.test.utils import CaptureQueriesContext
+
+    measurement = parse_legacy_data_measurement(LEGACY_SAMPLE_Y, broadcast=False, log=False)
+    with CaptureQueriesContext(connections["default"]) as ctx:
+        stored = save_measurement_from_legacy_data(measurement=measurement, project_id=measurement.project_id)
+
+    writes = [q["sql"] for q in ctx.captured_queries
+              if q["sql"].startswith(("INSERT", "UPDATE")) and '"progeo_progeomeasurement"' in q["sql"].split("SET")[0]]
+    assert len(writes) == 1 and writes[0].startswith("INSERT"), writes
+    stored = ProgeoMeasurement.objects.using("default").get(pk=stored.pk)
+    assert stored.last_updated == _legacy_measurement_datetime(measurement)
+    assert stored.last_fetched is not None
+    assert stored.eigenpotenzial and len(stored.eigenpotenzial) == len(stored.wirkpotenzial)
+
+
+@pytest.mark.django_db(databases=["unit_tests", "default"])
 def test_catch_legacy_data_query_returns_request_failed_on_parse_error(api_client):
     user = User.objects.using("default").order_by("id").first()
     assert user is not None

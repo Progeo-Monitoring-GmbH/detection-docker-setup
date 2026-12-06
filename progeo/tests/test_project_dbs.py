@@ -147,6 +147,28 @@ def test_register_copies_default_connection_with_own_name():
         connections.settings.pop(alias, None)
 
 
+@pytest.mark.parametrize("configured", [False, True])
+def test_demo_database_gets_the_dbbackup_connector(monkeypatch, configured):
+    """Regression: the demo database had no dbbackup connector, so its dump
+    came out as "demo-...psql.bin.gz" (dbbackup's binary default), which
+    transfer_backups skips - BackupTransferIncomplete every night."""
+    from progeo.helper import project_dbs
+
+    alias = "demo_connector_test"
+    connectors = django_settings.DBBACKUP_CONNECTORS
+    monkeypatch.setattr(project_dbs, "database_exists", lambda name: True)
+    if configured:  # listed in DATABASES already (like the test settings' demo), but no connector
+        connections.settings[alias] = {**connections.settings[DEFAULT_DB_ALIAS], "NAME": "physical_demo"}
+    try:
+        with override_settings(DEMO_DATABASE=alias):
+            assert project_dbs.register_demo_db() == alias
+        assert connectors[alias] == connectors[DEFAULT_DB_ALIAS]
+        assert connections.settings[alias]["NAME"] == ("physical_demo" if configured else alias)
+    finally:
+        connections.settings.pop(alias, None)
+        connectors.pop(alias, None)
+
+
 def test_mirror_targets_are_registered_outside_web_processes(monkeypatch):
     """Regression: `manage.py demo_account` on the server failed with
     ConnectionDoesNotExist - commands never register the project databases."""

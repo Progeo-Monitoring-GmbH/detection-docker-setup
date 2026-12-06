@@ -111,6 +111,30 @@ def test_location_details_count_the_project_databases_measurements(staff_client,
 
 @WITH_PROJECT_DBS
 @LOCMEM_CACHE
+def test_location_details_count_the_measurements_once_an_hour(staff_client, world):
+    """Regression: /v1/location/details/ counted every measurement of the
+    locations on each call (7.8s p95 on the big projects). The count is
+    cached; devices and the last measurement stay live."""
+    path = f"/v1/location/details/?ids={world['location'].pk}&skip_lageplans=1"
+
+    def details():
+        with SPLIT, CaptureQueriesContext(connections[ALIAS]) as ctx:
+            [row] = staff_client.get(path).json()
+        return row, [q["sql"] for q in ctx.captured_queries if "COUNT(*)" in q["sql"] and "progeomeasurement" in q["sql"]]
+
+    first, counted_first = details()
+    newer = ProgeoMeasurement.objects.using(ALIAS).create(
+        device_id=world["device"].pk, raw_data={}, eigenpotenzial=[1], wirkpotenzial=[2]
+    )
+    second, counted_second = details()
+
+    assert first["measurement_count"] == 3 and len(counted_first) == 1
+    assert counted_second == [] and second["measurement_count"] == 3  # from the cache
+    assert datetime.datetime.fromisoformat(second["last_measurement_at"]) == newer.last_fetched  # live
+
+
+@WITH_PROJECT_DBS
+@LOCMEM_CACHE
 def test_location_list_and_detail_read_the_stats_per_database(staff_client, world):
     with SPLIT:
         listed = {row["id"]: row for row in staff_client.get("/v1/location/").json()}

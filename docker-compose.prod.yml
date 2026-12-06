@@ -29,6 +29,11 @@ services:
       - shared_buffers=${POSTGRES_SHARED_BUFFERS:-128MB}
       - -c
       - max_wal_size=${POSTGRES_MAX_WAL_SIZE:-1GB}
+      # The launcher starts a worker in every database once per naptime: with
+      # ~1100 databases and the stock 1min that is one every ~50ms, around the
+      # clock (~0.3 cores of steady database CPU).
+      - -c
+      - autovacuum_naptime=${POSTGRES_AUTOVACUUM_NAPTIME:-5min}
     shm_size: ${POSTGRES_SHM_SIZE:-256mb}
     ports:
       - '${LIMITED_ACCESS:-127.0.0.1:}${POSTGRES_PORT}:${POSTGRES_PORT}'

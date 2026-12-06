@@ -42,6 +42,25 @@ def cache_delete(key):
     return True
 
 
+def cache_get_many(keys):
+    """{key: value} of the cached `keys` - missing ones left out; {} without a cache."""
+    try:
+        return cache.get_many(list(keys))
+    except Exception as exc:  # noqa: BLE001 - any cache backend error is a miss
+        logger.debug("cache get_many failed: %s", exc)
+        return {}
+
+
+def cache_set_many(values, timeout):
+    """Store {key: value} for `timeout` seconds; False if the cache is unavailable."""
+    try:
+        cache.set_many(values, timeout)
+    except Exception as exc:  # noqa: BLE001 - not cached, computed again next time
+        logger.debug("cache set_many failed: %s", exc)
+        return False
+    return True
+
+
 def cache_delete_many(keys):
     """Drop `keys`; False if the cache is unavailable."""
     try:

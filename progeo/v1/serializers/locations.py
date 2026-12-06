@@ -58,6 +58,56 @@ def location_prefetches(db_name, lageplans=True):
     return prefetches
 
 
+def _location_measurements():
+    """The measurements of the outer query's location, grouped by it."""
+    return ProgeoMeasurement.objects.filter(device__location=OuterRef("pk")).order_by().values("device__location")
+
+
+def _measurement_count():
+    """Number of measurements of the outer query's location (0 without any).
+    COUNT(*) instead of COUNT(id): needs no heap columns, so Postgres can
+    answer it from the device_id index alone - still one index entry per
+    measurement, i.e. seconds for the big projects."""
+    return Coalesce(
+        Subquery(_location_measurements().annotate(count=Count("*")).values("count")[:1], output_field=IntegerField()),
+        0,
+    )
+
+
+# measurement_count of prepare_locations is cached this long: counting reads
+# one index entry per measurement - 7.8s p95 for /v1/location/details/ on the
+# big projects, every time the locations table showed them. The frontend only
+# uses it as "details loaded"; an hour behind is fine.
+MEASUREMENT_COUNT_TIMEOUT = 60 * 60
+
+
+def _measurement_count_key(db_name, pk):
+    return f"location-measurement-count:{db_name}:{pk}"
+
+
+def cached_measurement_counts(db_name, pks):
+    """{location pk: number of its measurements in `db_name`} - from the cache,
+    the missing ones counted in one query (correlated subqueries, see
+    with_measurement_stats) and cached for MEASUREMENT_COUNT_TIMEOUT."""
+    from progeo.helper.safe_cache import cache_get_many, cache_set_many
+
+    keys = {pk: _measurement_count_key(db_name, pk) for pk in pks}
+    cached = cache_get_many(keys.values())
+    counts = {pk: cached[key] for pk, key in keys.items() if key in cached}
+    missing = [pk for pk in keys if pk not in counts]
+    if missing:
+        fresh = dict(
+            ProgeoLocation.objects.using(db_name).filter(pk__in=missing)
+            .annotate(measurement_count=_measurement_count())
+            .values_list("pk", "measurement_count")
+        )
+        # A location without a mirror there has no devices there: 0.
+        fresh = {pk: fresh.get(pk, 0) for pk in missing}
+        cache_set_many({keys[pk]: count for pk, count in fresh.items()}, MEASUREMENT_COUNT_TIMEOUT)
+        counts.update(fresh)
+    return counts
+
+
 def with_measurement_stats(locations):
     """`locations` annotated with measurement_count and last_measurement_at,
     computed in the database the queryset reads (each project database holds
@@ -66,15 +116,7 @@ def with_measurement_stats(locations):
     every measurement row of every location before aggregating (and
     COUNT(DISTINCT) then sorts all of them), which takes tens of seconds on
     large measurement tables."""
-    location_measurements = (
-        ProgeoMeasurement.objects.filter(device__location=OuterRef("pk")).order_by().values("device__location")
-    )
-    # COUNT(*) instead of COUNT(id): needs no heap columns, so Postgres can
-    # answer it from the device_id index alone.
-    measurement_count = Subquery(
-        location_measurements.annotate(count=Count("*")).values("count")[:1],
-        output_field=IntegerField(),
-    )
+    location_measurements = _location_measurements()
     # Newest measurement = highest pk (ids are chronological). Deliberately
     # MAX(id) grouped by location, not ORDER BY id DESC LIMIT 1: for the
     # latter Postgres walks the whole measurement pkey backwards until it
@@ -95,7 +137,7 @@ def with_measurement_stats(locations):
         output_field=IntegerField(),
     )
     return (
-        locations.annotate(measurement_count=Coalesce(measurement_count, 0), device_count=Coalesce(device_count, 0))
+        locations.annotate(measurement_count=_measurement_count(), device_count=Coalesce(device_count, 0))
         # alias, not annotate: only used inside last_measurement_at, so it
         # isn't selected (and computed) a second time.
         .alias(newest_measurement_id=newest_measurement_id)
@@ -154,19 +196,16 @@ def prepare_locations(locations, account=None, lageplans=True, stats=True):
                 "lageplans", queryset=ProgeoLageplan.objects.using(db_name).order_by(*LAGEPLAN_ORDER)
             ))
         if stats:
-            # One query per database: the locations' mirrors there carry the
-            # stats as subqueries. A location without a mirror has no devices
-            # in that database (the foreign key needs it) - nothing to count.
-            stats_by_pk = {
-                pk: (count, devices, last)
-                for pk, count, devices, last in with_measurement_stats(
-                    ProgeoLocation.objects.using(db_name).filter(pk__in=[location.pk for location in group])
-                ).values_list("pk", "measurement_count", "device_count", "last_measurement_at")
-            }
+            # One query per database for devices and newest measurement (the
+            # map's cheap per-device index lookups, _device_activity); the
+            # count only for locations not in the cache. A location without a
+            # mirror has no devices in that database (the foreign key needs
+            # it) - nothing to count.
+            activity = _device_activity(db_name, group)
+            counts = cached_measurement_counts(db_name, [location.pk for location in group])
             for location in group:
-                (
-                    location.measurement_count, location.device_count, location.last_measurement_at
-                ) = stats_by_pk.get(location.pk, (0, 0, None))
+                location.device_count, location.last_measurement_at = activity.get(location.pk, (0, None))
+                location.measurement_count = counts.get(location.pk, 0)
 
     # Up to ~1000 project databases per list: in parallel, never all open at once.
     map_databases(prepare, groups)
@@ -183,32 +222,37 @@ def location_activity(groups):
     no such index - there the newest id (ids are chronological). The
     databases in parallel (map_databases); the map asks for a slice of them
     per request (LocationViewSet.map_locations)."""
-    from progeo.helper.project_dbs import map_databases, split_enabled
+    from progeo.helper.project_dbs import map_databases
 
     if not groups:
         return {}
 
-    def activity(db_name):
-        devices = ProgeoDevice.objects.using(db_name).filter(location_id__in=[loc.pk for loc in groups[db_name]])
-        measurements = ProgeoMeasurement.objects.using(db_name).filter(device=OuterRef("pk")).order_by().values("device")
-        if split_enabled() and db_name != "default":
-            devices = devices.annotate(newest=Subquery(measurements.annotate(m=Max("last_fetched")).values("m")[:1]))
-        else:
-            devices = devices.alias(
-                newest_id=Subquery(measurements.annotate(m=Max("pk")).values("m")[:1], output_field=IntegerField())
-            ).annotate(newest=Subquery(
-                ProgeoMeasurement.objects.using(db_name).filter(pk=OuterRef("newest_id")).values("last_fetched")[:1]
-            ))
-        result = {}
-        for location_id, last in devices.values_list("location_id", "newest"):
-            count, latest = result.get(location_id, (0, None))
-            result[location_id] = (count + 1, max(filter(None, (latest, last)), default=None))
-        return result
-
     merged = {}
-    for part in map_databases(activity, groups):
+    for part in map_databases(lambda db_name: _device_activity(db_name, groups[db_name]), groups):
         merged.update(part)
     return merged
+
+
+def _device_activity(db_name, locations):
+    """{location pk: (device count, last measurement time)} of `locations` in
+    `db_name` - one query, see location_activity."""
+    from progeo.helper.project_dbs import split_enabled
+
+    devices = ProgeoDevice.objects.using(db_name).filter(location_id__in=[loc.pk for loc in locations])
+    measurements = ProgeoMeasurement.objects.using(db_name).filter(device=OuterRef("pk")).order_by().values("device")
+    if split_enabled() and db_name != "default":
+        devices = devices.annotate(newest=Subquery(measurements.annotate(m=Max("last_fetched")).values("m")[:1]))
+    else:
+        devices = devices.alias(
+            newest_id=Subquery(measurements.annotate(m=Max("pk")).values("m")[:1], output_field=IntegerField())
+        ).annotate(newest=Subquery(
+            ProgeoMeasurement.objects.using(db_name).filter(pk=OuterRef("newest_id")).values("last_fetched")[:1]
+        ))
+    result = {}
+    for location_id, last in devices.values_list("location_id", "newest"):
+        count, latest = result.get(location_id, (0, None))
+        result[location_id] = (count + 1, max(filter(None, (latest, last)), default=None))
+    return result
 
 
 class ProgeoLocationMinSerializer(ProgeoBaseSerializer):
