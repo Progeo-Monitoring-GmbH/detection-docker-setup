@@ -190,13 +190,14 @@ def test_the_test_settings_run_the_production_middleware_and_apps():
     assert _without(active_settings.MIDDLEWARE, toolbar) == \
         _without(production.MIDDLEWARE, toolbar, "progeo.metrics.MetricsMiddleware")
     # The tests switch the Werk and LUA Flasher modules on (WERK_ENABLED,
-    # FLASHER_ENABLED, off by default in production).
-    modules = [] if production.WERK_ENABLED else ["progeo.werk"]
-    modules += [] if production.FLASHER_ENABLED else ["progeo.flasher"]
+    # FLASHER_ENABLED, off by default in production) - at the end, in this
+    # order, whichever of them the local django.env switches on as well
+    # (FLASHER_ENABLED=1 alone put progeo.flasher before progeo.werk).
+    modules = ["progeo.werk", "progeo.flasher"]
     assert active_settings.WERK_ENABLED
     assert active_settings.FLASHER_ENABLED
     assert _without(active_settings.INSTALLED_APPS, "debug_toolbar") == \
-        _without(production.INSTALLED_APPS, "debug_toolbar", "django_celery_results") + modules
+        _without(production.INSTALLED_APPS, "debug_toolbar", "django_celery_results", *modules) + modules
     assert active_settings.DATABASE_ROUTERS == production.DATABASE_ROUTERS
 
 
