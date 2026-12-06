@@ -87,7 +87,7 @@ def _dig(data, *path):
 def send_sms(to: str, body: str, cfg: dict | None = None, sender: str | None = None,
              location=None, category: str = "system",
              bypass_location_switch: bool = False, bypass_limits: bool = False,
-             max_segments: int | None = None) -> dict:
+             max_segments: int | None = None, case_id: int | None = None) -> dict:
     """Send one SMS through Esendex and log the attempt as an OutboundMessage.
 
     The outbound guard runs first (helper/outbound.py): a `location` whose
@@ -110,6 +110,7 @@ def send_sms(to: str, body: str, cfg: dict | None = None, sender: str | None = N
             breaker (device SMS; the dry run still applies).
         max_segments: cut the text at this many segments instead of
             OUTBOUND_LIMITS["sms_max_segments"].
+        case_id: the NotificationCase the SMS belongs to (outbound log).
 
     Returns e.g. ``{"success": True, "to": ..., "batch_id": "...",
     "message_ids": ["..."], "from": "..."}`` - plus ``"dry_run": True`` when
@@ -131,7 +132,7 @@ def send_sms(to: str, body: str, cfg: dict | None = None, sender: str | None = N
     if not bypass_location_switch and outbound.notifications_withheld(location):
         ilog(f"SMS to {to} withheld: notifications of location {location.pk} disabled", tag="[ESENDEX]")
         outbound.log(channel, status.WITHHELD, recipient, category=category, subject=body,
-                     location=location, error=outbound.WITHHELD_ERROR)
+                     location=location, error=outbound.WITHHELD_ERROR, case_id=case_id)
         return {"success": False, "withheld": True, "to": str(to).strip(), "from": effective_sender,
                 "batch_id": None, "message_ids": []}
 
@@ -140,12 +141,13 @@ def send_sms(to: str, body: str, cfg: dict | None = None, sender: str | None = N
         reject_status, error = rejected[recipient]
         elog(f"SMS to {to} not sent: {error}", tag="[ESENDEX]")
         outbound.log(channel, reject_status, recipient, category=category, subject=body,
-                     location=location, error=error)
+                     location=location, error=error, case_id=case_id)
         raise SmsBlocked(error)
 
     if outbound.sms_dry_run():
         ilog(f"SMS_DRY_RUN: SMS to {to} logged, not sent", tag="[ESENDEX]")
-        outbound.log(channel, status.DRY_RUN, recipient, category=category, subject=body, location=location)
+        outbound.log(channel, status.DRY_RUN, recipient, category=category, subject=body, location=location,
+                     case_id=case_id)
         return {"success": True, "dry_run": True, "to": str(to).strip(), "from": effective_sender,
                 "batch_id": None, "message_ids": []}
 
@@ -154,11 +156,12 @@ def send_sms(to: str, body: str, cfg: dict | None = None, sender: str | None = N
     except EsendexError as exc:
         elog(f"SMS to {to} failed: {exc}", tag="[ESENDEX]")
         outbound.log(channel, status.FAILED, recipient, actual_recipient=recipient, category=category,
-                     subject=body, location=location, error=str(exc))
+                     subject=body, location=location, error=str(exc), case_id=case_id)
         raise
     ilog(f"SMS sent to {result['to']} (batch {result.get('batch_id')})", tag="[ESENDEX]")
     outbound.log(channel, status.SENT, recipient, actual_recipient=recipient, category=category,
-                 subject=body, message_id=result.get("batch_id") or "", location=location)
+                 subject=body, message_id=result.get("batch_id") or "", location=location,
+                 case_id=case_id)
     return result
 
 

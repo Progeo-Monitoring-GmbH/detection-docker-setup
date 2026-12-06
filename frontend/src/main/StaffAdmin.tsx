@@ -4,9 +4,7 @@ import DataTable from 'react-data-table-component';
 import { useTranslation } from 'react-i18next';
 
 import { useAuth } from '../../hooks/CoreAuthProvider';
-import StaffAccessRequests from './StaffAccessRequests';
-import StaffMessaging from './StaffMessaging';
-import StaffNotificationCases from './StaffNotificationCases';
+import StaffAdminTabs from './StaffAdminTabs';
 import ConfirmDialog from '../components/ui/kit/ConfirmDialog';
 import { staffFlags, useAccess } from './access';
 import { AccountLegend, accountLegend } from './staffAccounts';
@@ -211,55 +209,55 @@ const StaffUserDialogs = ({
   const { editUser, passwordResult } = staffUsers;
   return (
     <>
-    <UserFormModal
-      show={staffUsers.showCreate}
-      onHide={() => staffUsers.setShowCreate(false)}
-      title={t('staff_add_user')}
-      user={null}
-      isNew
-      onSave={staffUsers.handleSave(null, true)}
-      choices={choices}
-      rights={rights}
-      testId="staff-user-create"
-    />
+      <UserFormModal
+        show={staffUsers.showCreate}
+        onHide={() => staffUsers.setShowCreate(false)}
+        title={t('staff_add_user')}
+        user={null}
+        isNew
+        onSave={staffUsers.handleSave(null, true)}
+        choices={choices}
+        rights={rights}
+        testId="staff-user-create"
+      />
 
-    <UserFormModal
-      show={editUser != null}
-      onHide={() => staffUsers.setEditUser(null)}
-      title={t('staff_edit_user_title', {
-        username: editUser?.username || '',
-      })}
-      user={editUser}
-      isNew={false}
-      onSave={staffUsers.handleSave(editUser, false)}
-      onGeneratePassword={
-        isStaff ? staffUsers.handleGeneratePassword : undefined
-      }
-      choices={choices}
-      rights={{
-        ...rights,
-        // Another customer admin's accounts only staff change (helper/account_members.py).
-        accountsLocked:
-          rights.customerAdmin &&
-          editUser?.permissions?.module_customer_admin_enabled
-            ? t('staff_accounts_locked')
-            : null,
-      }}
-      testId="staff-user-edit-dialog"
-    />
+      <UserFormModal
+        show={editUser != null}
+        onHide={() => staffUsers.setEditUser(null)}
+        title={t('staff_edit_user_title', {
+          username: editUser?.username || '',
+        })}
+        user={editUser}
+        isNew={false}
+        onSave={staffUsers.handleSave(editUser, false)}
+        onGeneratePassword={
+          isStaff ? staffUsers.handleGeneratePassword : undefined
+        }
+        choices={choices}
+        rights={{
+          ...rights,
+          // Another customer admin's accounts only staff change (helper/account_members.py).
+          accountsLocked:
+            rights.customerAdmin &&
+            editUser?.permissions?.module_customer_admin_enabled
+              ? t('staff_accounts_locked')
+              : null,
+        }}
+        testId="staff-user-edit-dialog"
+      />
 
-    <PendingActionDialog
-      pending={pending}
-      onRun={(kind, user) => staffUsers.runAction[kind](user)}
-      onClose={onPendingClose}
-    />
+      <PendingActionDialog
+        pending={pending}
+        onRun={(kind, user) => staffUsers.runAction[kind](user)}
+        onClose={onPendingClose}
+      />
 
-    <PasswordResultModal
-      show={passwordResult != null}
-      onHide={() => staffUsers.setPasswordResult(null)}
-      username={passwordResult?.username || ''}
-      password={passwordResult?.password || ''}
-    />
+      <PasswordResultModal
+        show={passwordResult != null}
+        onHide={() => staffUsers.setPasswordResult(null)}
+        username={passwordResult?.username || ''}
+        password={passwordResult?.password || ''}
+      />
     </>
   );
 };
@@ -317,83 +315,85 @@ const StaffAdmin = () => {
     accountsLocked: null,
   };
 
+  const usersCard = (
+    <Card className="border-0 shadow-sm my-4 p-3" data-testid="staff-users">
+      <Card.Body>
+        <StaffUsersHeader
+          isCustomerAdmin={isCustomerAdmin}
+          isSuperuser={isSuperuser}
+          canAddUser={rights.canAddUser}
+          canEditPermissions={rights.canEditPermissions}
+          qrCount={qrUsers.length}
+          qrBusy={qr.qrBusy}
+          bulkCount={bulkUsers.length}
+          onRefresh={staffUsers.fetchUsers}
+          onExportQrCodes={() => qr.handleExportQrCodes(qrUsers)}
+          onBulkPermissions={() => bulk.setShowBulk(true)}
+          onAdd={() => staffUsers.setShowCreate(true)}
+        />
+
+        <StaffUserFilters
+          filters={filters}
+          onFilter={setFilter}
+          onClear={clearFilters}
+          isCustomerAdmin={isCustomerAdmin}
+          permissionDefs={response.all_permission_defs}
+          shown={filteredUsers.length}
+          total={response.users.length}
+        />
+
+        <AccountLegend
+          entries={legend}
+          withoutAccount={withoutAccount}
+          selected={filters.account}
+          onSelect={(value) => setFilter('account', value)}
+        />
+
+        <DataTable
+          columns={columns}
+          {...expandable}
+          data={filteredUsers}
+          selectableRows={isSuperuser || rights.canEditPermissions}
+          selectableRowDisabled={(user) =>
+            !rights.qrPossible(user) && !rights.bulkPossible(user)
+          }
+          onSelectedRowsChange={({ selectedRows }) =>
+            selection.setSelected(selectedRows)
+          }
+          clearSelectedRows={selection.clearToggle}
+          defaultSortFieldId="email"
+          pagination
+          paginationResetDefaultPage={resetPage}
+          paginationPerPage={15}
+          paginationRowsPerPageOptions={[10, 15, 25, 50]}
+          progressPending={staffUsers.loading}
+          progressComponent={
+            <div
+              className="d-flex align-items-center gap-2 text-muted py-4"
+              data-testid="staff-users-loading"
+            >
+              <Spinner size="sm" animation="border" />
+              {t('staff_loading')}
+            </div>
+          }
+          highlightOnHover
+          pointerOnHover
+          dense
+        />
+      </Card.Body>
+    </Card>
+  );
+
   return (
     <Container fluid data-testid="page-staff">
-      <Card className="border-0 shadow-sm my-4 p-3" data-testid="staff-users">
-        <Card.Body>
-          <StaffUsersHeader
-            isCustomerAdmin={isCustomerAdmin}
-            isSuperuser={isSuperuser}
-            canAddUser={rights.canAddUser}
-            canEditPermissions={rights.canEditPermissions}
-            qrCount={qrUsers.length}
-            qrBusy={qr.qrBusy}
-            bulkCount={bulkUsers.length}
-            onRefresh={staffUsers.fetchUsers}
-            onExportQrCodes={() => qr.handleExportQrCodes(qrUsers)}
-            onBulkPermissions={() => bulk.setShowBulk(true)}
-            onAdd={() => staffUsers.setShowCreate(true)}
-          />
-
-          <StaffUserFilters
-            filters={filters}
-            onFilter={setFilter}
-            onClear={clearFilters}
-            isCustomerAdmin={isCustomerAdmin}
-            permissionDefs={response.all_permission_defs}
-            shown={filteredUsers.length}
-            total={response.users.length}
-          />
-
-          <AccountLegend
-            entries={legend}
-            withoutAccount={withoutAccount}
-            selected={filters.account}
-            onSelect={(value) => setFilter('account', value)}
-          />
-
-          <DataTable
-            columns={columns}
-            {...expandable}
-            data={filteredUsers}
-            selectableRows={isSuperuser || rights.canEditPermissions}
-            selectableRowDisabled={(user) =>
-              !rights.qrPossible(user) && !rights.bulkPossible(user)
-            }
-            onSelectedRowsChange={({ selectedRows }) =>
-              selection.setSelected(selectedRows)
-            }
-            clearSelectedRows={selection.clearToggle}
-            defaultSortFieldId="email"
-            pagination
-            paginationResetDefaultPage={resetPage}
-            paginationPerPage={15}
-            paginationRowsPerPageOptions={[10, 15, 25, 50]}
-            progressPending={staffUsers.loading}
-            progressComponent={
-              <div
-                className="d-flex align-items-center gap-2 text-muted py-4"
-                data-testid="staff-users-loading"
-              >
-                <Spinner size="sm" animation="border" />
-                {t('staff_loading')}
-              </div>
-            }
-            highlightOnHover
-            pointerOnHover
-            dense
-          />
-        </Card.Body>
-      </Card>
-
-      {isStaff && (
-        <>
-          <StaffAccessRequests onChanged={staffUsers.fetchUsers} />
-
-          <StaffMessaging />
-
-          <StaffNotificationCases />
-        </>
+      {/* Staff: the panels grouped into tabs; customer admins only see their users. */}
+      {isStaff ? (
+        <StaffAdminTabs
+          users={usersCard}
+          onRequestsChanged={staffUsers.fetchUsers}
+        />
+      ) : (
+        usersCard
       )}
 
       <StaffUserDialogs

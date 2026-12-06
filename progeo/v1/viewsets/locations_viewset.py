@@ -2116,7 +2116,8 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
                 "title": None if is_sms else messenger_service(message.subject),
                 "detail": message.recipient,
                 "success": sent,
-                "error": None if sent else (message.error or message.get_status_display()),
+                # A bounced WhatsApp message: Meta's reason (helper/whatsapp_webhook.py).
+                "error": None if sent else (message.error or message.bounce_reason or message.get_status_display()),
             })
 
         for episode in LocationViewSet._group_alarm_episodes(alarms):

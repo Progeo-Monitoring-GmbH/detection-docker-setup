@@ -371,13 +371,23 @@ class InterfaceViewSet(ViewSet):
             "configured": is_configured(service),
         })
 
+    @require_module_permissions(MODULE_INTERFACE, MODULE_SMS_ENABLED)
+    @action(detail=False, url_path="messenger/whatsapp/webhook", methods=["GET"])
+    def whatsapp_webhook(self, request, *args, **kwargs):
+        """GET: the WhatsApp webhook as Meta must be set up - the callback URL,
+        whether its env secrets are set, the last event received."""
+        from progeo.helper import whatsapp_webhook
+
+        return RequestSuccess({"webhook": whatsapp_webhook.status()})
+
     @require_module_permissions(MODULE_INTERFACE, MODULE_SMS_ENABLED, MODULE_SMS_EDIT)
     @action(detail=False, url_path=MESSENGER_PATH + "/test", methods=["POST"])
     def messenger_test(self, request, service=None, *args, **kwargs):
         """POST: send a real test message via `service`.
 
-        Body: {"to": "+4915..." | "@name:server", "message"?: "..."} plus
-        optional config overrides, so unsaved form values can be tested."""
+        Body: {"to": "+4915..." | "@name:server", "message"?: "...",
+        "language"?: "de"|"en"|"nl" (the WhatsApp template's)} plus optional
+        config overrides, so unsaved form values can be tested."""
         from progeo.helper.messenger import (
             DEFAULT_TEST_BODY,
             LABELS,
@@ -405,9 +415,10 @@ class InterfaceViewSet(ViewSet):
             }})
 
         body = str(values.get("message") or DEFAULT_TEST_BODY).strip()
+        language = str(values.get("language") or "").strip() or None
         steps = [f"Sending a {LABELS[service]} message to {to} ..."]
         try:
-            result = send_message(service, to, body, cfg=overrides, category="test")
+            result = send_message(service, to, body, cfg=overrides, category="test", language=language)
         except MessengerError as exc:
             steps.append("Sending failed.")
             return RequestSuccess({"test": {"ok": False, "steps": steps, "error": str(exc)}})

@@ -17,8 +17,14 @@ helper/interface_config.py), with django.env as fallback:
   WhatsApp  WhatsApp Business Cloud API (Meta):
               POST https://graph.facebook.com/{api_version}/{phone_number_id}/messages
             Business-initiated messages are only delivered as approved
-            templates (outside the 24h window after the user wrote to us),
-            so with `template` set the text goes in as its body parameter {{1}}.
+            templates (outside the 24h window after the user wrote to us).
+            With `template` set the text goes in as two body parameters
+            (template_parameters: {{1}} the first line, {{2}} the rest), in
+            the recipient's language when the template is approved in it
+            (template_language_for: `template_languages`, else the fallback
+            `template_language`). Delivery reports come back through the
+            webhook (helper/whatsapp_webhook.py): a failed message counts as
+            bounced, like a mail.
   Matrix    a bot account on the homeserver (access token) - our own is
             progeo-matrix (profile "messenger", docker/matrix/README.md),
             whose users sign in with their portal login (helper/matrix_accounts.py). A user address
@@ -50,6 +56,10 @@ REQUIRED = {
 }
 MATRIX_ROOMS_KEY = "matrix_rooms"
 MAX_LENGTH = 2000
+# Meta allows 1024 characters for a template body including its own text:
+# the two parameters stay well below that together.
+TEMPLATE_HEADLINE_MAX = 200
+TEMPLATE_DETAILS_MAX = 700
 TIMEOUT = 15
 # How long a Signal QR code waits to be scanned (signal_link_wait).
 SIGNAL_LINK_TIMEOUT = 300
@@ -109,7 +119,8 @@ def message_text(body: str) -> str:
 
 
 def send_message(service: str, to: str, body: str, cfg: dict | None = None, location=None,
-                 category: str = "system", bypass_location_switch: bool = False) -> dict:
+                 category: str = "system", bypass_location_switch: bool = False,
+                 language: str | None = None, case_id: int | None = None) -> dict:
     """Send one messenger message and log the attempt.
 
     The outbound guard runs first: a `location` whose notifications are
@@ -117,6 +128,9 @@ def send_message(service: str, to: str, body: str, cfg: dict | None = None, loca
     `bypass_location_switch` skips that check); limits / the circuit breaker raise
     MessengerBlocked, and with settings.MESSENGER_DRY_RUN the message is only
     logged. `cfg` overrides the stored gateway config (unsaved form values).
+    `language` (de/en/nl): the recipient's, for the WhatsApp template.
+    `case_id`: the NotificationCase the message belongs to - a failed
+    WhatsApp delivery (webhook) reaches the case like a mail bounce.
 
     Returns {"success": True, "service", "to", "message_id"} - plus
     "dry_run": True when nothing was sent.
@@ -143,7 +157,7 @@ def send_message(service: str, to: str, body: str, cfg: dict | None = None, loca
         ilog(f"{LABELS[service]} message to {recipient} withheld: notifications of location {location.pk} disabled",
              tag="[MESSENGER]")
         outbound.log(channel, status.WITHHELD, recipient, category=category, subject=subject,
-                     location=location, error=outbound.WITHHELD_ERROR)
+                     location=location, error=outbound.WITHHELD_ERROR, case_id=case_id)
         return {"success": False, "withheld": True, "service": service, "to": recipient, "message_id": None}
 
     _allowed, rejected = outbound.check(channel, [recipient])
@@ -151,34 +165,37 @@ def send_message(service: str, to: str, body: str, cfg: dict | None = None, loca
         reject_status, error = rejected[recipient]
         elog(f"{LABELS[service]} message to {recipient} not sent: {error}", tag="[MESSENGER]")
         outbound.log(channel, reject_status, recipient, category=category, subject=subject,
-                     location=location, error=error)
+                     location=location, error=error, case_id=case_id)
         raise MessengerBlocked(error)
 
     if outbound.messenger_dry_run():
         ilog(f"MESSENGER_DRY_RUN: {LABELS[service]} message to {recipient} logged, not sent", tag="[MESSENGER]")
-        outbound.log(channel, status.DRY_RUN, recipient, category=category, subject=subject, location=location)
+        outbound.log(channel, status.DRY_RUN, recipient, category=category, subject=subject, location=location,
+                     case_id=case_id)
         return {"success": True, "dry_run": True, "service": service, "to": recipient, "message_id": None}
 
     try:
-        message_id = _dispatch(service, recipient, body, effective)
+        message_id = _dispatch(service, recipient, body, effective, language=language)
     except MessengerError as exc:
         elog(f"{LABELS[service]} message to {recipient} failed: {exc}", tag="[MESSENGER]")
         outbound.log(channel, status.FAILED, recipient, actual_recipient=recipient, category=category,
-                     subject=subject, location=location, error=str(exc))
+                     subject=subject, location=location, error=str(exc), case_id=case_id)
         raise
     ilog(f"{LABELS[service]} message sent to {recipient} ({message_id})", tag="[MESSENGER]")
     outbound.log(channel, status.SENT, recipient, actual_recipient=recipient, category=category,
-                 subject=subject, message_id=message_id or "", location=location)
+                 subject=subject, message_id=message_id or "", location=location, case_id=case_id)
     return {"success": True, "service": service, "to": recipient, "message_id": message_id}
 
 
-def _dispatch(service: str, to: str, body: str, cfg: dict) -> str | None:
+def _dispatch(service: str, to: str, body: str, cfg: dict, language: str | None = None) -> str | None:
     """The actual gateway request of send_message, without logging. Returns
     the gateway's message id (if it has one)."""
     missing = [field for field in REQUIRED[service] if not str(cfg.get(field) or "").strip()]
     if missing:
         raise MessengerError(f"{LABELS[service]} is not configured: missing {', '.join(missing)}.")
-    return {"signal": _send_signal, "whatsapp": _send_whatsapp, "matrix": _send_matrix}[service](to, body, cfg)
+    if service == "whatsapp":
+        return _send_whatsapp(to, body, cfg, language=language)
+    return {"signal": _send_signal, "matrix": _send_matrix}[service](to, body, cfg)
 
 
 def _request(service: str, method: str, url: str, timeout: int = TIMEOUT, **kwargs):
@@ -316,15 +333,50 @@ def whatsapp_parameter(text: str) -> str:
     return " ".join(str(text).split())
 
 
-def _send_whatsapp(to: str, body: str, cfg: dict) -> str | None:
+def _cut(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit - 3].rstrip() + "..."
+
+
+def template_parameters(body: str) -> list[str]:
+    """The two body parameters of the WhatsApp template: {{1}} the first line
+    of the text (the headline), {{2}} the other lines joined with " · ".
+    Meta refuses empty parameters: a missing part is "-"."""
+    lines = [line for line in (whatsapp_parameter(line) for line in str(body or "").splitlines()) if line]
+    headline = _cut(lines[0], TEMPLATE_HEADLINE_MAX) if lines else "-"
+    details = _cut(" · ".join(lines[1:]), TEMPLATE_DETAILS_MAX) if len(lines) > 1 else "-"
+    return [headline, details]
+
+
+def template_language_for(cfg: dict, language: str | None) -> str:
+    """The template language to send in for a recipient `language`
+    (de/en/nl): the entry of `template_languages` - the comma separated
+    Meta codes the template is approved in, e.g. "de,en_GB,nl" - that is
+    the language or a variant of it; otherwise the fallback `template_language`."""
+    fallback = str(cfg.get("template_language") or "de").strip()
+    wanted = str(language or "").strip().lower().replace("-", "_")
+    if not wanted:
+        return fallback
+    approved = [code.strip() for code in str(cfg.get("template_languages") or "").split(",") if code.strip()]
+    for code in approved:
+        if code.lower() == wanted:
+            return code
+    for code in approved:
+        if code.lower().split("_")[0] == wanted.split("_")[0]:
+            return code
+    return fallback
+
+
+def _send_whatsapp(to: str, body: str, cfg: dict, language: str | None = None) -> str | None:
     url = (f"https://graph.facebook.com/{cfg.get('api_version') or 'v21.0'}/"
            f"{quote(str(cfg['phone_number_id']), safe='')}/messages")
     payload = {"messaging_product": "whatsapp", "to": to.lstrip("+")}
     if cfg.get("template"):
         payload.update({"type": "template", "template": {
             "name": cfg["template"],
-            "language": {"code": cfg.get("template_language") or "de"},
-            "components": [{"type": "body", "parameters": [{"type": "text", "text": whatsapp_parameter(body)}]}],
+            "language": {"code": template_language_for(cfg, language)},
+            "components": [{"type": "body", "parameters": [
+                {"type": "text", "text": text} for text in template_parameters(body)
+            ]}],
         }})
     else:
         payload.update({"type": "text", "text": {"body": body}})

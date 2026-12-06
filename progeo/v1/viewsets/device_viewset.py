@@ -37,6 +37,7 @@ from progeo.helper.alarm_evaluation import (
 from progeo.helper.basics import RequestFailed, RequestSuccess, elog, ilog
 from progeo.helper.controller_wifi import parse_lua_wifi, request_controller_wifi_update
 from progeo.helper.device_utils import CONFIG_TASK_WAIT_SECONDS
+from progeo.helper.dragino import imei_measurement
 from progeo.helper.location_access import (
     can_see_location,
     is_staff_admin,
@@ -60,10 +61,8 @@ from progeo.v1.legacy.executor import (
     fetch_and_import_legacy_project,
     ingest_db,
     ingest_legacy_query,
-    parse_sample_timestamp,
     save_measurement_from_legacy_data,
 )
-from progeo.v1.legacy.helper_resistance import calc_resistances
 from progeo.v1.models import (
     LimitedToken,
     ProgeoDevice,
@@ -569,80 +568,16 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
         if not raw_values:
             return RequestFailed({"reason": "No sample provided"})
 
-        samples = []
-        resistance_rows = []
-        if isinstance(raw_values, dict):
-            series_keys = [key for key in raw_values if str(key).isdigit()]
-            ilog(f"catch_legacy_imei_data | series_keys: {series_keys} | raw_values: {raw_values}", tag="[IMEI]")
-            for key in sorted(series_keys, key=int):
-                row = raw_values.get(key)
-                if not isinstance(row, (list, tuple)) or len(row) < 2:
-                    continue
-
-                idc_intput, vdc_intput, ts = row[0], row[1], row[2]
-                if idc_intput is not None:
-                    try:
-                        idc_intput = float(idc_intput)
-                    except (TypeError, ValueError):
-                        idc_intput = None
-
-                if vdc_intput is not None:
-                    try:
-                        vdc_intput = float(vdc_intput)
-                    except (TypeError, ValueError):
-                        vdc_intput = None
-
-                if ts is not None:
-                    ts = parse_sample_timestamp(ts)
-                elif raw_values.get("time") is not None:
-                    ts = raw_values.get("time")
-
-                result = calc_resistances(vdc_intput=vdc_intput, idc_intput=idc_intput)
-                sample_value = result.get("r_vdc_ohm")
-
-                if sample_value is not None and math.isfinite(float(sample_value)):
-                    samples.append(round(float(sample_value), 2))
-
-                resistance_rows.append({
-                    "index": key,
-                    "timestamp": ts,
-                    **result,
-                })
-                ilog(f"catch_legacy_imei_data | index: {key} | row: {row} | result: {result}", tag="[IMEI]")
-
-        if not samples and isinstance(raw_values, list):
-            for value in raw_values:
-                try:
-                    samples.append(float(value))
-                except (TypeError, ValueError):
-                    elog(f"Missmatch for value: {value}", tag="[IMEI]")
-                    continue
-
         project_id = request.data.get("project_id")
         if project_id is not None and isinstance(project_id, str) and project_id.strip() == "":
             project_id = None
 
-        battery_v = None
-        if isinstance(raw_values, dict):
-            device_id = raw_values.get("IMEI") if raw_values.get("IMEI") else (
-                str(project_id) if project_id is not None else "legacy-field-unknown")
-            # Battery voltage in V, e.g. 'battery': 3.651.
-            try:
-                battery_v = float(raw_values.get("battery"))
-            except (TypeError, ValueError):
-                battery_v = None
-            if battery_v is not None and not math.isfinite(battery_v):
-                battery_v = None
-        else:
-            device_id = str(project_id) if project_id is not None else "legacy-field-unknown"
-
-        data = {
-            "project_id": project_id,
-            "raw": raw_values,
-            "resistance_rows": resistance_rows,
-            "samples": samples,
-            "battery_v": battery_v,
-        }
+        # Series values -> resistances (helper/dragino.py); the Dragino's
+        # clock runs in UTC.
+        device_id, data = imei_measurement(raw_values, project_id, packet_id=request.data.get("id"))
+        ilog(f"catch_legacy_imei_data | device: {device_id} | raw_values: {raw_values} | "
+             f"resistance_rows: {data['resistance_rows']}", tag="[IMEI]")
+        samples, resistance_rows, battery_v = data["samples"], data["resistance_rows"], data["battery_v"]
 
         save_measurement_from_legacy_data(
             measurement=data,

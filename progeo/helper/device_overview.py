@@ -33,9 +33,12 @@ def device_model(hardware):
     in device.hardware. None if hardware names no known model (e.g. the
     "7067_S1" of a smartex io sensor) - the overview then shows device.type."""
     from progeo.helper.device_provisioning import MODELS, ascii_model
+    from progeo.helper.dragino import DRAGINO_HARDWARE
 
     model = ascii_model(hardware).lower()
-    return next((known for known in MODELS if known.lower() == model), None) if model else None
+    # Third-party sensors are no provisioning model, but still a known one.
+    known_models = [*MODELS, DRAGINO_HARDWARE]
+    return next((known for known in known_models if known.lower() == model), None) if model else None
 
 
 # devEui of an RS485 climate sensor at an M5: "<M5 hash>-RS<address>"

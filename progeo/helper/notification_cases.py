@@ -420,17 +420,20 @@ def _send_short_messages(case, rows, bodies):
     languages = _languages(rows)
     sms = chats = 0
     for row in rows:
-        sms_body, messenger_body = bodies[languages.get(row.get("user_id"), "de")]
+        language = languages.get(row.get("user_id"), "de")
+        sms_body, messenger_body = bodies[language]
         if row.get("mobile"):
             try:
-                result = esendex.send_sms(row["mobile"], sms_body, location=location, category="alarm")
+                result = esendex.send_sms(row["mobile"], sms_body, location=location, category="alarm",
+                                          case_id=case.pk)
                 sms += 0 if result.get("withheld") else 1
             except esendex.EsendexError as exc:
                 elog(f"[notification_cases] SMS to {row.get('name')} failed: {exc}")
         if row.get("messenger"):
             try:
                 result = messenger.send_message(row["messenger"]["service"], row["messenger"]["address"],
-                                                messenger_body, location=location, category="alarm")
+                                                messenger_body, location=location, category="alarm",
+                                                language=language, case_id=case.pk)
                 chats += 0 if result.get("withheld") else 1
             except messenger.MessengerError as exc:
                 elog(f"[notification_cases] Messenger message to {row.get('name')} failed: {exc}")
@@ -1061,7 +1064,8 @@ def link_info(token_row) -> dict:
 # ---------------------------------------------------------------------------- bounces
 
 def note_bounce(row) -> None:
-    """An OutboundMessage of a case bounced (helper/bounces.apply_bounce)."""
+    """An OutboundMessage of a case bounced: a mail (helper/bounces.apply_bounce)
+    or a WhatsApp message Meta could not deliver (helper/whatsapp_webhook)."""
     from progeo.v1.models import NotificationCase, OutboundMessage
 
     case = NotificationCase.objects.using(DB).filter(pk=row.case_id).first()
@@ -1077,7 +1081,7 @@ def note_bounce(row) -> None:
     if latest.exists() and not reached and case.is_open and not case.unreachable_since:
         case.unreachable_since = _now()
         _save(case, "unreachable_since")
-        event(case, "unreachable", "Alle Mails der letzten Stufe unzustellbar")
+        event(case, "unreachable", "Alle Nachrichten der letzten Stufe unzustellbar")
 
 
 # ---------------------------------------------------------------------------- staff digest

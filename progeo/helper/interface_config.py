@@ -49,9 +49,14 @@ DEFAULT_SIGNAL = {
 DEFAULT_WHATSAPP = {
     "phone_number_id": "",
     "access_token": "",
-    # Approved template with one body parameter {{1}}; empty = free text
-    # (only delivered within 24h after the user wrote to the business).
+    # Approved template with two body parameters ({{1}} headline, {{2}}
+    # details - messenger.template_parameters); empty = free text (only
+    # delivered within 24h after the user wrote to the business).
     "template": "",
+    # Meta codes the template is approved in, comma separated ("de,en,nl"):
+    # each recipient gets their language if it is listed ...
+    "template_languages": "de",
+    # ... otherwise this one.
     "template_language": "de",
     "api_version": "v21.0",
 }
@@ -91,6 +96,7 @@ _WHATSAPP_ENV = {
     "phone_number_id": "WHATSAPP_PHONE_NUMBER_ID",
     "access_token": "WHATSAPP_ACCESS_TOKEN",
     "template": "WHATSAPP_TEMPLATE",
+    "template_languages": "WHATSAPP_TEMPLATE_LANGUAGES",
     "template_language": "WHATSAPP_TEMPLATE_LANGUAGE",
     "api_version": "WHATSAPP_API_VERSION",
 }

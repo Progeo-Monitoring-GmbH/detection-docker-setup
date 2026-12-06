@@ -118,6 +118,22 @@ describe('StaffNotificationCases', () => {
     expect(container.querySelector('[data-testid="staff-notifications-legend"]')).not.toBeNull();
   });
 
+  it('reports the open cases of every kind (the number on the /staff/ tab)', async () => {
+    api.answers['/v1/notification-case/summary/'] = {
+      ...(api.answers['/v1/notification-case/summary/'] as object),
+      counts: { offline: { open: 3 }, alarm: { open: 2 } },
+    };
+    const onOpenCount = vi.fn();
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <StaffNotificationCases onOpenCount={onOpenCount} />
+        </MemoryRouter>,
+      );
+    });
+    expect(onOpenCount).toHaveBeenLastCalledWith(5);
+  });
+
   it('turns the phase summary on its side on phones', async () => {
     const desktop = window.matchMedia;
     window.matchMedia = ((query: string) => ({

@@ -158,11 +158,11 @@ def test_signal_link_starts_the_qr_login_and_waits_for_the_scan(gateway):
     assert gateway.calls[4]["url"] == f"{PROVISION}/login/step/L1/fi.mau.signal.login.qr/display_and_wait?{BOT_QUERY}"
 
 
-def test_whatsapp_sends_the_text_as_template_parameter(gateway):
+def test_whatsapp_sends_headline_and_details_as_template_parameters(gateway):
     gateway.answers = [FakeResponse(200, {"messages": [{"id": "wamid.1"}]})]
     cfg = {**WHATSAPP, "template": "progeo_alarm"}
 
-    assert messenger._dispatch("whatsapp", "+4915112345", "Alarm\nObjekt  4711", cfg) == "wamid.1"
+    assert messenger._dispatch("whatsapp", "+4915112345", "Alarm  Halle\nMesswert 180\n\nhttps://x/p", cfg) == "wamid.1"
 
     [call] = gateway.calls
     assert call["url"] == "https://graph.facebook.com/v21.0/1234/messages"
@@ -170,8 +170,28 @@ def test_whatsapp_sends_the_text_as_template_parameter(gateway):
     assert call["json"]["to"] == "4915112345"
     assert call["json"]["template"] == {
         "name": "progeo_alarm", "language": {"code": "de"},
-        "components": [{"type": "body", "parameters": [{"type": "text", "text": "Alarm Objekt 4711"}]}],
+        "components": [{"type": "body", "parameters": [
+            {"type": "text", "text": "Alarm Halle"}, {"type": "text", "text": "Messwert 180 · https://x/p"},
+        ]}],
     }
+
+
+def test_template_parameters_are_never_empty_and_stay_short():
+    assert messenger.template_parameters("ProGeo: Test") == ["ProGeo: Test", "-"]
+    assert messenger.template_parameters("") == ["-", "-"]
+    headline, details = messenger.template_parameters("A" * 500 + "\n" + "B\t  b\n" * 400)
+    assert len(headline) == messenger.TEMPLATE_HEADLINE_MAX and headline.endswith("...")
+    assert len(details) <= messenger.TEMPLATE_DETAILS_MAX and "\t" not in details and "\n" not in details
+
+
+def test_template_language_follows_the_recipient_where_the_template_is_approved():
+    cfg = {"template_languages": "de, en_GB,nl", "template_language": "de"}
+
+    assert messenger.template_language_for(cfg, "nl") == "nl"
+    assert messenger.template_language_for(cfg, "en") == "en_GB"
+    assert messenger.template_language_for(cfg, "fr") == "de"
+    assert messenger.template_language_for(cfg, None) == "de"
+    assert messenger.template_language_for({"template_languages": "", "template_language": "nl"}, "en") == "nl"
 
 
 def test_whatsapp_without_template_sends_free_text(gateway):
@@ -336,6 +356,28 @@ def test_alarm_reaches_messenger_subscribers(site):
     assert row.recipient == "+491602"
     assert row.subject.startswith("[WhatsApp] ProGeo Alarm - Objekt 4711 Halle Nord\n")
     assert "/project/4711/status" in row.subject
+    # The case is on the row: a failed delivery (webhook) reaches it.
+    assert row.case_id is not None
+
+
+def test_alarm_whatsapp_template_goes_out_in_the_recipients_language(site, gateway, live):
+    location, device = site
+    _store("whatsapp", {**WHATSAPP, "template": "progeo_alarm", "template_languages": "de,nl"})
+    _subscriber(location, ProgeoAccess.NotifiTrans.MESSENGER, messenger="whatsapp", messenger_id="+31 6 1",
+                language="nl")
+    gateway.answers = [FakeResponse(200, {"messages": [{"id": "wamid.nl"}]})]
+    alarm = f.make_alarm(device, value=180, triggered_ago=f.minutes(5))
+
+    notifications.notify_alarm(alarm, location, f.DB)
+
+    [call] = gateway.calls
+    template = call["json"]["template"]
+    assert template["language"] == {"code": "nl"}
+    headline, details = (parameter["text"] for parameter in template["components"][0]["parameters"])
+    assert headline == "ProGeo alarm - object 4711 Halle Nord"
+    assert "meetwaarde 180" in details and "/project/4711/status" in details
+    row = OutboundMessage.objects.using(f.DB).get(message_id="wamid.nl")
+    assert row.status == "sent" and row.case_id is not None
 
 
 def test_timeline_shows_messenger_messages():
@@ -394,12 +436,14 @@ def test_messenger_test_sends_with_the_form_values(api_client, gateway, live):
     _login(api_client, *SMS_EDIT)
 
     test = api_client.post("/v1/interface/messenger/whatsapp/test/",
-                           {"to": "+4915112345", "template": "progeo_test"}, format="json").json()["test"]
+                           {"to": "+4915112345", "template": "progeo_test", "template_languages": "de,nl",
+                            "language": "nl"}, format="json").json()["test"]
 
     assert test == {"ok": True, "steps": ["Sending a WhatsApp message to +4915112345 ...", "Delivered (wamid.7)."],
                     "error": None}
     template = gateway.calls[0]["json"]["template"]
     assert template["name"] == "progeo_test"
+    assert template["language"] == {"code": "nl"}
     assert template["components"][0]["parameters"][0]["text"] == messenger.DEFAULT_TEST_BODY
 
 

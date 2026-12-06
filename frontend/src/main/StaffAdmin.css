@@ -339,3 +339,8 @@
   border-color: var(--bs-danger);
   font-weight: 600;
 }
+
+/* The tabs of /staff/ (StaffAdminTabs.tsx): the room the first card had above. */
+.nav-tabs.staff-admin-tabs {
+  margin-top: 1.5rem;
+}

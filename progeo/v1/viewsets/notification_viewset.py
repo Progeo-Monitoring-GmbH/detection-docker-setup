@@ -14,6 +14,7 @@ and must neither acknowledge an alarm nor unsubscribe anybody.
 Staff (is_staff or is_superuser) - the monitoring of the cases:
   GET  /v1/notification-case/?state=open|resolved|all&kind=offline|alarm&location=<id>
   GET  /v1/notification-case/summary/
+  GET  /v1/notification-case/open-count/    {open: n} - the number on the tab of /staff/
   GET  /v1/notification-case/timeline/      the open cases as timelines (helper/notification_timeline.py)
   GET  /v1/notification-case/<pk>/          with its protocol
   POST /v1/notification-case/<pk>/mute/     {days: n | null (until unmuted)}
@@ -245,6 +246,17 @@ class NotificationCaseViewSet(viewsets.ViewSet):
             # More open cases than shown: the page says so.
             "total": notification_timeline.open_case_count(),
             "limit": notification_timeline.LIMIT,
+        })
+
+    @action(detail=False, methods=["GET"], url_path="open-count")
+    def open_count(self, request, *args, **kwargs):
+        """How many cases are open - the number on the staff admin's tab, loaded with every
+        visit of /staff/, so one COUNT instead of the summary's walk over the open cases."""
+        denied = self._denied(request)
+        if denied:
+            return denied
+        return RequestSuccess({
+            "open": NotificationCase.objects.using(DB).filter(state=NotificationCase.State.OPEN).count(),
         })
 
     @action(detail=False, methods=["GET"])

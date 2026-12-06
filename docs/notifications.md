@@ -139,6 +139,35 @@ The notifications tab of an object has a card "Notifications on your phone" (`No
 
 **Phone numbers** are stored in E.164 (`+4917112345678`, `helper/phone_numbers.py`): the user's mobile number, the object contact's phone and the access request's phone. A national number (`0171 …`) gets the German calling code. Values stored before stay as they are until they are changed; a new implausible number is refused (`phone_invalid`).
 
+## WhatsApp
+
+WhatsApp goes through Meta's WhatsApp Business Cloud API (`helper/messenger.py`). It is configured under Schnittstelle → Messenger: WhatsApp, with `WHATSAPP_*` from django.env as the fallback.
+
+**Templates.** Meta only delivers messages that we start as approved templates. The single exception is the 24h window after the user last wrote to the business number. Every message, alarm and test alike, fills **one template with two body parameters**:
+
+- `{{1}}`: the first line of the text, e.g. "ProGeo Alarm - Objekt 4711 Halle Nord"
+- `{{2}}`: the other lines joined with " · " (time, reading, sensors, portal link)
+
+Meta forbids line breaks in parameters, refuses empty ones (we send "-" instead) and allows 1024 characters per body; the parameters are cut to 200 and 700 characters (`template_parameters`).
+
+Create the template in the WhatsApp Manager under **one name** (e.g. `progeo_alarm`), category **Utility**, with one translation per language. A body must not start or end with a parameter:
+
+| Language | Body |
+| --- | --- |
+| de | `Neue Meldung aus Ihrem ProGeo Monitoring:` ⏎ `{{1}}` ⏎ `{{2}}` ⏎⏎ `Diese Nachricht wurde automatisch versendet.` |
+| en | `New notification from your ProGeo monitoring:` ⏎ `{{1}}` ⏎ `{{2}}` ⏎⏎ `This message was sent automatically.` |
+| nl | `Nieuwe melding van uw ProGeo monitoring:` ⏎ `{{1}}` ⏎ `{{2}}` ⏎⏎ `Dit bericht is automatisch verzonden.` |
+
+**Language.** Each recipient gets the template in their language (`UserProfile.language`, as for the mails) if that language is listed under *approved languages* (`template_languages`, e.g. `de,en,nl`; Meta codes like `en_GB` match `en`). Otherwise the template goes out in the *fallback language* (`template_language`). Until a translation is approved, leave it out of the list: a language that is listed but not approved fails with error 132001. The test message of the card can be sent in any of the three languages.
+
+**Delivery reports (webhook).** "Sent" only means the API accepted the message. Whether it was delivered comes later, through `GET/POST /api/whatsapp/webhook/` (`helper/whatsapp_webhook.py`):
+
+1. Set `WHATSAPP_WEBHOOK_VERIFY_TOKEN` (our own random value) and `WHATSAPP_APP_SECRET` (Meta app → App settings → Basic) in django.env. They live only there; the card shows whether they are set.
+2. In the Meta app, under WhatsApp → Configuration, enter the callback URL shown on the card and the verify token, then subscribe to the field **messages**.
+3. Meta signs every post (`X-Hub-Signature-256`). Posts without a valid signature are refused, and so is everything while no app secret is set.
+
+A **failed** status marks the `OutboundMessage` as bounced, with Meta's error code, text and a hint (e.g. 131026 "not on WhatsApp", 131047 "24h window over", 132001 "template missing in this language"). Like a mail bounce, it reaches the case (`note_bounce`): the case gets a `bounce` event, and if nothing of the last stage reached anybody it becomes **unreachable**. For this, SMS and messenger messages of a stage carry the case too (`OutboundMessage.case_id`). `delivered` and `read` change nothing. Messages that users write to the number are only logged, without their text. The card shows when the last event came in.
+
 ## Monitoring
 
 **Staff → Benachrichtigungen** shows a tile row of open cases per kind and phase, and a list filterable by state and kind. A case's detail view has its devices or alarms, who was notified, the protocol, and the actions *mute 7 days*, *mute until released*, *release* and *close*.

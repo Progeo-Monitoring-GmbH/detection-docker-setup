@@ -508,12 +508,16 @@ def test_staff_monitoring_lists_mutes_and_closes(site, live, api_client):
 
     api_client.force_authenticate(user=f.make_user())
     assert api_client.get("/v1/notification-case/").status_code == 403
+    assert api_client.get("/v1/notification-case/open-count/").status_code == 403
 
     api_client.force_authenticate(user=f.make_user(staff=True))
     listed = api_client.get("/v1/notification-case/?state=open&kind=offline").data["cases"]
     assert any(row["id"] == case.pk and row["phase"] == "detected" for row in listed)
     summary = api_client.get("/v1/notification-case/summary/").data
     assert summary["counts"]["offline"]["open"] >= 1
+    # The tab's number: the open cases of every kind, as the summary counts them.
+    open_before = api_client.get("/v1/notification-case/open-count/").data["open"]
+    assert open_before == sum(counts["open"] for counts in summary["counts"].values())
 
     muted = api_client.post(f"/v1/notification-case/{case.pk}/mute/", {"days": 2}, format="json").data["case"]
     assert muted["muted"] is True and muted["phase"] == "muted"
@@ -521,6 +525,7 @@ def test_staff_monitoring_lists_mutes_and_closes(site, live, api_client):
     assert unmuted["muted"] is False
     closed = api_client.post(f"/v1/notification-case/{case.pk}/close/", {"text": "Rückbau"}, format="json")
     assert closed.data["case"]["state"] == "resolved" and closed.data["case"]["resolution"] == "manual"
+    assert api_client.get("/v1/notification-case/open-count/").data["open"] == open_before - 1
     detail = api_client.get(f"/v1/notification-case/{case.pk}/").data["case"]
     assert [event["kind"] for event in detail["events"]] == ["opened", "muted", "unmuted", "resolved"]
 

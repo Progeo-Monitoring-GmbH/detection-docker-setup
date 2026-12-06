@@ -4,7 +4,8 @@ sender will send next, when and to whom.
 
 Read only. The past comes from the case's protocol (NotificationCaseEvent
 "stage") and the mails of the case (OutboundMessage.case_id - SMS and
-messenger messages carry no case, only their counts in the stage event).
+messenger messages carry the case too, but are shown only as counts in the
+stage event).
 The future is computed with the sender's own rules (notification_cases:
 due_at, recipients, the stage contents of send_alarm_stage /
 send_offline_stage), so the view and the sending can't drift apart.

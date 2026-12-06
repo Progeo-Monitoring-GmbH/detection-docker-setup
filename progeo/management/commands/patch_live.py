@@ -1071,7 +1071,11 @@ class Command(BaseCommand):
         '                            locations without a position are left alone; read only unless --apply\n'
         '  enable_rain_check         switch the rain check on for every location with a valid position\n'
         '                            (not 0/0, on the globe), then read the rain of the last 30 days for\n'
-        '                            all rain-check locations - read only unless --apply\n\n'
+        '                            all rain-check locations - read only unless --apply\n'
+        '  dragino_import            create the Dragino PS-NB sensors taken over from the old system\n'
+        '                            (helper/dragino.py DRAGINO_DEVICES) and import their packets from its\n'
+        '                            log dragino.txt (downloaded, or --source <file>); corrects the times\n'
+        '                            of the stored ones - read only unless --apply\n\n'
         'Examples:\n'
         '  python manage.py patch_live --patch fix_dragino_usage\n'
         '  python manage.py patch_live --patch fetch_legacy_data\n'
@@ -1087,7 +1091,8 @@ class Command(BaseCommand):
         '  python manage.py patch_live --patch clean_heat_limits [--apply]\n'
         '  python manage.py patch_live --patch airtable_fill_missing [--apply]\n'
         '  python manage.py patch_live --patch english_abroad [--apply]\n'
-        '  python manage.py patch_live --patch enable_rain_check [--apply]'
+        '  python manage.py patch_live --patch enable_rain_check [--apply]\n'
+        '  python manage.py patch_live --patch dragino_import [--source dragino.txt] [--apply]'
     )
 
     def add_arguments(self, parser):
@@ -1098,8 +1103,10 @@ class Command(BaseCommand):
                             help="drop_duplicate_locations, drop_is_plans, koords_to_points, "
                                  "sensor_count_from_samples, hardware_from_project_type, unknown_db_devices, "
                                  "clean_heat_limits, "
-                                 "airtable_fill_missing, english_abroad, enable_rain_check: change the data "
-                                 "(default: only report)")
+                                 "airtable_fill_missing, english_abroad, enable_rain_check, dragino_import: "
+                                 "change the data (default: only report)")
+        parser.add_argument("--source", default=None,
+                            help="dragino_import: a local copy of dragino.txt (default: download it)")
 
 
 
@@ -1153,6 +1160,25 @@ class Command(BaseCommand):
             from progeo.helper.weather import enable_rain_check
 
             enable_rain_check(apply=options["apply"])
+
+        if patch == "dragino_import":
+            from progeo.helper.dragino import (
+                DRAGINO_LOG_URL,
+                fetch_dragino_log,
+                import_dragino_log,
+            )
+
+            source = options.get("source")
+            try:
+                if source:
+                    with open(source, encoding="utf-8", errors="replace") as log_file:
+                        text = log_file.read()
+                else:
+                    text = fetch_dragino_log()
+            except (OSError, HTTPError, URLError) as exc:
+                elog(f"dragino_import: cannot read {source or DRAGINO_LOG_URL}: {exc}")
+            else:
+                import_dragino_log(text, apply=options["apply"])
 
         if patch == "fetch_koords":
             fetch_koords()

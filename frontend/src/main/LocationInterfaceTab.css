@@ -5,6 +5,10 @@
   width: 240px;
 }
 
+.form-select.interface-test-language {
+  width: 140px;
+}
+
 .interface-signal-hint {
   max-width: 320px;
 }

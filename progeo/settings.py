@@ -86,6 +86,11 @@ METRICS_TOKEN = (os.getenv("METRICS_TOKEN") or "").strip()
 # ########################################################################
 SMS_DRY_RUN = parse_boolean(os.getenv("SMS_DRY_RUN", "1"))
 MESSENGER_DRY_RUN = parse_boolean(os.getenv("MESSENGER_DRY_RUN", "1"))
+# WhatsApp webhook (helper/whatsapp_webhook.py): the verify token Meta sends
+# when the callback URL is registered, and the Meta app's secret its event
+# posts are signed with. Without the app secret every post is refused.
+WHATSAPP_WEBHOOK_VERIFY_TOKEN = (os.getenv("WHATSAPP_WEBHOOK_VERIFY_TOKEN") or "").strip()
+WHATSAPP_APP_SECRET = (os.getenv("WHATSAPP_APP_SECRET") or "").strip()
 # Envelope sender (Return-Path) - bounces land in this mailbox. Empty = the
 # SMTP login (MAIL_USER) when it is an address, else the From address.
 MAIL_ENVELOPE_FROM = (os.getenv("MAIL_ENVELOPE_FROM") or "").strip()

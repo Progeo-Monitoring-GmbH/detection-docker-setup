@@ -77,18 +77,22 @@ const MESSENGER_CARDS: Record<
     description: (
       <>
         WhatsApp Business Cloud API (Meta). Messages the business starts are
-        only delivered as approved templates: set a template with one body
-        parameter <code>{'{{1}}'}</code> (the notification text). Without a
-        template, messages only arrive within 24h after the user last wrote
-        to the business number. Env fallback: <code>WHATSAPP_*</code>.
+        only delivered as approved templates (category Utility) with two body
+        parameters: <code>{'{{1}}'}</code> the headline, <code>{'{{2}}'}</code> the
+        details. Each recipient gets the template in their language if it is
+        listed under <strong>approved languages</strong>, otherwise in the
+        fallback language. Without a template, messages only arrive within 24h
+        after the user last wrote to the business number. Env fallback:{' '}
+        <code>WHATSAPP_*</code>.
       </>
     ),
     fields: [
       { key: 'phone_number_id', label: 'Phone number ID', md: 6 },
       { key: 'access_token', label: 'Access token', secret: true, md: 6 },
-      { key: 'template', label: 'Template name', placeholder: 'progeo_alarm', md: 4 },
-      { key: 'template_language', label: 'Template language', placeholder: 'de', md: 4 },
-      { key: 'api_version', label: 'Graph API version', placeholder: 'v21.0', md: 4 },
+      { key: 'template', label: 'Template name', placeholder: 'progeo_alarm', md: 3 },
+      { key: 'template_languages', label: 'Approved languages', placeholder: 'de,en,nl', md: 3 },
+      { key: 'template_language', label: 'Fallback language', placeholder: 'de', md: 3 },
+      { key: 'api_version', label: 'Graph API version', placeholder: 'v21.0', md: 3 },
     ],
     toPlaceholder: '+49 151 2345678',
   },
@@ -827,12 +831,68 @@ const SignalLinkPanel = ({ canEdit }: { canEdit: boolean }) => {
   );
 };
 
+type WhatsAppWebhook = {
+  url?: string;
+  verify_token_set?: boolean;
+  app_secret_set?: boolean;
+  last_event_at?: string | null;
+};
+
+/**
+ * The webhook Meta reports delivery results to (helper/whatsapp_webhook.py):
+ * the callback URL to enter in the Meta app and whether the two env
+ * secrets are set. A failed delivery then counts as bounced.
+ */
+const WhatsAppWebhookPanel = () => {
+  const auth = useAuth();
+  const { data: webhook, error } = useRequest<WhatsAppWebhook>('/v1/interface/messenger/whatsapp/webhook/', {
+    auth,
+    transform: (body) => (body?.webhook || {}) as WhatsAppWebhook,
+  });
+  const flag = (set: boolean | undefined, name: string, key: string) => (
+    <li data-testid={childTestId('interface-whatsapp-webhook', key)}>
+      <code>{name}</code>:{' '}
+      {set ? <span className="text-success fw-semibold">set</span> : <span className="text-danger fw-semibold">missing</span>}
+    </li>
+  );
+
+  return (
+    <div className="mt-3 p-3 border rounded bg-light" data-testid="interface-whatsapp-webhook">
+      <div className="small fw-semibold mb-2">Delivery reports (webhook)</div>
+      {error ? (
+        <div className="small text-danger text-break">{errorReason(error)}</div>
+      ) : !webhook ? (
+        <div className="small text-muted">
+          <Spinner size="sm" animation="border" className="me-1" /> Loading…
+        </div>
+      ) : (
+        <div className="small">
+          <div>
+            Callback URL in the Meta app (WhatsApp → Configuration, field <code>messages</code>):{' '}
+            <strong className="text-break" data-testid="interface-whatsapp-webhook-url">{webhook.url}</strong>
+          </div>
+          <ul className="mb-1 mt-1 ps-3">
+            {flag(webhook.verify_token_set, 'WHATSAPP_WEBHOOK_VERIFY_TOKEN', 'verify-token')}
+            {flag(webhook.app_secret_set, 'WHATSAPP_APP_SECRET', 'app-secret')}
+          </ul>
+          <div className="text-muted" data-testid="interface-whatsapp-webhook-last">
+            Last event:{' '}
+            <strong>{webhook.last_event_at ? new Date(webhook.last_event_at).toLocaleString() : 'none yet'}</strong>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
 const MessengerCard = ({ service }: { service: MessengerService }) => {
   const { enqueueSnackbar } = useSnackbar();
   const { hasPermission } = usePermissions();
   const canEdit = hasPermission('module_interface_sms_edit');
   const { title, description, fields, toPlaceholder } = MESSENGER_CARDS[service];
   const [to, setTo] = useState('');
+  // WhatsApp: the recipient language the test template goes out in.
+  const [language, setLanguage] = useState('de');
   const cardTestId = testId('interface-messenger', service);
   const {
     config,
@@ -852,7 +912,7 @@ const MessengerCard = ({ service }: { service: MessengerService }) => {
       showErrorBar(enqueueSnackbar, 'Enter a recipient first.');
       return;
     }
-    runTest({ to: to.trim() });
+    runTest(service === 'whatsapp' ? { to: to.trim(), language } : { to: to.trim() });
   };
 
   if (loading) {
@@ -901,6 +961,7 @@ const MessengerCard = ({ service }: { service: MessengerService }) => {
       </div>
 
       {service === 'signal' && <SignalLinkPanel canEdit={canEdit} />}
+      {service === 'whatsapp' && <WhatsAppWebhookPanel />}
 
       {canEdit && (
         <div className="mt-3 p-3 border rounded bg-light" data-testid={childTestId(cardTestId, 'test-send')}>
@@ -922,6 +983,23 @@ const MessengerCard = ({ service }: { service: MessengerService }) => {
                 }
               }}
             />
+            {service === 'whatsapp' && (
+              <Form.Select
+                size="sm"
+                className="interface-test-language"
+                aria-label="Template language of the test message"
+                value={language}
+                onChange={(event) => {
+                  setLanguage(event.target.value);
+                  setTestResult(null);
+                }}
+                data-testid={childTestId(cardTestId, 'test-language')}
+              >
+                <option value="de">Deutsch</option>
+                <option value="en">English</option>
+                <option value="nl">Nederlands</option>
+              </Form.Select>
+            )}
             <Button
               size="sm"
               variant="success"

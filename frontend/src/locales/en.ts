@@ -3762,6 +3762,10 @@ const en = {
   device_firmware_step: '{{from}} → {{to}}',
   device_firmware_target_note: 'target {{target}}',
   staff_title: 'Staff Admin',
+  staff_tab_users: 'Users & access',
+  staff_tab_notifications: 'Notifications & sending',
+  staff_tab_open_cases_one: '{{count}} open notification case',
+  staff_tab_open_cases_other: '{{count}} open notification cases',
   staff_access_required: 'Staff access required',
   staff_access_required_hint:
     'You need a staff account to manage users.',

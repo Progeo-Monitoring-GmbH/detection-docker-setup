@@ -114,7 +114,9 @@ def norm_humidity(value):
     return round(value * -0.3409 + 1392.3, 1)
 
 
-def parse_sample_timestamp(timestamp_value):
+def parse_sample_timestamp(timestamp_value, tz=None):
+    """A sample timestamp as aware datetime; a naive one is read in `tz`
+    (default: the current time zone)."""
     if not timestamp_value:
         return None
 
@@ -149,7 +151,7 @@ def parse_sample_timestamp(timestamp_value):
         return None
 
     if timezone.is_naive(parsed):
-        return timezone.make_aware(parsed, timezone.get_current_timezone())
+        return timezone.make_aware(parsed, tz or timezone.get_current_timezone())
     return parsed
 
 def is_imei(value):

@@ -58,6 +58,7 @@ from progeo.v1.viewsets.staff_admin_viewset import (
     StaffUserPasswordView,
     StaffUserQrCodesView,
 )
+from progeo.v1.viewsets.whatsapp_viewset import whatsapp_webhook_view
 
 
 def empty_favicon(request):
@@ -121,6 +122,8 @@ urlpatterns = [
     re_path(r"^api/auth-support/staff/messaging/breaker/reset/$", StaffBreakerResetView.as_view(), name="staff_messaging_breaker_reset"),
     re_path(r"^api/auth-support/staff/messaging/suppressions/(?P<pk>\d+)/delete/$", StaffSuppressionDeleteView.as_view(),
             name="staff_messaging_suppression_delete"),
+    # Meta's delivery reports of our WhatsApp messages (v1/viewsets/whatsapp_viewset.py).
+    re_path(r"^api/whatsapp/webhook/$", whatsapp_webhook_view, name="whatsapp_webhook"),
     re_path(r"^api/health/$", health, name="health"),
     re_path(r"^api/", include(base_router.urls)),
 

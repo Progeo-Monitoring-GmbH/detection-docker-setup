@@ -251,13 +251,24 @@ const CaseFilters = ({
  * detected, notified, reminders, escalated, recovering, muted - with its
  * protocol, and the staff actions mute / release / close. On top: how many
  * locations are switched on - only those get their messages sent.
+ * `onOpenCount` hears the open cases of every kind with each summary (the
+ * number on the tab of /staff/, kept current after a case was closed).
  */
-const StaffNotificationCases = () => {
+const StaffNotificationCases = ({
+  onOpenCount,
+}: {
+  onOpenCount?: (count: number) => void;
+} = {}) => {
   const { t } = useTranslation();
   const [state, setState] = useState<CaseState>('open');
   const [kind, setKind] = useState<'' | Kind>('');
   const { summary, cases, loading, fetchCases } = useNotificationCases(state, kind);
   const detail = useCaseDetail(fetchCases);
+  useEffect(() => {
+    if (summary?.counts) {
+      onOpenCount?.(Object.values(summary.counts).reduce((sum, counts) => sum + (counts?.open ?? 0), 0));
+    }
+  }, [summary, onOpenCount]);
   // Cases of a switched-off location (notifications off, marked purgeable):
   // the striped rows of every location table - the store, until it answers
   // the case's own notification switch.

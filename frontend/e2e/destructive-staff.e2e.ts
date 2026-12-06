@@ -373,7 +373,7 @@ test.describe('staff panels', () => {
   });
 
   test('releasing the mail emergency brake asks first', async ({ page }) => {
-    await openOrSkip(page, '/staff/', 'staff-messaging');
+    await openOrSkip(page, '/staff/?tab=notifications', 'staff-messaging');
     const trigger = await firstOrSkip(
       page.getByTestId('staff-messaging-breaker-reset'),
       'the brake is not tripped',
@@ -386,7 +386,7 @@ test.describe('staff panels', () => {
   });
 
   test('removing a mail block asks first', async ({ page }) => {
-    await openOrSkip(page, '/staff/', 'staff-messaging');
+    await openOrSkip(page, '/staff/?tab=notifications', 'staff-messaging');
     const trigger = await firstOrSkip(
       page.getByTestId('staff-messaging-suppression-delete'),
       'no blocked address',
@@ -403,7 +403,7 @@ test.describe('staff panels', () => {
   });
 
   test('closing a notification case asks first', async ({ page }) => {
-    await openOrSkip(page, '/staff/', 'staff-notifications');
+    await openOrSkip(page, '/staff/?tab=notifications', 'staff-notifications');
     const rows = page
       .getByTestId('staff-notifications')
       .locator('.rdt_TableRow');

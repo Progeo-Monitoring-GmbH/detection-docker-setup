@@ -3879,6 +3879,10 @@ const de: Record<keyof typeof en, string> = {
   device_firmware_step: '{{from}} → {{to}}',
   device_firmware_target_note: 'Ziel {{target}}',
   staff_title: 'Benutzerverwaltung',
+  staff_tab_users: 'Benutzer & Zugänge',
+  staff_tab_notifications: 'Benachrichtigungen & Versand',
+  staff_tab_open_cases_one: '{{count}} offener Benachrichtigungsfall',
+  staff_tab_open_cases_other: '{{count}} offene Benachrichtigungsfälle',
   staff_access_required: 'Mitarbeiterzugang erforderlich',
   staff_access_required_hint:
     'Zum Verwalten von Benutzern ist ein Mitarbeiterkonto erforderlich.',
