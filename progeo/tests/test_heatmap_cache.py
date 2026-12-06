@@ -60,7 +60,7 @@ def _cached(history, time_from, step, profile="diff", queryset=None):
     starts = views._device_starts(history["location"], f.DB)
     return heatmap_cache.step_frames(
         _queryset(history) if queryset is None else queryset, time_from, history["now"], step, starts, profile,
-        db_name=f.DB, location_id=history["location"].pk, kind=(None, None), shows_archived=False,
+        db_name=f.DB, location_id=history["location"].pk, kind=(None, None),
     )
 
 
@@ -149,6 +149,25 @@ def test_values_changed_in_place_need_forget_database(history):
     assert _cached(history, time_from, 3600) == _plain(history, time_from, 3600)
 
 
+def test_a_lost_generation_never_brings_back_dropped_entries(history):
+    """The generation key flushed or evicted after a forget_database(): a new
+    generation starts - the entries forgotten before stay forgotten."""
+    from django.core.cache import cache
+
+    from progeo.v1.models import ProgeoMeasurement
+
+    time_from = history["start"]
+    cache.delete(heatmap_cache._generation_key(f.DB))
+    _cached(history, time_from, 3600)  # stored under a first generation
+    victim = _queryset(history).filter(device=history["wide"]).order_by("pk")[2]
+    ProgeoMeasurement.objects.using(f.DB).filter(pk=victim.pk).update(wirkpotenzial=[1234] * 40)
+    heatmap_cache.forget_database(f.DB)
+
+    cache.delete(heatmap_cache._generation_key(f.DB))
+
+    assert _cached(history, time_from, 3600) == _plain(history, time_from, 3600)
+
+
 def test_noise_masks_and_raw_view_get_their_own_entries(history):
     from progeo.helper import noise_profiles
 
@@ -179,12 +198,25 @@ def test_archived_measurements_are_a_view_of_their_own(history):
     everything = _queryset(history, archived=True)
     staff = heatmap_cache.step_frames(
         everything, time_from, history["now"], 3600, starts, "diff",
-        db_name=f.DB, location_id=history["location"].pk, kind=(None, None), shows_archived=True,
+        db_name=f.DB, location_id=history["location"].pk, kind=(None, None),
     )
 
     assert staff == _plain(history, time_from, 3600, queryset=everything)
     assert _cached(history, time_from, 3600) == _plain(history, time_from, 3600)
     assert staff != _cached(history, time_from, 3600)
+
+
+def test_without_archived_measurements_staff_and_customers_share_the_days(history, fills):
+    """The same rows - the blocks a staff member's visit stored serve the customer."""
+    starts = views._device_starts(history["location"], f.DB)
+    heatmap_cache.step_frames(
+        _queryset(history, archived=True), history["start"], history["now"], 3600, starts, "diff",
+        db_name=f.DB, location_id=history["location"].pk, kind=(None, None),
+    )
+
+    assert _cached(history, history["start"], 3600) == _plain(history, history["start"], 3600)
+    # fills: staff (everything), the customer (today's block only), _plain.
+    assert fills[1] < fills[0] / 3
 
 
 def test_steps_that_dont_divide_a_day_are_not_cached():
@@ -232,7 +264,6 @@ def test_heatmap_with_step_goes_through_the_cache(api_client, history, monkeypat
     assert first.status_code == 200, first.content
     assert first.json()["data"] == second.json()["data"] and first.json()["data"]
     assert len(calls) == 2 and calls[0]["location_id"] == history["location"].pk
-    assert calls[0]["shows_archived"] is False
 
 
 @pytest.mark.parametrize("who", ["other account", "no permission", "anonymous"])

@@ -325,8 +325,7 @@ def measurement_range_of(location, account, user, kind=None):
     stats = (
         ProgeoMeasurement.for_account(account, using=location_db(location, account), user=user)
         .filter(kind_q(kind, "device__"), device__location=location)
-        .annotate(measured=MEASURED_TIME)
-        .aggregate(first=Min("measured"), last=Max("measured"), count=Count("id"))
+        .aggregate(first=Min("last_fetched"), last=Max("last_fetched"), count=Count("id"))
     )
     schedules = _device_schedules(location, account, user, kind) if stats["last"] else []
     upcoming = next_measurement_of(location, account, user, kind, schedules)
@@ -1038,8 +1037,6 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
     def _map_chunk_key(self, request, index, groups):
         """Cache key of a chunk: the user (what it may see) and the chunk's
         databases and locations - a changed list makes a new key."""
-        import hashlib
-
         content = ";".join(f"{db}:{','.join(str(loc.pk) for loc in group)}" for db, group in groups)
         digest = hashlib.md5(content.encode(), usedforsecurity=False).hexdigest()
         return f"progeo:location-map:{request.user.pk}:{index}:{digest}"
@@ -1060,8 +1057,6 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         `chunk=<k>`: `activity` {location id: [device count, last measurement]}
         of the k-th MAP_CHUNK_DATABASES databases (location_activity), cached
         for MAP_ACTIVITY_SECONDS. Locations without devices are left out."""
-        from django.core.cache import cache
-
         from progeo.v1.serializers import location_activity
 
         locations, groups = self._map_groups(request)
@@ -1117,7 +1112,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
             return RequestFailed({"reason": f"At most {self.FLAGS_MAX_IDS} ids per request"})
         fields = ("pk", "notifications_disabled", "purgeable", "readiness_score")
         found = {}
-        databases = ["default", *dict.fromkeys(account_db(account) for account in configured_accounts())]
+        databases = ["default", *(account_db(account) for account in configured_accounts())]
         for database in dict.fromkeys(databases):
             missing = ids - set(found)
             if not missing:
@@ -3244,7 +3239,6 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         reading shows up on Status once `evaluate_measurements` (celery beat)
         picks it up, same as any regularly scheduled measurement.
         """
-        from progeo.helper.device_kinds import kind_q, parse_kind
         from progeo.tasks import request_device_measurement
 
         location, account = self._find_location(request, pk=pk)
@@ -3467,7 +3461,6 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
             stepped = heatmap_cache.step_frames(
                 queryset, time_from, time_to, step, starts, profile,
                 db_name=db_name, location_id=location.pk, kind=(kind, lageplan.pk if lageplan else None),
-                shows_archived=ProgeoMeasurement.shows_archived(request.user),
             )
             queryset = []
         elif time_from:
@@ -3951,12 +3944,11 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         columns = self._sensor_columns(points, series)
         writer = csv.writer(response)
         writer.writerow(spreadsheet_safe_row(["timestamp"] + [header for _sensor, header in columns]))
-        for index, ts in enumerate(timestamps):
-            row = [ts.isoformat() if ts else ""]
-            for sensor, _header in columns:
-                value = series.get(sensor, [None] * len(timestamps))[index]
-                row.append("" if value is None else value)
-            writer.writerow(row)
+        # One list per column (a placed sensor without data: all empty), read row by row.
+        empty = [None] * len(timestamps)
+        values_by_column = [series.get(sensor, empty) for sensor, _header in columns]
+        for ts, *values in zip(timestamps, *values_by_column, strict=True):
+            writer.writerow([ts.isoformat() if ts else "", *("" if value is None else value for value in values)])
         return response
 
     @staticmethod
@@ -4001,14 +3993,16 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
 
         # Many sensors don't fit one page width - split them into column
         # groups, each its own table with the timestamp column repeated.
+        empty = [None] * len(timestamps)  # a placed sensor without data
         for start in range(0, len(columns), PDF_SENSORS_PER_TABLE):
             group = columns[start:start + PDF_SENSORS_PER_TABLE]
             rows = [["Zeitpunkt"] + [Paragraph(header, header_style) for _sensor, header in group]]
+            values_by_column = [series.get(sensor, empty) for sensor, _header in group]
             for index in row_indexes:
                 ts = timestamps[index]
                 row = [ts.strftime("%d.%m.%Y %H:%M") if ts else "-"]
-                for sensor, _header in group:
-                    value = series.get(sensor, [None] * len(timestamps))[index]
+                for values in values_by_column:
+                    value = values[index]
                     row.append("" if value is None else f"{value:.0f}")
                 rows.append(row)
 
@@ -4119,8 +4113,6 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         can repeat across accounts:
         {"projects": [{project_id, names, cities, accounts, locations}]},
         exact number first, at most PROJECT_SEARCH_LIMIT."""
-        from django.db.models import Q
-
         from progeo.helper.demo import DEMO_ACCOUNT_HASH
 
         query = (request.query_params.get("q") or "").strip()

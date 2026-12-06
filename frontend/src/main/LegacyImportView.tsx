@@ -5,6 +5,7 @@ import { useSnackbar } from 'notistack';
 import { useAuth } from '../../hooks/CoreAuthProvider';
 import axiosConfig from '../axiosConfig';
 import { showErrorBar, showRequestError } from '../components/ui/Snackbar.jsx';
+import { formatBytes as formatBytesIn } from './numberFormat';
 import './LegacyImportView.css';
 
 type LegacyImportReport = {
@@ -20,21 +21,9 @@ type LegacyImportReport = {
   errors?: string[];
 };
 
-const formatBytes = (bytes: number | undefined | null): string => {
-  if (bytes == null) {
-    return '-';
-  }
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  const value = Number(bytes);
-  for (const unit of ['KB', 'MB', 'GB']) {
-    if (value < 1024 * 1024) {
-      return `${(value / 1024).toFixed(1)} ${unit}`;
-    }
-  }
-  return `${(value / 1024 / 1024).toFixed(1)} GB`;
-};
+/** The upload's size with one decimal from KB on ("512 B", "1.5 MB"). */
+const formatBytes = (bytes: number | undefined | null): string =>
+  formatBytesIn(bytes, (_value, unit) => (unit === 0 ? 0 : 1), '-');
 
 /** The project to fetch, the dry-run switch and the fetch itself. */
 const useLegacyImport = () => {

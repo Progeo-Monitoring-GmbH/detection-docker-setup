@@ -1,16 +1,20 @@
-import { useCallback, useEffect, useMemo } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo } from 'react';
+import { Spinner } from 'react-bootstrap';
 import DeviceKindTabs, { useDeviceKindTab } from '../components/ui/DeviceKindTabs';
 import type { DeviceKind, LocationDetail } from './locationTypes';
 import { deviceKindsOf } from './projectType';
 import { updateStatusView } from './statusViewState';
 import { LATEST_RANGE } from './timeRanges';
-import LocationClimatePanels from './LocationClimatePanels';
 import LocationLeakStatusPanel from './LocationLeakStatusPanel';
 import LocationStatusHeader from './LocationStatusHeader';
 import { useStatusAccess } from './useStatusAccess';
 import { useStatusLiveRevision } from './useStatusHistory';
 import { useStatusViewSettings } from './useStatusViewSettings';
 import './LocationStatusView.css';
+
+// The climate charts are Plotly (~1.5 MB): loaded only once an object shows
+// them - a leak object's status page (the roof view is a canvas) never does.
+const LocationClimatePanels = lazy(() => import('./LocationClimatePanels'));
 
 const LEAK_ONLY: readonly DeviceKind[] = ['leak'];
 const NO_KINDS: readonly DeviceKind[] = [];
@@ -92,14 +96,16 @@ const LocationStatusView = ({
               onReady={panel.onReady}
             />
           ) : (
-            <LocationClimatePanels
-              locationId={locationId}
-              demo={demo}
-              showBattery={isStaff}
-              revision={revisions.climate}
-              kind={mixed ? 'climate' : undefined}
-              onReady={panel.onReady}
-            />
+            <Suspense fallback={<Spinner size="sm" />}>
+              <LocationClimatePanels
+                locationId={locationId}
+                demo={demo}
+                showBattery={isStaff}
+                revision={revisions.climate}
+                kind={mixed ? 'climate' : undefined}
+                onReady={panel.onReady}
+              />
+            </Suspense>
           )
         }
       />

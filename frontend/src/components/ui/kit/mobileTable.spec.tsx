@@ -39,8 +39,15 @@ const columns: TableColumn<Row>[] = [
   },
 ];
 
-const Table = ({ keep }: { keep?: string[] }) => {
-  const mobile = useMobileColumns(columns, keep);
+const Table = ({
+  keep,
+  freshColumns = false,
+}: {
+  keep?: string[];
+  /** A new columns array on every render, as a parent building them inline passes. */
+  freshColumns?: boolean;
+}) => {
+  const mobile = useMobileColumns(freshColumns ? [...columns] : columns, keep);
   return (
     <DataTable
       columns={mobile.columns}
@@ -101,6 +108,26 @@ describe('useMobileColumns', () => {
     expect(details?.textContent).toContain('Köln');
     // The cell renders as in the table - its button stays usable.
     expect(details?.querySelector('button')?.textContent).toBe('Kunde A');
+  });
+
+  it('keeps an open row expander mounted when the table renders again', () => {
+    phone = true;
+    act(() => root.render(<Table keep={['name']} freshColumns />));
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-testid^="expander-button-"]')
+        ?.click(),
+    );
+    const details = container.querySelector(
+      '[data-testid="mobile-row-details"]',
+    );
+    expect(details).not.toBeNull();
+
+    // New `keep` and columns arrays: the expander stays the same component.
+    act(() => root.render(<Table keep={['name']} freshColumns />));
+    expect(
+      container.querySelector('[data-testid="mobile-row-details"]'),
+    ).toBe(details);
   });
 
   it('leaves the table as it is on phones without kept columns', () => {

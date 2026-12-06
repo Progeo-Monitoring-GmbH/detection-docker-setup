@@ -4,8 +4,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LocationDetail } from './locationTypes';
+import { clearHistoryCache } from './historyCache';
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
 
 window.matchMedia ??= (query: string) =>
   ({
@@ -63,49 +66,55 @@ const heatmap = (latest = false) => ({
   ],
 });
 
-vi.mock('../axiosConfig', () => ({
-  default: {
-    perform_get: (
-      _auth: unknown,
-      url: string,
-      ok: (response: unknown) => void,
-      fail?: (error: unknown) => void,
-    ) => {
-      api.get(url);
-      if (url.includes('/request-measurement/devices/')) {
-        ok({ data: { devices: api.devices } });
-      } else if (url.includes('/measurement-range/')) {
-        ok({ data: api.range });
-      } else if (url.includes('/heatmap/')) {
-        const answer = () =>
-          api.heatmapStatus === 200
-            ? ok({ data: heatmap(url.includes('latest=1')) })
-            : fail?.({ response: { status: api.heatmapStatus } });
-        if (api.hold) {
-          api.held.push(answer);
-        } else {
-          answer();
-        }
-      } else if (url.includes('/alarm/clusters/')) {
-        ok({ data: { clusters: api.clusters } });
-      } else if (url.includes('/alarm/computed-clusters/')) {
-        ok({ data: { points: api.points } });
+vi.mock('../axiosConfig', () => {
+  const get = (
+    _auth: unknown,
+    url: string,
+    ok: (response: unknown) => void,
+    fail?: (error: unknown) => void,
+  ) => {
+    api.get(url);
+    if (url.includes('/request-measurement/devices/')) {
+      ok({ data: { devices: api.devices } });
+    } else if (url.includes('/measurement-range/')) {
+      ok({ data: api.range });
+    } else if (url.includes('/heatmap/')) {
+      const answer = () =>
+        api.heatmapStatus === 200
+          ? ok({ data: heatmap(url.includes('latest=1')) })
+          : fail?.({ response: { status: api.heatmapStatus } });
+      if (api.hold) {
+        api.held.push(answer);
       } else {
-        ok({ data: {} });
+        answer();
       }
+    } else if (url.includes('/alarm/clusters/')) {
+      ok({ data: { clusters: api.clusters } });
+    } else if (url.includes('/alarm/computed-clusters/')) {
+      ok({ data: { points: api.points } });
+    } else {
+      ok({ data: {} });
+    }
+  };
+  return {
+    default: {
+      perform_get: get,
+      perform_get_shared: get,
+      perform_post: (
+        _auth: unknown,
+        url: string,
+        body: unknown,
+        ok: (response: unknown) => void,
+      ) => {
+        api.post(url, body);
+        ok({ data: { requested_devices: 1 } });
+      },
     },
-    perform_post: (
-      _auth: unknown,
-      url: string,
-      body: unknown,
-      ok: (response: unknown) => void,
-    ) => {
-      api.post(url, body);
-      ok({ data: { requested_devices: 1 } });
-    },
-  },
+  };
+});
+vi.mock('../../hooks/CoreAuthProvider.tsx', () => ({
+  useAuth: () => hooks.auth,
 }));
-vi.mock('../../hooks/CoreAuthProvider.tsx', () => ({ useAuth: () => hooks.auth }));
 vi.mock('notistack', () => ({ useSnackbar: () => hooks.snackbar }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -117,12 +126,20 @@ vi.mock('./access', () => ({
     hasPermission: (key: string) => hooks.permissions.has(key),
   }),
   // useReadingUnit: staff may switch the reading unit (ratio by default).
-  staffFlags: () => ({ isStaff: hooks.staff, isSuperuser: false, isStaffOrSuperuser: hooks.staff }),
+  staffFlags: () => ({
+    isStaff: hooks.staff,
+    isSuperuser: false,
+    isStaffOrSuperuser: hooks.staff,
+  }),
 }));
 // The socket: `arrive` announces new measurements as useLocationLiveRevision
 // does - the revision of their kind goes up and the page's callback runs.
 type LiveKind = 'leak' | 'climate';
-type LiveCallback = (m: { count: number | null; alarm: boolean; kind: LiveKind }) => void;
+type LiveCallback = (m: {
+  count: number | null;
+  alarm: boolean;
+  kind: LiveKind;
+}) => void;
 const live = vi.hoisted(() => ({
   revisions: { leak: 0, climate: 0 },
   kinds: [] as readonly string[],
@@ -143,7 +160,11 @@ vi.mock('./useLocationLiveRevision', () => ({
 // The page last rendered - rendered again when the (mocked) revision goes up,
 // as the real hook's state update does.
 let rendered: (() => React.ReactElement) | null = null;
-const arrive = async (count: number | null = 1, alarm = false, kind: LiveKind = 'leak') => {
+const arrive = async (
+  count: number | null = 1,
+  alarm = false,
+  kind: LiveKind = 'leak',
+) => {
   await act(async () => {
     live.revisions = { ...live.revisions, [kind]: live.revisions[kind] + 1 };
     live.onMeasurements?.({ count, alarm, kind });
@@ -191,7 +212,12 @@ let container: HTMLDivElement;
 let root: Root;
 
 const location = (extra: Partial<LocationDetail> = {}) =>
-  ({ id: 4, project_type: 1, alarm_threshold: 250, ...extra }) as LocationDetail;
+  ({
+    id: 4,
+    project_type: 1,
+    alarm_threshold: 250,
+    ...extra,
+  }) as LocationDetail;
 
 const render = async (
   path = '/location/4/status',
@@ -212,7 +238,10 @@ const render = async (
 const byTestId = (id: string) =>
   container.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 
-const STATUS_PERMS = ['module_status_timeseries_enabled', 'module_status_sus_leaks_enabled'];
+const STATUS_PERMS = [
+  'module_status_timeseries_enabled',
+  'module_status_sus_leaks_enabled',
+];
 
 beforeEach(() => {
   container = document.createElement('div');
@@ -245,6 +274,8 @@ beforeEach(() => {
   api.heatmapStatus = 200;
   api.hold = false;
   api.held = [];
+  // Histories kept by an earlier test's visit (historyCache.ts).
+  clearHistoryCache();
 });
 
 afterEach(() => {
@@ -255,7 +286,15 @@ afterEach(() => {
 describe('LocationStatusView', () => {
   it('shows the KPIs, the switches and the roof view by default', async () => {
     api.clusters = [
-      { id: 'a', sensor_id: 2, state: 'neu', severity: 'alarm', max_value: 412.4, since: null, resolved_at: null },
+      {
+        id: 'a',
+        sensor_id: 2,
+        state: 'neu',
+        severity: 'alarm',
+        max_value: 412.4,
+        since: null,
+        resolved_at: null,
+      },
     ];
     api.points = [{ state: 'neu' }, { state: 'geloest' }];
     await render();
@@ -269,10 +308,14 @@ describe('LocationStatusView', () => {
     expect(byTestId('stub-computed')).not.toBeNull();
     expect(byTestId('stub-zeitreihe')).toBeNull();
     // The computed points count, not the clusters.
-    expect(byTestId('status-kpis')?.textContent).toContain('status_kpi_note_open:{"count":1}');
+    expect(byTestId('status-kpis')?.textContent).toContain(
+      'status_kpi_note_open:{"count":1}',
+    );
     // The highest reading as its ratio to the threshold (412 mV of 250 mV).
     expect(byTestId('status-kpis')?.textContent).toContain('1.65x');
-    expect(byTestId('status-kpis')?.textContent).toContain('status_kpi_anlage_online');
+    expect(byTestId('status-kpis')?.textContent).toContain(
+      'status_kpi_anlage_online',
+    );
     expect((byTestId('status-range') as HTMLSelectElement).value).toBe('7d');
     expect(byTestId('status-step')).not.toBeNull();
     expect(panels.plan?.threshold).toBe(250);
@@ -282,7 +325,9 @@ describe('LocationStatusView', () => {
   });
 
   it('opens what the URL asks for - the Zeitreihe in its range', async () => {
-    await render('/location/4/status?view=zeitreihe&range=30d&sensor=2&sensors=sensor-2');
+    await render(
+      '/location/4/status?view=zeitreihe&range=30d&sensor=2&sensors=sensor-2',
+    );
 
     expect(byTestId('stub-zeitreihe')).not.toBeNull();
     expect(byTestId('status-roof')).toBeNull();
@@ -355,28 +400,99 @@ describe('LocationStatusView - loading in parts', () => {
 
     expect(heatmapCalls()).toHaveLength(1);
   });
+
+  const revisit = async () => {
+    act(() => root.unmount());
+    root = createRoot(container);
+    api.get.mockClear();
+    panels.plan = null;
+    await render();
+  };
+
+  it('shows the whole history of the last visit at once and asks for the fresh one only', async () => {
+    hooks.auth = { user: { is_demo: false, user_id: 7 } };
+    await render();
+    expect(heatmapCalls()).toHaveLength(2);
+
+    api.hold = true;
+    await revisit();
+
+    // There before any answer - no range window first.
+    expect(byTestId('status-loading')).toBeNull();
+    expect(panels.plan?.heatmap).toBeTruthy();
+    const calls = heatmapCalls();
+    expect(calls).toHaveLength(1);
+    expect(daysBack(calls[0])).toBeGreaterThan(59);
+  });
+
+  it('keeps nothing for another user, nor without a user id', async () => {
+    hooks.auth = { user: { is_demo: false, user_id: 7 } };
+    await render();
+
+    hooks.auth = { user: { is_demo: false, user_id: 8 } };
+    api.hold = true;
+    await revisit();
+    expect(byTestId('status-loading')).not.toBeNull();
+    expect(daysBack(heatmapCalls()[0])).toBeLessThan(9.1);
+
+    hooks.auth = { user: { is_demo: false } };
+    await revisit();
+    expect(byTestId('status-loading')).not.toBeNull();
+  });
+
+  it('drops the kept history once the server refuses it', async () => {
+    hooks.auth = { user: { is_demo: false, user_id: 7 } };
+    await render();
+
+    api.heatmapStatus = 403;
+    await revisit();
+    // Refused: the kept frames are gone from the page ...
+    expect(panels.plan?.denied).toBe(true);
+    expect(panels.plan?.heatmap ?? null).toBeNull();
+
+    // ... and from the cache - the next visit starts empty again.
+    api.heatmapStatus = 200;
+    api.hold = true;
+    await revisit();
+    expect(byTestId('status-loading')).not.toBeNull();
+  });
 });
 
 describe('LocationStatusView - Letzte Messung', () => {
   it('shows "Letzte Messung" without a step and loads its frames', async () => {
     await render('/location/4/status?range=latest');
 
-    expect((byTestId('status-range') as HTMLSelectElement).value).toBe('latest');
+    expect((byTestId('status-range') as HTMLSelectElement).value).toBe(
+      'latest',
+    );
     expect(byTestId('status-step')).toBeNull();
-    expect(api.get.mock.calls.some(([url]) => String(url).includes('latest=1'))).toBe(true);
+    expect(
+      api.get.mock.calls.some(([url]) => String(url).includes('latest=1')),
+    ).toBe(true);
   });
 
   it('jumps to "Letzte Messung" when new measurements arrive and reloads them', async () => {
-    hooks.permissions = new Set(['module_locations_enabled', 'module_measurements_enabled']);
+    hooks.permissions = new Set([
+      'module_locations_enabled',
+      'module_measurements_enabled',
+    ]);
     await render('/location/4/status?view=zeitreihe&range=30d');
     expect((byTestId('status-range') as HTMLSelectElement).value).toBe('30d');
     api.get.mockClear();
 
     await arrive(2);
 
-    expect((byTestId('status-range') as HTMLSelectElement).value).toBe('latest');
-    expect(api.get.mock.calls.some(([url]) => String(url).includes('latest=1'))).toBe(true);
-    expect(api.get.mock.calls.some(([url]) => String(url).includes('/measurement-range/'))).toBe(true);
+    expect((byTestId('status-range') as HTMLSelectElement).value).toBe(
+      'latest',
+    );
+    expect(
+      api.get.mock.calls.some(([url]) => String(url).includes('latest=1')),
+    ).toBe(true);
+    expect(
+      api.get.mock.calls.some(([url]) =>
+        String(url).includes('/measurement-range/'),
+      ),
+    ).toBe(true);
     expect(hooks.snackbar.enqueueSnackbar).toHaveBeenCalledWith(
       'status_live_measurement:{"count":2}',
       { variant: 'info' },
@@ -389,7 +505,9 @@ describe('LocationStatusView - Letzte Messung', () => {
 
     await arrive();
 
-    expect((byTestId('status-range') as HTMLSelectElement).value).toBe('latest');
+    expect((byTestId('status-range') as HTMLSelectElement).value).toBe(
+      'latest',
+    );
   });
 
   it('only tells new measurements to a user who may not see them - no reload, no 403 toast', async () => {
@@ -421,12 +539,39 @@ describe('LocationStatusView - measurement request', () => {
       'module_locations_django_delete',
     ]);
     api.devices = [
-      { id: 7, display_name: 'Dach', kind: 'leak', chip_id: 'c7', device_ip: '10.0.0.7' },
-      { id: 8, display_name: null, label: 'Keller · smartex dm · 8', kind: 'leak', chip_id: 'c8', device_ip: '10.0.0.8' },
-      { id: 9, display_name: 'stumm', kind: 'leak', chip_id: null, device_ip: '10.0.0.9' },
-      { id: 10, display_name: 'Raumklima', kind: 'climate', chip_id: 'c10', device_ip: '10.0.0.10' },
+      {
+        id: 7,
+        display_name: 'Dach',
+        kind: 'leak',
+        chip_id: 'c7',
+        device_ip: '10.0.0.7',
+      },
+      {
+        id: 8,
+        display_name: null,
+        label: 'Keller · smartex dm · 8',
+        kind: 'leak',
+        chip_id: 'c8',
+        device_ip: '10.0.0.8',
+      },
+      {
+        id: 9,
+        display_name: 'stumm',
+        kind: 'leak',
+        chip_id: null,
+        device_ip: '10.0.0.9',
+      },
+      {
+        id: 10,
+        display_name: 'Raumklima',
+        kind: 'climate',
+        chip_id: 'c10',
+        device_ip: '10.0.0.10',
+      },
     ];
-    await render('/location/4/status', { location: location({ device_kinds: ['leak', 'climate'] }) });
+    await render('/location/4/status', {
+      location: location({ device_kinds: ['leak', 'climate'] }),
+    });
 
     expect(byTestId('status-header')).not.toBeNull();
     // Moved to the portal header (LocationAdminActions).
@@ -434,14 +579,18 @@ describe('LocationStatusView - measurement request', () => {
     expect(byTestId('status-django-delete')).toBeNull();
     // The tabs pick the devices - no dropdown; the tooltip names those asked.
     expect(byTestId('status-request-device')).toBeNull();
-    const button = () => byTestId('status-request-measurement') as HTMLButtonElement;
+    const button = () =>
+      byTestId('status-request-measurement') as HTMLButtonElement;
     expect(button().title).toBe('Dach, Keller · smartex dm · 8');
     expect(byTestId('stub-suspicion-switch')).not.toBeNull();
 
     await act(async () => {
       button().click();
     });
-    expect(api.post).toHaveBeenCalledWith('/v1/location/4/request-measurement/', { kind: 'leak' });
+    expect(api.post).toHaveBeenCalledWith(
+      '/v1/location/4/request-measurement/',
+      { kind: 'leak' },
+    );
     expect(hooks.snackbar.enqueueSnackbar).toHaveBeenCalled();
 
     await act(async () => {
@@ -451,13 +600,26 @@ describe('LocationStatusView - measurement request', () => {
     await act(async () => {
       button().click();
     });
-    expect(api.post).toHaveBeenLastCalledWith('/v1/location/4/request-measurement/', { kind: 'climate' });
+    expect(api.post).toHaveBeenLastCalledWith(
+      '/v1/location/4/request-measurement/',
+      { kind: 'climate' },
+    );
   });
 
   it('no request button while the shown tab has no device to ask', async () => {
     hooks.permissions = new Set(STATUS_PERMS);
-    api.devices = [{ id: 10, display_name: 'Raumklima', kind: 'climate', chip_id: 'c10', device_ip: '10.0.0.10' }];
-    await render('/location/4/status', { location: location({ device_kinds: ['leak', 'climate'] }) });
+    api.devices = [
+      {
+        id: 10,
+        display_name: 'Raumklima',
+        kind: 'climate',
+        chip_id: 'c10',
+        device_ip: '10.0.0.10',
+      },
+    ];
+    await render('/location/4/status', {
+      location: location({ device_kinds: ['leak', 'climate'] }),
+    });
 
     expect(byTestId('status-request-measurement')).toBeNull();
   });
@@ -468,11 +630,17 @@ describe('LocationStatusView - demo and permissions', () => {
     hooks.staff = true;
     hooks.permissions = new Set(['module_locations_django_edit']);
     hooks.auth = { user: { is_demo: true } };
-    api.devices = [{ id: 7, display_name: 'Dach', chip_id: 'c7', device_ip: '10.0.0.7' }];
+    api.devices = [
+      { id: 7, display_name: 'Dach', chip_id: 'c7', device_ip: '10.0.0.7' },
+    ];
     await render();
 
     expect(byTestId('status-header')).toBeNull();
-    expect(api.get.mock.calls.some(([url]) => String(url).includes('request-measurement'))).toBe(false);
+    expect(
+      api.get.mock.calls.some(([url]) =>
+        String(url).includes('request-measurement'),
+      ),
+    ).toBe(false);
   });
 
   it('shows neither the Zeitreihe nor the Verdachtsstellen without their permissions', async () => {
@@ -505,13 +673,18 @@ describe('LocationStatusView - demo and permissions', () => {
       range.value = '30d';
       range.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    expect(currentStatusView(4)).toMatchObject({ view: 'zeitreihe', range: '30d' });
+    expect(currentStatusView(4)).toMatchObject({
+      view: 'zeitreihe',
+      range: '30d',
+    });
   });
 });
 
 describe('LocationStatusView - object kinds', () => {
   it('shows the climate panels of a smartex io object instead', async () => {
-    await render('/location/4/status', { location: location({ project_type: 10 }) });
+    await render('/location/4/status', {
+      location: location({ project_type: 10 }),
+    });
 
     expect(byTestId('stub-climate')).not.toBeNull();
     expect(byTestId('status-kpis')).toBeNull();
@@ -521,12 +694,19 @@ describe('LocationStatusView - object kinds', () => {
   });
 
   it('shows a pure leak object without tabs, asking as before (no ?kind=)', async () => {
-    hooks.permissions = new Set(['module_locations_enabled', 'module_measurements_enabled']);
-    await render('/location/4/status', { location: location({ device_kinds: ['leak'] }) });
+    hooks.permissions = new Set([
+      'module_locations_enabled',
+      'module_measurements_enabled',
+    ]);
+    await render('/location/4/status', {
+      location: location({ device_kinds: ['leak'] }),
+    });
 
     expect(byTestId('status-tabs-tab-leak')).toBeNull();
     expect(byTestId('stub-climate')).toBeNull();
-    expect(api.get.mock.calls.some(([url]) => String(url).includes('kind='))).toBe(false);
+    expect(
+      api.get.mock.calls.some(([url]) => String(url).includes('kind=')),
+    ).toBe(false);
     expect(live.kinds).toEqual(['leak']);
   });
 
@@ -555,7 +735,11 @@ describe('LocationStatusView - leak and climate in one object', () => {
     expect(byTestId('status-tabs-panel-leak')?.hidden).toBe(false);
     expect(byTestId('stub-climate')).toBeNull();
     // The leak tab asks for the leak devices only.
-    expect(api.get.mock.calls.some(([url]) => /measurement-range\/\?kind=leak/.test(String(url)))).toBe(true);
+    expect(
+      api.get.mock.calls.some(([url]) =>
+        /measurement-range\/\?kind=leak/.test(String(url)),
+      ),
+    ).toBe(true);
 
     await act(async () => {
       api.held.splice(0).forEach((answer) => answer());
@@ -595,14 +779,18 @@ describe('LocationStatusView - news in leak and climate tabs', () => {
     expect(byTestId('status-tabs-panel-climate')?.hidden).toBe(false);
     // The leak tab waits until the climate one is there - nothing loaded yet.
     expect(byTestId('status-tabs-panel-leak')).toBeNull();
-    expect(api.get.mock.calls.some(([url]) => String(url).includes('/heatmap/'))).toBe(false);
+    expect(
+      api.get.mock.calls.some(([url]) => String(url).includes('/heatmap/')),
+    ).toBe(false);
 
     await act(async () => {
       expect(panels.climate).not.toBeNull();
       (panels.climate!.onReady as () => void)();
     });
     expect(byTestId('status-tabs-panel-leak')?.hidden).toBe(true);
-    expect(api.get.mock.calls.some(([url]) => String(url).includes('/heatmap/?'))).toBe(true);
+    expect(
+      api.get.mock.calls.some(([url]) => String(url).includes('/heatmap/?')),
+    ).toBe(true);
   });
 
   it('climate news reload the climate tab only - leak news jump to "Letzte Messung"', async () => {
@@ -615,7 +803,9 @@ describe('LocationStatusView - news in leak and climate tabs', () => {
     expect((byTestId('status-range') as HTMLSelectElement).value).toBe('30d');
 
     await arrive(1, false, 'leak');
-    expect((byTestId('status-range') as HTMLSelectElement).value).toBe('latest');
+    expect((byTestId('status-range') as HTMLSelectElement).value).toBe(
+      'latest',
+    );
     expect(panels.climate?.revision).toBe(1);
   });
 

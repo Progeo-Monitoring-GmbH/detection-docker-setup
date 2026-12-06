@@ -45,6 +45,10 @@ DEFAULT_ALARM_DAYS = 14
 MAX_HISTORY_DAYS = 1096
 # The locations overview's "active alarms" list stays bounded.
 ACTIVE_ALARMS_LIMIT = 1000
+# select_related("measurement...") joins the alarm's measurement for its device
+# and location - not its potentials and payload, by far the largest columns
+# and read by none of the alarm lists (one more query if a caller ever does).
+MEASUREMENT_PAYLOAD = ("measurement__eigenpotenzial", "measurement__wirkpotenzial", "measurement__raw_data")
 
 
 def visible_alarms(queryset, user):
@@ -370,6 +374,7 @@ class AlarmViewSet(ProgeoModalViewSet):
             .filter(measurement__device__location_id=location_id)
             .filter(active_in_window_q(cutoff))
             .select_related("measurement__device", "evaluated_by")
+            .defer(*MEASUREMENT_PAYLOAD)
             .order_by("triggered_at", "id")
         )
         return account, db, location_id, alarms
@@ -794,6 +799,7 @@ class AlarmViewSet(ProgeoModalViewSet):
             .filter(location_q(self.request.user, account, "measurement__device__location__"))
             .filter(alarm_filter)
             .select_related("measurement__device__location")
+            .defer(*MEASUREMENT_PAYLOAD)
             .order_by("-triggered_at", "-id")
         )
         if location_id is not None:

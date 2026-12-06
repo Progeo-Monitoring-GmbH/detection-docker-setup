@@ -249,31 +249,33 @@ def _point_devices(request, location, db_name):
     return ranges, None
 
 
-def get_connected_devices(*args, **kwargs) -> dict:
-        devices = []
-        leases_path = "/var/lib/misc/dnsmasq.leases"
+def get_connected_devices() -> tuple[bool, list | dict]:
+    """(True, [{"mac", "ip", "hostname"}] of the measurement nodes in the
+    hotspot's dnsmasq leases) - or (False, {"reason"}) without the file."""
+    devices = []
+    leases_path = "/var/lib/misc/dnsmasq.leases"
 
-        if not os.path.exists(leases_path):
-            return False, {"reason": "Hotspot is not active or dnsmasq.leases file is missing"}
+    if not os.path.exists(leases_path):
+        return False, {"reason": "Hotspot is not active or dnsmasq.leases file is missing"}
 
-        with open(leases_path) as f:
-            for line in f:
-                parts = line.strip().split()
-                if len(parts) >= 3:
-                    mac = parts[1]
-                    ip = parts[2]
-                    hostname = parts[3] if len(parts) > 3 else "unknown"
-                    # Only measurement nodes, not regular hotspot clients.
-                    if not hostname.upper().startswith("NODE-"):
-                        continue
+    with open(leases_path) as f:
+        for line in f:
+            parts = line.strip().split()
+            if len(parts) >= 3:
+                mac = parts[1]
+                ip = parts[2]
+                hostname = parts[3] if len(parts) > 3 else "unknown"
+                # Only measurement nodes, not regular hotspot clients.
+                if not hostname.upper().startswith("NODE-"):
+                    continue
 
-                    devices.append({
-                        "mac": mac,
-                        "ip": ip,
-                        "hostname": hostname
-                    })
+                devices.append({
+                    "mac": mac,
+                    "ip": ip,
+                    "hostname": hostname
+                })
 
-        return True, devices
+    return True, devices
 
 
 class StatusViewSet(ProgeoModalViewSet):

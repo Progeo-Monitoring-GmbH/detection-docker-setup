@@ -250,6 +250,44 @@ describe('perform_get Authorization header', () => {
   });
 });
 
+describe('perform_get_shared', () => {
+  it('joins a GET of the same URL on its way - and asks again once it is done', async () => {
+    localStorage.setItem('authToken', 'jwt-abc');
+    let answer: (response: AxiosResponse) => void = () => {};
+    const get = vi.spyOn(axiosConfig.holder, 'get').mockImplementation(
+      () => new Promise((resolve) => (answer = resolve)) as never,
+    );
+    const first = vi.fn();
+    const second = vi.fn();
+
+    const both = Promise.all([
+      axiosConfig.perform_get_shared(makeAuth(), '/v1/alarm/clusters/?location=4', first),
+      axiosConfig.perform_get_shared(makeAuth(), '/v1/alarm/clusters/?location=4', second),
+    ]);
+    answer(okResponse({ clusters: [] }));
+    await both;
+
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(first).toHaveBeenCalledWith(okResponse({ clusters: [] }));
+    expect(second).toHaveBeenCalledWith(okResponse({ clusters: [] }));
+
+    get.mockResolvedValue(okResponse({ clusters: [1] }));
+    await axiosConfig.perform_get_shared(makeAuth(), '/v1/alarm/clusters/?location=4', vi.fn());
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it('never joins the request of another login', async () => {
+    const get = vi.spyOn(axiosConfig.holder, 'get').mockImplementation(() => new Promise(() => {}) as never);
+
+    localStorage.setItem('authToken', 'jwt-one');
+    void axiosConfig.perform_get_shared(makeAuth(), '/v1/alarm/clusters/?location=5', vi.fn());
+    localStorage.setItem('authToken', 'jwt-two');
+    void axiosConfig.perform_get_shared(makeAuth(), '/v1/alarm/clusters/?location=5', vi.fn());
+
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+});
+
 const forbidden = (
   data: Record<string, unknown> = {
     success: false,

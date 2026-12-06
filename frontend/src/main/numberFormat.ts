@@ -28,3 +28,27 @@ export const formatNumber = (value: number | null | undefined, digits = 0, langu
     return value.toFixed(digits);
   }
 };
+
+const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
+
+/**
+ * A size in bytes in its largest unit below 1024 ("512 B", "1.5 MB", "12 GB");
+ * `none` when missing, not finite or negative. `decimals` picks the decimals
+ * from the scaled value and its unit (0 = B) - by default none from 10 on.
+ */
+export const formatBytes = (
+  bytes: number | null | undefined,
+  decimals: (value: number, unit: number) => number = (value, unit) => (value >= 10 || unit === 0 ? 0 : 1),
+  none: string = NONE,
+) => {
+  if (bytes == null || !Number.isFinite(bytes) || bytes < 0) {
+    return none;
+  }
+  let value = Number(bytes);
+  let unit = 0;
+  while (value >= 1024 && unit < BYTE_UNITS.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toFixed(decimals(value, unit))} ${BYTE_UNITS[unit]}`;
+};

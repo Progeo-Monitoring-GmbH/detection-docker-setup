@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ComponentType, type ReactNode, useMemo } from 'react';
 import type { ExpanderComponentProps, TableColumn } from 'react-data-table-component';
 import useIsMobile from '../useIsMobile';
 import './mobileTable.css';
@@ -31,6 +31,14 @@ const MobileRowDetails = <T,>({ row, columns }: { row: T; columns: TableColumn<T
   </dl>
 );
 
+/** DataTable's row expander: the row with the hidden columns (expandableRowsComponentProps). */
+const MobileRowExpander = <T,>({
+  data,
+  columns = [],
+}: ExpanderComponentProps<T> & { columns?: TableColumn<T>[] }) => (
+  <MobileRowDetails row={data} columns={columns} />
+);
+
 /**
  * A DataTable on phones: only the `keep` columns (by id) stay in the row, the
  * others move into an expander under it (MobileRowDetails) - nothing is lost,
@@ -47,25 +55,31 @@ export const useMobileColumns = <T,>(
 ) => {
   const phone = useIsMobile();
   const mobile = phone || compact;
-  // Without `keep` the table stays as it is (and scrolls sideways in its panel).
-  if (!mobile || !keep) {
-    return { mobile, columns, expandable: {} };
-  }
-  const isKept = (column: TableColumn<T>) => keep.includes(String(column.id));
-  const hidden = columns.filter((column) => !column.omit && !isKept(column));
-  const expandable = hidden.length
-    ? {
-        // Fits the panel instead of the widest content (mobileTable.css).
-        className: 'progeo-mobile-table',
-        expandableRows: true,
-        expandableRowsComponent: ({ data }: ExpanderComponentProps<T>) => (
-          <MobileRowDetails row={data} columns={hidden} />
-        ),
-      }
-    : {};
-  return {
-    mobile,
-    columns: columns.map((column) => (isKept(column) ? column : { ...column, omit: true })),
-    expandable,
-  };
+  // `keep` is usually written inline (a new array every render): its ids count.
+  const keepKey = keep?.join('\n');
+  return useMemo(() => {
+    // Without `keep` the table stays as it is (and scrolls sideways in its panel).
+    if (!mobile || keepKey === undefined) {
+      return { mobile, columns, expandable: {} };
+    }
+    const kept = new Set(keepKey ? keepKey.split('\n') : []);
+    const isKept = (column: TableColumn<T>) => kept.has(String(column.id));
+    const hidden = columns.filter((column) => !column.omit && !isKept(column));
+    const expandable = hidden.length
+      ? {
+          // Fits the panel instead of the widest content (mobileTable.css).
+          className: 'progeo-mobile-table',
+          expandableRows: true,
+          // One fixed component: written inline here it would be a new one on
+          // every render, and React would rebuild the open rows each time.
+          expandableRowsComponent: MobileRowExpander as ComponentType<ExpanderComponentProps<T>>,
+          expandableRowsComponentProps: { columns: hidden },
+        }
+      : {};
+    return {
+      mobile,
+      columns: columns.map((column) => (isKept(column) ? column : { ...column, omit: true })),
+      expandable,
+    };
+  }, [mobile, columns, keepKey]);
 };

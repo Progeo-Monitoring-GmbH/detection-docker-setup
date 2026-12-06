@@ -1,6 +1,7 @@
+import { lazy, Suspense } from 'react';
+import { Spinner } from 'react-bootstrap';
 import { useTranslation } from 'react-i18next';
 import SegmentedControl from '../components/ui/kit/SegmentedControl';
-import LocationBatteryVoltagePanel from './LocationBatteryVoltagePanel';
 import LocationStatusRoof from './LocationStatusRoof';
 import { anlageStatusOf } from './locationStatusData';
 import type { LocationDetail } from './locationTypes';
@@ -23,6 +24,9 @@ import {
 } from './useStatusViewSettings';
 import ZeitreihePanel from './ZeitreihePanel';
 import './LocationStatusView.css';
+
+// The battery chart is Plotly (~1.5 MB): loaded only when staff open the Zeitreihe.
+const LocationBatteryVoltagePanel = lazy(() => import('./LocationBatteryVoltagePanel'));
 
 /** The view (roof / Zeitreihe) and the range of both. */
 const StatusSwitches = ({
@@ -83,11 +87,13 @@ const StatusZeitreihe = ({
   <>
     <ZeitreihePanel {...panel} requestedIds={requestedIds ?? null} />
     {battery && (
-      <LocationBatteryVoltagePanel
-        locationId={locationId}
-        days={days}
-        demo={demo}
-      />
+      <Suspense fallback={<Spinner size="sm" />}>
+        <LocationBatteryVoltagePanel
+          locationId={locationId}
+          days={days}
+          demo={demo}
+        />
+      </Suspense>
     )}
   </>
 );

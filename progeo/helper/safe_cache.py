@@ -32,6 +32,16 @@ def cache_set(key, value, timeout):
     return True
 
 
+def cache_add(key, value, timeout):
+    """Store `value` only if `key` is not there yet; False if it was (or
+    the cache is unavailable)."""
+    try:
+        return bool(cache.add(key, value, timeout))
+    except Exception as exc:  # noqa: BLE001 - not stored, the caller goes on without
+        logger.debug("cache add %s failed: %s", key, exc)
+        return False
+
+
 def cache_delete(key):
     """Drop `key`; False if the cache is unavailable (the entry expires on its own)."""
     try:

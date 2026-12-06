@@ -1,20 +1,11 @@
 import { formatDate } from './dateFormat';
+import { formatBytes } from './numberFormat';
 
 /* Number and time formats of the Admin Panel (AdminPanel.tsx, AdminLogsSection.tsx). */
 
-export const bytesToReadable = (value?: number) => {
-  if (!Number.isFinite(value as number) || (value as number) < 0) {
-    return '-';
-  }
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let val = Number(value);
-  let idx = 0;
-  while (val >= 1024 && idx < units.length - 1) {
-    val /= 1024;
-    idx += 1;
-  }
-  return `${val.toFixed(val >= 10 ? 1 : 2)} ${units[idx]}`;
-};
+/** A size with one decimal from 10 on, else two ("12.5 MB", "1.25 GB"; "-" without one). */
+export const bytesToReadable = (value?: number) =>
+  formatBytes(value, (scaled) => (scaled >= 10 ? 1 : 2), '-');
 
 export const formatTime = (value?: string | Date | null) =>
   formatDate(value, 'dateTimeSeconds');

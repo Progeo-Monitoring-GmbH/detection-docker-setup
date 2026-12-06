@@ -10,7 +10,9 @@ just the blocks that changed - normally today's.
 
 Which blocks changed: per block the count, the highest pk and the pk sum of the
 measurements the request reads - its own queryset, so the user's view of the
-measurements (archived ones shown or not) is part of it. A new measurement
+measurements is part of it: a block with archived measurements has other
+counts for staff who show them than for a customer (other entries); without
+any, both read the same rows and share the entry. A new measurement
 raises both, an archived or deleted one lowers the count, a moved one
 (corrected time, a device moved to another location) changes the counts of
 its blocks. What doesn't show in them - stored values changed in place -
@@ -19,8 +21,7 @@ calls forget_database() (the geobase and Dragino imports).
 What else the frames depend on is part of the key (config): the database, the
 location, the profile, the step, the block grid, the devices' sensor
 mapping and the noise masks the request reads with (a staff member's raw /
-test-profile view gets its own entries), and whether archived measurements
-are shown.
+test-profile view gets its own entries).
 
 Access: the cache is only read inside the views, after their permission
 checks and the location lookup (_find_location: the user's own locations
@@ -38,7 +39,7 @@ from django.db import connections
 from django.db.models import Q
 
 from progeo.helper.basics import wlog
-from progeo.helper.safe_cache import cache_get, cache_get_many, cache_set, cache_set_many
+from progeo.helper.safe_cache import cache_add, cache_get, cache_get_many, cache_set, cache_set_many
 
 BLOCK_SECONDS = 24 * 60 * 60
 # Long enough for a location visited now and then; a block nobody asks for
@@ -52,12 +53,30 @@ def _generation_key(db_name):
     return f"{_PREFIX}:gen:{db_name}"
 
 
+def _new_generation():
+    import uuid
+
+    return uuid.uuid4().hex[:12]
+
+
 def forget_database(db_name):
     """Drop the cached frames of every location of `db_name` - after stored
     measurement values changed in place (the counts don't show it)."""
-    import uuid
+    cache_set(_generation_key(db_name), _new_generation(), None)
 
-    cache_set(_generation_key(db_name), uuid.uuid4().hex[:12], None)
+
+def _generation(db_name):
+    """The generation of `db_name`'s entries. A lost one (flushed, evicted)
+    starts a new one - never an old value again, whose entries a
+    forget_database() had dropped."""
+    key = _generation_key(db_name)
+    generation = cache_get(key)
+    if generation:
+        return generation
+    fresh = _new_generation()
+    cache_add(key, fresh, None)
+    # Another request may have started one first: theirs counts.
+    return cache_get(key) or fresh
 
 
 def block_seconds(step):
@@ -68,7 +87,7 @@ def block_seconds(step):
     return BLOCK_SECONDS if BLOCK_SECONDS % step == 0 else None
 
 
-def _config_hash(db_name, location_id, starts, kind, profile, step, origin, shows_archived):
+def _config_hash(db_name, location_id, starts, kind, profile, step, origin):
     """What the frames depend on besides the measurements (see the module doc)."""
     from progeo.helper.noise_profiles import mask_for
 
@@ -78,7 +97,7 @@ def _config_hash(db_name, location_id, starts, kind, profile, step, origin, show
     )
     config = repr((
         connections[db_name].settings_dict.get("NAME"), db_name, location_id, kind, profile, step,
-        origin.isoformat(), bool(shows_archived), sorted(starts.items(), key=lambda item: item[0]), masks,
+        origin.isoformat(), sorted(starts.items()), masks,
     ))
     return hashlib.sha1(config.encode()).hexdigest()[:20]
 
@@ -124,8 +143,7 @@ def _unpack(data):
     return pickle.loads(zlib.decompress(data))
 
 
-def step_frames(queryset, time_from, time_to, step, starts, profile, *, db_name, location_id, kind,
-                shows_archived):
+def step_frames(queryset, time_from, time_to, step, starts, profile, *, db_name, location_id, kind):
     """_step_frames(queryset, time_from, time_to, step, starts, profile) -
     (timestamps, {sensor: values}, number of measurements) - with the blocks
     that didn't change from the cache. `queryset`: the measurements the
@@ -141,9 +159,8 @@ def step_frames(queryset, time_from, time_to, step, starts, profile, *, db_name,
     shift = int((origin - time_from).total_seconds()) // step
     frames_per_block = block // step
     fingerprints = _fingerprints(rows, origin, block)
-    generation = cache_get(_generation_key(db_name)) or "0"
-    config = _config_hash(db_name, location_id, starts, kind, profile, step, time_from if own else origin,
-                          shows_archived)
+    generation = _generation(db_name)
+    config = _config_hash(db_name, location_id, starts, kind, profile, step, time_from if own else origin)
     keys = {
         number: f"{_PREFIX}:{generation}:{config}:{number}:{count}:{highest}:{total}"
         for number, (count, highest, total) in fingerprints.items()
@@ -201,14 +218,14 @@ def _closed(end):
 
 
 def _runs(numbers):
-    """[(first, last)] of the consecutive runs in the sorted `numbers`."""
+    """[[first, last]] of the consecutive runs in the sorted `numbers`."""
     runs = []
     for number in numbers:
         if runs and runs[-1][1] == number - 1:
             runs[-1][1] = number
         else:
             runs.append([number, number])
-    return [(first, last) for first, last in runs]
+    return runs
 
 
 def _seconds(value):

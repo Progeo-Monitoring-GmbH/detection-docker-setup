@@ -205,7 +205,8 @@ const useHistorySources = (
     // renders"): the hook above comes first, an effect would render twice.
     setPeriodLoaded(true);
   }
-  const periodShown = periodHere ? period : recent;
+  // Without a range window (kept history, refused) only the whole one counts.
+  const periodShown = periodHere || recentSpec === null ? period : recent;
   const periodProfile = useLocationHistory(
     locationId,
     demo,

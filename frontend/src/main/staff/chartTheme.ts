@@ -12,20 +12,10 @@ export {
   SERIES,
   STATUS_COLORS,
 } from '../../styles/chartTheme';
+import { formatBytes as formatBytesIn } from '../numberFormat';
 
-export const formatBytes = (bytes: number | null | undefined) => {
-  if (bytes == null || !Number.isFinite(bytes) || bytes < 0) {
-    return '–';
-  }
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let value = bytes;
-  let index = 0;
-  while (value >= 1024 && index < units.length - 1) {
-    value /= 1024;
-    index += 1;
-  }
-  return `${value.toFixed(value >= 10 || index === 0 ? 0 : 1)} ${units[index]}`;
-};
+/** A size as "512 B" / "1.5 MB" / "12 GB" ("–" without one). */
+export const formatBytes = (bytes: number | null | undefined) => formatBytesIn(bytes);
 
 /** The middle value (0 without values). */
 export const median = (values: number[]) => {

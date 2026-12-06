@@ -5,23 +5,15 @@ from django.db import transaction
 
 from progeo.helper.basics import elog, ilog, wlog
 from progeo.management.commands._base import BaseCommand
-from progeo.v1.models import ProgeoDevice, ProgeoLocation, ProgeoMeasurement
 
-PROJECT_ID_MAX = 2**31 - 1
+# A value as a ProgeoLocation.project_id, None if it isn't a number that fits
+# the integer column (e.g. a 15-digit IMEI).
+from progeo.v1.legacy.executor import _as_project_id
+from progeo.v1.models import ProgeoDevice, ProgeoLocation, ProgeoMeasurement
 
 
 def _blank(value) -> bool:
     return value is None or str(value).strip() == ""
-
-
-def _as_project_id(value):
-    """`value` as a ProgeoLocation.project_id, or None if it isn't a number
-    that fits the integer column (e.g. a 15-digit IMEI)."""
-    try:
-        number = int(str(value).strip())
-    except (TypeError, ValueError):
-        return None
-    return number if 0 <= number <= PROJECT_ID_MAX else None
 
 
 def is_placeholder(location) -> bool:
