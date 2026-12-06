@@ -13,7 +13,7 @@ import type { TableColumn } from 'react-data-table-component';
 import { useTranslation } from 'react-i18next';
 
 import { repeatedTestId } from '../testIds';
-import { formatDate } from './dateFormat';
+import { formatDate, formatRelativeTime } from './dateFormat';
 import { AccountBoxes } from './staffAccounts';
 import {
   permissionLabelOf,
@@ -62,7 +62,9 @@ const EmailCell = ({ row }: { row: StaffUser }) => {
           {row.username}
         </span>
       )}
-      {row.is_superuser && <ShieldLock className="ms-2 text-warning" size={14} />}
+      {row.is_superuser && (
+        <ShieldLock className="ms-2 text-warning" size={14} />
+      )}
     </span>
   );
 };
@@ -271,7 +273,8 @@ export const useStaffUserColumns = ({
         {
           id: 'email',
           name: t('staff_col_email'),
-          selector: (row: StaffUser) => (row.email || row.username).toLowerCase(),
+          selector: (row: StaffUser) =>
+            (row.email || row.username).toLowerCase(),
           sortable: true,
           cell: (row: StaffUser) => <EmailCell row={row} />,
         },
@@ -320,7 +323,9 @@ export const useStaffUserColumns = ({
               bg={row.is_active ? 'success' : 'danger'}
               {...repeatedTestId('staff-user-active', row.id)}
             >
-              {row.is_active ? t('staff_badge_active') : t('staff_badge_inactive')}
+              {row.is_active
+                ? t('staff_badge_active')
+                : t('staff_badge_inactive')}
             </Badge>
           ),
           width: '100px',
@@ -360,9 +365,20 @@ export const useStaffUserColumns = ({
         {
           name: t('staff_col_last_login'),
           selector: (row: StaffUser) => row.last_login || '',
-          format: (row: StaffUser) => formatDate(row.last_login),
+          // How long ago ("vor 11 Monaten und 3 Tagen"), the date in its tooltip.
+          cell: (row: StaffUser) =>
+            row.last_login ? (
+              <span
+                title={formatDate(row.last_login)}
+                {...repeatedTestId('staff-user-last-login', row.id)}
+              >
+                {formatRelativeTime(row.last_login)}
+              </span>
+            ) : (
+              <span className="text-muted small">-</span>
+            ),
           sortable: true,
-          width: '150px',
+          width: '190px',
         },
         {
           name: t('staff_col_actions'),

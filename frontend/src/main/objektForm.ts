@@ -49,8 +49,8 @@ const STAT_FIELDS = [
 ] as const;
 
 /**
- * "Online seit": how long ago the first measurement came in ("vor 3 Mon.,
- * 5 T.") - `never` without any measurement. The date is the tooltip.
+ * "Online seit": how long ago the first measurement came in ("vor 3
+ * Monaten und 5 Tagen") - `never` without any measurement. The date is the tooltip.
  */
 export const onlineSince = (
   firstMeasurementAt: string | null | undefined,

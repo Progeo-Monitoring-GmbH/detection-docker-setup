@@ -8,7 +8,8 @@ docker compose run --rm progeo-cad_factory media/uploads/OG2.dxf --skip-convert 
 
 # Default way
 docker compose run --rm progeo-cad_factory media/uploads/VP_20230228_OPR_TSO_BSO_Waiblingen_003.dwg
-docker compose build progeo-cad_factory ; docker compose run --rm progeo-cad_factory media/uploads/VP_20230228_OPR_TSO_BSO_Waiblingen_003.dwg
+docker compose build progeo-cad_factory
+docker compose run --rm progeo-cad_factory media/uploads/VP_20230228_OPR_TSO_BSO_Waiblingen_003.dwg
 
 Progress goes to stderr as timestamped lines (elapsed time and memory use), so
 the backend can stream it to the frontend; stdout carries only the points JSON.
@@ -328,7 +329,8 @@ def _scan_raw(dxf_path: Path, present: set[str], points: dict[str, list[dict[str
             present.add(layer_value)
             xs = values_as_list(current_codes.get("10"))
             ys = values_as_list(current_codes.get("20"))
-            for x_raw, y_raw in zip(xs, ys):
+            # A broken entity may lack a coordinate: only complete x/y pairs count.
+            for x_raw, y_raw in zip(xs, ys, strict=False):
                 x_val = raw_scale(x_raw)
                 y_val = raw_scale(y_raw)
                 if x_val is None or y_val is None:

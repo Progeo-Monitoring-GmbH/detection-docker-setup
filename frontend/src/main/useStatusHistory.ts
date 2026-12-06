@@ -1,8 +1,9 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSnackbar } from 'notistack';
 import { useTranslation } from 'react-i18next';
 import {
   type HeatmapWindow,
+  recentWindow,
   stepsForRange,
 } from '../components/device/heatmapSteps';
 import type { HeatProfile } from '../components/device/sensorHeatmapTypes';
@@ -146,6 +147,12 @@ type HistoryArgs = {
  * and the Zeitreihe are cut out of it, no request) - "Letzte Messung" needs
  * ten small frames (?latest=1) and reloads just those on new data - each
  * also in the picked heat profile (staff), only for the plan.
+ *
+ * The whole history of a large location takes seconds (megabytes): first
+ * only the shown range is loaded (recentWindow, without waiting for the
+ * measurement range) and shown, the whole history is asked for once that is
+ * there - not alongside, the server would compute both at once - and
+ * replaces it.
  */
 const useHistorySources = (
   {
@@ -153,6 +160,8 @@ const useHistorySources = (
     demo,
     isSmartexIo,
     isLatest,
+    rangeDays,
+    openedAt,
     heatProfile,
     rangeRevision,
     liveRevision,
@@ -160,9 +169,18 @@ const useHistorySources = (
   }: HistoryArgs,
   historySpec: HeatmapWindow | null,
 ) => {
-  const periodSpec = isLatest ? null : historySpec;
   const latestSpec = isLatest && !isSmartexIo ? 'latest' : null;
   const withProfile = heatProfile !== 'diff';
+  const [periodLoaded, setPeriodLoaded] = useState(false);
+  const recentSpec = useMemo(
+    () => (isSmartexIo || isLatest || periodLoaded ? null : recentWindow(openedAt, rangeDays)),
+    [isSmartexIo, isLatest, periodLoaded, openedAt, rangeDays],
+  );
+  const recent = useLocationHistory(locationId, demo, recentSpec, 'diff', 0, kind);
+  // Not before the range's own frames are there (or refused / failed) -
+  // nor while it isn't needed: "Letzte Messung", smartex io.
+  const recentDone = !recent.loading || recentSpec === null;
+  const periodSpec = isLatest || !recentDone || recent.denied ? null : historySpec;
   const period = useLocationHistory(
     locationId,
     demo,
@@ -171,6 +189,15 @@ const useHistorySources = (
     rangeRevision,
     kind,
   );
+  // The whole history once there - the range's frames until then, and
+  // instead when it failed.
+  const periodHere = period.history !== null;
+  useEffect(() => {
+    if (periodHere) {
+      setPeriodLoaded(true);
+    }
+  }, [periodHere]);
+  const periodShown = periodHere ? period : recent;
   const periodProfile = useLocationHistory(
     locationId,
     demo,
@@ -197,8 +224,8 @@ const useHistorySources = (
   );
   const profile = isLatest ? latestProfile : periodProfile;
   return {
-    period,
-    shown: isLatest ? latest : period,
+    period: periodShown,
+    shown: isLatest ? latest : periodShown,
     // While the picked profile loads, the heat keeps |WP - EP|.
     profileHistory: withProfile ? profile.history : null,
     profileLoading: withProfile && profile.loading,

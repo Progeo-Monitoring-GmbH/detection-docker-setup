@@ -283,11 +283,11 @@ def _segment_distance(point, start, end) -> float:
 
 def _band_distance(point, band: Shape) -> float:
     """Distance of `point` to a band (LINE, or polyline: its closest segment)."""
-    return min(_segment_distance(point, start, end) for start, end in zip(band.points, band.points[1:]))
+    return min(_segment_distance(point, start, end) for start, end in itertools.pairwise(band.points))
 
 
 def _band_length(band: Shape) -> float:
-    return sum(math.dist(start, end) for start, end in zip(band.points, band.points[1:]))
+    return sum(math.dist(start, end) for start, end in itertools.pairwise(band.points))
 
 
 def _is_band(shape: Shape) -> bool:
@@ -338,7 +338,7 @@ def _dm_points(labels: list[tuple[int, Shape]], lines: list[Shape]):
 def _shared_positions(points: list[tuple[float, float]], names: list[str]) -> list[str]:
     """"a + b" for points at the same position (e.g. a band drawn twice, labelled twice)."""
     by_position: dict[tuple[float, float], list[str]] = {}
-    for point, name in zip(points, names):
+    for point, name in zip(points, names, strict=True):  # one name per point (both per label)
         by_position.setdefault((round(point[0], 3), round(point[1], 3)), []).append(name)
     return [" + ".join(group) for group in by_position.values() if len(group) > 1]
 
@@ -460,7 +460,7 @@ def normalize_points(points: list[tuple[float, float]], coord_margin: float, end
     gy_by_rep = {value: index for index, value in enumerate(y_representatives)}
 
     result = []
-    for index, (point, end) in enumerate(zip(raw_points, raw_ends), start=1):
+    for index, (point, end) in enumerate(zip(raw_points, raw_ends, strict=True), start=1):  # ends: one per point
         x_offset = point["x"] - ref_x
         y_offset = point["y"] - ref_y
         entry = {
@@ -660,7 +660,7 @@ def read_pdf_dm_bands(page, clip) -> dict | None:
 
     centres = [centre for _number, centre, _text in sorted(labels, key=lambda label: label[0])]
     oriented = []
-    for number, start, end, centre in zip(numbers, points, ends, centres):
+    for number, start, end, centre in zip(numbers, points, ends, centres, strict=True):  # all four per label
         if end is not None and math.dist(centre, end) < math.dist(centre, start):
             start, end = end, start
         oriented.append([number, start, end])

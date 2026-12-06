@@ -69,6 +69,13 @@ allowed-confusables = ["σ", "×", "−", "–", "‐"]
 "progeo/management/commands/*" = ["T201"]
 "progeo/helper/weighted_heatmap.py" = ["T201"]
 "progeo/settings.py" = ["T201"]
+# Standalone programs outside Django (no progeo.helper.basics): stdout/stderr
+# is their interface - the cad_factory container's JSON result and progress,
+# the init/report services' and the scripts' console output.
+"docker/cad_factory/*" = ["T201"]
+"docker/matrix/mas_init.py" = ["T201"]
+"docker/monitoring/agent-report/server.py" = ["T201"]
+"scripts/**/*.py" = ["T201"]
 # Being edited by the user at the time of the lint switch (2026-11-29) - left
 # untouched; zip() at line ~228: decide strict=True/False there, then drop this.
 "progeo/helper/klemmliste_names.py" = ["B905"]

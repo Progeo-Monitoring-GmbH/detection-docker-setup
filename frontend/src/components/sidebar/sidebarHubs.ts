@@ -102,7 +102,7 @@ export const showsVerwaltungLink = (
 
 const MANAGES_OBJECTS = ({ canCreateLocation }: HubContext) => canCreateLocation;
 
-export const HUB_GROUPS: HubGroupDef[] = [
+const HUB_GROUPS: HubGroupDef[] = [
   {
     key: 'objects',
     labelKey: 'nav_alle_objekte',

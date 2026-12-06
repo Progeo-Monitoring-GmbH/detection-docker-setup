@@ -457,22 +457,102 @@ def _step_frames(queryset, time_from, time_to, step, starts, profile="diff"):
     short spike can't fall between two frames.
     Frames without measurements are left out. Sensors are keyed by
     sensor_order (_sensor_values, `starts`: _device_starts). Returns
-    (timestamps, {sensor: values aligned with timestamps}, number of measurements)."""
-    frames = {}
-    total = 0
-    rows = queryset.filter(last_fetched__gte=time_from, last_fetched__lte=time_to).only(
-        "id", "device_id", "last_fetched", "eigenpotenzial", "wirkpotenzial", "raw_data"
+    (timestamps, {sensor: values aligned with timestamps}, number of measurements).
+
+    The whole history of a large location (the status page's) is tens of
+    thousands of measurements of hundreds of sensors: the frames are a numpy
+    matrix (frame x sensor), each measurement goes in with a few array
+    operations instead of a dict per sensor, and the carried series are cut
+    out of it at the end - the same result as _sensor_values per frame and
+    _aligned_series, in a fraction of the time."""
+    import numpy as np
+
+    from progeo.helper.sensor_mapping import SensorMap
+
+    rows = queryset.filter(last_fetched__gte=time_from, last_fetched__lte=time_to)
+    fields = ("id", "device_id", "last_fetched", "eigenpotenzial", "wirkpotenzial")
+    # raw_data (the payload, often far larger than the potentials) only for
+    # the measurements that need it: those without stored potentials.
+    sources = (
+        rows.filter(eigenpotenzial__isnull=False, wirkpotenzial__isnull=False).only(*fields),
+        rows.filter(Q(eigenpotenzial__isnull=True) | Q(wirkpotenzial__isnull=True)).only(*fields, "raw_data"),
     )
-    for measurement in rows.iterator(chunk_size=2000):
-        total += 1
-        index = int((measurement.last_fetched - time_from).total_seconds() // step)
-        frame = frames.setdefault(index, {})
-        for sensor, value in _sensor_values(measurement, starts, profile).items():
-            if sensor not in frame or abs(value) > abs(frame[sensor]):
-                frame[sensor] = value
-    order = sorted(frames)
+    columns = {}  # sensor_order -> column
+    frame_rows = {}  # frame index -> row
+    layouts = {}  # (device, mapping version, first, pairs) -> (pair indexes, columns)
+    values = np.zeros((512, 64), dtype=np.int64)
+    has = np.zeros((512, 64), dtype=bool)
+    total = 0
+    for source in sources:
+        for measurement in source.iterator(chunk_size=2000):
+            total += 1
+            index = int((measurement.last_fetched - time_from).total_seconds() // step)
+            row = frame_rows.get(index)
+            if row is None:
+                row = frame_rows[index] = len(frame_rows)
+                if row >= values.shape[0]:
+                    values = np.vstack([values, np.zeros_like(values)])
+                    has = np.vstack([has, np.zeros_like(has)])
+            pairs = _profile_values(measurement, profile)
+            if not pairs:
+                continue
+            # Which sensor each pair is - as _sensor_values / SensorMap.values.
+            entry = starts.get(measurement.device_id)
+            if isinstance(entry, SensorMap):
+                positions, first = entry.positions_at(measurement.last_fetched), entry.first or 1
+            else:
+                positions, first = None, entry or 1
+            key = (measurement.device_id, id(positions), first, len(pairs))
+            layout = layouts.get(key)
+            if layout is None:
+                if positions is None:
+                    sensors = {first + pair: pair for pair in range(len(pairs))}
+                else:
+                    # A later input of the same sensor wins, as in the dict.
+                    sensors = {positions[pair + 1]: pair for pair in range(len(pairs)) if pair + 1 in positions}
+                cols = []
+                for sensor in sensors:
+                    if sensor not in columns:
+                        columns[sensor] = len(columns)
+                        if columns[sensor] >= values.shape[1]:
+                            values = np.hstack([values, np.zeros_like(values)])
+                            has = np.hstack([has, np.zeros_like(has)])
+                    cols.append(columns[sensor])
+                layout = layouts[key] = (
+                    np.fromiter(sensors.values(), dtype=np.intp, count=len(sensors)),
+                    np.array(cols, dtype=np.intp),
+                )
+            pair_indexes, cols = layout
+            if not len(cols):
+                continue
+            new = np.asarray(pairs, dtype=np.int64)[pair_indexes]
+            # The value farthest from zero of the frame (the first one on a tie).
+            better = ~has[row, cols] | (np.abs(new) > np.abs(values[row, cols]))
+            if better.all():
+                values[row, cols] = new
+                has[row, cols] = True
+            elif better.any():
+                values[row, cols[better]] = new[better]
+                has[row, cols[better]] = True
+    order = sorted(frame_rows)
     timestamps = [(time_from + timedelta(seconds=index * step)).timestamp() for index in order]
-    return timestamps, _aligned_series([frames[index] for index in order]), total
+    if not order or not columns:
+        return timestamps, {}, total
+    selected = np.fromiter((frame_rows[index] for index in order), dtype=np.intp, count=len(order))
+    values = values[selected, : len(columns)]
+    has = has[selected, : len(columns)]
+    # Carried as in _aligned_series: each frame without a value of a sensor
+    # keeps its previous one - the row of the sensor's last value up to it.
+    source_row = np.where(has, np.arange(len(order))[:, None], -1)
+    np.maximum.accumulate(source_row, axis=0, out=source_row)
+    data = {}
+    for sensor in sorted(columns):
+        column = columns[sensor]
+        rows_of = source_row[:, column]
+        before = int(np.count_nonzero(rows_of < 0))  # None before the sensor's first value
+        series = values[rows_of[before:], column].tolist()
+        data[sensor] = [None] * before + series if before else series
+    return timestamps, data, total
 
 
 def _spread_over_window(queryset, limit):

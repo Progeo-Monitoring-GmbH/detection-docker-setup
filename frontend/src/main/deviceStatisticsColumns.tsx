@@ -25,7 +25,7 @@ const adminEditUrl = (
 ) =>
   `/aadmin/progeo/${model}/${row.id}/change/?db=${encodeURIComponent(row.database)}`;
 
-/** "vor 5 Min." with the exact time as tooltip - devices and locations alike. */
+/** "vor 5 Minuten und 10 Sekunden" with the exact time as tooltip - devices and locations alike. */
 const lastMeasurementColumn = <T extends { last_measurement_at: string | null }>(
   t: TFunction,
   now: number,
@@ -38,7 +38,7 @@ const lastMeasurementColumn = <T extends { last_measurement_at: string | null }>
       {formatRelativeTime(row.last_measurement_at, now)}
     </span>
   ),
-  width: '135px',
+  width: '190px',
 });
 
 /** The pencil to the row's Django admin change form (superusers only). */

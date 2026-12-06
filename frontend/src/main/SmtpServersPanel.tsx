@@ -69,7 +69,7 @@ const serverName = (servers: SmtpServer[], key: string) =>
  * SMTP greeting, GET /v1/interface/smtp/ping/): green check, red cross with
  * the error as hover text, a spinner while it runs.
  */
-export const PingIcon = ({ result, pinging, testKey }: { result?: PingResult; pinging: boolean; testKey: string }) => {
+const PingIcon = ({ result, pinging, testKey }: { result?: PingResult; pinging: boolean; testKey: string }) => {
   const props = repeatedTestId('smtp-server-ping', testKey);
   if (pinging) {
     return <Spinner size="sm" animation="border" className="smtp-ping-icon" title="Checking…" {...props} data-state="pinging" />;

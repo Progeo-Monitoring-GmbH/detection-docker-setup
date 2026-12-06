@@ -27,5 +27,15 @@
       // mocked endpoint, a lookup table by nature - not app code.
       "**/e2e/screenshots/**"
     ]
-  }
+  },
+  "ignoreExports": [
+    {
+      "file": "src/components/topbar/reportBug.ts",
+      "exports": ["*"]
+    },
+    {
+      "file": "src/main/screenReview.ts",
+      "exports": ["*"]
+    }
+  ]
 }

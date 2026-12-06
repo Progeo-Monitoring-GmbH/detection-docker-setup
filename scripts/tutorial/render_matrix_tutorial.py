@@ -91,7 +91,7 @@ def back_out(x, overshoot=1.7):
 
 
 def mix(a, b, x):
-    return tuple(round(av + (bv - av) * x) for av, bv in zip(a, b))
+    return tuple(round(av + (bv - av) * x) for av, bv in zip(a, b, strict=True))  # two colours, same channels
 
 
 def shade(color, factor):

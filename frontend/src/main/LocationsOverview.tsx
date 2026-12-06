@@ -526,7 +526,8 @@ const locationColumns = ({
       <LastMeasurementCell row={row} failed={failedDetails.has(row.id)} t={t} />
     ),
     sortable: true,
-    width: '150px',
+    // "vor 11 Monaten und 30 Tagen" on one line.
+    width: '200px',
     hide: Media.SM,
   },
 ];

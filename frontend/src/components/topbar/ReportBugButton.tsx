@@ -24,7 +24,7 @@ import {
 import './ReportBugButton.css';
 
 /** Who may report a bug without the screen review. */
-export const BUGREPORT_PERMISSION = 'module_bugreport_enabled';
+const BUGREPORT_PERMISSION = 'module_bugreport_enabled';
 
 /** A screenshot waiting for its comment (the dialog). */
 type Pending = { image: Blob; meta: BugReportMeta; preview: string };

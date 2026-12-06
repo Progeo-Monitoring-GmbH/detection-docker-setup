@@ -44,13 +44,19 @@ describe('formatDate', () => {
 
 describe('formatRelativeTime', () => {
   const now = new Date(2026, 7, 19, 11, 8, 9).getTime();
+  const day = 24 * 3_600_000;
 
-  it('shows seconds, two-part minutes and larger ages', () => {
-    expect(formatRelativeTime(now - 10_000, now)).toBe('10s ago');
-    expect(formatRelativeTime(now - 70_000, now)).toBe('1min, 10s ago');
-    expect(formatRelativeTime(now - (2 * 60 + 5) * 60_000, now)).toBe('2h, 5min ago');
-    expect(formatRelativeTime(now - (3 * 24 + 4) * 3_600_000, now)).toBe('3d, 4h ago');
-    expect(formatRelativeTime(now - 40 * 24 * 3_600_000, now)).toBe('1mo, 10d ago');
+  it('writes out the largest unit and the next smaller one', () => {
+    expect(formatRelativeTime(now - (11 * 30 + 3) * day, now)).toBe('11 months and 3 days ago');
+    expect(formatRelativeTime(now - (2 * 360 + 30) * day, now)).toBe('2 years and 1 month ago');
+    expect(formatRelativeTime(now - (24 + 5) * 3_600_000, now)).toBe('1 day and 5 hours ago');
+    expect(formatRelativeTime(now - 70_000, now)).toBe('1 minute and 10 seconds ago');
+    expect(formatRelativeTime(now - 30_000, now)).toBe('30 seconds ago');
+  });
+
+  it('leaves out a smaller unit of 0', () => {
+    expect(formatRelativeTime(now - 2 * 360 * day, now)).toBe('2 years ago');
+    expect(formatRelativeTime(now - 3 * 3_600_000, now)).toBe('3 hours ago');
   });
 
   it('handles just now, future values and missing dates', () => {

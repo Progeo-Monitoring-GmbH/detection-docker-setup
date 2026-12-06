@@ -54,17 +54,42 @@ export const alignUp = (ms: number, stepMs: number) => {
 export const frameCount = (from: number, to: number, stepSeconds: number) =>
   Math.max(0, Math.ceil((to - from) / (stepSeconds * 1000)));
 
-/** The base step for a history from `first` to `last` (ms). */
-export const baseStepFor = (first: number, last: number) =>
-  BASE_STEPS.find((step) => frameCount(alignDown(first, step * 1000), last, step) <= BASE_MAX_FRAMES) ??
+/** The base step for a history from `first` to `last` (ms): the finest with
+ * at most `maxFrames` frames. */
+export const baseStepFor = (first: number, last: number, maxFrames = BASE_MAX_FRAMES) =>
+  BASE_STEPS.find((step) => frameCount(alignDown(first, step * 1000), last, step) <= maxFrames) ??
   BASE_STEPS[BASE_STEPS.length - 1];
 
 /** The window of the full-history request: every measurement, in base steps. */
-export const historyWindow = (first: number, last: number): HeatmapWindow => {
-  const step = baseStepFor(first, last);
+export const historyWindow = (
+  first: number,
+  last: number,
+  maxFrames = BASE_MAX_FRAMES,
+): HeatmapWindow => {
+  const step = baseStepFor(first, last, maxFrames);
   const stepMs = step * 1000;
   const from = alignDown(first, stepMs);
   return { from, to: Math.max(alignUp(last, stepMs), from + stepMs), step };
+};
+
+/** Frames of the quick first request at most (recentWindow). */
+const RECENT_MAX_FRAMES = 5000;
+
+/**
+ * The window of the status page's quick first request: the last `days` up to
+ * `now` and before them the coarsest step the range offers (at least a day -
+ * a range's first frame starts on its step's boundary, and sensors of other
+ * devices bring their earlier values along), in the finest base step with at
+ * most RECENT_MAX_FRAMES frames. A fraction of the whole history - the page
+ * shows it at once, the whole history (historyWindow) follows and replaces it.
+ */
+export const recentWindow = (now: number, days: number): HeatmapWindow => {
+  const rangeMs = days * DAY_MS;
+  const lead = Math.max(
+    DAY_MS,
+    ...HEATMAP_STEPS.filter((step) => step.seconds * 1000 < rangeMs).map((step) => step.seconds * 1000),
+  );
+  return historyWindow(now - rangeMs - lead, now, RECENT_MAX_FRAMES);
 };
 
 /** Steps the loaded history can be grouped into: multiples of its base step. */

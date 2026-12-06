@@ -15,8 +15,8 @@ import {
 import usePolledGet from './usePolledGet';
 
 /** How often the page asks, and for how long (the task retries for about an hour). */
-export const AIRTABLE_POLL_MS = 3000;
-export const AIRTABLE_POLL_LIMIT_MS = 3 * 60 * 1000;
+const AIRTABLE_POLL_MS = 3000;
+const AIRTABLE_POLL_LIMIT_MS = 3 * 60 * 1000;
 
 type Translate = ReturnType<typeof useTranslation>['t'];
 

@@ -303,6 +303,60 @@ describe('LocationStatusView', () => {
   });
 });
 
+describe('LocationStatusView - loading in parts', () => {
+  const heatmapCalls = () =>
+    api.get.mock.calls
+      .map(([url]) => String(url))
+      .filter((url) => url.includes('/heatmap/'))
+      .map((url) => new URLSearchParams(url.split('?')[1]));
+  const daysBack = (query: URLSearchParams) =>
+    (NOW - Date.parse(query.get('from') as string)) / (24 * HOUR);
+
+  it('shows the range first and asks for the whole history only once it is there', async () => {
+    api.hold = true;
+    await render();
+
+    // Only the shown range (7 days and the 2-day step before them) - not
+    // the 60 days of history, and without waiting for the measurement range.
+    let calls = heatmapCalls();
+    expect(calls).toHaveLength(1);
+    expect(daysBack(calls[0])).toBeGreaterThan(9);
+    expect(daysBack(calls[0])).toBeLessThan(9.1);
+    expect(byTestId('status-loading')).not.toBeNull();
+
+    await act(async () => {
+      api.held.splice(0).forEach((answer) => answer());
+    });
+    // The page is there with the range's frames ...
+    expect(byTestId('status-loading')).toBeNull();
+    expect(byTestId('status-roof')).not.toBeNull();
+    expect(panels.plan).not.toBeNull();
+    // ... and the whole history is asked for now.
+    calls = heatmapCalls();
+    expect(calls).toHaveLength(2);
+    expect(daysBack(calls[1])).toBeGreaterThan(59);
+
+    await act(async () => {
+      api.held.splice(0).forEach((answer) => answer());
+    });
+    expect(byTestId('status-roof')).not.toBeNull();
+    // Range switches cut from the whole history - no further request.
+    await act(async () => {
+      const select = byTestId('status-range') as HTMLSelectElement;
+      select.value = '30d';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(heatmapCalls()).toHaveLength(2);
+  });
+
+  it('asks for nothing more when the range is refused', async () => {
+    api.heatmapStatus = 403;
+    await render();
+
+    expect(heatmapCalls()).toHaveLength(1);
+  });
+});
+
 describe('LocationStatusView - Letzte Messung', () => {
   it('shows "Letzte Messung" without a step and loads its frames', async () => {
     await render('/location/4/status?range=latest');

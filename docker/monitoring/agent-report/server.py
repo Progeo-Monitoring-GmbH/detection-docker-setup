@@ -59,7 +59,9 @@ def get_json(url, params=None, timeout=60):
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return json.load(response)
     except urllib.error.HTTPError as error:
-        raise RuntimeError("{}: HTTP {} {}".format(url.split("?")[0], error.code, error.read(300).decode("utf-8", "replace")))
+        raise RuntimeError(
+            "{}: HTTP {} {}".format(url.split("?")[0], error.code, error.read(300).decode("utf-8", "replace"))
+        ) from error
 
 
 def prom(query):
@@ -112,7 +114,8 @@ NORM = (
     '| json jmsg="message" | drop __error__, __error_details__ '
     '| label_format msg=`{{ or .jmsg __line__ }}` '
     '| label_format msg=`{{ regexReplaceAll "(?s)[[:space:]]*[|]?[[:space:]]*[[:cntrl:]].*" .msg "" }}` '
-    '| label_format msg=`{{ regexReplaceAll "^[[:space:]]*[[]?[0-9][0-9:., -]+(UTC)?[]]?[[:space:]]*([[](WARNING|ERROR|CRITICAL)[]] )?" .msg "" }}` '
+    '| label_format msg=`{{ regexReplaceAll '
+    '"^[[:space:]]*[[]?[0-9][0-9:., -]+(UTC)?[]]?[[:space:]]*([[](WARNING|ERROR|CRITICAL)[]] )?" .msg "" }}` '
     '| label_format msg=`{{ regexReplaceAll "^([[]django[.a-zA-Z]*[]]) [^ ]+ " .msg "${1} " }}` '
     '| label_format msg=`{{ regexReplaceAll "[0-9a-f]{8}-[0-9a-f-]{27}|0x[0-9a-f]+|[0-9]+" .msg "N" | trunc 160 }}` '
     '| label_format rx=`{{ regexReplaceAll "[^a-zA-Z0-9 ]+" .msg ".+?" }}` '

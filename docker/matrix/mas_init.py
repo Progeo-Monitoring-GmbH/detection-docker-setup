@@ -36,7 +36,7 @@ def env(name):
 
 
 def create_database():
-    for attempt in range(30):
+    for _attempt in range(30):
         try:
             connection = psycopg2.connect(host="progeo-matrix-db", user="synapse", dbname="synapse",
                                           password=env("MATRIX_DB_PASSWORD"))

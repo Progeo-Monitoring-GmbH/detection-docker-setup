@@ -129,7 +129,7 @@ type HubLinkProps = {
  * a single page the user may open it is that page's own link (caption,
  * icon, test key) - absent with none.
  */
-export const SidebarHubLink = ({
+const SidebarHubLink = ({
   hub,
   hubPath,
   carriedLocation,

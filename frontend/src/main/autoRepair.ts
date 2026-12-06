@@ -118,7 +118,7 @@ export const newBadgeProblem = (number: number, cables: ReviewedCable[], free: n
 };
 
 /** The most numbers one range of new badges adds - "5-5000" is a typo. */
-export const BADGE_MAX_RANGE = 100;
+const BADGE_MAX_RANGE = 100;
 
 /**
  * The new badges typed: one number ("7") or a range ("50-56": all seven,

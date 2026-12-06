@@ -377,7 +377,7 @@ const SelectionBand = ({ at, drag, selection, label, testId }: SelectionProps & 
 
 /** Whether `element` sits in a sticky (or fixed) container - e.g. the
  * Analyse page's frame slider, the page scrolls under it. */
-export const insideStickyContainer = (element: HTMLElement) => {
+const insideStickyContainer = (element: HTMLElement) => {
   for (let parent = element.parentElement; parent; parent = parent.parentElement) {
     const { position } = window.getComputedStyle(parent);
     if (position === 'sticky' || position === 'fixed') {

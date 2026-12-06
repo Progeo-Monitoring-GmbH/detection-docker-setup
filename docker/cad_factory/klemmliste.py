@@ -411,7 +411,7 @@ class RowCollector:
         taken = {}
         for entry in entries:
             taken[entry["position"]] = taken.get(entry["position"], 0) + 1
-        for before, entry, after in zip(entries, entries[1:], entries[2:]):
+        for before, entry, after in zip(entries, entries[1:], entries[2:], strict=False):  # sliding window of 3
             expected = before["position"] + 1
             if (entry["position"] == expected or taken[entry["position"]] < 2 or taken.get(expected)
                     or after["position"] != expected + 1):
@@ -507,7 +507,7 @@ def _read_tables(doc, collector, log) -> bool:
                 mapping = find_columns(row, rows[index + 1:], row_width)
                 if mapping:
                     columns, width, start = mapping, len(row), index + 1
-                    named = {role for role in header_roles(row)}
+                    named = set(header_roles(row))
                     guessed = [role for role in COLUMNS if role not in named]
                     if guessed:
                         log(f"Page {page_number}: column(s) {', '.join(guessed)} found by their content "

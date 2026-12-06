@@ -6,6 +6,7 @@ import {
   frameCount,
   heatmapQuery,
   HEATMAP_STEPS,
+  recentWindow,
   stepsForRange,
 } from './heatmapSteps';
 
@@ -51,6 +52,29 @@ describe('steps per range', () => {
     expect(stepsForRange(1, 1800).map((step) => step.key)).toEqual(['30m', '1h', '2h', '4h', '6h']);
     expect(stepsForRange(365, 1800).map((step) => step.key)).toEqual(['6h', '1d', '2d', '7d', '14d']);
     expect(stepsForRange(1095, 7200).map((step) => step.key)).toEqual(['1d', '2d', '7d', '14d']);
+  });
+});
+
+describe('recent window', () => {
+  const now = new Date(2026, 9, 21, 14, 37).getTime();
+
+  it('covers the range and its coarsest step before it, in the finest base step', () => {
+    const week = recentWindow(now, 7);
+    expect(week.step).toBe(1800);
+    // 7 days and a 2-day step before them, from the half hour before.
+    expect(week.from).toBe(new Date(2026, 9, 12, 14, 30).getTime());
+    expect(week.to).toBe(new Date(2026, 9, 21, 15, 0).getTime());
+  });
+
+  it('leads a short range by a day', () => {
+    expect(recentWindow(now, 1).from).toBe(new Date(2026, 9, 19, 14, 30).getTime());
+  });
+
+  it('takes a coarser step for long ranges - a fraction of the whole history', () => {
+    const year = recentWindow(now, 365);
+    expect(year.step).toBe(7200);
+    expect(frameCount(year.from, year.to, year.step)).toBeLessThanOrEqual(5000);
+    expect(year.from).toBeLessThanOrEqual(now - 379 * DAY);
   });
 });
 

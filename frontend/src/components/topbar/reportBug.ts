@@ -17,8 +17,8 @@ import { currentLanguage, type LanguageCode } from '../ui/LanguageSwitch';
  */
 
 /** As the backend's MAX_BUG_WIDTH / MAX_BUG_HEIGHT. */
-export const MAX_WIDTH = 4000;
-export const MAX_HEIGHT = 12000;
+const MAX_WIDTH = 4000;
+const MAX_HEIGHT = 12000;
 /** As capture.mjs ELEMENT_LIMIT and ELEMENTS_SELECTOR. */
 const ELEMENT_LIMIT = 3000;
 const ELEMENTS_SELECTOR =
@@ -87,7 +87,7 @@ const offWindow = (box: DOMRect) =>
  * its size - nothing beside it moves), its children are not. Not a box
  * without a size (Leaflet's panes): what it holds may be anywhere.
  */
-export const outsideWindow = (element: Element) => {
+const outsideWindow = (element: Element) => {
   const box = element.getBoundingClientRect();
   return box.width > 0 && box.height > 0 && offWindow(box);
 };
@@ -97,7 +97,7 @@ const OVERLAYS =
   '.modal, .modal-backdrop, [role="dialog"], .progeo-dialog-backdrop';
 
 /** The overlays and their ancestors - never left out, also below a parent outside the window. */
-export const overlayChains = (): Set<Element> => {
+const overlayChains = (): Set<Element> => {
   const chains = new Set<Element>();
   for (const overlay of document.querySelectorAll(OVERLAYS)) {
     for (
