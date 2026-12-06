@@ -566,7 +566,8 @@ def generate_daily_alarm_report(db: str | None = None, report_date=None):
 
 @shared_task
 def collect_host_storage_info():
-    """Collect host storage info into SETUP_DIR/<date>/storage_info.json."""
+    """Collect host storage info into SETUP_DIR/spec-logs/storage_info.json
+    (only the latest report is kept)."""
     from django.conf import settings
 
     from progeo.helper.storage_utils import collect_storage_info_to_file

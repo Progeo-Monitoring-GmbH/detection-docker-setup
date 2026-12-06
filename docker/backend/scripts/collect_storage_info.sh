@@ -2,9 +2,9 @@
 
 set -euo pipefail
 
-DATE_FOLDER="$(date +%Y-%m-%d)"
 PROJECT_ROOT="${PROJECT_ROOT:-/home/progeo/detection-docker-setup}"
-OUTPUT_PATH="${OUTPUT_PATH:-${PROJECT_ROOT}/media/setup/${DATE_FOLDER}/storage_info.json}"
+# The backend passes OUTPUT_PATH (helper/storage_utils.py: media/setup/spec-logs/).
+OUTPUT_PATH="${OUTPUT_PATH:-${PROJECT_ROOT}/media/setup/spec-logs/storage_info.json}"
 OUT_DIR="$(dirname "$OUTPUT_PATH")"
 mkdir -p "$OUT_DIR"
 

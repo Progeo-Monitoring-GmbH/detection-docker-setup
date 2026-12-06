@@ -283,29 +283,11 @@ class StatusViewSet(ProgeoModalViewSet):
 
     @staticmethod
     def _storage_info_path() -> str:
-        """Get path to the latest storage_info.json file in date-based folders."""
-        setup_dir = settings.SETUP_DIR
-        if not os.path.isdir(setup_dir):
-            return os.path.join(setup_dir, "latest", "storage_info.json")
+        """The latest storage report: SETUP_DIR/spec-logs/storage_info.json
+        (helper/storage_utils.py)."""
+        from progeo.helper.storage_utils import latest_storage_info_path
 
-        # Find all date folders (YYYY-MM-DD format) and get the latest
-        latest_date_folder = None
-        for item in os.listdir(setup_dir):
-            item_path = os.path.join(setup_dir, item)
-            if os.path.isdir(item_path) and len(item) == 10 and item[4] == '-' and item[7] == '-':
-                # Check if it matches YYYY-MM-DD format
-                try:
-                    int(item[:4])  # year
-                    int(item[5:7])  # month
-                    int(item[8:10])  # day
-                    if latest_date_folder is None or item > latest_date_folder:
-                        latest_date_folder = item
-                except ValueError:
-                    continue
-
-        if latest_date_folder:
-            return os.path.join(setup_dir, latest_date_folder, "storage_info.json")
-        return os.path.join(setup_dir, "storage_info.json")
+        return latest_storage_info_path(settings.SETUP_DIR)
 
     @staticmethod
     def _allowed_log_roots() -> dict[str, str]:

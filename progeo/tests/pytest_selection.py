@@ -40,7 +40,7 @@ AREA_MODULES = {
     "exports": "exports lageplan_export",
     "integrations": """
         airtable_dm_sensors airtable_device_configs airtable_locations airtable_fill_missing cad_import data_transfer_api interface_api
-        legacy_gprs legacy_climate_null legacy_gprs_port gprs_state sensor_count_from_samples legacy_gprs_config
+        legacy_gprs legacy_climate_null legacy_gprs_port gprs_state sensor_count_from_samples legacy_gprs_config dragino
         geobase_endpoints geobase_import
         hardware_from_project_type
         klemmliste klemmliste_import klemmliste_lists
@@ -60,12 +60,12 @@ AREA_MODULES = {
     """,
     "notifications": """
         bounces_and_notifications notification_cases notification_timeline email_and_sms_helpers measurement_notice messenger matrix_setup
-        outbound test_mail_command smtp_servers
+        outbound test_mail_command smtp_servers whatsapp_webhook
     """,
     "operations": """
         activity activity_sessions celery_schedule clear_logs debug_guard debug_toolbar logout_everyone rotate_secrets config_secrets
         deployment_settings docker_agent docker_api health logging_handler log_stream metrics
-        periodic_task_skipping sentry_shutdown task_config_errors
+        periodic_task_skipping sentry_shutdown task_config_errors storage_info
     """,
 }
 
