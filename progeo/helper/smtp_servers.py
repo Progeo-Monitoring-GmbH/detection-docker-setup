@@ -226,7 +226,7 @@ def ping_servers() -> dict[str, dict[str, Any]]:
     targets = {item["key"]: (str(item.get("server") or "").strip(), item.get("port")) for item in servers()}
     unique = sorted({target for target in targets.values() if target[0]}, key=str)
     with ThreadPoolExecutor(max_workers=min(8, len(unique) or 1)) as pool:
-        results = dict(zip(unique, pool.map(lambda target: ping(*target), unique)))
+        results = dict(zip(unique, pool.map(lambda target: ping(*target), unique), strict=True))
     return {key: results.get(target) or ping(*target) for key, target in targets.items()}
 
 

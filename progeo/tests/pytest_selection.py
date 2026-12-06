@@ -6,12 +6,12 @@ import pytest
 
 AREA_MODULES = {
     "access": """
-        access_and_login_links migration_invites legacy_users account_clusters access_scoping_api account_db admin_lists admin_measure_events admin_usability
-        authentication_order
+        access_and_login_links migration_invites legacy_users account_clusters access_scoping_api account_db admin_lists
+        admin_measure_events admin_usability authentication_order
         button_permissions location_access location_invites location_min_and_customer_admin location_selection
         module_permissions_as_user monitoring_auth oidc permission_version rechte_api
-        staff_admin_api staff_bulk_permissions staff_impersonation staff_user_qr_codes user_management_security user_profile user_profile_actions login_throttle
-        password_change_link
+        staff_admin_api staff_bulk_permissions staff_impersonation staff_user_qr_codes user_management_security user_profile
+        user_profile_actions login_throttle password_change_link
     """,
     "alarms": """
         admin_overview_and_test_notification alarm_archive_split alarm_episodes alarm_evaluation_and_check alarm_thresholds_unit
