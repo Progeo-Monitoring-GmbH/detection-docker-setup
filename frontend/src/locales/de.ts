@@ -4017,6 +4017,24 @@ const de: Record<keyof typeof en, string> = {
   staff_qr_codes_skipped:
     'Kein QR-Code für inaktive Benutzer oder andere Superuser: {{usernames}}',
   staff_qr_codes_error: 'QR-Codes konnten nicht exportiert werden',
+  staff_bulk_button: 'Berechtigungen zuweisen ({{count}})',
+  staff_bulk_button_hint:
+    'Berechtigungen der markierten Benutzer auf einmal erteilen oder entziehen.',
+  staff_bulk_title: 'Berechtigungen für {{count}} Benutzer',
+  staff_bulk_more: '+ {{count}} weitere',
+  staff_bulk_hint:
+    'Nur die gewählten Berechtigungen ändern sich, alle anderen bleiben, wie sie sind. Die Zahl daneben zeigt, wie viele der Benutzer sie schon haben.',
+  staff_bulk_holders_hint:
+    'So viele der markierten Benutzer haben diese Berechtigung',
+  staff_bulk_keep: 'Unverändert',
+  staff_bulk_grant: 'Erteilen',
+  staff_bulk_revoke: 'Entziehen',
+  staff_bulk_summary: '{{grant}} erteilen, {{revoke}} entziehen',
+  staff_bulk_apply: 'Für {{count}} Benutzer übernehmen',
+  staff_bulk_done: 'Berechtigungen von {{count}} Benutzern geändert.',
+  staff_bulk_skipped:
+    'Superuser haben ohnehin alle Berechtigungen, übersprungen: {{usernames}}',
+  staff_bulk_error: 'Berechtigungen konnten nicht zugewiesen werden',
   impersonation_banner:
     'Sie sind angemeldet als <strong>{{username}}</strong> (über {{impersonator}}).',
   impersonation_back: 'Zurück zu meinem Konto',

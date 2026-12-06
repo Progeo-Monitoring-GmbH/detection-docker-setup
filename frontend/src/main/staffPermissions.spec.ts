@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   applyPermissionPreset,
+  bulkChangeLists,
   copyPermissions,
   grantablePermissionGroups,
   PERMISSION_GROUPS,
@@ -105,5 +106,24 @@ describe('copyPermissions', () => {
       permissions: ['x', 'a'],
       skipped: ['y'],
     });
+  });
+});
+
+describe('bulkChangeLists', () => {
+  it('splits the picked changes into codes to grant and to take away, sorted', () => {
+    expect(
+      bulkChangeLists({
+        module_devices_enabled: 'grant',
+        module_backup_enabled: 'revoke',
+        module_alarms_enabled: 'grant',
+      }),
+    ).toEqual({
+      grant: ['module_alarms_enabled', 'module_devices_enabled'],
+      revoke: ['module_backup_enabled'],
+    });
+  });
+
+  it('is empty without changes', () => {
+    expect(bulkChangeLists({})).toEqual({ grant: [], revoke: [] });
   });
 });

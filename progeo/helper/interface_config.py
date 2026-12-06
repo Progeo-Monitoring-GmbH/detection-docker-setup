@@ -254,6 +254,24 @@ def set_owner_smtp_config(owner: str, values: dict) -> dict[str, Any]:
     return owners[owner]
 
 
+def delete_owner_smtp_config(owner: str) -> bool:
+    """Remove white-label owner `owner`'s SMTP config; False when there was none.
+    Its assignments go too (smtp_servers.forget_owner)."""
+    from django.db import transaction
+
+    from progeo.helper import smtp_servers
+    from progeo.v1.models import SystemConfig
+
+    with transaction.atomic():
+        row = SystemConfig.objects.select_for_update().filter(key=OWNER_SMTP_KEY).first()
+        if row is None or not isinstance(row.value, dict) or owner not in row.value:
+            return False
+        del row.value[owner]
+        row.save(update_fields=["value"])
+        smtp_servers.forget_owner(owner)
+    return True
+
+
 def set_modbus_config(values: dict) -> dict[str, Any]:
     return _save("modbus", values, DEFAULT_MODBUS, None)
 

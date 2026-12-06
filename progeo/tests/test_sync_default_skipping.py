@@ -73,6 +73,24 @@ def test_a_failed_database_does_not_stop_the_others(world):
     assert world["mirrored"] == {"project_3": [Account]}
 
 
+def test_test_databases_get_no_copy_of_default(world, monkeypatch):
+    """The real users of "default" never land in "unit_tests*" - unless asked."""
+    copied = []
+    monkeypatch.setattr(django_settings, "DJANGO_DATABASES", ["default", "unit_tests", "other_db"])
+    monkeypatch.setattr(sync_default, "copy_model", lambda model, db: copied.append(db))
+    monkeypatch.setattr(sync_default, "copy_model_m2m", lambda model, db, models: None)
+    monkeypatch.setattr(sync_default, "reset_sequences", lambda models, db: None)
+    # "other_db" is no configured connection: no real transaction on it.
+    monkeypatch.setattr(sync_default.transaction, "atomic", lambda using=None: contextlib.nullcontext())
+
+    call_command("sync_default")
+    assert set(copied) == {"other_db"}
+
+    copied.clear()
+    call_command("sync_default", "--include-test-dbs")
+    assert set(copied) == {"unit_tests", "other_db"}
+
+
 @pytest.mark.django_db
 def test_rows_digest_ignores_last_login_only():
     from django.utils import timezone

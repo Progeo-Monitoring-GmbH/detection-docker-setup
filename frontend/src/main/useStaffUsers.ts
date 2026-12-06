@@ -275,21 +275,31 @@ export const useStaffUsers = (canManageUsers: boolean) => {
   };
 };
 
-/** Superusers: the users ticked for the QR code sheet (StaffUserQrCodesView) and its export. */
-export const useQrCodeExport = () => {
+/** The ticked rows of the users table - for the QR code sheet and the permissions of several users. */
+export const useUserSelection = () => {
+  const [selected, setSelected] = useState<StaffUser[]>([]);
+  // Toggled to untick every row (DataTable clearSelectedRows).
+  const [clearToggle, setClearToggle] = useState(false);
+  const clear = useCallback(() => {
+    setSelected([]);
+    setClearToggle((current) => !current);
+  }, []);
+  return { selected, setSelected, clearToggle, clear };
+};
+
+/** Superusers: the QR code sheet of the ticked users (StaffUserQrCodesView) - `done` after the export. */
+export const useQrCodeExport = (done: () => void) => {
   const { t } = useTranslation();
   const auth = useAuth();
   const { enqueueSnackbar } = useSnackbar();
-  const [qrSelection, setQrSelection] = useState<StaffUser[]>([]);
-  const [clearQrSelection, setClearQrSelection] = useState(false);
   const [qrBusy, setQrBusy] = useState(false);
 
-  const handleExportQrCodes = () => {
+  const handleExportQrCodes = (users: StaffUser[]) => {
     setQrBusy(true);
     void axiosConfig.perform_post(
       auth,
       `${USERS_URL}qr-codes/`,
-      { user_ids: qrSelection.map((user) => user.id) },
+      { user_ids: users.map((user) => user.id) },
       (result) => {
         const data = result?.data as {
           html: string;
@@ -304,7 +314,7 @@ export const useQrCodeExport = () => {
         showSuccessBar(
           enqueueSnackbar,
           t('staff_qr_codes_done', {
-            count: qrSelection.length - data.skipped.length,
+            count: users.length - data.skipped.length,
             created: data.created.length,
           }),
         );
@@ -316,8 +326,7 @@ export const useQrCodeExport = () => {
             }),
           );
         }
-        setQrSelection([]);
-        setClearQrSelection((current) => !current);
+        done();
         setQrBusy(false);
       },
       (error) => {
@@ -327,11 +336,65 @@ export const useQrCodeExport = () => {
     );
   };
 
-  return {
-    qrSelection,
-    setQrSelection,
-    clearQrSelection,
-    qrBusy,
-    handleExportQrCodes,
+  return { qrBusy, handleExportQrCodes };
+};
+
+type BulkAnswer = {
+  updated: string[];
+  skipped: { username: string; reason: string }[];
+  denied_permissions: string[];
+};
+
+/**
+ * Permissions granted to / taken from several ticked users at once
+ * (StaffUserBulkPermissionsView) - `done` after saving.
+ */
+export const useBulkPermissions = (fetchUsers: () => void, done: () => void) => {
+  const { t } = useTranslation();
+  const auth = useAuth();
+  const { enqueueSnackbar } = useSnackbar();
+  const [showBulk, setShowBulk] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  const applyBulk = (users: StaffUser[], grant: string[], revoke: string[]) => {
+    setBulkBusy(true);
+    void axiosConfig.perform_post(
+      auth,
+      `${USERS_URL}permissions/`,
+      { user_ids: users.map((user) => user.id), grant, revoke },
+      (result) => {
+        const data = result?.data as BulkAnswer;
+        showSuccessBar(
+          enqueueSnackbar,
+          t('staff_bulk_done', { count: data.updated.length }),
+        );
+        if (data.skipped.length > 0) {
+          showInfoBar(
+            enqueueSnackbar,
+            t('staff_bulk_skipped', {
+              usernames: data.skipped.map((entry) => entry.username).join(', '),
+            }),
+          );
+        }
+        if (data.denied_permissions.length > 0) {
+          showInfoBar(
+            enqueueSnackbar,
+            t('staff_denied_permissions', {
+              codes: data.denied_permissions.join(', '),
+            }),
+          );
+        }
+        setBulkBusy(false);
+        setShowBulk(false);
+        done();
+        fetchUsers();
+      },
+      (error) => {
+        showRequestError(enqueueSnackbar, t('staff_bulk_error'), error);
+        setBulkBusy(false);
+      },
+    );
   };
+
+  return { showBulk, setShowBulk, bulkBusy, applyBulk };
 };

@@ -348,3 +348,15 @@ export const copyPermissions = (
     skipped: source.filter((code) => !grantable.has(code) && !has.has(code)),
   };
 };
+
+/** "Assign permissions" of several users: per code granted or taken away - a code not in it stays. */
+export type BulkChanges = Record<string, 'grant' | 'revoke'>;
+
+/** The codes to grant and to take away, sorted - the request of StaffUserBulkPermissionsView. */
+export const bulkChangeLists = (changes: BulkChanges) => {
+  const codes = Object.keys(changes).sort();
+  return {
+    grant: codes.filter((code) => changes[code] === 'grant'),
+    revoke: codes.filter((code) => changes[code] === 'revoke'),
+  };
+};

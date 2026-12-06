@@ -8,6 +8,7 @@ import { errorReason, showErrorBar, showRequestError, showSuccessBar } from '../
 import FoldPanel from '../components/ui/kit/FoldPanel';
 import { childTestId, repeatedTestId, testId } from '../testIds';
 import { useRequest } from '../hooks/useRequest';
+import SmtpServersPanel from './SmtpServersPanel';
 import './LocationInterfaceTab.css';
 
 const PASSWORD_MASK = '********';
@@ -266,6 +267,7 @@ const LocationInterfaceTab = () => {
   const { hasPermission } = usePermissions();
   const cards = [
     hasPermission('module_interface_smtp_enabled') ? <SmtpConfigCard key="smtp" /> : null,
+    hasPermission('module_interface_smtp_enabled') ? <SmtpServersPanel key="smtp-servers" /> : null,
     hasPermission('module_interface_modbus_enabled') ? <ModbusConfigCard key="modbus" /> : null,
     hasPermission('module_interface_sms_enabled') ? <EsendexSmsCard key="sms" /> : null,
     ...(hasPermission('module_interface_sms_enabled')

@@ -1,6 +1,7 @@
 import { Button, Card, Container, Form, Modal, Spinner } from 'react-bootstrap';
 import {
   ArrowRepeat,
+  PersonGear,
   PersonPlus,
   QrCode,
   ShieldLock,
@@ -86,22 +87,30 @@ type HeaderProps = {
   isCustomerAdmin: boolean;
   isSuperuser: boolean;
   canAddUser: boolean;
+  /** "Assign permissions" of the ticked users (staff, customer admins). */
+  canEditPermissions: boolean;
   qrCount: number;
   qrBusy: boolean;
+  /** The ticked users whose permissions can be assigned. */
+  bulkCount: number;
   onRefresh: () => void;
   onExportQrCodes: () => void;
+  onBulkPermissions: () => void;
   onAdd: () => void;
 };
 
-/** Title, refresh, the QR code sheet (superusers) and "add user". */
+/** Title, refresh, the QR code sheet (superusers), permissions of the ticked users and "add user". */
 export const StaffUsersHeader = ({
   isCustomerAdmin,
   isSuperuser,
   canAddUser,
+  canEditPermissions,
   qrCount,
   qrBusy,
+  bulkCount,
   onRefresh,
   onExportQrCodes,
+  onBulkPermissions,
   onAdd,
 }: HeaderProps) => {
   const { t } = useTranslation();
@@ -136,6 +145,19 @@ export const StaffUsersHeader = ({
               <QrCode className="me-1" />
             )}
             {t('staff_qr_codes', { count: qrCount })}
+          </Button>
+        )}
+        {canEditPermissions && (
+          <Button
+            variant="outline-secondary"
+            size="sm"
+            onClick={onBulkPermissions}
+            disabled={bulkCount === 0}
+            title={t('staff_bulk_button_hint')}
+            data-testid="staff-users-bulk-permissions"
+          >
+            <PersonGear className="me-1" />
+            {t('staff_bulk_button', { count: bulkCount })}
           </Button>
         )}
         {canAddUser && (

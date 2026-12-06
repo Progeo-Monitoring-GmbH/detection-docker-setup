@@ -284,3 +284,58 @@
   width: auto;
   max-width: 100%;
 }
+
+/* "Assign permissions" of the ticked users (StaffBulkPermissions.tsx): at most half the window. */
+.staff-bulk-modal.modal-dialog {
+  max-width: min(50vw, 720px);
+}
+
+@media (max-width: 991.98px) {
+  .staff-bulk-modal.modal-dialog {
+    max-width: calc(100vw - 1rem);
+  }
+}
+
+.staff-bulk-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: min(60vh, 560px);
+  overflow-y: auto;
+}
+
+.staff-permission-group.staff-bulk-group {
+  height: auto;
+}
+
+.staff-bulk-row {
+  display: grid;
+  grid-template-columns: 1fr 3.5em 9.5em;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  font-size: 0.85rem;
+}
+
+.staff-bulk-holders {
+  color: var(--bs-secondary-color);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* Over .staff-permission-group .form-select. */
+.staff-permission-group .form-select.staff-bulk-change {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+}
+
+.form-select.staff-bulk-change--grant {
+  border-color: var(--bs-success);
+  font-weight: 600;
+}
+
+.form-select.staff-bulk-change--revoke {
+  border-color: var(--bs-danger);
+  font-weight: 600;
+}

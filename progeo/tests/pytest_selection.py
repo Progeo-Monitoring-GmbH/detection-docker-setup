@@ -6,11 +6,11 @@ import pytest
 
 AREA_MODULES = {
     "access": """
-        access_and_login_links migration_invites access_scoping_api account_db admin_lists admin_measure_events admin_usability
+        access_and_login_links migration_invites legacy_users account_clusters access_scoping_api account_db admin_lists admin_measure_events admin_usability
         authentication_order
         button_permissions location_access location_invites location_min_and_customer_admin location_selection
         module_permissions_as_user monitoring_auth oidc permission_version rechte_api
-        staff_admin_api staff_impersonation staff_user_qr_codes user_management_security user_profile user_profile_actions login_throttle
+        staff_admin_api staff_bulk_permissions staff_impersonation staff_user_qr_codes user_management_security user_profile user_profile_actions login_throttle
         password_change_link
     """,
     "alarms": """
@@ -18,7 +18,7 @@ AREA_MODULES = {
         alarm_overview_api alarm_report_api alarm_severity_and_clusters escalations_api suspicion_clusters
         threshold_fine_tune cleanup_alarms_command measure_events_core measure_events_store measure_events_api measure_events_export
         measure_events_scan measure_events_manual measure_events_points measure_events_corrupt measure_events_funnel
-        measure_events_link measure_events_fastpaths measure_events_scenes measure_events_training
+        measure_events_link measure_events_fastpaths measure_events_scenes measure_events_training measure_events_display
         outdoor_climate
     """,
     "backups": """
@@ -60,10 +60,10 @@ AREA_MODULES = {
     """,
     "notifications": """
         bounces_and_notifications notification_cases notification_timeline email_and_sms_helpers measurement_notice messenger matrix_setup
-        outbound test_mail_command
+        outbound test_mail_command smtp_servers
     """,
     "operations": """
-        activity activity_sessions celery_schedule clear_logs debug_guard debug_toolbar logout_everyone rotate_secrets
+        activity activity_sessions celery_schedule clear_logs debug_guard debug_toolbar logout_everyone rotate_secrets config_secrets
         deployment_settings docker_agent docker_api health logging_handler log_stream metrics
         periodic_task_skipping sentry_shutdown task_config_errors
     """,

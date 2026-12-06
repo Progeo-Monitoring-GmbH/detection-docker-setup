@@ -641,6 +641,95 @@ class StaffUserDetailView(APIView):
         return self.post(request, *args, pk=pk, **kwargs)
 
 
+def _code_list(value):
+    """A list of permission codes from the request, else None."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(code, str) for code in value):
+        return None
+    return value
+
+
+class StaffUserBulkPermissionsView(APIView):
+    """Grant and take away module permissions of several users at once
+    (/staff/: the ticked rows). Whoever may edit a single user's permissions
+    (StaffUserDetailView, _require_user_admin): staff with
+    module_admin_staff_enabled, customer admins for their customers.
+
+    POST {"user_ids": [...], "grant": [codes], "revoke": [codes]}. Only codes
+    the requester may grant (_grantable_codes) change - the others come back
+    in denied_permissions; the users' other permissions stay as they are.
+    Only users the requester manages (_managed_users) count; superusers hold
+    every permission anyway and only superusers change them. A permission a
+    user holds through a group stays - only direct ones are taken away.
+    {updated: [usernames], skipped: [{username, reason}], denied_permissions}."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+        denied = _require_user_admin(request)
+        if denied:
+            return denied
+
+        data = request.data if isinstance(request.data, dict) else {}
+        raw_ids = data.get("user_ids")
+        if not isinstance(raw_ids, list) or not raw_ids:
+            return RequestFailed({"reason": "No users selected"})
+        try:
+            user_ids = {int(pk) for pk in raw_ids}
+        except (TypeError, ValueError):
+            return RequestFailed({"reason": "Invalid user ids"})
+        grant, revoke = _code_list(data.get("grant")), _code_list(data.get("revoke"))
+        if grant is None or revoke is None:
+            return RequestFailed({"reason": "grant and revoke must be lists of permission codes"})
+        grant, revoke = set(grant), set(revoke)
+        if unknown := (grant | revoke) - set(MODULE_PERMISSION_CODES):
+            return RequestFailed({"reason": f"Unknown permissions: {', '.join(sorted(unknown))}"})
+        if both := grant & revoke:
+            return RequestFailed({"reason": f"Granted and revoked at once: {', '.join(sorted(both))}"})
+        if not grant and not revoke:
+            return RequestFailed({"reason": "No permission changes"})
+
+        grantable = _grantable_codes(request.user)
+        denied_codes = sorted((grant | revoke) - grantable)
+        grant, revoke = grant & grantable, revoke & grantable
+
+        users = list(_managed_users(request.user).filter(pk__in=user_ids).order_by("username"))
+        if not users:
+            return RequestFailed({"reason": "Unknown users"})
+        skipped = [
+            {"username": user.username, "reason": "superuser"}
+            for user in users if user.is_superuser and not request.user.is_superuser
+        ]
+        targets = [user for user in users if not (user.is_superuser and not request.user.is_superuser)]
+
+        if targets and (grant or revoke):
+            Through = User.user_permissions.through
+            target_ids = [user.pk for user in targets]
+            with transaction.atomic(using=_USER_DB):
+                if revoke:
+                    Through.objects.using(_USER_DB).filter(
+                        user_id__in=target_ids,
+                        permission_id__in=_permission_objects(revoke).values_list("pk", flat=True),
+                    ).delete()
+                if grant:
+                    granted = list(_permission_objects(grant))
+                    Through.objects.using(_USER_DB).bulk_create(
+                        [Through(user_id=pk, permission_id=perm.pk) for pk in target_ids for perm in granted],
+                        ignore_conflicts=True,
+                    )
+            # Bulk writes send no m2m signals: the users' open pages learn it here.
+            from progeo.helper.permission_version import bump
+
+            bump(target_ids)
+
+        return RequestSuccess({
+            "updated": [user.username for user in targets] if grant or revoke else [],
+            "skipped": skipped,
+            "denied_permissions": denied_codes,
+        })
+
+
 class StaffUserPasswordView(APIView):
     """Generate a new random password for a user (returned exactly once)."""
 

@@ -22,6 +22,7 @@ import {
   type UserAction,
   type UsersResponse,
 } from './staffAdminData';
+import StaffBulkPermissions from './StaffBulkPermissions';
 import UserFormModal, {
   type UserFormChoices,
   type UserFormRights,
@@ -33,7 +34,12 @@ import {
   StaffUserFilters,
   StaffUsersHeader,
 } from './StaffAdminParts';
-import { useQrCodeExport, useStaffUsers } from './useStaffUsers';
+import {
+  useBulkPermissions,
+  useQrCodeExport,
+  useStaffUsers,
+  useUserSelection,
+} from './useStaffUsers';
 import './StaffAdmin.css';
 import { useMobileColumns } from '../components/ui/kit/mobileTable';
 
@@ -160,9 +166,14 @@ const useStaffRights = () => {
     canInviteUser: hasPermission('module_user_invitable'),
     canDisableUser: hasPermission('module_user_disability'),
     canDeleteUser: hasPermission('module_user_erasability'),
-    // The backend gives no code to inactive users or other superusers.
-    qrCodeImpossible: (user: StaffUser) =>
-      !user.is_active || (user.is_superuser && !isSelf(user)),
+    // Permissions of several ticked users at once - whoever edits a single user's.
+    canEditPermissions: isStaff || isCustomerAdmin,
+    // Superusers: the QR code sheet - the backend gives no code to inactive users or other superusers.
+    qrPossible: (user: StaffUser) =>
+      isSuperuser && user.is_active && (!user.is_superuser || isSelf(user)),
+    // Superusers hold every permission anyway; only superusers change them (backend skips them).
+    bulkPossible: (user: StaffUser) =>
+      (isStaff || isCustomerAdmin) && (isSuperuser || !user.is_superuser),
     canImpersonate: (user: StaffUser) =>
       isSuperuser && !user.is_superuser && user.is_active && !isSelf(user),
   };
@@ -259,7 +270,12 @@ const StaffAdmin = () => {
   const { isStaff, isSuperuser, isCustomerAdmin, canManageUsers } = rights;
   const staffUsers = useStaffUsers(canManageUsers);
   const { response } = staffUsers;
-  const qr = useQrCodeExport();
+  // The ticked rows: the QR code sheet takes those it can, "Assign permissions" too.
+  const selection = useUserSelection();
+  const qr = useQrCodeExport(selection.clear);
+  const bulk = useBulkPermissions(staffUsers.fetchUsers, selection.clear);
+  const qrUsers = selection.selected.filter(rights.qrPossible);
+  const bulkUsers = selection.selected.filter(rights.bulkPossible);
   const { filters, resetPage, setFilter, clearFilters } = useUserFilters();
   // A row action waiting for its ConfirmDialog (USER_ACTIONS).
   const [pending, setPending] = useState<{
@@ -309,10 +325,13 @@ const StaffAdmin = () => {
             isCustomerAdmin={isCustomerAdmin}
             isSuperuser={isSuperuser}
             canAddUser={rights.canAddUser}
-            qrCount={qr.qrSelection.length}
+            canEditPermissions={rights.canEditPermissions}
+            qrCount={qrUsers.length}
             qrBusy={qr.qrBusy}
+            bulkCount={bulkUsers.length}
             onRefresh={staffUsers.fetchUsers}
-            onExportQrCodes={qr.handleExportQrCodes}
+            onExportQrCodes={() => qr.handleExportQrCodes(qrUsers)}
+            onBulkPermissions={() => bulk.setShowBulk(true)}
             onAdd={() => staffUsers.setShowCreate(true)}
           />
 
@@ -337,12 +356,14 @@ const StaffAdmin = () => {
             columns={columns}
             {...expandable}
             data={filteredUsers}
-            selectableRows={isSuperuser}
-            selectableRowDisabled={rights.qrCodeImpossible}
-            onSelectedRowsChange={({ selectedRows }) =>
-              qr.setQrSelection(selectedRows)
+            selectableRows={isSuperuser || rights.canEditPermissions}
+            selectableRowDisabled={(user) =>
+              !rights.qrPossible(user) && !rights.bulkPossible(user)
             }
-            clearSelectedRows={qr.clearQrSelection}
+            onSelectedRowsChange={({ selectedRows }) =>
+              selection.setSelected(selectedRows)
+            }
+            clearSelectedRows={selection.clearToggle}
             defaultSortFieldId="email"
             pagination
             paginationResetDefaultPage={resetPage}
@@ -382,6 +403,16 @@ const StaffAdmin = () => {
         isStaff={isStaff}
         pending={pending}
         onPendingClose={() => setPending(null)}
+      />
+
+      <StaffBulkPermissions
+        show={bulk.showBulk}
+        onHide={() => bulk.setShowBulk(false)}
+        users={bulkUsers}
+        permissionDefs={response.all_permission_defs}
+        grantableCodes={response.grantable_codes}
+        busy={bulk.bulkBusy}
+        onApply={(grant, revoke) => bulk.applyBulk(bulkUsers, grant, revoke)}
       />
     </Container>
   );

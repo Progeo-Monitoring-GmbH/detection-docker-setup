@@ -1,0 +1,33 @@
+/* The SMTP servers panel of the Schnittstellen page (SmtpServersPanel.tsx):
+   the reachability icons and the widths of the inline inputs. */
+
+.smtp-ping-icon {
+  display: inline-flex;
+  align-items: center;
+  font-size: 1rem;
+}
+
+.smtp-ping-icon.smtp-ping--ok {
+  color: var(--bs-success);
+}
+
+.smtp-ping-icon.smtp-ping--failed {
+  color: var(--bs-danger);
+}
+
+.smtp-ping-icon.smtp-ping--none {
+  color: var(--bs-secondary);
+}
+
+.form-select.smtp-default-select,
+.form-select.smtp-assign-server {
+  width: 220px;
+}
+
+.form-select.smtp-assign-kind {
+  width: 160px;
+}
+
+.form-control.smtp-assign-target {
+  width: 220px;
+}

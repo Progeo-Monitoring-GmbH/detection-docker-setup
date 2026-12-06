@@ -15,7 +15,7 @@ from pathlib import Path
 from django.conf import settings
 from django.template.loader import render_to_string
 
-from progeo.helper import outbound
+from progeo.helper import outbound, smtp_servers
 from progeo.helper.basics import dlog, elog, ilog
 from progeo.helper.interface_config import get_smtp_config
 from progeo.v1.helper import calc_hash_from_dict
@@ -424,7 +424,9 @@ def send_mail(sent_to: list, subject: str, message: str, files: list,
 
     status = OutboundMessage.Status
     mail = OutboundMessage.Channel.MAIL
-    cfg = get_smtp_config()
+    # The main config, or the owner's server the location / recipients are
+    # assigned to (helper/smtp_servers.py).
+    server_key, cfg = smtp_servers.config_for(location, sent_to)
     sender = cfg.get("sender")
     reply_to = cfg.get("reply_to")
     server = cfg.get("server")
@@ -489,7 +491,8 @@ def send_mail(sent_to: list, subject: str, message: str, files: list,
     try:
         refused = _send_mail(sender, deliver_to, reply_to, subject, message, files, server, port,
                              username, password, use_tls=True, html=html, message_id=message_id,
-                             envelope_from=envelope_sender(cfg), headers=headers)
+                             envelope_from=smtp_servers.envelope_from(server_key, cfg) or envelope_sender(cfg),
+                             headers=headers)
     except smtplib.SMTPRecipientsRefused as exc:
         refused = exc.recipients
     except OSError as exc:

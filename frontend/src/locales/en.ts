@@ -3893,6 +3893,23 @@ const en = {
   staff_qr_codes_skipped:
     'No QR code for inactive users or other superusers: {{usernames}}',
   staff_qr_codes_error: 'Could not export the QR codes',
+  staff_bulk_button: 'Assign permissions ({{count}})',
+  staff_bulk_button_hint:
+    'Grant or take away permissions of the ticked users at once.',
+  staff_bulk_title: 'Permissions of {{count}} users',
+  staff_bulk_more: '+ {{count}} more',
+  staff_bulk_hint:
+    'Only the permissions you pick change; all others stay as they are. The number beside each says how many of the users hold it already.',
+  staff_bulk_holders_hint: 'This many of the ticked users hold this permission',
+  staff_bulk_keep: 'Unchanged',
+  staff_bulk_grant: 'Grant',
+  staff_bulk_revoke: 'Take away',
+  staff_bulk_summary: '{{grant}} to grant, {{revoke}} to take away',
+  staff_bulk_apply: 'Apply to {{count}} users',
+  staff_bulk_done: 'Permissions of {{count}} users changed.',
+  staff_bulk_skipped:
+    'Superusers hold every permission anyway, skipped: {{usernames}}',
+  staff_bulk_error: 'Could not assign the permissions',
   impersonation_banner:
     'You are logged in as <strong>{{username}}</strong> (via {{impersonator}}).',
   impersonation_back: 'Back to my account',

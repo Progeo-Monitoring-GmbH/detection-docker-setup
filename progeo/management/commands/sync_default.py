@@ -23,6 +23,15 @@ from progeo.sets import DJANGO_MODELS
 # keep the old key in the target and block the new key via the unique user_id.
 PRUNE_MODELS = {Token}
 
+# The test databases (recreate_test_db): the tests make their own rows, so the
+# real users and accounts of "default" have no business there - skipped
+# unless --include-test-dbs.
+TEST_DB_PREFIX = "unit_tests"
+
+
+def is_test_db(db) -> bool:
+    return str(db).startswith(TEST_DB_PREFIX)
+
 
 def copy_model(model, db, from_db="default"):
     """
@@ -117,7 +126,8 @@ class Command(BaseCommand):
         "database into every other configured database, including many-to-many "
         "relations between those models (e.g. Account.users), and repairs the "
         "mirrored rows of the project databases - only the tables whose rows "
-        "differ from 'default'.\n\n"
+        "differ from 'default'. The test databases ('unit_tests*') are skipped\n"
+        "unless --include-test-dbs.\n\n"
         "Examples:\n"
         "  python manage.py sync_default\n"
         "  python manage.py sync_default --full   # mirror every project database"
@@ -127,6 +137,8 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--full", action="store_true",
                             help="Mirror every table of every project database without comparing.")
+        parser.add_argument("--include-test-dbs", action="store_true",
+                            help=f"Also copy into the test databases ('{TEST_DB_PREFIX}*').")
 
     def handle(self, *args, **options):
         # Order matters: FK targets (User) must be copied before their dependents (Token).
@@ -135,6 +147,9 @@ class Command(BaseCommand):
 
         for db in settings.DJANGO_DATABASES:
             if db == "default":
+                continue
+            if is_test_db(db) and not options["include_test_dbs"]:
+                dlog(f"'{db}' skipped (test database, --include-test-dbs copies into it)")
                 continue
             try:
                 with transaction.atomic(using=db):
