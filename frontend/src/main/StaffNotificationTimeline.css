@@ -1,0 +1,570 @@
+/* Staff admin -> Benachrichtigungen -> Zeitstrahl (StaffNotificationTimeline.tsx, -Gantt, -Feed, -LoadPlot). */
+
+.staff-timeline {
+  --staff-gantt-label: 260px;
+  --staff-gantt-row: 44px;
+  --staff-gantt-quiet: repeating-linear-gradient(135deg, rgba(var(--bs-dark-rgb), 0.07) 0 4px, transparent 4px 8px);
+}
+
+.staff-timeline-section {
+  margin-top: 1.5rem;
+}
+
+.staff-timeline-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.6rem;
+  font-weight: 600;
+}
+
+.staff-timeline-note {
+  font-size: 0.8rem;
+  font-weight: 300;
+  color: var(--bs-secondary-color);
+}
+
+.staff-timeline-toolbar,
+.staff-timeline-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.staff-timeline-kinds {
+  justify-content: flex-start;
+  margin-top: 1rem;
+  margin-bottom: 0;
+}
+
+.staff-timeline-plot {
+  width: 100%;
+}
+
+/* ---- legend */
+
+.staff-timeline-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.1rem;
+  margin-bottom: 0.6rem;
+  color: var(--bs-secondary-color);
+}
+
+.staff-timeline-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.staff-timeline-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.staff-timeline-swatch.staff-gantt-quiet-swatch {
+  height: 14px;
+  background: var(--staff-gantt-quiet);
+  border: 1px solid var(--bs-border-color);
+}
+
+/* ---- phases: the colours of the phase badges (PHASE_VARIANT) */
+
+.staff-gantt-phase-detected {
+  background: var(--bs-secondary-bg-subtle);
+  border: 1px solid var(--bs-secondary);
+}
+
+.staff-gantt-phase-notified {
+  background: var(--bs-primary);
+}
+
+.staff-gantt-phase-reminder {
+  background: var(--bs-warning);
+}
+
+.staff-gantt-phase-escalated {
+  background: var(--bs-danger);
+}
+
+.staff-gantt-phase-recovering {
+  background: var(--bs-info);
+}
+
+.staff-gantt-phase-muted {
+  background: repeating-linear-gradient(90deg, var(--bs-dark) 0 4px, var(--bs-secondary-bg) 4px 8px);
+}
+
+/* ---- Gantt */
+
+.staff-gantt-scroll {
+  overflow-x: auto;
+}
+
+/* The rows keep a readable width - a phone scrolls inside, the page doesn't widen. */
+.staff-gantt {
+  min-width: 720px;
+  /* Room above the axis for the "jetzt" label. */
+  padding-top: 22px;
+}
+
+.staff-gantt-axis,
+.staff-gantt-row {
+  display: flex;
+  align-items: stretch;
+}
+
+.staff-gantt-axis {
+  height: 30px;
+  border-bottom: 1px solid var(--bs-border-color);
+}
+
+.staff-gantt-label {
+  flex: none;
+  width: var(--staff-gantt-label);
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding-right: 1rem;
+  min-width: 0;
+}
+
+.staff-gantt-axis-label {
+  align-items: flex-end;
+  padding-bottom: 6px;
+  font-size: 0.8rem;
+  color: var(--bs-secondary-color);
+}
+
+.staff-gantt-track {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.staff-gantt-tick {
+  position: absolute;
+  bottom: 6px;
+  padding-left: 6px;
+  border-left: 1px solid var(--bs-border-color);
+  font-size: 0.8rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.staff-gantt-body {
+  position: relative;
+}
+
+.staff-gantt-row {
+  height: var(--staff-gantt-row);
+  border-bottom: 1px solid var(--bs-border-color-translucent);
+  cursor: pointer;
+}
+
+.staff-gantt-row:hover,
+.staff-gantt-row:focus-visible {
+  background: var(--bs-tertiary-bg);
+  outline: none;
+}
+
+.staff-gantt-name {
+  min-width: 0;
+}
+
+.staff-gantt-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.staff-gantt-meta {
+  font-size: 0.75rem;
+  font-weight: 300;
+  color: var(--bs-secondary-color);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.staff-gantt-kind-text {
+  display: none;
+}
+
+.staff-gantt-segment {
+  position: absolute;
+  top: calc(50% - 5px);
+  height: 10px;
+  border-radius: 2px;
+  /* The 2px surface gap between phases. */
+  box-shadow:
+    1px 0 0 var(--bs-body-bg),
+    -1px 0 0 var(--bs-body-bg);
+}
+
+.staff-gantt-mark {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1;
+  /* A ring of the surface where a point sits on a bar. */
+  box-shadow: 0 0 0 2px var(--bs-body-bg);
+}
+
+.staff-gantt-mark:focus-visible {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: 2px;
+}
+
+.staff-gantt-mark-sent {
+  background: var(--bs-emphasis-color);
+  color: var(--bs-body-bg);
+}
+
+.staff-gantt-mark-escalation {
+  background: var(--bs-danger);
+  color: var(--bs-white);
+}
+
+.staff-gantt-mark-planned {
+  background: var(--bs-body-bg);
+  color: var(--bs-emphasis-color);
+  border: 1.5px dashed var(--bs-emphasis-color);
+}
+
+.staff-gantt-mark-paused {
+  color: var(--bs-secondary-color);
+  border-color: var(--bs-secondary-color);
+}
+
+.staff-gantt-mark-done {
+  background: var(--bs-body-bg);
+  color: var(--bs-success);
+  border: 2px solid var(--bs-success);
+}
+
+.staff-gantt-mark.staff-gantt-mark-legend {
+  position: static;
+  width: 14px;
+  height: 14px;
+  transform: none;
+  box-shadow: none;
+}
+
+.staff-gantt-overlay {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--staff-gantt-label);
+  right: 0;
+  pointer-events: none;
+}
+
+.staff-gantt-quiet {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--staff-gantt-quiet);
+}
+
+.staff-gantt-now {
+  position: absolute;
+  top: -52px;
+  bottom: 0;
+  z-index: 3;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--bs-orange);
+}
+
+.staff-gantt-now-label {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bs-orange);
+  color: var(--bs-white);
+  font-size: 0.7rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* ---- popovers of the points */
+
+.popover.staff-timeline-popover {
+  max-width: 340px;
+  font-size: 0.8rem;
+}
+
+.staff-timeline-recipients {
+  margin: 0.4rem 0 0;
+  padding-left: 1rem;
+}
+
+.staff-timeline-mail-ok {
+  color: var(--bs-success-text-emphasis);
+}
+
+.staff-timeline-mail-fail {
+  color: var(--bs-danger-text-emphasis);
+}
+
+.staff-timeline-mail-held {
+  color: var(--bs-secondary-color);
+}
+
+/* ---- feed */
+
+.staff-feed-layout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 2rem;
+}
+
+.staff-feed-main {
+  flex: 999 1 560px;
+  min-width: 0;
+}
+
+.staff-feed-aside {
+  flex: 1 1 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.staff-feed-group {
+  margin-bottom: 1rem;
+}
+
+.staff-feed-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 0.3rem 0 0.5rem;
+  border-bottom: 1px solid var(--bs-border-color-translucent);
+}
+
+.staff-feed-group-title {
+  font-weight: 600;
+}
+
+.staff-feed-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.btn.staff-feed-button,
+.staff-feed-button {
+  display: flex;
+  align-items: stretch;
+  gap: 0.8rem;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+.staff-feed-button:hover .staff-feed-body,
+.staff-feed-button:focus-visible .staff-feed-body {
+  background: var(--bs-tertiary-bg);
+}
+
+.staff-feed-time {
+  flex: none;
+  width: 6.5rem;
+  padding-top: 0.6rem;
+  text-align: right;
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.staff-feed-rail {
+  position: relative;
+  flex: none;
+  display: flex;
+  justify-content: center;
+  width: 18px;
+}
+
+.staff-feed-rail::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 2px solid var(--bs-border-color);
+}
+
+.staff-feed-entry-planned .staff-feed-rail::before {
+  border-left-style: dashed;
+}
+
+.staff-feed-dot {
+  position: relative;
+  width: 12px;
+  height: 12px;
+  margin-top: 0.85rem;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--bs-body-bg);
+}
+
+.staff-feed-dot-detected {
+  background: var(--bs-secondary-bg-subtle);
+  border: 1px solid var(--bs-secondary);
+}
+
+.staff-feed-dot-notified {
+  background: var(--bs-primary);
+}
+
+.staff-feed-dot-escalated {
+  background: var(--bs-danger);
+}
+
+.staff-feed-dot-recovering {
+  background: var(--bs-info);
+}
+
+.staff-feed-dot-muted {
+  background: var(--bs-dark);
+}
+
+.staff-feed-dot-problem {
+  background: var(--bs-body-bg);
+  border: 2px solid var(--bs-danger);
+}
+
+.staff-feed-dot-done {
+  background: var(--bs-success);
+}
+
+.staff-feed-dot-planned {
+  background: var(--bs-body-bg);
+  border: 2px dashed var(--bs-emphasis-color);
+}
+
+.staff-feed-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0.5rem 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--bs-tertiary-bg);
+}
+
+.staff-feed-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.staff-feed-detail {
+  margin-top: 0.15rem;
+  font-size: 0.8rem;
+  font-weight: 300;
+  color: var(--bs-secondary-color);
+}
+
+.staff-feed-relative {
+  flex: none;
+  width: 11rem;
+  padding-top: 0.6rem;
+  text-align: right;
+  font-size: 0.75rem;
+  font-weight: 300;
+  color: var(--bs-secondary-color);
+}
+
+.btn.staff-feed-more {
+  margin-left: 7.5rem;
+  padding: 0;
+}
+
+.staff-feed-panel {
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--bs-border-color-translucent);
+  border-radius: var(--bs-border-radius-lg);
+  background: var(--bs-tertiary-bg);
+  font-size: 0.85rem;
+}
+
+.staff-feed-panel h6 {
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+}
+
+.staff-feed-panel-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.45rem 0;
+  border-top: 1px solid var(--bs-border-color);
+}
+
+.staff-feed-panel-stat {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.3rem 0;
+  font-weight: 300;
+}
+
+.staff-feed-panel-stat strong,
+.staff-feed-panel-row strong {
+  font-weight: 600;
+}
+
+/* Phones: a narrow name column, the relative time below the entry's text. */
+@media (max-width: 640px) {
+  .staff-timeline {
+    --staff-gantt-label: 150px;
+  }
+
+  .staff-gantt-label .badge {
+    display: none;
+  }
+
+  .staff-gantt-meta .staff-gantt-kind-text {
+    display: inline;
+  }
+
+  .staff-feed-time {
+    width: 3.5rem;
+  }
+
+  .staff-feed-relative {
+    display: none;
+  }
+
+  .btn.staff-feed-more {
+    margin-left: 4.5rem;
+  }
+}
+
+.staff-feed-panel-text {
+  min-width: 0;
+}

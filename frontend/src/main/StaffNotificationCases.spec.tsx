@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -20,6 +20,13 @@ vi.mock('notistack', () => ({ useSnackbar: () => ({ enqueueSnackbar: vi.fn() }) 
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTranslation: () => ({ t: (key: string) => key }),
+}));
+
+// The Zeitstrahl has its own spec - here only that the switch shows it and it opens cases.
+vi.mock('./StaffNotificationTimeline', () => ({
+  default: ({ onOpenCase }: { onOpenCase: (id: number) => void }) => (
+    <button type="button" data-testid="timeline-stub" onClick={() => onOpenCase(2)} />
+  ),
 }));
 
 const { default: StaffNotificationCases } = await import('./StaffNotificationCases');
@@ -184,5 +191,34 @@ describe('StaffNotificationCases', () => {
     await act(async () => byTestId('staff-notifications-close')!.click());
     await act(async () => byTestId('staff-notifications-close-dialog-confirm')!.click());
     expect(api.post).toHaveBeenCalledWith('/v1/notification-case/2/close/', {});
+  });
+
+  it('switches to the Zeitstrahl in the URL and opens its cases in the same modal', async () => {
+    let search = '';
+    const Search = () => {
+      search = useLocation().search;
+      return null;
+    };
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={['/staff/?tab=notifications']}>
+          <StaffNotificationCases />
+          <Search />
+        </MemoryRouter>,
+      );
+    });
+    const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    expect(byTestId('timeline-stub')).toBeNull();
+
+    await act(async () => document.querySelector<HTMLElement>('[data-testid="staff-notifications-view"][data-test-key="timeline"]')!.click());
+    expect(search).toBe('?tab=notifications&view=timeline');
+    expect(container.querySelector('.rdt_Table')).toBeNull();
+
+    await act(async () => byTestId('timeline-stub')!.click());
+    expect(byTestId('staff-notifications-detail')).not.toBeNull();
+
+    await act(async () => document.querySelector<HTMLElement>('[data-testid="staff-notifications-view"][data-test-key="list"]')!.click());
+    expect(search).toBe('?tab=notifications');
+    expect(byTestId('timeline-stub')).toBeNull();
   });
 });

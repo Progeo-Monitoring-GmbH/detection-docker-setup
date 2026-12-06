@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Badge, Button, Card, Form, Modal, Spinner } from 'react-bootstrap';
+import { Badge, Button, ButtonGroup, Card, Form, Modal, Spinner } from 'react-bootstrap';
 import { ArrowRepeat, BellFill, BellSlashFill, Trash3Fill } from 'react-bootstrap-icons';
 import DataTable from 'react-data-table-component';
 import type { TableColumn } from 'react-data-table-component';
@@ -30,9 +30,27 @@ import {
   type Summary,
 } from './StaffNotificationCaseParts';
 import './StaffNotificationCases.css';
+import StaffNotificationTimeline from './StaffNotificationTimeline';
 import { locationPagePath } from './portalNav';
 
 type CaseState = 'open' | 'resolved' | 'all';
+type CaseView = 'list' | 'timeline';
+
+/** List or "Zeitstrahl" - kept in the URL (?view=timeline), the other params stay. */
+const useCaseView = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const view: CaseView = searchParams.get('view') === 'timeline' ? 'timeline' : 'list';
+  const setView = (next: CaseView) => {
+    const params = new URLSearchParams(searchParams);
+    if (next === 'timeline') {
+      params.set('view', 'timeline');
+    } else {
+      params.delete('view');
+    }
+    setSearchParams(params, { replace: true });
+  };
+  return { view, setView };
+};
 
 /** The cases of a state and kind, and the summary - loaded again with every filter change. */
 const useNotificationCases = (state: CaseState, kind: '' | Kind) => {
@@ -245,6 +263,26 @@ const CaseFilters = ({
   );
 };
 
+/** "Liste" / "Zeitstrahl" - the two views of the cases. */
+const ViewSwitch = ({ view, onView }: { view: CaseView; onView: (view: CaseView) => void }) => {
+  const { t } = useTranslation();
+  return (
+    <ButtonGroup size="sm" aria-label={t('staff_timeline_view')}>
+      {(['list', 'timeline'] as CaseView[]).map((key) => (
+        <Button
+          key={key}
+          variant="outline-secondary"
+          active={key === view}
+          onClick={() => onView(key)}
+          {...repeatedTestId('staff-notifications-view', key)}
+        >
+          {t(`staff_timeline_view_${key}`)}
+        </Button>
+      ))}
+    </ButtonGroup>
+  );
+};
+
 /**
  * "Benachrichtigungen" in the staff admin: in which phase every location's
  * notification case is (offline / alarm, helper/notification_cases.py) -
@@ -253,6 +291,8 @@ const CaseFilters = ({
  * locations are switched on - only those get their messages sent.
  * `onOpenCount` hears the open cases of every kind with each summary (the
  * number on the tab of /staff/, kept current after a case was closed).
+ * Two views: the list, and the "Zeitstrahl" (?view=timeline,
+ * StaffNotificationTimeline) - both open a case in the same modal.
  */
 const StaffNotificationCases = ({
   onOpenCount,
@@ -263,7 +303,14 @@ const StaffNotificationCases = ({
   const [state, setState] = useState<CaseState>('open');
   const [kind, setKind] = useState<'' | Kind>('');
   const { summary, cases, loading, fetchCases } = useNotificationCases(state, kind);
-  const detail = useCaseDetail(fetchCases);
+  const { view, setView } = useCaseView();
+  // Bumped by "Aktualisieren" and after a staff action: the Zeitstrahl loads again.
+  const [timelineReload, setTimelineReload] = useState(0);
+  const refresh = useCallback(() => {
+    fetchCases();
+    setTimelineReload((count) => count + 1);
+  }, [fetchCases]);
+  const detail = useCaseDetail(refresh);
   useEffect(() => {
     if (summary?.counts) {
       onOpenCount?.(Object.values(summary.counts).reduce((sum, counts) => sum + (counts?.open ?? 0), 0));
@@ -304,36 +351,45 @@ const StaffNotificationCases = ({
             <BellFill className="me-2 text-warning" />
             {t('staff_notifications_title')}
           </h5>
-          <Button variant="outline-secondary" size="sm" onClick={fetchCases} data-testid="staff-notifications-refresh">
-            <ArrowRepeat className="me-1" />
-            {t('staff_refresh')}
-          </Button>
+          <div className="d-flex flex-wrap gap-2">
+            <ViewSwitch view={view} onView={setView} />
+            <Button variant="outline-secondary" size="sm" onClick={refresh} data-testid="staff-notifications-refresh">
+              <ArrowRepeat className="me-1" />
+              {t('staff_refresh')}
+            </Button>
+          </div>
         </div>
 
         {summary && <NotificationSummary summary={summary} />}
 
-        <CaseFilters state={state} onState={setState} kind={kind} onKind={setKind} />
+        {view === 'timeline' ? (
+          <StaffNotificationTimeline reload={timelineReload} onOpenCase={(id) => detail.openCase({ id })} />
+        ) : (
+          <>
+            <CaseFilters state={state} onState={setState} kind={kind} onKind={setKind} />
 
-        <DataTable
-          columns={columns}
-          data={cases}
-          {...expandable}
-          pagination
-          paginationPerPage={15}
-          progressPending={loading}
-          progressComponent={
-            <div className="d-flex align-items-center gap-2 text-muted py-4">
-              <Spinner size="sm" animation="border" />
-              {t('staff_loading')}
-            </div>
-          }
-          noDataComponent={<div className="text-muted py-3">{t('staff_notifications_empty')}</div>}
-          onRowClicked={detail.openCase}
-          conditionalRowStyles={[locationOffRowStyle((row: NotificationCase) => isLocationOff(flagsFor(row)))]}
-          highlightOnHover
-          pointerOnHover
-          dense
-        />
+            <DataTable
+              columns={columns}
+              data={cases}
+              {...expandable}
+              pagination
+              paginationPerPage={15}
+              progressPending={loading}
+              progressComponent={
+                <div className="d-flex align-items-center gap-2 text-muted py-4">
+                  <Spinner size="sm" animation="border" />
+                  {t('staff_loading')}
+                </div>
+              }
+              noDataComponent={<div className="text-muted py-3">{t('staff_notifications_empty')}</div>}
+              onRowClicked={detail.openCase}
+              conditionalRowStyles={[locationOffRowStyle((row: NotificationCase) => isLocationOff(flagsFor(row)))]}
+              highlightOnHover
+              pointerOnHover
+              dense
+            />
+          </>
+        )}
       </Card.Body>
 
       <Modal
