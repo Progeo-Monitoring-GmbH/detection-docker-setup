@@ -18,16 +18,22 @@ from progeo.helper.sensor_mapping import SensorMap, load_maps
 from progeo.v1.models import ProgeoDevice
 
 
-def device_starts(location, db_name, kind=None):
+def device_starts(location, db_name, kind=None, pulldowns=None):
     """{device pk: SensorMap} of the location's devices: which sensor each
     pair of their measurements is - first_sensor_order + pair (the sensors of
     a location can be split over devices), or the sensor mapping valid when
-    the measurement was taken (helper/sensor_mapping.py). One query each."""
-    devices = list(
+    the measurement was taken (helper/sensor_mapping.py). One query each.
+    `pulldowns` (a dict) gets {device pk: pull_resistance} from the same query."""
+    rows = (
         ProgeoDevice.objects.using(db_name)
         .filter(kind_q(kind), location=location)
-        .values_list("pk", "first_sensor_order")
+        .values_list("pk", "first_sensor_order", "pull_resistance")
     )
+    devices = []
+    for pk, first, pulldown in rows:
+        devices.append((pk, first))
+        if pulldowns is not None:
+            pulldowns[pk] = pulldown
     return load_maps(db_name, devices)
 
 

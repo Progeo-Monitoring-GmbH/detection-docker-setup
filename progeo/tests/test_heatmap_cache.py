@@ -265,6 +265,23 @@ def test_heatmap_with_step_goes_through_the_cache(api_client, history, monkeypat
     assert len(calls) == 2 and calls[0]["location_id"] == history["location"].pk
 
 
+@pytest.mark.parametrize("query", ["latest=1", "latest=1&kind=leak", "step", "limit=50"])
+def test_a_heatmap_request_reads_the_sensor_mappings_once(api_client, history, monkeypatch, query):
+    # The frames and the sensor points (pair, pulldown) share one
+    # device_starts - live, each extra read cost every heatmap request ~10 ms.
+    reads = []
+    original = heatmap_frames.load_maps
+    monkeypatch.setattr(heatmap_frames, "load_maps", lambda *args: reads.append(args) or original(*args))
+    api_client.force_authenticate(f.make_user(perms=PERMS, accounts=[history["account"]]))
+    url = _step_url(history) if query == "step" else f"/v1/location/{history['location'].id}/heatmap/?{query}"
+
+    response = api_client.get(url)
+
+    assert response.status_code == 200, response.content
+    assert response.json()["data"]
+    assert len(reads) == 1
+
+
 @pytest.mark.parametrize("who", ["other account", "no permission", "anonymous"])
 def test_heatmap_cache_is_not_reached_without_access(api_client, history, monkeypatch, who):
     api_client.force_authenticate(f.make_user(perms=PERMS, accounts=[history["account"]]))

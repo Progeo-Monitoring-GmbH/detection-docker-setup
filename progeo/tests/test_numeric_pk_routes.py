@@ -60,12 +60,14 @@ def test_numbers_still_reach_the_view(api_client):
     assert api_client.get(f"/v1/location/{location.pk}/heatmap/?latest=1").status_code == 200
 
 
-@pytest.mark.parametrize("path", ["sample/", "sample/cc/", "sms/"])
-def test_controller_routes_keep_taking_any_pk(api_client, path):
-    """The pk is only in their logs - no token is the answer, not "no such route"."""
-    response = api_client.post(f"/v1/device/not-a-number/{path}", {}, format="json")
+@pytest.mark.parametrize("path", ["sample/", "sample/cc/", "sample/cc/file/1/0/", "sms/"])
+def test_controller_routes_take_a_project_number_only(api_client, path):
+    """/v1/device/<project_id>/...: a number reaches the view (which asks for
+    the token), anything else is no route."""
+    call = api_client.get if "file" in path else api_client.post
 
-    assert response.status_code in (401, 403), response.content
+    assert call(f"/v1/device/not-a-number/{path}").status_code == 404
+    assert call(f"/v1/device/1312/{path}").status_code in (401, 403)
 
 
 def test_find_location_takes_no_text_as_pk(rf):

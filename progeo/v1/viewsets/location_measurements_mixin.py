@@ -231,22 +231,34 @@ def _offline_spans(queryset, window_from, window_to):
     ]
 
 
-def _sensor_points_data(points, location, db_name, names=None):
+#: The Lageplan fields _sensor_points_data's meter positions read
+#: (helper/plan_meters.py) - not the heat limitations and the rest of the row.
+_METER_PLAN_FIELDS = (
+    "id", "lageplan", "reference_x", "reference_y", "meters_per_pixel",
+    "offset_x", "offset_y", "scale_x", "scale_y", "flip_y",
+)
+
+
+def _sensor_points_data(points, location, db_name, names=None, starts=None, pulldowns=None):
     """The sensor_points of a heatmap response: each ProgeoMeasurePoint with
     its normalized and metric position. `names` ({point pk: name}) stands in
-    for points without a name of their own."""
+    for points without a name of their own. `starts` and `pulldowns`: those
+    of every device of the location (device_starts(..., pulldowns=)), when
+    the caller has them already - else read here."""
     # Meter positions are measured on the point's own Lageplan (a location
     # may have several views, e.g. floors), else on the active one (the
     # one every view shows by default); None while it isn't calibrated.
-    plans = list(ProgeoLageplan.objects.using(db_name).filter(location=location).order_by(*ProgeoLageplan.ORDER))
+    plans = list(
+        ProgeoLageplan.objects.using(db_name).filter(location=location)
+        .order_by(*ProgeoLageplan.ORDER).only(*_METER_PLAN_FIELDS)
+    )
     plans_by_id = {plan.pk: plan for plan in plans}
     plan_sizes = {}
-    starts = device_starts(location, db_name)
-    # The devices' pulldown (ProgeoDevice.pull_resistance): staff can show
-    # readings as the sensor's resistance, which needs it (one query).
-    pulldowns = dict(
-        ProgeoDevice.objects.using(db_name).filter(location=location).values_list("pk", "pull_resistance")
-    )
+    if starts is None or pulldowns is None:
+        # The devices' pulldown (ProgeoDevice.pull_resistance): staff can
+        # show readings as the sensor's resistance, which needs it.
+        pulldowns = {}
+        starts = device_starts(location, db_name, pulldowns=pulldowns)
 
     def _meters_of(point):
         plan = plans_by_id.get(point.lageplan_id) or (plans[0] if plans else None)
@@ -665,14 +677,24 @@ class LocationMeasurementsMixin:
             plan_sensors = {point.sensor_order for point in points}
             if all(point.device_id for point in points):
                 queryset = queryset.filter(device_id__in={point.device_id for point in points})
-        starts = device_starts(location, db_name, kind)
+        # The mappings of every device once: the sensor points need all of
+        # them, the frames those of `kind` (the same SensorMaps).
+        pulldowns = {}
+        all_starts = device_starts(location, db_name, pulldowns=pulldowns)
+        if kind is None:
+            starts = all_starts
+        else:
+            of_kind = set(
+                ProgeoDevice.objects.using(db_name).filter(kind_q(kind), location=location).values_list("pk", flat=True)
+            )
+            starts = {pk: sensor_map for pk, sensor_map in all_starts.items() if pk in of_kind}
 
         # One of three modes - each gives (timestamps, {sensor: values aligned
         # with them}, number of measurements); sensors are keyed by
         # ProgeoMeasurePoint.sensor_order, so sensor_points[].pos finds its series.
         measured = None
         if latest:
-            timestamps, data, total, measured = self._latest_frames(queryset, starts, profile, location, db_name, kind)
+            timestamps, data, total, measured = self._latest_frames(queryset, starts, profile)
         elif step:
             # The unchanged days of the window from the cache (blocks of a
             # day) - the view checked the access to the location before.
@@ -701,7 +723,7 @@ class LocationMeasurementsMixin:
             "total": total,
             "data": on_plan(data),
             "timestamps": timestamps,
-            "sensor_points": _sensor_points_data(points, location, db_name),
+            "sensor_points": _sensor_points_data(points, location, db_name, starts=all_starts, pulldowns=pulldowns),
             # The plan ?lageplan= picked (None: all of the location's sensors).
             "lageplan": lageplan.pk if lageplan else None,
         }
@@ -732,15 +754,16 @@ class LocationMeasurementsMixin:
         return timestamps, aligned_series([sensor_values(row, starts, profile) for row in rows]), total
 
     @staticmethod
-    def _latest_frames(queryset, starts, profile, location, db_name, kind=None):
+    def _latest_frames(queryset, starts, profile):
         """?latest=1: the location's newest LATEST_MEASUREMENTS measurements
         (pk is chronological), one frame each, oldest -> newest - the plan
         shows the newest, the Zeitreihe and the sensor table all of them.
         A location's sensors can be split over devices (dm 1-300 / 301-558),
         each sends its own samples: every frame is the state at its
         measurement - a sensor keeps its device's previous value, from before
-        the window too (so the first frames are complete). Returns the three
-        of every mode and `measured`: when each sensor's newest value was
+        the window too (so the first frames are complete). `starts`
+        (device_starts) holds the devices asked for. Returns the three of
+        every mode and `measured`: when each sensor's newest value was
         measured (seconds)."""
         newest = lean(queryset.order_by("-pk")[:LATEST_MEASUREMENTS])
         newest.reverse()
@@ -748,14 +771,9 @@ class LocationMeasurementsMixin:
         if newest:
             # The value each device had before the window - one index lookup
             # per device, not a scan of the location's history.
-            device_ids = (
-                ProgeoDevice.objects.using(db_name)
-                .filter(kind_q(kind), location=location)
-                .values_list("pk", flat=True)
-            )
             before = [
                 measurement
-                for device_id in device_ids
+                for device_id in starts
                 for measurement in lean(
                     queryset.filter(device_id=device_id, pk__lt=newest[0].pk).order_by("-pk")[:1]
                 )

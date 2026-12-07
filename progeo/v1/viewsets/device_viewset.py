@@ -5,7 +5,6 @@ from dataclasses import asdict
 from datetime import datetime, timedelta
 
 from celery.exceptions import TimeoutError
-from django.http import Http404
 from django.utils import timezone
 from rest_framework import exceptions
 from rest_framework.authentication import SessionAuthentication
@@ -30,7 +29,6 @@ from progeo.decorator import (
     require_module_permissions,
     require_staff_permissions,
 )
-from progeo.drf_router import ID_PATTERN
 from progeo.helper import device_commands, device_sms, firmware_update
 from progeo.helper.account_db import account_db, default_account
 from progeo.helper.alarm_evaluation import (
@@ -95,20 +93,6 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
     serializer_class = DeviceSerializer
     authentication_classes = [JWTAuthentication, ExpiringTokenAuthentication, SessionAuthentication]
     permission_classes = [IsAuthenticated]
-
-    # The controllers' routes (/v1/device/<project_id>/sample/ ...) keep taking
-    # any text as pk: it is only there for the logs (the device comes from the
-    # token / device_hash), and a controller in the field with an odd URL must
-    # not lose its data to a 404. Every other detail route takes a device id -
-    # digits, as everywhere else (CustomRouter): see initial().
-    lookup_value_regex = r"[^/.]+"
-    CONTROLLER_ACTIONS = ("catch_live_data", "catch_live_data_c_n_c", "firmware_update_file", "device_sms")
-
-    def initial(self, request, *args, **kwargs):
-        pk = self.kwargs.get("pk")
-        if pk is not None and self.action not in self.CONTROLLER_ACTIONS and not re.fullmatch(ID_PATTERN, pk):
-            raise Http404
-        super().initial(request, *args, **kwargs)
 
     @staticmethod
     def _resolve_request_account(request):
