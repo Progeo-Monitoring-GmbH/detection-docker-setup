@@ -82,7 +82,7 @@ function GatedMain() {
 
 // Pages drawn over the whole window, without the portal's frame (its
 // 750 px minimum width would make them scroll sideways on a phone).
-const FULL_PAGE_PATHS = new Set(['/login']);
+const FULL_PAGE_PATHS = new Set(['/login', '/login/pattern']);
 
 function PortalFrame({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();

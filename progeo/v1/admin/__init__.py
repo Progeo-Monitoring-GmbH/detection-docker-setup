@@ -20,6 +20,7 @@ from progeo.v1.admin.accounts import (
     LimitedTokenAdmin,
     LoginLinkAdmin,
     LoginLinkStateFilter,
+    LoginPatternAdmin,
     MigrationInviteAdmin,
     ProgeoActivityAdmin,
     TwoFactorDeviceAdmin,
@@ -94,6 +95,7 @@ from progeo.v1.admin.measurements import (
     ProgeoOutdoorClimateAdmin,
     ProgeoRainEventAdmin,
 )
+from progeo.v1.admin.nodes import ProgeoNodeAdmin
 from progeo.v1.admin.notifications import (
     OUTBOUND_TONES,
     EMailAdmin,
@@ -133,6 +135,7 @@ __all__ = [
     "LocationNameFilter",
     "LoginLinkAdmin",
     "LoginLinkStateFilter",
+    "LoginPatternAdmin",
     "MeasureEventReviewInline",
     "MeasurePointShapeFilter",
     "MeasurementLocationFilter",
@@ -167,6 +170,7 @@ __all__ = [
     "ProgeoMeasureEventScanAdmin",
     "ProgeoMeasurePointAdmin",
     "ProgeoMeasurementAdmin",
+    "ProgeoNodeAdmin",
     "ProgeoNoiseProfileAdmin",
     "ProgeoOutdoorClimateAdmin",
     "ProgeoQAAdmin",

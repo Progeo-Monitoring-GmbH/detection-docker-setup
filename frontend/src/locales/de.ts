@@ -912,6 +912,46 @@ const de: Record<keyof typeof en, string> = {
   tfa_password_wrong: 'Das aktuelle Passwort ist falsch',
   tfa_already_enabled:
     'Die Zwei-Faktor-Anmeldung ist bereits eingerichtet.',
+  login_pattern: 'Mit Muster anmelden',
+  pattern_login_title: 'Mit Muster anmelden',
+  pattern_login_intro:
+    'Zeichnen Sie Ihr Muster in einem Zug - eine E-Mail-Adresse ist nicht nötig.',
+  pattern_login_hint: 'Verbinden Sie mindestens {{min}} Punkte.',
+  pattern_login_checking: 'Muster wird geprüft ...',
+  pattern_login_failed: 'Dieses Muster ist nicht bekannt.',
+  pattern_login_error:
+    'Die Anmeldung ist gerade nicht möglich. Bitte versuchen Sie es erneut.',
+  pattern_login_unavailable:
+    'Die Anmeldung per Muster ist auf diesem System nicht eingeschaltet.',
+  pattern_login_with_password: 'Mit E-Mail-Adresse und Passwort anmelden',
+  pattern_too_short: 'Ein Muster verbindet mindestens {{min}} Punkte.',
+  pattern_pad_label: 'Feld mit neun Punkten zum Zeichnen des Musters',
+  pattern_title: 'Anmeldung per Muster',
+  pattern_status_on: 'Eingerichtet',
+  pattern_status_off: 'Nicht eingerichtet',
+  pattern_intro:
+    'Statt mit E-Mail-Adresse und Passwort melden Sie sich an, indem Sie ein Muster aus mindestens {{min}} Punkten zeichnen. Das ist bequem, aber weniger sicher als ein Passwort: Wer Ihnen beim Zeichnen zusieht, kann sich mit Ihrem Muster anmelden.',
+  pattern_unavailable:
+    'Die Anmeldung per Muster steht für dieses Konto nicht zur Verfügung.',
+  pattern_setup_button: 'Muster einrichten',
+  pattern_manage_button: 'Muster verwalten',
+  pattern_set: 'Muster festlegen',
+  pattern_change: 'Muster ändern',
+  pattern_remove: 'Muster entfernen',
+  pattern_step_draw: 'Zeichnen Sie Ihr Muster (mindestens {{min}} Punkte)',
+  pattern_step_repeat: 'Zeichnen Sie das Muster zur Bestätigung noch einmal',
+  pattern_step_confirm: 'Muster speichern',
+  pattern_mismatch:
+    'Die beiden Muster stimmen nicht überein. Bitte zeichnen Sie das Muster erneut.',
+  pattern_taken:
+    'Dieses Muster kann nicht verwendet werden. Bitte wählen Sie ein anderes.',
+  pattern_too_many_changes:
+    'Das Muster wurde zu oft geändert. Bitte versuchen Sie es später erneut.',
+  pattern_save: 'Speichern',
+  pattern_saved: 'Das Muster ist gespeichert.',
+  pattern_removed: 'Das Muster ist entfernt.',
+  pattern_save_error: 'Das Muster konnte nicht gespeichert werden.',
+  pattern_load_error: 'Die Muster-Anmeldung konnte nicht geladen werden',
   password_rule_too_short:
     'Das Passwort ist zu kurz (mindestens 8 Zeichen).',
   password_rule_too_common: 'Das Passwort ist zu gebräuchlich.',

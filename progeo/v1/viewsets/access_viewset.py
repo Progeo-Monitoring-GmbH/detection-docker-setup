@@ -7,6 +7,8 @@ Public (no login, throttled per IP):
   POST login-link/                      mail a login link (answer never tells)
   POST login-link/exchange/             token (+ otp with 2FA) -> JWT (single use);
                                         an invitation token -> "password_setup_required"
+  GET  login-options/                   what the login page offers (pattern login on?)
+  POST pattern-login/                   a drawn pattern -> JWT (PATTERN_LOGIN_ENABLED)
   POST invite/check/                    is the invitation token valid?
   POST invite/confirm/                  token + password (+ otp) -> password + JWT (single use)
   POST password-reset/                  mail a reset link (2FA users; answer never tells)
@@ -34,7 +36,7 @@ from rest_framework.views import APIView
 
 from progeo.authentication import login_name
 from progeo.decorator import staff_permissions_denied
-from progeo.helper import access_requests, login_links, outbound, password_reset
+from progeo.helper import access_requests, login_links, outbound, password_reset, pattern_login
 from progeo.helper.basics import RequestFailed, RequestSuccess, elog
 from progeo.v1.models import AccessRequest, EmailSuppression, OutboundMessage
 from progeo.v1.serializers import ProgeoTokenObtainPairSerializer
@@ -70,6 +72,14 @@ class TokenCheckThrottle(_IpThrottle):
 class LoginLinkThrottle(_IpThrottle):
     scope = "login_link"
     rate = "10/hour"
+
+
+class PatternLoginThrottle(_IpThrottle):
+    """Outer limit for a display many people log in at - wrong patterns are
+    slowed down long before it (helper/login_throttle.py)."""
+
+    scope = "pattern_login"
+    rate = "120/hour"
 
 
 class PasswordResetThrottle(_IpThrottle):
@@ -175,6 +185,38 @@ class LoginLinkExchangeView(APIView):
         if result is None:
             return RequestFailed({"reason": "invalid_token"})
         user, _purpose = result
+        user.last_login = timezone.now()
+        user.save(using=DB, update_fields=["last_login"])
+        return RequestSuccess({**_token_pair(user), "forward": "/"})
+
+
+class LoginOptionsView(APIView):
+    """What the login page offers besides e-mail and password."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get(self, request, *args, **kwargs):
+        return RequestSuccess({
+            "pattern_login": pattern_login.enabled(),
+            "pattern_min_points": pattern_login.MIN_POINTS,
+        })
+
+
+class PatternLoginView(APIView):
+    """A drawn pattern -> JWT (helper/pattern_login.py). The answer to a
+    wrong pattern never tells why; too many of them: 429 (LoginThrottled)."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [PatternLoginThrottle]
+
+    def post(self, request, *args, **kwargs):
+        if not pattern_login.enabled():
+            return RequestFailed({"reason": "disabled"}, status=404)
+        user = pattern_login.login(_data(request).get("pattern"), request)
+        if user is None:
+            return RequestFailed({"reason": "invalid_pattern"})
         user.last_login = timezone.now()
         user.save(using=DB, update_fields=["last_login"])
         return RequestSuccess({**_token_pair(user), "forward": "/"})

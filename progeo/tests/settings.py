@@ -88,6 +88,9 @@ AIRTABLE_DEVICE_CONFIG_TYPE = "Gerätekonfiguration"
 LEGACY_QUERY_URL_TOKEN = True
 ACCESS_REQUEST_VERIFY_HOURS = 48
 MAGIC_LINK_ALLOW_STAFF = False
+# Pattern login (helper/pattern_login.py) - off, as in production; its tests switch it on.
+PATTERN_LOGIN_ENABLED = False
+PATTERN_LOGIN_ALLOW_STAFF = False
 # Usage analysis (helper/activity.py) - off, as in production; its tests switch it on.
 ACTIVITY_TRACKING_ENABLED = False
 ACTIVITY_RETENTION_DAYS = 180
@@ -149,6 +152,9 @@ PROGEO_CONFIG_ENABLE_MAILING = False
 # Read through django.conf.settings (scan_devices) - production's defaults.
 PROGEO_CONFIG_ENABLE_MEASUREMENTS = False
 PROGEO_CONFIG_HAS_ROOT_SERVER = ""
+# Neither root nor node: the node sync endpoints answer 404 (test_node_sync.py switches them on).
+PROGEO_CONFIG_IS_ROOT_SERVER = False
+PROGEO_CONFIG_IS_NODE_SERVER = False
 
 # Application definition
 INSTALLED_APPS = [

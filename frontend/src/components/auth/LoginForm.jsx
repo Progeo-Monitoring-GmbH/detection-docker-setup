@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Eye, EyeSlash } from 'react-bootstrap-icons';
 import { useAuth } from '../../../hooks/CoreAuthProvider';
 import { oidcLoginHint } from '../../main/oidcForward';
+import { useLoginOptions } from '../../main/loginOptions';
 import AuthPage, { AuthLinks, authButtonClass } from './AuthPage';
 
 /**
@@ -15,6 +16,9 @@ import AuthPage, { AuthLinks, authButtonClass } from './AuthPage';
  * Users with 2FA get a second step: the password was right, now the code
  * from the authenticator app (or a recovery code) - email and password
  * are sent again with it (the form keeps their values meanwhile).
+ *
+ * Where the installation switched it on (PATTERN_LOGIN_ENABLED), a link
+ * leads to the login by drawing a pattern (main/PatternLogin.tsx).
  *
  * After too many failed attempts the backend refuses the next ones for a
  * growing wait (429, main/loginThrottle.ts): the form counts it down and
@@ -35,6 +39,9 @@ const LoginForm = () => {
   const [retryAfter, setRetryAfter] = useState(0);
   const auth = useAuth();
   const { t } = useTranslation();
+  // Login by drawing a pattern: only where the installation offers it.
+  const loginOptions = useLoginOptions();
+  const { search } = useLocation();
 
   useEffect(() => {
     if (retryAfter <= 0) {
@@ -207,6 +214,11 @@ const LoginForm = () => {
       </form>
 
       <AuthLinks>
+        {loginOptions?.patternLogin && (
+          <Link to={`/login/pattern${search}`} data-testid="login-pattern-link">
+            {t('login_pattern')}
+          </Link>
+        )}
         <Link to="/forgot-password" data-testid="login-forgot-password-link">
           {t('login_forgot_password')}
         </Link>

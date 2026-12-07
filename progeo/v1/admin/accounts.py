@@ -18,6 +18,7 @@ from progeo.v1.models import (
     DemoSession,
     LimitedToken,
     LoginLink,
+    LoginPattern,
     MigrationInvite,
     ProgeoActivity,
     TwoFactorDevice,
@@ -164,6 +165,19 @@ class TwoFactorDeviceAdmin(ReadOnlyAdminMixin, UserColumnMixin, admin.ModelAdmin
     @admin.display(description="Recovery codes left")
     def recovery_codes_left(self, obj):
         return len(obj.recovery_codes or [])
+
+
+class LoginPatternAdmin(ReadOnlyAdminMixin, UserColumnMixin, admin.ModelAdmin):
+    """Login patterns (helper/pattern_login.py) - who has one and when it was
+    last used; the pattern's hash is never shown. Deleting a row removes the
+    user's pattern login: they draw a new one in "Mein Konto"."""
+    list_display = ("user_display", "created", "last_used_at")
+    list_filter = (("last_used_at", admin.EmptyFieldListFilter),)
+    search_fields = ("user__username", "user__email")
+    list_select_related = ("user",)
+    fields = ("user", "created", "last_used_at")
+    readonly_fields = fields
+    ordering = ("user__username",)
 
 
 ACCESS_REQUEST_TONES = {
@@ -354,6 +368,7 @@ register_models.extend([
     {"model": UserProfile, "admin": UserProfileAdmin, "custom": True},
     {"model": LoginLink, "admin": LoginLinkAdmin, "custom": True},
     {"model": TwoFactorDevice, "admin": TwoFactorDeviceAdmin, "custom": True},
+    {"model": LoginPattern, "admin": LoginPatternAdmin, "custom": True},
     {"model": AccessRequest, "admin": AccessRequestAdmin, "custom": True},
     {"model": ProgeoActivity, "admin": ProgeoActivityAdmin, "custom": True},
 ])

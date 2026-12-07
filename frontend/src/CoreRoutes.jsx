@@ -33,6 +33,7 @@ const MagicLinkRequest = React.lazy(
   () => import('./main/MagicLinkRequest.tsx'),
 );
 const MagicLinkLogin = React.lazy(() => import('./main/MagicLinkLogin.tsx'));
+const PatternLogin = React.lazy(() => import('./main/PatternLogin.tsx'));
 const NotificationLinkPage = React.lazy(
   () => import('./main/NotificationLinkPage.tsx'),
 );
@@ -169,6 +170,8 @@ const CoreRoutes = () => {
       {/* One-time login link from a mail; redeemed on click, not on load. */}
       <Route path="/login/link" element={<MagicLinkRequest />} />
       <Route path="/login/link/:token" element={<MagicLinkLogin />} />
+      {/* Login by drawing a pattern - where PATTERN_LOGIN_ENABLED is set. */}
+      <Route path="/login/pattern" element={<PatternLogin />} />
       {/* Acknowledge / unsubscribe links of notification mails - no login. */}
       <Route path="/notification/:token" element={<NotificationLinkPage />} />
       {/* Migration info mail: set the first password, then signed in. */}

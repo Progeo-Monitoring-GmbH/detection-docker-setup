@@ -279,6 +279,75 @@ class IsDeviceTransferToken(BasePermission):
         return request.META.get("HTTP_AUTHORIZATION", "").startswith("Token ")
 
 
+class NodePrincipal:
+    """request.user of a request a node server authenticated (NodeAuthentication):
+    it may use the node endpoints of its own account (/v1/node/sync/...) and
+    nothing else - no user, no staff, no permission."""
+
+    is_authenticated = True
+    is_anonymous = False
+    is_active = True
+    is_staff = False
+    is_superuser = False
+    pk = id = None
+
+    def __init__(self, node):
+        self.node = node
+        self.username = f"node:{node.pk}"
+
+    def has_perm(self, perm, obj=None):
+        return False
+
+    def has_perms(self, perm_list, obj=None):
+        return False
+
+    def has_module_perms(self, app_label):
+        return False
+
+    def get_username(self):
+        return self.username
+
+    def __str__(self):
+        return self.username
+
+
+class NodeAuthentication(BaseAuthentication):
+    """A registered node server (helper/node_root.py): "Authorization: Node
+    <uid>:<secret>" - the credentials its registration returned. Only the
+    node sync actions list this class. request.user becomes a NodePrincipal,
+    request.auth the ProgeoNode."""
+
+    keyword = "Node"
+
+    def authenticate(self, request):
+        from progeo.helper import node_root
+
+        auth = get_authorization_header(request).split()
+        if not auth or auth[0].lower() != self.keyword.lower().encode():
+            return None
+        try:
+            uid, _colon, secret = auth[1].decode().partition(":") if len(auth) == 2 else ("", "", "")
+        except UnicodeError:
+            uid = secret = ""
+        node = node_root.authenticate(uid, secret)
+        if node is None:
+            raise exceptions.AuthenticationFailed(_("Invalid node credentials."))
+        if node.disabled:
+            raise exceptions.AuthenticationFailed(_("Node disabled."))
+        node_root.mark_seen(node)
+        return (NodePrincipal(node), node)
+
+    def authenticate_header(self, request):
+        return self.keyword
+
+
+class IsNodeRequest(BasePermission):
+    """The node sync actions: a registered node server, nobody else."""
+
+    def has_permission(self, request, view):
+        return isinstance(getattr(request, "user", None), NodePrincipal)
+
+
 class ExpiringTokenAuthentication(TokenAuthentication):
     """DRF's token login (/auth/login/), but a token is only valid for
     DRF_TOKEN_MAX_AGE_DAYS after it was issued - an expired one is deleted,

@@ -5,6 +5,7 @@ import { testId } from '../testIds';
 import InterfaceConfigCard, { type ConfigField, type InterfaceCardSpec } from './InterfaceConfigCard';
 import { SignalLinkPanel, WhatsAppWebhookPanel } from './interfaceMessengerPanels';
 import { PASSWORD_MASK } from './interfaceParts';
+import NodeLinkPanel from './NodeLinkPanel';
 import SmtpServersPanel from './SmtpServersPanel';
 
 const SMTP_CARD: InterfaceCardSpec = {
@@ -183,6 +184,7 @@ const MESSENGER_CARDS: InterfaceCardSpec[] = [
  * module_interface_* permissions; the page itself needs
  * module_interface_enabled (access.ts). Every card is a FoldPanel, folded
  * by default - an InterfaceConfigCard loads its config when it is unfolded.
+ * On a node server staff also get the link to its root server (NodeLinkPanel).
  */
 const LocationInterfaceTab = () => {
   const { hasPermission } = usePermissions();
@@ -198,19 +200,23 @@ const LocationInterfaceTab = () => {
 
   if (cards.length === 0) {
     return (
-      <Card className="border-0 shadow-sm p-2" data-testid="page-location-schnittstelle">
-        <Card.Body className="text-muted small" data-testid="interface-no-access">
-          Für keine Schnittstelle ist der Zugriff freigeschaltet
-          (<code>module_interface_smtp_enabled</code> /{' '}
-          <code>module_interface_modbus_enabled</code> /{' '}
-          <code>module_interface_sms_enabled</code>).
-        </Card.Body>
-      </Card>
+      <div className="d-flex flex-column gap-4" data-testid="page-location-schnittstelle">
+        <NodeLinkPanel />
+        <Card className="border-0 shadow-sm p-2">
+          <Card.Body className="text-muted small" data-testid="interface-no-access">
+            Für keine Schnittstelle ist der Zugriff freigeschaltet
+            (<code>module_interface_smtp_enabled</code> /{' '}
+            <code>module_interface_modbus_enabled</code> /{' '}
+            <code>module_interface_sms_enabled</code>).
+          </Card.Body>
+        </Card>
+      </div>
     );
   }
 
   return (
     <div className="d-flex flex-column gap-4" data-testid="page-location-schnittstelle">
+      <NodeLinkPanel />
       {cards}
     </div>
   );

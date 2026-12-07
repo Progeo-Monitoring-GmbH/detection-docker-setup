@@ -35,6 +35,7 @@ from progeo.v1.models.accounts import (
     DemoSession,
     LimitedToken,
     LoginLink,
+    LoginPattern,
     Messenger,
     MigrationInvite,
     ProgeoActivity,
@@ -97,6 +98,10 @@ from progeo.v1.models.backups import (
     MfSLog,
 )
 from progeo.v1.models.geobase import GeobaseEvent
+from progeo.v1.models.nodes import (
+    ProgeoNode,
+    ProgeoSyncObject,
+)
 # isort: on
 
 __all__ = [
@@ -128,6 +133,7 @@ __all__ = [
     "GeobaseEvent",
     "LimitedToken",
     "LoginLink",
+    "LoginPattern",
     "Messenger",
     "MfSLog",
     "MigrationInvite",
@@ -155,6 +161,7 @@ __all__ = [
     "ProgeoMeasurePoint",
     "ProgeoMeasurement",
     "ProgeoModel",
+    "ProgeoNode",
     "ProgeoNoiseProfile",
     "ProgeoOutdoorClimate",
     "ProgeoPolyModel",
@@ -163,6 +170,7 @@ __all__ = [
     "ProgeoReadinessSnapshot",
     "ProgeoRecentLocation",
     "ProgeoSensorMapping",
+    "ProgeoSyncObject",
     "RootModel",
     "ScreenReviewMark",
     "ScreenReviewNote",
@@ -175,9 +183,11 @@ __all__ = [
 
 # Signal receivers: mirroring users/accounts/locations/devices into the
 # project databases, remembering chat logins (UserProfile.matrix_connected_at),
-# staff changes of locations for the readiness scoreboard (readiness_qa).
+# staff changes of locations for the readiness scoreboard (readiness_qa),
+# a node server's changes to hand to its root server (node_signals).
 from progeo.helper import (  # noqa: F401
     matrix_accounts,
+    node_signals,
     permission_version,
     project_db_signals,
     readiness_qa,

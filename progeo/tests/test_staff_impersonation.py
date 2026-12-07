@@ -100,6 +100,8 @@ def test_refused_targets(api_client, superuser, make_target, reason, status):
         "/v1/user/password/link/",
         "/v1/user/2fa/setup/",
         "/v1/user/2fa/disable/",
+        "/v1/user/pattern/set/",
+        "/v1/user/pattern/delete/",
         "/v1/user/settings/",
         BASE,
     ],

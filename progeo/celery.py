@@ -152,6 +152,15 @@ if not settings.PROGEO_CONFIG_EVALUATE_INSTANTLY:
         # (It used to say minute="*/67", which only ever matches minute 0.)
         "schedule": crontab(minute=10),
     }
+if settings.PROGEO_CONFIG_IS_NODE_SERVER:
+    celery_instance.conf.beat_schedule["node-sync-hourly"] = {
+        "task": "progeo.tasks.node_sync",
+        # A node server asks its root for new project data and hands over what
+        # is still waiting here (helper/node_link.py) - changes and new
+        # measurements go right away, this catches up. Does nothing until the
+        # node is registered. :23, clear of the alarm runs.
+        "schedule": crontab(minute=23),
+    }
 if settings.FLASHER_ENABLED:
     celery_instance.conf.beat_schedule["check-router-firmware-weekly"] = {
         "task": "progeo.tasks.check_router_firmware",

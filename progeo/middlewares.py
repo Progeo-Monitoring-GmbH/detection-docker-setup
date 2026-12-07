@@ -255,7 +255,8 @@ class ImpersonationMiddleware:
     list simplejwt's JWTAuthentication themselves."""
 
     # Unsafe methods only - reading these stays possible.
-    BLOCKED_PATHS = ("/v1/user/password/", "/v1/user/2fa/", "/v1/user/settings/", "/api/auth-support/staff/")
+    BLOCKED_PATHS = ("/v1/user/password/", "/v1/user/2fa/", "/v1/user/pattern/", "/v1/user/settings/",
+                     "/api/auth-support/staff/")
     SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 
     def __init__(self, get_response):

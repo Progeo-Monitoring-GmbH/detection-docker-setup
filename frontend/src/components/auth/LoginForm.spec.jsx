@@ -7,8 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const auth = vi.hoisted(() => ({ loginAction: vi.fn() }));
+const options = vi.hoisted(() => ({ patternLogin: false, patternMinPoints: 6 }));
 
 vi.mock('../../../hooks/CoreAuthProvider', () => ({ useAuth: () => auth }));
+vi.mock('../../main/loginOptions', () => ({ useLoginOptions: () => options }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal()),
   useTranslation: () => ({
@@ -28,6 +30,7 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   auth.loginAction.mockReset();
+  options.patternLogin = false;
 });
 
 afterEach(() => {
@@ -55,6 +58,16 @@ const tick = (ms) =>
   });
 
 describe('LoginForm', () => {
+  it('offers the pattern login only where the installation switched it on', () => {
+    render();
+    expect(byTestId('login-pattern-link')).toBeNull();
+
+    options.patternLogin = true;
+    render();
+
+    expect(byTestId('login-pattern-link').getAttribute('href')).toBe('/login/pattern');
+  });
+
   it('shows the wrong-credentials error', async () => {
     auth.loginAction.mockResolvedValue('failed');
     render();

@@ -28,6 +28,8 @@ type UserProfileResponse = {
   mobile?: string | null;
   language: string;
   two_factor_enabled?: boolean;
+  /** Login by drawing a pattern (PatternLoginSettings) - where the server offers it. */
+  pattern_login?: { available?: boolean; set?: boolean };
   /** False for users invited per link - they never chose a password. */
   has_usable_password?: boolean;
   /** The user already has a login token: "QR-Code zeigen" instead of "QR-Code generieren". */
@@ -503,6 +505,9 @@ const useProfileLoader = (apply: (data: UserProfileResponse) => void) => {
   const [loading, setLoading] = React.useState(true);
   const [twoFactorEnabled, setTwoFactorEnabled] = React.useState(false);
   const [hasUsablePassword, setHasUsablePassword] = React.useState(true);
+  // The pattern login: offered to this account here / a pattern is set.
+  const [patternAvailable, setPatternAvailable] = React.useState(false);
+  const [patternSet, setPatternSet] = React.useState(false);
 
   const loadProfile = React.useCallback(() => {
     setLoading(true);
@@ -513,6 +518,8 @@ const useProfileLoader = (apply: (data: UserProfileResponse) => void) => {
         const data = (response?.data || {}) as UserProfileResponse;
         setTwoFactorEnabled(Boolean(data.two_factor_enabled));
         setHasUsablePassword(data.has_usable_password !== false);
+        setPatternAvailable(data.pattern_login?.available === true);
+        setPatternSet(data.pattern_login?.set === true);
         apply(data);
         setLoading(false);
       },
@@ -531,6 +538,9 @@ const useProfileLoader = (apply: (data: UserProfileResponse) => void) => {
     setTwoFactorEnabled,
     hasUsablePassword,
     setHasUsablePassword,
+    patternAvailable,
+    patternSet,
+    setPatternSet,
     loadProfile,
   };
 };

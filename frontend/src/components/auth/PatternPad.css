@@ -1,0 +1,99 @@
+/* The pad a login pattern is drawn on (PatternPad.tsx) - on the pattern
+   login page and in "Mein Konto". Theme variables: scss/main.css. */
+
+.pattern-pad {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  aspect-ratio: 1;
+  margin: 0 auto;
+  border-radius: var(--progeo-radius-panel);
+  background: var(--progeo-surface);
+  cursor: pointer;
+  /* The stroke belongs to the pad: no scrolling, zooming or text selection
+     while a finger draws on it. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  --pattern-pad-colour: var(--progeo-blue);
+}
+
+.pattern-pad--error {
+  --pattern-pad-colour: #b42318;
+}
+
+.pattern-pad--ok {
+  --pattern-pad-colour: #1e7b45;
+}
+
+.pattern-pad--disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.pattern-pad-ring {
+  fill: transparent;
+  stroke: var(--progeo-track);
+  stroke-width: 2;
+}
+
+.pattern-pad-ring--used {
+  stroke: var(--pattern-pad-colour);
+  opacity: 0.35;
+}
+
+.pattern-pad-dot {
+  fill: #8b8383;
+}
+
+.pattern-pad-dot--used {
+  fill: var(--pattern-pad-colour);
+}
+
+.pattern-pad-line {
+  fill: none;
+  stroke: var(--pattern-pad-colour);
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+/* From the last point to the finger. */
+.pattern-pad-line--open {
+  opacity: 0.4;
+}
+
+/* -- Around the pad (PatternLogin.tsx, PatternLoginSettings.tsx) ----------- */
+
+.pattern-pad-block {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* One line under the pad: what to do, or what went wrong - its height is
+   kept so the page does not jump between the two. */
+.pattern-pad-note {
+  min-height: 2.6em;
+  margin: 0;
+  font-size: 13px;
+  text-align: center;
+  color: #6e6868;
+}
+
+.pattern-pad-note--error {
+  color: #b42318;
+}
+
+.pattern-pad-note--ok {
+  color: #1e7b45;
+}
+
+/* The kiosk's touch display: a larger pad for a finger. */
+@media (min-width: 900px) and (pointer: coarse) {
+  .pattern-pad {
+    max-width: 380px;
+  }
+}

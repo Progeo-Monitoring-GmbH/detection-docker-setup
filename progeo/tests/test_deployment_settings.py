@@ -308,7 +308,8 @@ def test_the_import_logs_a_backup_private_key_next_to_its_keys(tmp_path, caplog)
 
     _key_dir(tmp_path, "backup-private-key.asc")
     with caplog.at_level(logging.WARNING, logger=backup_import.__name__):
-        assert backup_import.warn_about_backup_private_keys([staging_key]) ==             [str(tmp_path / "backup-private-key.asc")]
+        assert backup_import.warn_about_backup_private_keys([staging_key]) == \
+            [str(tmp_path / "backup-private-key.asc")]
     assert "backup-private-key.asc is on this server" in caplog.text
 
 

@@ -302,7 +302,7 @@ export default class axiosConfig {
   }
 
   static async perform_get(
-    auth: AuthContextType,
+    auth: AuthContextType | undefined,
     url,
     callBackSuccess,
     callBackError = defaultErrorCallback,

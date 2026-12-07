@@ -24,6 +24,7 @@ from progeo.v1.models import (
     EMail,
     EmailSuppression,
     LoginLink,
+    LoginPattern,
     NotificationCase,
     NotificationToken,
     OutboundMessage,
@@ -148,6 +149,7 @@ def rows(staff):
         "twofactordevice": TwoFactorDevice.objects.using(f.DB).create(
             user_id=user.pk, secret=SECRET, recovery_codes=["b" * 64, "c" * 64],
         ),
+        "loginpattern": LoginPattern.objects.using(f.DB).create(user_id=user.pk, pattern_hash="f" * 64),
         "accessrequest": AccessRequest.objects.using(f.DB).create(
             first_name="Anna", last_name="Antrag", email="antrag@progeo.com", privacy_accepted_at=now,
             verify_token_hash="d" * 64,
@@ -183,7 +185,7 @@ def test_every_list_loads_also_with_a_search(admin_client, rows, model_name):
     "progeolocation", "progeodevice", "progeoalarm", "progeomeasurement", "progeolageplan", "progeomeasurepoint",
     "progeoaccess", "progeoaccessindex", "email", "devicesms", "progeorainevent", "progeonoiseprofile",
     "progeosensormapping", "progeodevicecommand", "progeoescalation", "outboundmessage", "emailsuppression",
-    "loginlink", "twofactordevice", "accessrequest", "notificationcase", "notificationtoken", "factorysensor",
+    "loginlink", "twofactordevice", "loginpattern", "accessrequest", "notificationcase", "notificationtoken", "factorysensor",
     "sitemeasurement", "userprofile", "screenreviewnote", "screenreviewmark", "systemconfig", "account",
 ])
 def test_every_detail_page_loads(admin_client, rows, model_name):
@@ -216,6 +218,7 @@ HIDDEN_FIELDS = {
     "sitemeasurement": {"payload", "status", "delta_percent", "location_pk", "factory_sensor"},
     "loginlink": {"token_hash"},
     "twofactordevice": {"secret", "recovery_codes", "last_step"},
+    "loginpattern": {"pattern_hash"},
     "accessrequest": {"verify_token_hash"},
     "notificationtoken": {"token_hash"},
     "systemconfig": {"value"},
@@ -228,6 +231,7 @@ HIDDEN_FIELDS = {
     "progeomeasureeventreview": {"ratings"},
     "progeomeasureeventindex": {"mean_ratings"},
     "geobaseevent": {"detail"},
+    "progeonode": {"registration_hash", "secret_hash", "info"},
 }
 
 
@@ -439,6 +443,7 @@ def test_the_location_page_shows_its_related_links(admin_client, rows):
     ("twofactordevice", SECRET),
     ("twofactordevice", "b" * 64),
     ("loginlink", "a" * 64),
+    ("loginpattern", "f" * 64),
     ("accessrequest", "d" * 64),
     ("notificationtoken", "e" * 64),
     ("systemconfig", "geheim-123"),

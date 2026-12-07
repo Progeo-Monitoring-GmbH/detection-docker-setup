@@ -2,6 +2,7 @@ import { Modal } from 'react-bootstrap';
 import {
   ArrowRepeat,
   Envelope,
+  Grid3x3GapFill,
   Key,
   QrCode,
   ShieldLock,
@@ -15,6 +16,7 @@ import ConfirmDialog from '../components/ui/kit/ConfirmDialog';
 import PasswordStrengthMeter from '../components/ui/PasswordStrengthMeter';
 import PhoneInput from '../components/ui/PhoneInput';
 import TwoFactorSettings from './TwoFactorSettings';
+import PatternLoginSettings from './PatternLoginSettings';
 import { LANGUAGES } from '../components/ui/LanguageSwitch';
 import type {
   AccessRequest,
@@ -399,6 +401,39 @@ export const TwoFactorSection = ({
   );
 };
 
+/** Login by drawing a pattern - only where the installation offers it. */
+export const PatternLoginSection = ({
+  set,
+  onOpen,
+}: {
+  set: boolean;
+  onOpen: () => void;
+}) => {
+  const { t } = useTranslation();
+  return (
+    <section data-testid="user-profile-pattern-login">
+      <div className="profile-section-label">{t('pattern_title')}</div>
+      <div className="profile-status-row">
+        <span
+          className={set ? 'profile-status profile-status--on' : 'profile-status'}
+          data-testid="user-profile-pattern-login-status"
+        >
+          {set ? t('pattern_status_on') : t('pattern_status_off')}
+        </span>
+      </div>
+      <div className="profile-actions">
+        <PillButton
+          variant="surface"
+          onClick={onOpen}
+          testId="user-profile-pattern-login-open"
+          icon={<Grid3x3GapFill size={15} aria-hidden="true" />}
+          label={set ? t('pattern_manage_button') : t('pattern_setup_button')}
+        />
+      </div>
+    </section>
+  );
+};
+
 export const QrCodeSection = ({ qr }: { qr: ProfileQrCode }) => {
   const { t } = useTranslation();
   return (
@@ -544,6 +579,11 @@ type ProfileDialogsProps = {
   twoFactorOpen: boolean;
   onTwoFactorClose: () => void;
   onTwoFactorEnabledChange: (enabled: boolean) => void;
+  patternOpen: boolean;
+  onPatternClose: () => void;
+  onPatternSetChange: (set: boolean) => void;
+  /** The user has a password - asked before a pattern is stored. */
+  hasUsablePassword: boolean;
 };
 
 /** The dialogs sit above the drawer; clicks inside must not close it. */
@@ -554,6 +594,10 @@ export const ProfileDialogs = ({
   twoFactorOpen,
   onTwoFactorClose,
   onTwoFactorEnabledChange,
+  patternOpen,
+  onPatternClose,
+  onPatternSetChange,
+  hasUsablePassword,
 }: ProfileDialogsProps) => {
   const { t } = useTranslation();
   return (
@@ -591,6 +635,21 @@ export const ProfileDialogs = ({
         </Modal.Header>
         <Modal.Body>
           <TwoFactorSettings onEnabledChange={onTwoFactorEnabledChange} />
+        </Modal.Body>
+      </Modal>
+
+      <Modal
+        show={patternOpen}
+        onHide={onPatternClose}
+        centered
+        className="profile-two-factor-modal"
+        data-testid="user-profile-pattern-login-dialog"
+      >
+        <Modal.Header closeButton>
+          <Modal.Title className="profile-title">{t('pattern_title')}</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          <PatternLoginSettings needsPassword={hasUsablePassword} onSetChange={onPatternSetChange} />
         </Modal.Body>
       </Modal>
     </div>

@@ -9,7 +9,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from progeo.authentication import ExpiringTokenAuthentication
-from progeo.helper import login_throttle, two_factor
+from progeo.helper import login_throttle, pattern_login, two_factor
 from progeo.helper.basics import RequestFailed, RequestSuccess, ilog, wlog
 from progeo.helper.tokens import valid_drf_token
 
@@ -197,6 +197,8 @@ class UserProfileViewSet(viewsets.ViewSet):
             # portal applies it on other devices, too.
             "language_saved": bool(self._normalize_language(_stored_language(user))),
             "two_factor_enabled": two_factor.is_enabled(user),
+            # Login by drawing a pattern: {available, set, min_points}.
+            "pattern_login": _pattern_status(user),
             "has_usable_password": user.has_usable_password(),
             # "QR-Code zeigen" instead of "QR-Code generieren" (qr_code below).
             "qr_code_exists": valid_drf_token(user) is not None,
@@ -674,6 +676,57 @@ class UserProfileViewSet(viewsets.ViewSet):
         user.set_password(new_password)
         user.save(update_fields=["password"])
         return RequestSuccess({"message": "Password updated", **_logout_elsewhere(request, user)})
+
+    # ------------------------------------------------------------ pattern login
+    # helper/pattern_login.py - only with PATTERN_LOGIN_ENABLED.
+
+    @action(detail=False, url_path="pattern", methods=["GET"])
+    def pattern_status(self, request, *args, **kwargs):
+        return RequestSuccess(_pattern_status(request.user))
+
+    @action(detail=False, url_path="pattern/set", methods=["POST"])
+    def pattern_set(self, request, *args, **kwargs):
+        """Stores the drawn pattern as the user's login. With a password set,
+        it has to be entered - a borrowed session alone must not leave a
+        login behind. A wrong one counts as a failed login."""
+        user = request.user
+        data = request.data if isinstance(request.data, dict) else {}
+        if not pattern_login.available(user):
+            return _failed("pattern_unavailable", "Pattern login is not available for this account")
+        if user.has_usable_password() and (
+            login_throttle.is_locked(user.username, request) or not user.check_password(data.get("password") or "")
+        ):
+            login_throttle.record_failure(user.username, request)
+            return _failed("wrong_password", "Current password is incorrect")
+        error = pattern_login.set_pattern(user, data.get("pattern"))
+        if error in ("invalid_pattern", "pattern_taken", "too_many_changes"):
+            return _failed(error, PATTERN_ERRORS[error])
+        if error:
+            return _failed("pattern_unavailable", "Pattern login is not available for this account")
+        return RequestSuccess(_pattern_status(user))
+
+    @action(detail=False, url_path="pattern/delete", methods=["POST"])
+    def pattern_delete(self, request, *args, **kwargs):
+        """Removes the user's pattern - always possible, also once the
+        pattern login is switched off or the account may not use it any more."""
+        pattern_login.delete_pattern(request.user)
+        return RequestSuccess(_pattern_status(request.user))
+
+
+PATTERN_ERRORS = {
+    "invalid_pattern": f"A pattern connects at least {pattern_login.MIN_POINTS} points",
+    "pattern_taken": "This pattern cannot be used - choose another one",
+    "too_many_changes": "The pattern was changed too often - try again later",
+}
+
+
+def _pattern_status(user) -> dict:
+    """Pattern login of `user`: may it be used here, is a pattern set."""
+    return {
+        "available": pattern_login.available(user),
+        "set": pattern_login.has_pattern(user),
+        "min_points": pattern_login.MIN_POINTS,
+    }
 
 
 def _staff_must_keep(user) -> bool:

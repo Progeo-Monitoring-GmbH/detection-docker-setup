@@ -24,6 +24,7 @@ and where the open rest went. Update the links in code comments (`grep -rn "docs
 
 - [specs/fertigung.md](specs/fertigung.md) - digital production record dm (Werk API for the manuSensor app). Implemented.
 - [specs/lua_flasher.md](specs/lua_flasher.md) - routers and profiles of the LUA Flasher app (`/v1/flasher/`). Implemented.
+- [specs/node_sync.md](specs/node_sync.md) - a node server registers with its root server and keeps its account's projects in step (`/v1/node/`). Implemented.
 - [specs/measure_events_nn.md](specs/measure_events_nn.md) - neural measure-event classifier; phases 0-1 built.
 - [specs/measure_events_rating_guide.md](specs/measure_events_rating_guide.md) - how staff rate measure events (German).
 

@@ -18,7 +18,10 @@ the device commands' payloads/results/files (ProgeoDeviceCommand, in
 credentials, router backups and device profiles (progeo/flasher - by SQL on
 its tables, so also while FLASHER_ENABLED is off) and the interface config's
 secrets (SMTP/Esendex passwords, messenger tokens, the owners' SMTP logins -
-helper/config_secrets.py). A value the new key already reads is
+helper/config_secrets.py). Removed: the login patterns (LoginPattern,
+helper/pattern_login.py) once the SECRET_KEY is new - they are stored as a
+hash keyed with it, which nothing can convert; the users draw a new one in
+"Mein Konto". A value the new key already reads is
 left as it is - running it twice is safe. A value neither key reads is left
 too and counted as "unreadable".
 
@@ -107,6 +110,7 @@ class Command(BaseCommand):
         self._device_commands(*fernets(device_commands.BOX, "ROTATE_OLD_DEVICE_COMMAND_ENCRYPTION_KEY"), apply)
         self._flasher(*fernets(flasher_crypto.BOX, "ROTATE_OLD_FLASHER_ENCRYPTION_KEY"), apply)
         self._interface(*fernets(config_secrets.BOX, "ROTATE_OLD_INTERFACE_ENCRYPTION_KEY"), apply)
+        self._login_patterns(old_secret_key, apply)
         if options["logout_everyone"]:
             self._logout_everyone(apply)
         if options["superuser_password"]:
@@ -205,6 +209,21 @@ class Command(BaseCommand):
                 for row in changed.values():
                     row.save(update_fields=["value"])
         self.stdout.write(f"Interface secrets - {counts.text()}")
+
+    def _login_patterns(self, old_secret_key, apply):
+        """Hashes keyed with the old SECRET_KEY match no drawn pattern any more."""
+        from django.conf import settings
+
+        from progeo.v1.models import LoginPattern
+
+        patterns = LoginPattern.objects.using(DEFAULT_DB_ALIAS)
+        if old_secret_key == settings.SECRET_KEY:
+            self.stdout.write(f"Login patterns - {patterns.count()} kept (same SECRET_KEY)")
+            return
+        count = patterns.count()
+        if apply:
+            patterns.all().delete()
+        self.stdout.write(f"Login patterns - {count} removed (the users draw a new one)")
 
     def _logout_everyone(self, apply):
         from progeo.helper import logout_all

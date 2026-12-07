@@ -111,6 +111,9 @@ SECRET_FIELDS = {
     "signal": "provisioning_secret",
     "whatsapp": "access_token",
     "matrix": "access_token",
+    # A node server's secret at its root (helper/node_link.py) - no interface
+    # setting, but stored the same way and re-encrypted with the others.
+    "node_link": "secret",
 }
 # The white-label owners' own SMTP logins and sender data (the old platform's
 # owner table, imported by manage.py import_owner_smtp): one SystemConfig row,

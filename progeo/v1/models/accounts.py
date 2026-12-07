@@ -172,6 +172,21 @@ class TwoFactorDevice(models.Model):
         return f"🔐 {self.user_id} (confirmed={bool(self.confirmed_at)})"
 
 
+class LoginPattern(models.Model):
+    """The pattern a user draws to log in (helper/pattern_login.py, only with
+    PATTERN_LOGIN_ENABLED). The pattern is the whole login - no name is asked -
+    so it exists only once: `pattern_hash` is a keyed hash (SECRET_KEY) of the
+    point sequence, the points themselves are not stored."""
+
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="login_pattern")
+    pattern_hash = models.CharField(max_length=64, unique=True)
+    created = models.DateTimeField(default=timezone.now)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f"🔢 {self.user_id}"
+
+
 class AccessRequest(models.Model):
     """Someone asked for a portal account (public form). The user exists only
     once the mail address is confirmed, and until staff approve the request it

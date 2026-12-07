@@ -1111,3 +1111,14 @@ def store_device_config_in_airtable(self, sealed):
         raise self.retry(exc=exc, countdown=60 * 2 ** self.request.retries) from None
     configs.set_status(device_hash, configs.DONE, record_id=record_id)
     ilog(f"[airtable] config of {device_hash} stored as document {record_id}")
+
+
+@shared_task
+def node_sync(trigger: str = "hourly"):
+    """A node server brings its project data in step with its root server and
+    sends its new measurements (helper/node_link.py, docs/specs/node_sync.md):
+    hourly (celery beat, node servers only) and shortly after a local change.
+    Does nothing on a server that is no node or not registered yet."""
+    from progeo.helper.node_link import run_sync
+
+    return run_sync(trigger=trigger)

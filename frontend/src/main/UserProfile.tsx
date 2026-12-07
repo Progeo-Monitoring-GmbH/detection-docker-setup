@@ -20,6 +20,7 @@ import {
   ProfileFoot,
   ProfileHead,
   ProfileDialogs,
+  PatternLoginSection,
   QrCodeSection,
   TwoFactorSection,
 } from './UserProfileSections';
@@ -55,6 +56,8 @@ type UserProfileModalProps = {
  *   ProGeo staff, /v1/user/request-access/) and the password - buttons.
  * - Two-factor authentication: one button opens the setup dialog
  *   (TwoFactorSettings, with the current-password step).
+ * - Login by pattern (only where the installation offers it,
+ *   PATTERN_LOGIN_ENABLED): one button opens PatternLoginSettings.
  * - Delete account: self-service with a confirmation dialog that asks for
  *   the password (or a 2FA code for users without one).
  */
@@ -76,6 +79,7 @@ export const UserProfileModal = ({ show, onHide }: UserProfileModalProps) => {
     onHide,
   );
   const [twoFactorOpen, setTwoFactorOpen] = React.useState(false);
+  const [patternOpen, setPatternOpen] = React.useState(false);
 
   const canEditEmail = hasPermission('module_profile_mail_edit');
   const canShowQrCode = hasPermission('module_profile_qr_code');
@@ -148,6 +152,13 @@ export const UserProfileModal = ({ show, onHide }: UserProfileModalProps) => {
                   enabled={form.twoFactorEnabled}
                   onOpen={() => setTwoFactorOpen(true)}
                 />
+                {/* Also once it is switched off again - to remove the pattern. */}
+                {(form.patternAvailable || form.patternSet) && (
+                  <PatternLoginSection
+                    set={form.patternSet}
+                    onOpen={() => setPatternOpen(true)}
+                  />
+                )}
                 {canShowQrCode && <QrCodeSection qr={qr} />}
                 <DeleteAccountSection onOpen={del.openDelete} />
               </>
@@ -165,6 +176,10 @@ export const UserProfileModal = ({ show, onHide }: UserProfileModalProps) => {
         twoFactorOpen={twoFactorOpen}
         onTwoFactorClose={() => setTwoFactorOpen(false)}
         onTwoFactorEnabledChange={form.setTwoFactorEnabled}
+        patternOpen={patternOpen}
+        onPatternClose={() => setPatternOpen(false)}
+        onPatternSetChange={form.setPatternSet}
+        hasUsablePassword={form.hasUsablePassword}
       />
     </div>
   );

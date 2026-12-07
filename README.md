@@ -344,6 +344,16 @@ It depends on the old hosting package keeping `progeo.com` registered. If the pa
 - Analysis: the Django admin (`Progeo activities`) and, for staff, `GET /v1/activity/summary/?days=30` (page views with average/median duration per path, top click targets, logins and active users per day).
 - The privacy policy (`frontend/src/main/privacyPolicyContent.tsx`) describes it. Change both together.
 
+## Pattern login
+
+`PATTERN_LOGIN_ENABLED=1` in `.env` lets users log in by drawing a pattern on a 3x3 grid instead of typing e-mail address and password ([progeo/helper/pattern_login.py](progeo/helper/pattern_login.py), page `/login/pattern`). Off by default. It is meant for installations where security is not the first concern - a touch display on site - and not for a portal that is reachable from the internet: there are only about 380 000 patterns, and a pattern can be read off the display by anyone watching.
+
+- The pattern alone signs the user in, so it exists only once: a pattern that is somebody's already is refused. At least 6 points, every point once.
+- Each user sets, changes and removes the pattern in "Mein Konto" (the password is asked). Staff see who has one in the Django admin (`Login patterns`); deleting a row removes the pattern.
+- Not for users with 2FA and not for the demo user. Staff and superusers only with `PATTERN_LOGIN_ALLOW_STAFF=1` (not recommended).
+- Wrong patterns are slowed down per client like wrong passwords (3 free, then a doubling wait, locked after 10 in 15 minutes); a user can set a pattern 5 times per hour.
+- Only a hash keyed with `SECRET_KEY` is stored. After a new `SECRET_KEY` (`scripts/rotate_secrets.sh`) the patterns are removed and the users draw a new one.
+
 ## Notifications (offline / alarm)
 
 Offline devices and unacknowledged alarms are reported to the subscribers of a location in stages: first notice, reminders, Objektleitung, escalation. Every mail has an acknowledge link and an unsubscribe link. Offline mails go out only between 09:00 and 22:00; alarms go out at any time. Staff see each location's phase under Staff → Benachrichtigungen. Details, settings and rollout: [docs/notifications.md](docs/notifications.md).

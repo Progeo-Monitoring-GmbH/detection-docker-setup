@@ -178,6 +178,12 @@ MIGRATION_INVITES_PER_HOUR = parse_int(os.getenv("MIGRATION_INVITES_PER_HOUR"), 
 ACCESS_REQUEST_VERIFY_HOURS = parse_int(os.getenv("ACCESS_REQUEST_VERIFY_HOURS"), 48)
 # Login links for staff/superusers: off - a mailbox must not be an admin login.
 MAGIC_LINK_ALLOW_STAFF = parse_boolean(os.getenv("MAGIC_LINK_ALLOW_STAFF", "0"))
+# Login by drawing a pattern (helper/pattern_login.py): off. The pattern alone
+# signs a user in - only for installations where security is not the first
+# concern (a touch display on site). Never for users with 2FA.
+PATTERN_LOGIN_ENABLED = parse_boolean(os.getenv("PATTERN_LOGIN_ENABLED", "0"))
+# Patterns for staff/superusers: off - a pattern must not be an admin login.
+PATTERN_LOGIN_ALLOW_STAFF = parse_boolean(os.getenv("PATTERN_LOGIN_ALLOW_STAFF", "0"))
 # Password reset links (helper/password_reset.py) - only for users with 2FA.
 PASSWORD_RESET_MINUTES = parse_int(os.getenv("PASSWORD_RESET_MINUTES"), 30)
 # Failed password/2FA checks before a login name / client IP is locked for
