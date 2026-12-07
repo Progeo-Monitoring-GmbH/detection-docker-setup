@@ -1,20 +1,16 @@
 # syntax=docker/dockerfile:1
-# Pre-built base for docker/backend/Dockerfile, published to Docker Hub - two
-# images from this file (build & push from the repo root, then bump the tags
-# in docker/backend/Dockerfile):
+# Pre-built base for docker/backend/Dockerfile, published to Docker Hub for
+# linux/amd64 (servers) and linux/arm64 (Raspberry Pi) - two images from this file:
 #
-# 1. The base (default target) - what the backend image runs on:
-#   docker buildx build --pull --platform linux/amd64 --sbom=true --provenance=mode=max \
-#     -f docker/backend-base/Dockerfile \
-#     -t progeomonitoring/detection-docker-setup:backend-base-py3.15-alpine3.24-v3.0.0 --push docker/backend-base
-#
+# 1. The base (default target) - what the backend image runs on.
 # 2. The wheels (--target wheels) - only when OPENCV_VERSION or the Python /
 #    Alpine version changes: opencv-python-headless has no wheel for musl
 #    (Alpine) on PyPI, building it takes ~30 min - done once here instead of
-#    in every backend build:
-#   docker buildx build --platform linux/amd64 --target wheels \
-#     -f docker/backend-base/Dockerfile \
-#     -t progeomonitoring/detection-docker-setup:backend-wheels-py3.15-alpine3.24-opencv5.1.0.95 --push docker/backend-base
+#    in every backend build.
+#
+# Built by .github/workflows/backend-base.yml (native runner per platform,
+# tick "wheels" for 2.): bump the tags (BASE_IMAGE / WHEELS_IMAGE) in
+# docker/backend/Dockerfile first, then run the workflow - it pushes to them.
 #
 # Host-specific users/groups (DOCKER_UID etc.) must NOT go here, they are created in docker/backend/Dockerfile.
 #

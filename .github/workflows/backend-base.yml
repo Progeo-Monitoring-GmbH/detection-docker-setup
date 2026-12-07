@@ -1,0 +1,105 @@
+# Builds and pushes the pre-built backend images of docker/backend-base/Dockerfile
+# (the base and, on request, the opencv wheels) for amd64 (servers) and arm64
+# (Raspberry Pi), each on a native runner - opencv under QEMU would take hours.
+#
+# The tags are the BASE_IMAGE / WHEELS_IMAGE defaults of docker/backend/Dockerfile:
+# bump them there first, then run this workflow (Actions > backend-base images).
+# Each platform is pushed as <tag>-amd64 / <tag>-arm64, then both are merged
+# into the multi-arch <tag> that the backend build pulls.
+#
+# Needs the repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a Docker
+# Hub access token with read/write on progeomonitoring/detection-docker-setup).
+name: backend-base images
+
+on:
+  workflow_dispatch:
+    inputs:
+      wheels:
+        description: >-
+          Also build the opencv wheels image (~1 h per platform). Only needed when
+          OPENCV_VERSION or the Python/Alpine version changes, or a platform is missing.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-base
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Image tags (from docker/backend/Dockerfile)
+        run: |
+          base="$(sed -n 's/^ARG BASE_IMAGE=//p' docker/backend/Dockerfile)"
+          wheels="$(sed -n 's/^ARG WHEELS_IMAGE=//p' docker/backend/Dockerfile)"
+          test -n "$base" && test -n "$wheels"
+          echo "BASE_IMAGE=$base" >> "$GITHUB_ENV"
+          echo "WHEELS_IMAGE=$wheels" >> "$GITHUB_ENV"
+
+      - name: Log in to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+
+      # docker-container driver: pushes the SBOM/provenance attestations.
+      - name: Set up Buildx
+        run: docker buildx create --use --driver docker-container --name backend-base
+
+      - name: Build and push the base (${{ matrix.arch }})
+        run: |
+          docker buildx build --pull --platform "linux/${{ matrix.arch }}" \
+            --sbom=true --provenance=mode=max \
+            -f docker/backend-base/Dockerfile \
+            -t "${BASE_IMAGE}-${{ matrix.arch }}" --push docker/backend-base
+
+      - name: Build and push the wheels (${{ matrix.arch }})
+        if: inputs.wheels
+        run: |
+          docker buildx build --pull --platform "linux/${{ matrix.arch }}" --target wheels \
+            -f docker/backend-base/Dockerfile \
+            -t "${WHEELS_IMAGE}-${{ matrix.arch }}" --push docker/backend-base
+
+  merge:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Image tags (from docker/backend/Dockerfile)
+        run: |
+          echo "BASE_IMAGE=$(sed -n 's/^ARG BASE_IMAGE=//p' docker/backend/Dockerfile)" >> "$GITHUB_ENV"
+          echo "WHEELS_IMAGE=$(sed -n 's/^ARG WHEELS_IMAGE=//p' docker/backend/Dockerfile)" >> "$GITHUB_ENV"
+
+      - name: Log in to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+
+      - name: Merge the base (multi-arch tag)
+        run: |
+          docker buildx imagetools create -t "$BASE_IMAGE" "${BASE_IMAGE}-amd64" "${BASE_IMAGE}-arm64"
+          docker buildx imagetools inspect "$BASE_IMAGE"
+
+      - name: Merge the wheels (multi-arch tag)
+        if: inputs.wheels
+        run: |
+          docker buildx imagetools create -t "$WHEELS_IMAGE" "${WHEELS_IMAGE}-amd64" "${WHEELS_IMAGE}-arm64"
+          docker buildx imagetools inspect "$WHEELS_IMAGE"
