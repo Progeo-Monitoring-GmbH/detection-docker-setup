@@ -20,7 +20,7 @@ from progeo import consumer
 from progeo.docker_agent import ops
 from progeo.helper import cad_import, docker_helper
 from progeo.tests import factories as f
-from progeo.v1.models import Account, ProgeoLageplan, ProgeoLocation, ProgeoMeasurePoint
+from progeo.v1.models import Account, ProgeoLageplan, ProgeoLocation, ProgeoMeasurement, ProgeoMeasurePoint
 from progeo.v1.viewsets import status_viewset
 
 DEVICES = ("module_devices_enabled", "module_devices_edit")
@@ -907,8 +907,16 @@ def test_heatmap_series_follow_each_devices_sensors():
 
     from progeo.helper.heatmap_frames import aligned_series, sensor_values
 
-    first = SimpleNamespace(device_id=1, get_pairs=lambda: [10, 11])
-    second = SimpleNamespace(device_id=2, get_pairs=lambda: [20])  # dm 301 on
+    def measured(device_id, wirk):
+        """A measurement's base read (potentials) without a database row: EP 0, so the pairs are the WP."""
+        return SimpleNamespace(
+            device_id=device_id,
+            potentials=lambda: ([0] * len(wirk), wirk),
+            pair_values=ProgeoMeasurement.pair_values,
+        )
+
+    first = measured(1, [10, 11])
+    second = measured(2, [20])  # dm 301 on
     frames = [sensor_values(measurement, {1: 1, 2: 301}) for measurement in (first, second, first)]
 
     assert frames[1] == {301: 20}
