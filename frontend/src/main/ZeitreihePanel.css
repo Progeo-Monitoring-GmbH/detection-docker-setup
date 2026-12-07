@@ -35,16 +35,12 @@
   text-decoration: line-through;
 }
 
-/* The selected sensor (the plot's first entry) in the tables. */
-.zeitreihe-selected-badge {
-  padding: 1px 7px;
-  border-radius: var(--progeo-radius-pill);
-  background: var(--progeo-orange);
-  color: #fff;
-  font-size: 10.5px;
+/* The selected sensor's row (the plot's first entry): tinted, bold, an
+   orange bar on the left. Above the table's own .rdt_row background. */
+.zeitreihe-table .rdt_row.zeitreihe-row-selected {
+  background-color: color-mix(in srgb, var(--progeo-orange) 10%, var(--rdt-color-bg, #fff));
+  box-shadow: inset 3px 0 0 var(--progeo-orange);
   font-weight: 600;
-  line-height: 1.5;
-  flex-shrink: 0;
 }
 
 .zeitreihe-number {
