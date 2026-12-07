@@ -64,7 +64,8 @@ const CompanyAddress = () => {
 /**
  * The public auth pages' frame (login, magic link, access request): a card
  * with the ProGeo logo, title and intro, the company's address and contact
- * below it and the privacy link in the footer. `testId` is the page root's
+ * below it and the privacy link in the footer - on wide, low screens (the
+ * kiosk display) those stand next to the card so the page fits. `testId` is the page root's
  * data-testid (each auth page passes its own `page-<name>`).
  */
 const AuthPage = ({ title, intro, children, testId = 'page-auth' }) => {
@@ -94,15 +95,18 @@ const AuthPage = ({ title, intro, children, testId = 'page-auth' }) => {
         {children}
       </main>
 
-      <CompanyAddress />
+      {/* Below the card; next to it on wide, low screens (Auth.css). */}
+      <div className="auth-side" data-testid="auth-side">
+        <CompanyAddress />
 
-      <footer className="auth-footer" data-testid="auth-footer">
-        <span>
-          © {year} {COMPANY.name}
-        </span>
-        <span className="auth-footer-separator" aria-hidden="true">·</span>
-        <Link to={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" data-testid="auth-privacy-link">{t('consent_privacy_policy')}</Link>
-      </footer>
+        <footer className="auth-footer" data-testid="auth-footer">
+          <span>
+            © {year} {COMPANY.name}
+          </span>
+          <span className="auth-footer-separator" aria-hidden="true">·</span>
+          <Link to={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" data-testid="auth-privacy-link">{t('consent_privacy_policy')}</Link>
+        </footer>
+      </div>
     </div>
   );
 };

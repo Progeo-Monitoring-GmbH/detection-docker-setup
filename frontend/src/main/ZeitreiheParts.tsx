@@ -220,7 +220,7 @@ export const ZeitreiheActions = ({
 };
 
 /** The selected sensor's row (the plot's first entry). */
-export const ZEITREIHE_SELECTED_ROW_CLASS = 'zeitreihe-row-selected';
+const ZEITREIHE_SELECTED_ROW_CLASS = 'zeitreihe-row-selected';
 
 /** One of the linked tables: its title and count, its hint - and its rows. */
 export const ZeitreiheTable = ({

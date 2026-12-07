@@ -97,3 +97,11 @@
     max-width: 380px;
   }
 }
+
+/* Wide, low screens (Auth.css, same condition): the pattern login page fits
+   without scrolling - what the card shows around the pad takes ~410px. */
+@media (min-width: 900px) and (max-height: 840px) {
+  .auth-card .pattern-pad {
+    max-width: max(220px, min(380px, calc(100vh - 410px)));
+  }
+}

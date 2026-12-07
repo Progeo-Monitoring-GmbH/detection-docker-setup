@@ -8,6 +8,7 @@ import { ModalProvider } from './components/modal/coreModalContext';
 import CookieBanner from './components/privacy/CookieBanner';
 import Toast from './components/ui/Toast';
 import MaintenanceGate from './components/ui/MaintenanceScreen';
+import PullToRefresh from './components/ui/PullToRefresh';
 import {
   ConsentProvider,
   useConsent,
@@ -106,6 +107,8 @@ function App() {
   return (
     <>
       <StagingOverlay />
+      {/* Touch screens: dragging down from the upper third reloads the page. */}
+      <PullToRefresh />
       <MaintenanceGate>
         {/* Toasts bottom right, where they cover the least (not the top bar,
             the page's actions or the sidebar), at most 3 and no repeats. They

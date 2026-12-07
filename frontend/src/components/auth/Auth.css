@@ -82,6 +82,12 @@
   font-weight: 600;
 }
 
+/* Address and footer: no box of their own while they stand below the card -
+   both are items of the page's column (the footer's `margin-top: auto`). */
+.auth-side {
+  display: contents;
+}
+
 /* Not the portal's global dark footer bar (scss/style.scss). */
 .auth-footer {
   background: transparent;
@@ -103,6 +109,53 @@
     width: 100%;
     max-width: 420px;
     padding: 28px 8px 0;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .auth-page .auth-footer-separator {
+    display: none;
+  }
+}
+
+/* Wide but low screens (the kiosk's 1280x800 touch display, small laptops):
+   stacked, the login page would need scrolling - address and footer stand
+   next to the card instead. The card stays at the top: the kiosk's on-screen
+   keyboard covers the lower third of the display.
+   Same condition: PatternPad.css. */
+@media (min-width: 900px) and (max-height: 840px) {
+  .auth-page {
+    flex-direction: row;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 56px;
+    padding: 40px 32px 24px;
+  }
+
+  .auth-page .auth-card {
+    flex: 0 0 auto;
+    width: 420px;
+  }
+
+  /* Its first line at the height of the card's content. */
+  .auth-page .auth-side {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 280px;
+    gap: 28px;
+    padding-top: 36px;
+  }
+
+  .auth-page .auth-address {
+    grid-template-columns: 1fr;
+    margin: 0;
+    padding: 0;
+  }
+
+  .auth-page .auth-footer {
+    margin-top: 0;
+    padding: 0;
     flex-direction: column;
     align-items: flex-start;
     gap: 4px;

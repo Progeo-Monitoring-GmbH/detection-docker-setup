@@ -36,6 +36,14 @@
     {
       "file": "src/main/screenReview.ts",
       "exports": ["*"]
+    },
+    {
+      "file": "src/main/numberFormat.ts",
+      "exports": ["*"]
+    },
+    {
+      "file": "src/main/staff/chartTheme.ts",
+      "exports": ["*"]
     }
   ]
 }

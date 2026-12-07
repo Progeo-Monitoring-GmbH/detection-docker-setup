@@ -18,7 +18,7 @@ const LOAD_CONFIG = { ...plotConfig, scrollZoom: false };
  * surface line between the stacked parts. The escalations of a bucket: a
  * marker above its bar with their number.
  */
-export const loadTraces = (load: LoadBucket[], bucketHours: number, t: TFunction): Data[] => {
+const loadTraces = (load: LoadBucket[], bucketHours: number, t: TFunction): Data[] => {
   const width = bucketHours * 3600000;
   // Naive local times: Plotly shows a date string as it is written.
   const middles = load.map((bucket) => toLocalIso(Date.parse(bucket.start) + width / 2));

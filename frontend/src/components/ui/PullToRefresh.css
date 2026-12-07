@@ -1,0 +1,97 @@
+/* Pull-to-refresh indicator (PullToRefresh.tsx): a round badge that comes in
+   from the window's top edge with the finger. Theme variables: scss/main.css. */
+
+/* This one replaces the browser's own pull-to-refresh (Android) - both would
+   reload twice. */
+html {
+  overscroll-behavior-y: contain;
+}
+
+.pull-refresh {
+  --pull-size: 56px;
+  position: fixed;
+  top: 0;
+  left: 50%;
+  /* Above the top bar, dialogs and the privacy banner (2000). */
+  z-index: 2100;
+  width: var(--pull-size);
+  height: var(--pull-size);
+  margin-left: calc(var(--pull-size) / -2);
+  border-radius: 50%;
+  background: var(--progeo-panel-bg);
+  color: var(--progeo-blue);
+  box-shadow: var(--progeo-shadow-panel);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  /* Waits above the edge; --pull-offset (set by the component) brings it down. */
+  transform: translateY(calc(var(--pull-offset) - var(--pull-size) - 12px));
+  /* Let go too early: it slides back. */
+  transition:
+    transform 0.2s ease,
+    opacity 0.2s ease;
+}
+
+.pull-refresh--idle {
+  opacity: 0;
+}
+
+/* Under the finger: no delay. */
+.pull-refresh--pulling,
+.pull-refresh--armed {
+  transition: background-color 0.12s ease;
+}
+
+/* Far enough: letting go reloads. */
+.pull-refresh--armed,
+.pull-refresh--loading {
+  background: var(--progeo-blue);
+  color: var(--progeo-white);
+}
+
+.pull-refresh--armed {
+  transform: translateY(calc(var(--pull-offset) - var(--pull-size) - 12px)) scale(1.12);
+}
+
+/* Turns with the finger. */
+.pull-refresh-spinner {
+  width: 34px;
+  height: 34px;
+  transform: rotate(var(--pull-turn));
+}
+
+.pull-refresh-track,
+.pull-refresh-arc {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+}
+
+.pull-refresh-track {
+  opacity: 0.18;
+}
+
+/* Grows with the pull (of pathLength 100). */
+.pull-refresh-arc {
+  stroke-linecap: round;
+  stroke-dasharray: var(--pull-arc) 100;
+}
+
+.pull-refresh--loading .pull-refresh-spinner {
+  animation: pull-refresh-spin 0.8s linear infinite;
+}
+
+.pull-refresh--loading .pull-refresh-arc {
+  stroke-dasharray: 70 100;
+}
+
+@keyframes pull-refresh-spin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}

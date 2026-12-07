@@ -95,7 +95,7 @@ const SentDetail = ({ point }: { point: FlowSent }) => {
   );
 };
 
-export const PlannedDetail = ({ point }: { point: FlowPlanned }) => {
+const PlannedDetail = ({ point }: { point: FlowPlanned }) => {
   const { t } = useTranslation();
   const moved = point.at != null && point.at !== point.due_at;
   return (

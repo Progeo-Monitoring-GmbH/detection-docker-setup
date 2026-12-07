@@ -5,7 +5,7 @@
  * takes that point along).
  */
 
-export const GRID = 3;
+const GRID = 3;
 export const POINT_COUNT = GRID * GRID;
 /** The backend's minimum - the login page gets the real one from it. */
 export const MIN_POINTS = 6;
