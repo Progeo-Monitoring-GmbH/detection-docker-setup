@@ -404,6 +404,10 @@ const de: Record<keyof typeof en, string> = {
   location_no_access_hint:
     'Es gehört vielleicht zu einem anderen Konto, oder Ihr Zugriff wurde entfernt.',
   location_no_access_home: 'Zur Startseite',
+  location_load_failed: 'Das Objekt konnte nicht geladen werden.',
+  location_load_failed_hint:
+    'Der Server hat nicht wie erwartet geantwortet. Bitte versuchen Sie es in einem Moment erneut.',
+  location_load_retry: 'Erneut versuchen',
   measurements_export: 'Messwerte exportieren',
   device_rename_title: 'Geräte umbenennen',
   device_rename_empty: 'Dieses Objekt hat keine Geräte.',

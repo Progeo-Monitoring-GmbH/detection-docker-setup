@@ -141,12 +141,25 @@ describe('LocationPortalLayout', () => {
     expect(state.enqueue.mock.calls[0][1]).toEqual({ variant: 'error' });
   });
 
-  it('keeps the tabs for other errors (only a toast)', () => {
+  it('shows no tabs for other errors either - without a pk they would ask for /v1/location/NaN/...', () => {
     state.errorStatus = 500;
     act(() => root.render(<LocationPortalLayout />));
     expect(container.querySelector('[data-testid="location-no-access"]')).toBeNull();
-    expect(container.querySelector('[data-testid="outlet"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="location-load-failed"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="outlet"]')).toBeNull();
     expect(state.enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads the location again on "Erneut versuchen"', () => {
+    state.errorStatus = 502;
+    act(() => root.render(<LocationPortalLayout />));
+    state.errorStatus = null;
+    act(() =>
+      container.querySelector<HTMLButtonElement>('[data-testid="location-load-retry"]')!.click(),
+    );
+    expect(container.querySelector('[data-testid="location-load-failed"]')).toBeNull();
+    expect(container.querySelector('[data-testid="outlet"]')).not.toBeNull();
+    expect(title()!.textContent).toContain('#4711');
   });
 
   it('forwards the pk URL of the main location to its project number, same page', () => {

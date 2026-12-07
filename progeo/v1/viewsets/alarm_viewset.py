@@ -26,6 +26,7 @@ from progeo.helper.location_access import (
 from progeo.helper.mfs_log import create_MfS_log
 from progeo.helper.project_dbs import map_databases, split_enabled
 from progeo.helper.suspicion_clusters import computed_suspicion_points
+from progeo.helper.times import iso
 from progeo.v1.models import (
     ProgeoAlarm,
     ProgeoLocation,
@@ -276,9 +277,6 @@ class AlarmViewSet(ProgeoModalViewSet):
             return at is not None, at, row["id"]
 
         rows.sort(key=newest, reverse=True)
-
-        def iso(value):
-            return value.isoformat() if value else None
 
         alarms = [
             {

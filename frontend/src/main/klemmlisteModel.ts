@@ -171,7 +171,11 @@ export const formatSize = (size: number | null) => {
 };
 
 /** One line of the preview: what happens to a Klemmliste position. */
-export type PreviewLine = PreviewEntry & { state: 'move' | 'change' | 'same' | 'missing' | 'conflict' };
+export type PreviewLine = PreviewEntry & {
+  state: 'move' | 'change' | 'same' | 'missing' | 'conflict';
+  /** lineKey - the row key of the preview table. */
+  key: string;
+};
 
 const countOf = (list: unknown[] | undefined) => list?.length ?? 0;
 
@@ -215,7 +219,7 @@ export const previewLines = (preview: Preview): PreviewLine[] =>
     const units = (preview.units ?? []).map((unit) => unit.unit);
     const unitOrder = (line: { unit?: string | null }) => (line.unit ? units.indexOf(line.unit) : -1);
     return unitOrder(a) - unitOrder(b) || a.position - b.position;
-  });
+  }).map((line) => ({ ...line, key: lineKey(line) }));
 
 /** The key of a preview line: positions repeat in every unit. */
 export const lineKey = (line: { unit?: string | null; position: number }) =>

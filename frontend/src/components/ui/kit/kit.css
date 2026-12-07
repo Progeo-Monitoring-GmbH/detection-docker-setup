@@ -516,6 +516,11 @@
   margin-bottom: 10px;
 }
 
+/* No search field (hideSearch) and no toolbar content: no gap above the table. */
+.progeo-table-toolbar:empty {
+  display: none;
+}
+
 .progeo-table-search {
   position: relative;
   flex: 1 1 220px;

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Badge, Button, ButtonGroup, Card, Form, Modal, Spinner } from 'react-bootstrap';
 import { ArrowRepeat, BellFill, BellSlashFill, Trash3Fill } from 'react-bootstrap-icons';
-import DataTable from 'react-data-table-component';
+import SearchableDataTable from '../components/ui/kit/SearchableDataTable';
 import type { TableColumn } from 'react-data-table-component';
 import { useSnackbar } from 'notistack';
 import { useTranslation } from 'react-i18next';
@@ -10,7 +10,6 @@ import { Link, useSearchParams } from 'react-router';
 import { useAuth } from '../../hooks/CoreAuthProvider';
 import axiosConfig from '../axiosConfig';
 import { showRequestError, showSuccessBar } from '../components/ui/Snackbar.jsx';
-import { useMobileColumns } from '../components/ui/kit/mobileTable';
 import { repeatedTestId } from '../testIds';
 import {
   LocationFlagIcons,
@@ -341,7 +340,6 @@ const StaffNotificationCases = ({
 
   const allColumns = useCaseColumns(flagsFor, flagsOf);
   // Phones: kind, project in the row, the rest in the row's expander.
-  const { columns, expandable } = useMobileColumns(allColumns, ['kind', 'project']);
 
   return (
     <Card className="border-0 shadow-sm my-4 p-3" data-testid="staff-notifications">
@@ -368,10 +366,11 @@ const StaffNotificationCases = ({
           <>
             <CaseFilters state={state} onState={setState} kind={kind} onKind={setKind} />
 
-            <DataTable
-              columns={columns}
+            <SearchableDataTable
+              columns={allColumns}
               data={cases}
-              {...expandable}
+              hideSearch
+              mobileColumns={['kind', 'project']}
               pagination
               paginationPerPage={15}
               progressPending={loading}

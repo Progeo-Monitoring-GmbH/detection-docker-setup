@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Alert, Button, Card, Form, Spinner } from 'react-bootstrap';
 import { Broadcast, Cpu, Terminal, Trash } from 'react-bootstrap-icons';
-import DataTable from 'react-data-table-component';
+import SearchableDataTable from '../ui/kit/SearchableDataTable';
 import { useSnackbar } from 'notistack';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../../hooks/CoreAuthProvider';
@@ -123,9 +123,10 @@ const MeasurementsTable = ({
     );
   }
   return (
-    <DataTable
+    <SearchableDataTable
       columns={testMeasurementColumns(expected, copyMeasurement)}
       data={measurements}
+      hideSearch
       dense
       defaultSortFieldId="time"
       defaultSortAsc={false}

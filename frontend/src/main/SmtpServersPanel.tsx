@@ -12,9 +12,9 @@ import SearchableDataTable, { type SearchableColumn } from '../components/ui/kit
 import { useMutation } from '../hooks/useMutation';
 import { useRequest } from '../hooks/useRequest';
 import { childTestId, repeatedTestId, testId } from '../testIds';
+import { PASSWORD_MASK, TestFeedback, type TestResult } from './interfaceParts';
 import './SmtpServersPanel.css';
 
-const PASSWORD_MASK = '********';
 const KEY_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 /** One SMTP server of GET /v1/interface/smtp/servers/: the main config
@@ -47,8 +47,6 @@ type ProjectAssignment = {
 };
 type UserAssignment = { user_id: string; server: string; email: string; name: string; exists: boolean };
 type Routing = { default: string; projects: ProjectAssignment[]; users: UserAssignment[] };
-
-type TestResult = { ok?: boolean; steps?: string[]; error?: string };
 
 /** One row of the assignments table: a project number or a user. */
 type AssignmentRow = {
@@ -93,21 +91,6 @@ const PingIcon = ({ result, pinging, testKey }: { result?: PingResult; pinging: 
     </span>
   );
 };
-
-const TestFeedback = ({ result, testId: id }: { result: TestResult | null; testId: string }) =>
-  result ? (
-    <div className={`small mt-2 ${result.ok ? 'text-success' : 'text-danger'}`} data-testid={id}>
-      <span className="fw-semibold">{result.ok ? 'Test successful' : 'Test failed'}</span>
-      {result.error && <span className="text-break"> – {result.error}</span>}
-      {Array.isArray(result.steps) && result.steps.length > 0 && (
-        <ul className="mb-0 mt-1 ps-3 text-muted">
-          {result.steps.map((step, index) => (
-            <li key={index}>{step}</li>
-          ))}
-        </ul>
-      )}
-    </div>
-  ) : null;
 
 /** The snackbar of a failed write: "Request failed: <reason>". */
 const FAILURE = 'Request failed';
@@ -268,7 +251,7 @@ const SmtpServerCard = ({
           />
         )}
       </div>
-      <TestFeedback result={result} testId={childTestId(id, 'test-result') as string} />
+      <TestFeedback result={result} testId={childTestId(id, 'test-result')} compact />
       <ConfirmDialog
         testId={childTestId(id, 'delete-dialog')}
         show={confirmDelete}

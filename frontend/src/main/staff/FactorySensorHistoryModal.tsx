@@ -4,14 +4,14 @@ import {
   BoxArrowUpRight,
   ExclamationTriangleFill,
 } from 'react-bootstrap-icons';
-import DataTable, { type TableColumn } from 'react-data-table-component';
+import { type TableColumn } from 'react-data-table-component';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useSnackbar } from 'notistack';
 import { useAuth } from '../../../hooks/CoreAuthProvider';
 import axiosConfig from '../../axiosConfig';
 import { showRequestError } from '../../components/ui/Snackbar.jsx';
-import { progeoTableStyles } from '../../components/ui/kit/SearchableDataTable';
+import SearchableDataTable from '../../components/ui/kit/SearchableDataTable';
 import { formatDate } from '../dateFormat';
 import { repeatedTestId } from '../../testIds';
 import {
@@ -178,10 +178,10 @@ const FactorySensorHistoryModal = ({ sensor, onHide }: Props) => {
       {measurements === null ? (
         <Spinner size="sm" />
       ) : (
-        <DataTable
+        <SearchableDataTable
           columns={columns}
           data={measurements}
-          customStyles={progeoTableStyles}
+          hideSearch
           dense
           noDataComponent={
             <div className="progeo-table-empty">{t('fs_history_empty')}</div>

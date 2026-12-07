@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import DataTable from 'react-data-table-component';
+import SearchableDataTable from '../components/ui/kit/SearchableDataTable';
 import { useSnackbar } from 'notistack';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../hooks/CoreAuthProvider.tsx';
@@ -382,9 +382,10 @@ const BackupView = () => {
           downloadDisabled={actions.isDownloading || backups.length === 0}
           onDownload={() => void actions.downloadBackups()}
         />
-        <DataTable
+        <SearchableDataTable
           columns={columns}
           data={backups}
+          hideSearch
           pagination
           progressPending={loading}
           highlightOnHover

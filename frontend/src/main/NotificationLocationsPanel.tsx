@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react';
 import { Form, Spinner } from 'react-bootstrap';
 import { ArrowRepeat } from 'react-bootstrap-icons';
-import DataTable, { type TableColumn } from 'react-data-table-component';
+import { type TableColumn } from 'react-data-table-component';
+import SearchableDataTable from '../components/ui/kit/SearchableDataTable';
 import { useTranslation } from 'react-i18next';
 import PanelCard from '../components/ui/kit/PanelCard';
 import PillButton from '../components/ui/kit/PillButton';
@@ -117,9 +118,10 @@ const NotificationLocationsTable = ({
 }) => {
   const { t } = useTranslation();
   return (
-    <DataTable
+    <SearchableDataTable
       columns={columns}
       data={rows}
+      hideSearch
       dense
       conditionalRowStyles={[
         locationOffRowStyle((row: NotificationLocation) =>

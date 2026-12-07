@@ -7,7 +7,7 @@ import type { AuthContextType } from '../hooks/CoreAuthProvider';
 const { enqueueSnackbar } = vi.hoisted(() => ({ enqueueSnackbar: vi.fn() }));
 vi.mock('notistack', () => ({ enqueueSnackbar }));
 
-const { default: axiosConfig, PERMISSION_DENIED_TOAST_KEY } =
+const { default: axiosConfig, hasMissingId, PERMISSION_DENIED_TOAST_KEY } =
   await import('./axiosConfig');
 const { showRequestError } = await import('./components/ui/Snackbar.jsx');
 const { default: i18n } = await import('./i18n.jsx');
@@ -70,6 +70,51 @@ describe('Accept-Language', () => {
 
   it('keeps a language the caller set itself', async () => {
     expect(await sentLanguage({ 'Accept-Language': 'nl' })).toBe('nl');
+  });
+});
+
+describe('a path without its id', () => {
+  it.each([
+    '/v1/location/NaN/heatmap/?from=2026-11-28T01%3A00%3A00.000Z&step=1800',
+    '/v1/location/undefined/',
+    '/v1/device/null/measurements/',
+    '/v1/location/NaN',
+  ])('is recognised: %s', (url) => {
+    expect(hasMissingId(url)).toBe(true);
+  });
+
+  it.each([
+    '/v1/location/5/heatmap/?latest=1',
+    '/v1/location/5/heatmap/?kind=null',
+    '/v1/location/?search=/NaN/',
+    '/v1/location/nullable/',
+    undefined,
+  ])('leaves other URLs alone: %s', (url) => {
+    expect(hasMissingId(url)).toBe(false);
+  });
+
+  it('is never sent - the caller gets an error instead', async () => {
+    const originalAdapter = axiosConfig.holder.defaults.adapter;
+    const adapter = vi.fn();
+    axiosConfig.holder.defaults.adapter = adapter;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onSuccess = vi.fn();
+    const onError = vi.fn();
+    try {
+      await axiosConfig.perform_get(
+        makeAuth(),
+        '/v1/location/NaN/heatmap/?latest=1',
+        onSuccess,
+        onError,
+      );
+    } finally {
+      axiosConfig.holder.defaults.adapter = originalAdapter;
+    }
+
+    expect(adapter).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError.mock.calls[0][0].code).toBe('ERR_MISSING_ID');
   });
 });
 

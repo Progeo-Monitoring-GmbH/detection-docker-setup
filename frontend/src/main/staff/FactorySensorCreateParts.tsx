@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
 import type { TFunction } from 'i18next';
 import { Form, Nav } from 'react-bootstrap';
-import DataTable, { type TableColumn } from 'react-data-table-component';
+import { type TableColumn } from 'react-data-table-component';
 import { useTranslation } from 'react-i18next';
-import { progeoTableStyles } from '../../components/ui/kit/SearchableDataTable';
+import SearchableDataTable from '../../components/ui/kit/SearchableDataTable';
 import { repeatedTestId } from '../../testIds';
 import type { FactorySensorInput, parseSensorCsv } from './factorySensors';
 import type { Draft, Field, Mode } from './factorySensorDraft';
@@ -184,10 +184,10 @@ const CsvPreview = ({ parsed, errorIndex }: CsvPreviewProps) => {
           </span>
         )}
       </div>
-      <DataTable
+      <SearchableDataTable
         columns={columns}
         data={parsed.rows}
-        customStyles={progeoTableStyles}
+        hideSearch
         dense
         conditionalRowStyles={[
           {

@@ -382,6 +382,10 @@ const en = {
   location_no_access_hint:
     'It may belong to another account, or your access was removed.',
   location_no_access_home: 'To the start page',
+  location_load_failed: 'The location could not be loaded.',
+  location_load_failed_hint:
+    'The server did not answer as expected. Please try again in a moment.',
+  location_load_retry: 'Try again',
   measurements_export: 'Export measurements',
   device_rename_title: 'Rename devices',
   device_rename_empty: 'This location has no devices.',

@@ -19,7 +19,20 @@ import {
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-type Ok = (response: unknown) => void;
+// DataTable follows the colour scheme; jsdom has no matchMedia.
+window.matchMedia ??= (query: string) =>
+  ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  }) as MediaQueryList;
+
+type Ok =(response: unknown) => void;
 type Job = { job_id: string; status: string; source_name?: string; result: unknown; log: string[]; error: null };
 
 const api = vi.hoisted(() => ({
@@ -102,6 +115,9 @@ const render = async (props: Partial<React.ComponentProps<typeof LageplanKlemmli
 
 const byTestId = (id: string, key?: string) =>
   container.querySelector<HTMLElement>(`[data-testid="${id}"]${key ? `[data-test-key="${key}"]` : ''}`);
+/** The table row of a line or a measuring unit - its test id sits on a cell of the data table. */
+const rowOf = (id: string, key: string) => byTestId(id, key)!.closest<HTMLElement>('.rdt_TableRow')!;
+const cellsOf = (row: HTMLElement) => [...row.querySelectorAll('.rdt_TableCell')];
 /** The body of the latest POST. */
 const lastPost = () => api.post.mock.calls[api.post.mock.calls.length - 1][1];
 const click = (id: string, key?: string) =>
@@ -236,14 +252,17 @@ describe('LageplanKlemmliste - reading a Klemmliste', () => {
       location_id: 7078, job_ids: ['job-airtable'], device_id: null, strategy: 'points', dry_run: true,
     });
     const states = [...container.querySelectorAll('[data-testid="lageplan-wizard-klemmliste-line"]')].map(
-      (row) => [row.getAttribute('data-test-key'), row.className.replace(/.*--/, '')],
+      (cell) => [
+        cell.getAttribute('data-test-key'),
+        cell.closest('.rdt_TableRow')!.className.replace(/.*lageplan-klemmliste-line--(\w+).*/, '$1'),
+      ],
     );
     expect(states).toEqual([['1', 'change'], ['2', 'same'], ['17', 'missing']]);
     expect(byTestId('lageplan-wizard-klemmliste-warnings')!.textContent).toContain('one twice');
     expect(byTestId('lageplan-wizard-klemmliste-unnamed')!.textContent).toContain('3');
     // A missing position keeps its MUX / PIN - and the numbering mismatch is explained.
-    const missing = byTestId('lageplan-wizard-klemmliste-line', '17')!;
-    expect(missing.querySelectorAll('td')[1].textContent).toBe('2 / 1');
+    const missing = rowOf('lageplan-wizard-klemmliste-line', '17');
+    expect(cellsOf(missing)[1].textContent).toBe('2 / 1');
     const mismatch = byTestId('lageplan-wizard-klemmliste-mismatch')!.textContent;
     expect(mismatch).toContain('numbered 1–104');
     expect(mismatch).toContain('numbered by their plan label');
@@ -405,11 +424,11 @@ describe('LageplanKlemmliste - renumber mode', () => {
 
     await finishUpload(ROWS, 'job-upload');
 
-    const move = byTestId('lageplan-wizard-klemmliste-line', '1')!;
+    const move = rowOf('lageplan-wizard-klemmliste-line', '1');
     expect(move.className).toContain('--move');
-    expect(move.querySelectorAll('td')[3].textContent).toBe('#124 → #1');
-    expect(move.querySelectorAll('td')[1].textContent).toBe('1 / 1');
-    expect(byTestId('lageplan-wizard-klemmliste-line', '17')!.className).toContain('--conflict');
+    expect(cellsOf(move)[3].textContent).toBe('#124 → #1');
+    expect(cellsOf(move)[1].textContent).toBe('1 / 1');
+    expect(rowOf('lageplan-wizard-klemmliste-line', '17').className).toContain('--conflict');
     expect(byTestId('lageplan-wizard-klemmliste-renumber')).not.toBeNull();
     expect(byTestId('lageplan-wizard-klemmliste-mple')).toBeNull();
     expect(byTestId('lageplan-wizard-klemmliste-conflicts')!.textContent).toContain('1 sensor(s)');
@@ -420,7 +439,7 @@ describe('LageplanKlemmliste - renumber mode', () => {
     await click('lageplan-wizard-klemmliste-apply');
 
     expect(onNamesApplied).toHaveBeenCalledTimes(1);
-    expect(byTestId('lageplan-wizard-klemmliste-line', '1')!.className).toContain('--same');
+    expect(rowOf('lageplan-wizard-klemmliste-line', '1').className).toContain('--same');
   });
 
   it('explains an MPLE list: its sensors are the points of their name', async () => {
@@ -444,8 +463,8 @@ describe('LageplanKlemmliste - measuring units', () => {
 
     // One picker per unit instead of the single device picker.
     expect(byTestId('lageplan-wizard-klemmliste-device')).toBeNull();
-    expect(byTestId('lageplan-wizard-klemmliste-unit', 'Area B')!.className).toContain('--warning');
-    expect(byTestId('lageplan-wizard-klemmliste-unit', 'Area B')!.textContent).toContain('80 ≠ 82');
+    expect(rowOf('lageplan-wizard-klemmliste-unit', 'Area B').className).toContain('--warning');
+    expect(rowOf('lageplan-wizard-klemmliste-unit', 'Area B').textContent).toContain('80 ≠ 82');
     expect(byTestId('lageplan-wizard-klemmliste-unit-warnings')!.textContent).toContain('Controller B measures 80');
     expect(byTestId('lageplan-wizard-klemmliste-total')!.textContent).toContain('187 sensor(s) in the list, 187');
     expect(byTestId('lageplan-wizard-klemmliste-device-update', '6')!.textContent).toBe(

@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import DataTable, { type TableColumn } from 'react-data-table-component';
+import { type TableColumn } from 'react-data-table-component';
+import SearchableDataTable from '../ui/kit/SearchableDataTable';
 import { CheckLg } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -157,9 +158,10 @@ const SensorChangesPanel = ({
           {t('analyse_compare_changes_empty')}
         </div>
       ) : (
-        <DataTable
+        <SearchableDataTable
           columns={columns}
           data={changes}
+          hideSearch
           keyField="sensor"
           customStyles={tableStyles}
           dense

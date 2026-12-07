@@ -287,13 +287,15 @@ const SearchableDataTable = <T, K = string | number>({
   );
   const labels = { ...DEFAULT_LABELS, ...labelOverrides };
 
-  // Built once per data/columns, not per keystroke.
+  // Built once per data/columns, not per keystroke - and not at all without the search field.
   const searchTexts = useMemo(
     () =>
-      data.map((row, index) =>
-        rowSearchText(row, index, columns, extraSearchText),
-      ),
-    [data, columns, extraSearchText],
+      hideSearch
+        ? []
+        : data.map((row, index) =>
+            rowSearchText(row, index, columns, extraSearchText),
+          ),
+    [data, columns, extraSearchText, hideSearch],
   );
 
   const words = useMemo(() => searchWords(query), [query]);

@@ -1,6 +1,6 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import { Link, Outlet, useLocation, useNavigate, useParams } from 'react-router';
-import { Alert, Spinner } from 'react-bootstrap';
+import { Alert, Button, Spinner } from 'react-bootstrap';
 import { useSnackbar } from 'notistack';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../hooks/CoreAuthProvider.tsx';
@@ -56,6 +56,8 @@ const LocationPortalLayout = () => {
   // The location answered 403/404: another account's, or outside the user's
   // access - one notice instead of tabs that load nothing.
   const [noAccess, setNoAccess] = useState(false);
+  // "Erneut versuchen" after a failed load asks again.
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     setNoAccess(false);
@@ -98,10 +100,13 @@ const LocationPortalLayout = () => {
       },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url]);
+  }, [url, attempt]);
 
   // The pk once loaded - the tabs only render then (NaN on the overview).
   const locationId = location?.id ?? Number.NaN;
+  // The location didn't load (a server error, no connection): no tabs - with
+  // no pk all they could ask for is /v1/location/NaN/...
+  const loadFailed = Boolean(id) && !loading && !noAccess && !location;
   // The quick filter "recently visited" of the favorites bar.
   useRecordVisit(locationId);
   const mobile = typeof window !== 'undefined' && window.innerWidth < 860;
@@ -204,6 +209,24 @@ const LocationPortalLayout = () => {
             >
               {t('location_no_access_home')}
             </Link>
+          </Alert>
+        ) : loadFailed ? (
+          <Alert
+            variant="danger"
+            className="portal-no-access"
+            data-testid="location-load-failed"
+          >
+            <div className="fw-semibold">{t('location_load_failed')}</div>
+            <div className="small">{t('location_load_failed_hint')}</div>
+            <Button
+              variant="outline-secondary"
+              size="sm"
+              className="portal-no-access-home"
+              onClick={() => setAttempt((count) => count + 1)}
+              data-testid="location-load-retry"
+            >
+              {t('location_load_retry')}
+            </Button>
           </Alert>
         ) : (
           <>

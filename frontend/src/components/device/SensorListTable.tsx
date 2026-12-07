@@ -1,8 +1,7 @@
 import { useMemo } from 'react';
-import DataTable from 'react-data-table-component';
 import { useTranslation } from 'react-i18next';
 import { childTestId } from '../../testIds';
-import { progeoTableStyles } from '../ui/kit/SearchableDataTable';
+import SearchableDataTable from '../ui/kit/SearchableDataTable';
 import { sensorListColumns } from './sensorListColumns';
 import useReadingUnit from './useReadingUnit';
 import './SensorListTable.css';
@@ -52,11 +51,11 @@ const SensorListTable = ({ rows, testId = 'sensor-list-table' }: SensorListTable
 
   return (
     <div className="sensor-list-table" data-testid={testId}>
-      <DataTable
+      <SearchableDataTable
         columns={columns}
         data={rows}
+        hideSearch
         keyField="key"
-        customStyles={progeoTableStyles}
         defaultSortFieldId="sensor"
         highlightOnHover
         dense

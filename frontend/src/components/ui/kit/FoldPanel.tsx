@@ -20,6 +20,9 @@ type FoldPanelProps = {
   defaultOpen?: boolean;
   /** Unfolds whenever this turns true (e.g. the step a link pointed at). */
   openOn?: boolean;
+  /** Renders the body only once the panel was unfolded - for content that
+   * loads when it mounts. From then on it stays mounted like any other. */
+  lazy?: boolean;
   /** data-testid of the panel (src/testIds.ts) - also the toggle's data-test-key. */
   testId?: string;
   /** Element id - an anchor links can jump to (#id). */
@@ -45,7 +48,8 @@ const useFoldOpen = (defaultOpen: boolean, openOn: boolean) => {
  * A PanelCard that folds: the header is a toggle button (aria-expanded,
  * data-testid="fold-toggle", data-test-key = the panel's test id), the body a
  * Bootstrap Collapse. Folded by default. The body stays mounted while folded -
- * its state (forms, a canvas) survives folding.
+ * its state (forms, a canvas) survives folding. With `lazy` it is first
+ * mounted when the panel is unfolded.
  *
  * The screenshot capture (e2e/screenshots/capture.mjs) and the UI tests
  * unfold every `[data-testid="fold-toggle"][aria-expanded="false"]` first.
@@ -57,11 +61,17 @@ const FoldPanel = ({
   children,
   defaultOpen = false,
   openOn = false,
+  lazy = false,
   testId,
   id,
   className,
 }: FoldPanelProps) => {
   const [open, setOpen] = useFoldOpen(defaultOpen, openOn);
+  // Set while rendering (no effect, no extra paint): unfolded once, the body stays.
+  const [opened, setOpened] = useState(open);
+  if (open && !opened) {
+    setOpened(true);
+  }
   const bodyId = useId();
 
   return (
@@ -99,7 +109,7 @@ const FoldPanel = ({
       )}
       <Collapse in={open}>
         <div id={bodyId}>
-          <div className="progeo-panel-body progeo-fold-body">{children}</div>
+          <div className="progeo-panel-body progeo-fold-body">{(!lazy || opened) && children}</div>
         </div>
       </Collapse>
     </section>

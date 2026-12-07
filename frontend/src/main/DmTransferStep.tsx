@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Form, Spinner } from 'react-bootstrap';
-import DataTable, { type TableColumn } from 'react-data-table-component';
+import { type TableColumn } from 'react-data-table-component';
 import { enqueueSnackbar } from 'notistack';
 import { useAuth } from '../../hooks/CoreAuthProvider';
 import axiosConfig from '../axiosConfig';
 import { getBackendUrl } from '../backendUrl';
 import PillButton from '../components/ui/kit/PillButton';
-import { progeoTableStyles } from '../components/ui/kit/SearchableDataTable';
+import SearchableDataTable from '../components/ui/kit/SearchableDataTable';
 import { repeatedTestId } from '../testIds';
 import { useLatestRef } from '../components/ui/useLatestRef';
 import { requestReason } from './lageplanWizardUtils';
@@ -337,11 +337,11 @@ const DmTransferStep = ({
           )}
           <BandPreview imageUrl={plan.url} proposals={shown} highlighted={highlighted} />
           <div onMouseLeave={() => setHighlighted(null)}>
-            <DataTable
+            <SearchableDataTable
               columns={columns}
               data={shown}
+              hideSearch
               keyField="id"
-              customStyles={progeoTableStyles}
               dense
               highlightOnHover
               pagination={shown.length > 15}

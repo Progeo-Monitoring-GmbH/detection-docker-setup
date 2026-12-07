@@ -43,6 +43,7 @@ from django.utils import timezone
 
 from progeo.helper import outbound
 from progeo.helper.basics import elog, ilog, wlog
+from progeo.helper.times import iso
 
 DB = "default"
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -82,10 +83,6 @@ def next_window_start(after):
     day = local(after).date()
     candidate = window_start_on(day)
     return candidate if candidate > after else window_start_on(day + timedelta(days=1))
-
-
-def _iso(value):
-    return value.isoformat() if value else None
 
 
 def _parse(value):
@@ -706,7 +703,7 @@ def baseline_done() -> bool:
 def mark_baseline_done() -> None:
     from progeo.v1.models import SystemConfig
 
-    SystemConfig.objects.using(DB).update_or_create(key=BASELINE_KEY, defaults={"value": {"done_at": _iso(_now())}})
+    SystemConfig.objects.using(DB).update_or_create(key=BASELINE_KEY, defaults={"value": {"done_at": iso(_now())}})
 
 
 def detect_offline(db, now=None, baseline=False) -> dict:
@@ -759,7 +756,7 @@ def detect_offline(db, now=None, baseline=False) -> dict:
         case = NotificationCase(
             kind=kind, db=db, location_id=location_id, project_id=location.project_id,
             location_name=location.name or "", opened_at=now,
-            devices={key: {**info, "last_seen": _iso(info["last_seen"]), "back_since": None}
+            devices={key: {**info, "last_seen": iso(info["last_seen"]), "back_since": None}
                      for key, info in fresh.items()},
             muted_until=now + FOREVER if baseline else None,
         )
@@ -791,10 +788,10 @@ def _update_offline_devices(case, offline_devices, online_devices, now):
             changed.append(f"{info['label']} offline")
         elif known.get("back_since"):
             changed.append(f"{info['label']} wieder offline")
-        devices[key] = {"label": info["label"], "last_seen": _iso(info["last_seen"]), "back_since": None}
+        devices[key] = {"label": info["label"], "last_seen": iso(info["last_seen"]), "back_since": None}
     for key, info in devices.items():
         if key in online_devices and not info.get("back_since"):
-            info["back_since"] = _iso(now)
+            info["back_since"] = iso(now)
             changed.append(f"{info.get('label')} wieder online")
     case.devices = devices
     case.back_since = None
@@ -812,7 +809,7 @@ def _all_back(case, now) -> bool:
     devices = dict(case.devices)
     for info in devices.values():
         if not info.get("back_since"):
-            info["back_since"] = _iso(now)
+            info["back_since"] = iso(now)
     case.devices = devices
     if case.back_since is None:
         case.back_since = now
@@ -853,7 +850,7 @@ def _reopen(db, location_id, devices, now) -> bool:
     recent.back_since = None
     # A "wieder online" mail not sent yet is dropped - it would be wrong now.
     recent.online_mail_due = False
-    recent.devices = {key: {**info, "last_seen": _iso(info["last_seen"]), "back_since": None}
+    recent.devices = {key: {**info, "last_seen": iso(info["last_seen"]), "back_since": None}
                       for key, info in devices.items()}
     stage = recent.stage + 1
     due = due_at(recent, stage)
@@ -1106,7 +1103,7 @@ def send_staff_digest(now=None) -> bool:
     )
     events = [e for e in events if e.kind != "unsubscribed" or (e.data or {}).get("no_recipients_left")]
     SystemConfig.objects.using(DB).update_or_create(
-        key=DIGEST_KEY, defaults={"value": {"date": today, "sent_at": _iso(now)}},
+        key=DIGEST_KEY, defaults={"value": {"date": today, "sent_at": iso(now)}},
     )
     if not events or not settings.NOTIFY_STAFF_ADDRESS:
         return False

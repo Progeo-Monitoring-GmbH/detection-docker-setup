@@ -1,4 +1,5 @@
 import axios, {
+  AxiosError,
   AxiosInstance,
   AxiosResponse,
   type InternalAxiosRequestConfig,
@@ -63,6 +64,13 @@ const isRefused = (error, auth: AuthContextType | undefined) =>
   !isPendingReviewError(error) &&
   !isDemoUser(auth?.user);
 
+/** A missing id that became text in a path (`/v1/location/${id}/...` with
+ * no id yet): /NaN/, /undefined/ or /null/ as a path segment. */
+const MISSING_ID = /\/(?:NaN|undefined|null)(?:\/|$)/;
+
+export const hasMissingId = (url: unknown) =>
+  MISSING_ID.test(String(url ?? '').split(/[?#]/)[0]);
+
 interface IConfig {
   token?: string;
   headers?: object;
@@ -82,6 +90,19 @@ export default class axiosConfig {
     // The portal's language, not the browser's: the backend answers its
     // texts in it (e.g. the LUA Flasher's reasons, docs/specs/lua_flasher.md).
     this.axiosHolder.interceptors.request.use((config) => {
+      if (hasMissingId(config.url)) {
+        // Never sent: the server has nothing under such a path (a 404), and
+        // the caller's error handling runs either way. The console names the
+        // place to fix - a request that started before its id was there.
+        console.error(`Request without an id, not sent: ${config.url}`);
+        return Promise.reject(
+          new AxiosError(
+            `Request without an id: ${config.url}`,
+            'ERR_MISSING_ID',
+            config,
+          ),
+        );
+      }
       const language = i18n.resolvedLanguage || i18n.language;
       if (language && !config.headers.has('Accept-Language')) {
         config.headers.set('Accept-Language', language);

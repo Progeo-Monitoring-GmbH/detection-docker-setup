@@ -1,6 +1,5 @@
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import DataTable from 'react-data-table-component';
 import type { TableColumn } from 'react-data-table-component';
 import { Alert, Form, Spinner } from 'react-bootstrap';
 import { Bell, Search, XLg } from 'react-bootstrap-icons';
@@ -8,7 +7,7 @@ import { useNavigate } from 'react-router';
 
 import PanelCard from '../components/ui/kit/PanelCard';
 import PillButton from '../components/ui/kit/PillButton';
-import { progeoTableStyles } from '../components/ui/kit/SearchableDataTable';
+import SearchableDataTable from '../components/ui/kit/SearchableDataTable';
 import FloatingActionBar from '../components/ui/kit/FloatingActionBar';
 import AirtableSyncButton from '../components/device/AirtableSyncButton';
 import {
@@ -183,10 +182,10 @@ export const ActiveAlarmsPanel = ({
           className={LOCATION_LIST_CLASS}
           onClick={untaggedRowClick(alarms, openAlarmRow)}
         >
-          <DataTable
+          <SearchableDataTable
             columns={activeAlarmColumnsFor(flagsOf, t)}
             data={alarms}
-            customStyles={progeoTableStyles}
+            hideSearch
             conditionalRowStyles={locationFlagRowStyles(
               (row: ActiveAlarm) => flagsOf(row.location.id),
             )}

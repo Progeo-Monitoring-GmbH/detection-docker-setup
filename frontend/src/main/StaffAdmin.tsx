@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Card, Container, Spinner } from 'react-bootstrap';
-import DataTable from 'react-data-table-component';
+import SearchableDataTable from '../components/ui/kit/SearchableDataTable';
 import { useTranslation } from 'react-i18next';
 
 import { useAuth } from '../../hooks/CoreAuthProvider';
@@ -39,7 +39,6 @@ import {
   useUserSelection,
 } from './useStaffUsers';
 import './StaffAdmin.css';
-import { useMobileColumns } from '../components/ui/kit/mobileTable';
 
 /** The row action waiting for its ConfirmDialog (USER_ACTIONS). */
 const PendingActionDialog = ({
@@ -299,8 +298,6 @@ const StaffAdmin = () => {
     onEdit: staffUsers.setEditUser,
     onAction: (kind, user) => setPending({ kind, user }),
   });
-  // Phones: the address in the row, everything else (the actions too) in its expander.
-  const { columns, expandable } = useMobileColumns(allColumns, ['email']);
 
   if (!canManageUsers) {
     return <StaffAccessRequired />;
@@ -349,10 +346,12 @@ const StaffAdmin = () => {
           onSelect={(value) => setFilter('account', value)}
         />
 
-        <DataTable
-          columns={columns}
-          {...expandable}
+        <SearchableDataTable
+          columns={allColumns}
+          // Phones: the address in the row, everything else (the actions too) in its expander.
+          mobileColumns={['email']}
           data={filteredUsers}
+          hideSearch
           selectableRows={isSuperuser || rights.canEditPermissions}
           selectableRowDisabled={(user) =>
             !rights.qrPossible(user) && !rights.bulkPossible(user)

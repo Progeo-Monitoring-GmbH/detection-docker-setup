@@ -9,11 +9,9 @@ truth and lock itself out) and nothing overwrites the stored value.
 Stored as "fernet:<token>" - manage.py rotate_encryption_keys re-encrypts
 them after a key rotation (scripts/rotate_secrets.sh)."""
 
-import base64
-import hashlib
 import json
 
-from django.conf import settings
+from progeo.helper.encryption import SecretBox
 
 PREFIX = "fernet:"
 
@@ -23,28 +21,12 @@ class Unreadable(Exception):
     rotate_encryption_keys?). Its message never holds the value."""
 
 
-def key_secret(flasher_key=None, secret_key=None):
-    """The secret the key is derived from: FLASHER_ENCRYPTION_KEY, else
-    SECRET_KEY (the settings', or the given ones - rotate_encryption_keys).
-    Changing it without rotate_encryption_keys makes every stored credential
-    unreadable."""
-    if flasher_key is None and secret_key is None:
-        flasher_key, secret_key = getattr(settings, "FLASHER_ENCRYPTION_KEY", ""), settings.SECRET_KEY
-    return flasher_key or secret_key
-
-
-def fernet_for(secret):
-    from cryptography.fernet import Fernet
-
-    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(f"progeo-flasher:{secret}".encode()).digest()))
-
-
-def _fernet():
-    return fernet_for(key_secret())
+#: The flasher's key. Changing it without rotate_encryption_keys makes every stored credential unreadable.
+BOX = SecretBox("progeo-flasher", "FLASHER_ENCRYPTION_KEY")
 
 
 def encrypt_bytes(data: bytes) -> str:
-    return PREFIX + _fernet().encrypt(data).decode()
+    return PREFIX + BOX.fernet().encrypt(data).decode()
 
 
 def decrypt_bytes(stored) -> bytes:
@@ -53,7 +35,7 @@ def decrypt_bytes(stored) -> bytes:
     if not isinstance(stored, str) or not stored.startswith(PREFIX):
         raise Unreadable("not an encrypted value")
     try:
-        return _fernet().decrypt(stored[len(PREFIX):].encode())
+        return BOX.fernet().decrypt(stored[len(PREFIX):].encode())
     except (InvalidToken, ValueError):
         raise Unreadable("cannot be decrypted with the current key") from None
 

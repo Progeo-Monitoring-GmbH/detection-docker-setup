@@ -175,6 +175,12 @@ class LocationViewSet(
         user has access to, since ids are only unique within one account's db."""
         from progeo.helper.project_portal import main_location
 
+        if pk is not None:
+            # A pk out of a body or query (?location=abc) - the routes only let digits through.
+            try:
+                pk = int(pk)
+            except (TypeError, ValueError):
+                return None, None
         user = getattr(request, "user", None)
         for account in cls._resolve_request_accounts(request):
             qs = ProgeoLocation.objects.using(account_db(account)).filter(location_q(user, account))

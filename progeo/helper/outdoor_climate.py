@@ -42,6 +42,7 @@ from django_redis.exceptions import ConnectionInterrupted
 from redis.exceptions import RedisError
 
 from progeo.helper.basics import ilog
+from progeo.helper.times import naive
 from progeo.helper.weather import valid_position
 
 logger = logging.getLogger(__name__)
@@ -87,10 +88,6 @@ def _today_and_now():
 def _stored(moment):
     """A naive local time as the database stores it (aware with USE_TZ)."""
     return timezone.make_aware(moment) if settings.USE_TZ else moment
-
-
-def _naive(moment):
-    return timezone.make_naive(moment) if timezone.is_aware(moment) else moment
 
 
 def _as_date(value) -> date:
@@ -250,8 +247,8 @@ def _missing_days(db, location_id, start: date, end: date) -> list[date]:
     ).values_list("hour", "created")
     per_day, newest = Counter(), {}
     for hour, created in rows:
-        per_day[_naive(hour).date()] += 1
-        newest[_naive(hour).date()] = max(created, newest.get(_naive(hour).date(), created))
+        per_day[naive(hour).date()] += 1
+        newest[naive(hour).date()] = max(created, newest.get(naive(hour).date(), created))
     fresh = timezone.now() - REFETCH_AFTER
     missing = []
     day = start
@@ -302,7 +299,7 @@ def _missing_rows(db, location, start, end) -> list[dict]:
     _remember_empty(db, location.pk, [day for day in missing if day not in answered and day != today])
     if not fetched:
         return []
-    have = {_naive(hour) for hour in ProgeoOutdoorClimate.objects.using(db).filter(
+    have = {naive(hour) for hour in ProgeoOutdoorClimate.objects.using(db).filter(
         location_id=location.pk, hour__gte=_stored(fetched[0]["hour"]), hour__lte=_stored(fetched[-1]["hour"]),
     ).values_list("hour", flat=True)}
     return [row for row in fetched if row["hour"] not in have]

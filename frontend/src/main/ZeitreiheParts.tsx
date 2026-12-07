@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import DataTable, { type TableColumn } from 'react-data-table-component';
+import { type TableColumn } from 'react-data-table-component';
 import { useTranslation } from 'react-i18next';
 import { PercentCell } from '../components/device/SensorChangesPanel';
 import {
@@ -10,7 +10,7 @@ import {
   type ReadingUnit,
 } from '../components/device/readingUnit';
 import PillButton from '../components/ui/kit/PillButton';
-import { progeoTableStyles } from '../components/ui/kit/SearchableDataTable';
+import SearchableDataTable from '../components/ui/kit/SearchableDataTable';
 import type { ZeitreiheSensor } from './zeitreiheSensors';
 
 /** Rows per page of each table. */
@@ -268,11 +268,11 @@ export const ZeitreiheTable = ({
           {t('status_zeitreihe_table_empty')}
         </div>
       ) : (
-        <DataTable
+        <SearchableDataTable
           columns={columns}
           data={data}
+          hideSearch
           keyField="id"
-          customStyles={progeoTableStyles}
           dense
           highlightOnHover
           pointerOnHover

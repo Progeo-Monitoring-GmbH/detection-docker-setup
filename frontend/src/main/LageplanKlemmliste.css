@@ -193,16 +193,17 @@ a.lageplan-klemmliste-link {
   font-size: 0.85rem;
 }
 
-.lageplan-klemmliste-line--change td,
-.lageplan-klemmliste-line--move td {
+/* The rows of the data table - specific enough to beat its own row background. */
+.lageplan-klemmliste-table .rdt_TableRow.lageplan-klemmliste-line--change,
+.lageplan-klemmliste-table .rdt_TableRow.lageplan-klemmliste-line--move {
   background-color: var(--bs-success-bg-subtle);
 }
 
-.lageplan-klemmliste-line--conflict td {
+.lageplan-klemmliste-table .rdt_TableRow.lageplan-klemmliste-line--conflict {
   background-color: var(--bs-warning-bg-subtle);
 }
 
-.lageplan-klemmliste-line--missing td {
+.lageplan-klemmliste-table .rdt_TableRow.lageplan-klemmliste-line--missing {
   color: var(--bs-secondary-color);
 }
 
@@ -213,11 +214,11 @@ a.lageplan-klemmliste-link {
   font-size: 0.85rem;
 }
 
-.lageplan-klemmliste-unit .form-select {
+.lageplan-klemmliste-units .rdt_TableRow .form-select {
   min-width: 12rem;
 }
 
-.lageplan-klemmliste-unit--warning td {
+.lageplan-klemmliste-units .rdt_TableRow.lageplan-klemmliste-unit--warning {
   background-color: var(--bs-warning-bg-subtle);
 }
 

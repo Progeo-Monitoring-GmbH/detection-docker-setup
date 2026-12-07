@@ -1,20 +1,18 @@
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Spinner } from 'react-bootstrap';
-import DataTable from 'react-data-table-component';
 import { useTranslation } from 'react-i18next';
 import ConfirmDialog from '../components/ui/kit/ConfirmDialog';
 import PanelCard from '../components/ui/kit/PanelCard';
 import KpiStrip from '../components/ui/kit/KpiStrip';
 import { matchesLocationSearch } from '../components/location/locationSearch';
-import { progeoTableStyles } from '../components/ui/kit/SearchableDataTable';
+import SearchableDataTable from '../components/ui/kit/SearchableDataTable';
 import {
   locationFlagRowStyles,
   useLocationFlags,
 } from '../components/location/locationFlags';
 import { LOCATION_LIST_CLASS } from '../components/location/LocationListCells';
 import { untaggedRowClick } from './wholeRowClick';
-import { useMobileColumns } from '../components/ui/kit/mobileTable';
 import './LocationVerwaltungView.css';
 import { locationPagePath } from './portalNav';
 import {
@@ -135,10 +133,6 @@ const LocationVerwaltungView = () => {
     [flagsOf, loadPerms, purgeBusy, t, togglePurgeable],
   );
   // Phones: object and status in the row, the rest (purge, permissions too) in its expander.
-  const { columns, expandable } = useMobileColumns(allColumns, [
-    'object',
-    'status',
-  ]);
   const rowStyles = useMemo(
     () => locationFlagRowStyles((row: VerwaltungRow) => flagsOf(row.id)),
     [flagsOf],
@@ -212,12 +206,12 @@ const LocationVerwaltungView = () => {
                 onClick={untaggedRowClick(filtered, openRow, verwaltungRowKey)}
                 data-testid="verwaltung-table"
               >
-                <DataTable
-                  columns={columns}
+                <SearchableDataTable
+                  columns={allColumns}
                   data={filtered}
+                  hideSearch
                   keyField="key"
-                  customStyles={progeoTableStyles}
-                  {...expandable}
+                  mobileColumns={['object', 'status']}
                   conditionalRowStyles={rowStyles}
                   pagination
                   paginationPerPage={50}

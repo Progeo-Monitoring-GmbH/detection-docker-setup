@@ -33,6 +33,7 @@ from progeo.helper.measure_events.store import (
 from progeo.helper.measure_events.training import EVALUATION_REVIEWERS
 from progeo.helper.measure_events.training_stats import training_stats, with_evaluation
 from progeo.helper.outdoor_climate import SOURCE as OUTDOOR_SOURCE
+from progeo.helper.times import iso
 from progeo.tasks import run_measure_event_scan
 from progeo.v1.models import (
     EventOrigin,
@@ -96,10 +97,6 @@ def _require_superuser(request):
     return None
 
 
-def _iso(value):
-    return value.isoformat() if value else None
-
-
 def _index_row(row, user):
     mine = user.id in (row.reviewer_ids or [])
     return {
@@ -110,7 +107,7 @@ def _index_row(row, user):
         "location_name": row.location.name if row.location_id else None,
         "device_id": row.device_id,
         "device_label": row.device_label,
-        "onset_at": _iso(row.onset_at),
+        "onset_at": iso(row.onset_at),
         "sensor_count": row.sensor_count,
         "predicted": row.predicted,
         "predicted_score": row.predicted_score,
@@ -141,7 +138,7 @@ def _review_row(review):
         "sensor_order": review.sensor_order,
         "ratings": review.ratings,
         "comment": review.comment,
-        "updated_at": _iso(review.updated_at),
+        "updated_at": iso(review.updated_at),
     }
 
 
@@ -549,9 +546,9 @@ class MeasureEventViewSet(viewsets.ViewSet):
                 "id": index_ids.get(event.pk),
                 "event_id": event.pk,
                 "device_id": event.device_id,
-                "onset_at": _iso(event.onset_at),
-                "peak_at": _iso(event.peak_at),
-                "end_at": _iso(event.end_at),
+                "onset_at": iso(event.onset_at),
+                "peak_at": iso(event.peak_at),
+                "end_at": iso(event.end_at),
                 "complete": event.complete,
                 "predicted": event.predicted,
                 "predicted_score": _score(event),
@@ -631,9 +628,9 @@ class MeasureEventViewSet(viewsets.ViewSet):
             "event": {
                 "id": event.pk,
                 "device_id": event.device_id,
-                "onset_at": _iso(event.onset_at),
-                "peak_at": _iso(event.peak_at),
-                "end_at": _iso(event.end_at),
+                "onset_at": iso(event.onset_at),
+                "peak_at": iso(event.peak_at),
+                "end_at": iso(event.end_at),
                 "complete": event.complete,
                 "sensor_orders": event.sensor_orders,
                 "pair_indices": event.pair_indices,

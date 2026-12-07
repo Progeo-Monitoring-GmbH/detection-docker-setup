@@ -7,7 +7,7 @@ import {
   Spinner,
 } from 'react-bootstrap';
 import { ArrowRepeat, CheckLg, PersonCheck, XLg } from 'react-bootstrap-icons';
-import DataTable from 'react-data-table-component';
+import SearchableDataTable from '../components/ui/kit/SearchableDataTable';
 import type { TableColumn } from 'react-data-table-component';
 import { useSnackbar } from 'notistack';
 import { useTranslation } from 'react-i18next';
@@ -15,7 +15,6 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../hooks/CoreAuthProvider';
 import axiosConfig from '../axiosConfig';
 import { showRequestError } from '../components/ui/Snackbar.jsx';
-import { useMobileColumns } from '../components/ui/kit/mobileTable';
 import { repeatedTestId } from '../testIds';
 import {
   DecisionModal,
@@ -293,7 +292,6 @@ const StaffAccessRequests = ({ onChanged }: { onChanged?: () => void }) => {
     [t],
   );
   // Phones: name, actions in the row, the rest in the row's expander.
-  const { columns, expandable } = useMobileColumns(allColumns, ['name', 'actions']);
 
   return (
     <Card className="border-0 shadow-sm my-4 p-3" data-testid="staff-requests">
@@ -306,10 +304,11 @@ const StaffAccessRequests = ({ onChanged }: { onChanged?: () => void }) => {
           <RequestsToolbar filter={filter} onFilter={changeFilter} onRefresh={refresh} />
         </div>
 
-        <DataTable
-          columns={columns}
+        <SearchableDataTable
+          columns={allColumns}
           data={sorted}
-          {...expandable}
+          hideSearch
+          mobileColumns={['name', 'actions']}
           pagination
           paginationPerPage={10}
           progressPending={loading}

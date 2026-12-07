@@ -52,6 +52,7 @@ from progeo.helper.outdoor_climate import (
     ensure_outdoor_climate,
 )
 from progeo.helper.project_dbs import release_connection
+from progeo.helper.times import iso, naive
 from progeo.v1.models import ProgeoDevice, ProgeoLocation, ProgeoMeasureEventScan, ProgeoMeasurePoint, ProgeoRainEvent
 
 from .params import CLASSES, DEFAULT_PARAMS, DETECTOR_VERSION, floor_for_pulldown
@@ -76,10 +77,6 @@ class ScanError(ValueError):
     """Unknown project or device - nothing was scanned."""
 
 
-def _naive(value):
-    return timezone.make_naive(value) if timezone.is_aware(value) else value
-
-
 def _in_period(at, start, end):
     return (start is None or at >= start) and (end is None or at <= end)
 
@@ -91,17 +88,13 @@ def _widen(span: dict, first: datetime | None, last: datetime | None) -> None:
         span["to"] = last
 
 
-def _iso(value: datetime | None) -> str | None:
-    return value.isoformat() if value else None
-
-
 def rain_starts_of(db: str, device) -> list[datetime]:
     """Starts of the rain events at the device's location (naive)."""
     if device.location_id is None:
         return []
     starts = ProgeoRainEvent.objects.using(db).filter(location_id=device.location_id) \
         .order_by("start").values_list("start", flat=True)
-    return [_naive(start) for start in starts]
+    return [naive(start) for start in starts]
 
 
 def noise_floor_of(device, params: dict) -> float:
@@ -544,8 +537,8 @@ class _ScanTally:
     def add_device(self, device, detected, device_span, device_start, end):
         """Count a scanned device; returns its `detected` events with onset in the period."""
         _widen(self.span, device_span["from"], device_span["to"])
-        self.device_from[str(device.pk)] = _iso(device_start)  # None: from the device's first data on
-        self.device_to[str(device.pk)] = _iso(device_span["to"])
+        self.device_from[str(device.pk)] = iso(device_start)  # None: from the device's first data on
+        self.device_to[str(device.pk)] = iso(device_span["to"])
         in_period = [event for event in detected if _in_period(event.onset_at, device_start, end)]
         for event in in_period:
             self.counts[event.predicted] += 1
@@ -572,10 +565,10 @@ def _finish_scan(scan, result, tally, start, end):
         scan.period_to = span["to"]
     scan.status = ProgeoMeasureEventScan.Status.DONE
     scan.stats = {**{key: value for key, value in result.items() if key not in ("scan_id", "span", "incremental")},
-                  "span": {"from": _iso(span["from"]), "to": _iso(span["to"])}, "saved": tally.saved,
+                  "span": {"from": iso(span["from"]), "to": iso(span["to"])}, "saved": tally.saved,
                   "device_from": tally.device_from, "device_to": tally.device_to,
                   # without --from/--to the coverage is gapless: the next incremental scan goes on here
                   "chain": start is None and end is None,
-                  "incremental": {str(pk): _iso(value) for pk, value in incremental.items()}}
+                  "incremental": {str(pk): iso(value) for pk, value in incremental.items()}}
     scan.finished_at = timezone.now()
     scan.save(update_fields=["status", "stats", "finished_at", "period_from", "period_to"])

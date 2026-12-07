@@ -55,6 +55,7 @@ from progeo.helper.safe_cache import (
     cache_get,
     cache_set,
 )
+from progeo.helper.times import iso
 from progeo.v1.models import (
     ProgeoDevice,
     ProgeoLageplan,
@@ -98,11 +99,6 @@ SECTION_NAMES = (
     "dead_locations",
     "locations_without_gps",
 )
-
-
-def _iso(value):
-    """JSON-safe representation of an optional datetime."""
-    return value.isoformat() if value is not None else None
 
 
 def _collect_locations(accounts):
@@ -206,7 +202,7 @@ def _device_row(device, location, now, database, point_count):
         "location_id": device.location_id,
         "location_name": getattr(location, "name", None),
         "project_id": getattr(location, "project_id", None),
-        "last_measurement_at": _iso(last),
+        "last_measurement_at": iso(last),
         "measured_24h": last is not None and last >= now - MEASURED_WINDOW,
         "missing_points": point_count == 0,
         "dead": last is None or last < now - DEAD_AFTER,
@@ -221,7 +217,7 @@ def _location_row(location, device_count, last, has_lageplan, point_count, now, 
         "name": location.name,
         "project_id": location.project_id,
         "device_count": device_count,
-        "last_measurement_at": _iso(last),
+        "last_measurement_at": iso(last),
         "point_count": point_count,
         "has_points": point_count > 0,
         "has_lageplan": has_lageplan,

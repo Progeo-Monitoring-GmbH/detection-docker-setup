@@ -31,6 +31,7 @@ from django.db.models.functions import TruncDate
 from django.utils import timezone
 
 from progeo.helper.basics import ilog
+from progeo.helper.times import iso
 
 # The users live in "default" - so do their events (also with PROJECT_DB_SPLIT).
 DB = "default"
@@ -320,10 +321,6 @@ def summary(days: int = SUMMARY_DAYS_DEFAULT) -> dict:
     }
 
 
-def _iso(value):
-    return value.isoformat() if value else None
-
-
 def sessions(days: int = SUMMARY_DAYS_DEFAULT) -> dict:
     """The tab sessions of the last `days` days, newest first (at most
     SESSIONS_MAX): who, from when to when - a page view's time is its start,
@@ -360,8 +357,8 @@ def sessions(days: int = SUMMARY_DAYS_DEFAULT) -> dict:
                 "session": row["session"],
                 "user_id": row["user_id"],
                 "username": row["user__username"],
-                "start": _iso(row["start"]),
-                "end": _iso(row["end"]),
+                "start": iso(row["start"]),
+                "end": iso(row["end"]),
                 "duration_ms": _ms((row["end"] - row["start"]).total_seconds() * 1000) if row["end"] else 0,
                 "visible_ms": row["visible_ms"] or 0,
                 "views": row["views"],
@@ -394,7 +391,7 @@ def session_events(session: str) -> dict | None:
         "username": events[0]["user__username"],
         "events": [
             {"kind": event["kind"], "path": event["path"], "target": event["target"],
-             "duration_ms": event["duration_ms"], "at": _iso(event["created_at"])}
+             "duration_ms": event["duration_ms"], "at": iso(event["created_at"])}
             for event in events
         ],
     }

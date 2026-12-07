@@ -92,4 +92,24 @@ describe('FoldPanel', () => {
     act(() => target(true));
     expect(toggle().getAttribute('aria-expanded')).toBe('true');
   });
+
+  it('mounts a lazy body when the panel is first unfolded - and keeps it', () => {
+    const field = () => container.querySelector('[data-testid="panel-field"]');
+    act(() =>
+      root.render(
+        <FoldPanel title="SMTP" testId="panel" lazy>
+          <input data-testid="panel-field" />
+        </FoldPanel>,
+      ),
+    );
+    expect(field()).toBeNull();
+
+    act(() => toggle().click());
+    expect(field()).not.toBeNull();
+
+    // Folded again: mounted like any other body, its state survives.
+    act(() => toggle().click());
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+    expect(field()).not.toBeNull();
+  });
 });

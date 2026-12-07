@@ -98,20 +98,15 @@ class Command(BaseCommand):
             raise CommandError("ROTATE_OLD_SECRET_KEY is not set (the SECRET_KEY before the rotation).")
         apply = options["apply"]
 
-        old_2fa = two_factor.key_secret(os.environ.get("ROTATE_OLD_TWO_FACTOR_ENCRYPTION_KEY", ""), old_secret_key)
-        old_cmd = device_commands.key_secret(
-            os.environ.get("ROTATE_OLD_DEVICE_COMMAND_ENCRYPTION_KEY", ""), old_secret_key)
-        self._two_factor(two_factor.fernet_for(old_2fa), two_factor.fernet_for(two_factor.key_secret()), apply)
-        self._device_commands(device_commands.fernet_for(old_cmd),
-                              device_commands.fernet_for(device_commands.key_secret()), apply)
-        old_flasher = flasher_crypto.key_secret(os.environ.get("ROTATE_OLD_FLASHER_ENCRYPTION_KEY", ""),
-                                                old_secret_key)
-        self._flasher(flasher_crypto.fernet_for(old_flasher),
-                      flasher_crypto.fernet_for(flasher_crypto.key_secret()), apply)
-        old_interface = config_secrets.key_secret(os.environ.get("ROTATE_OLD_INTERFACE_ENCRYPTION_KEY", ""),
-                                                  old_secret_key)
-        self._interface(config_secrets.fernet_for(old_interface),
-                        config_secrets.fernet_for(config_secrets.key_secret()), apply)
+        def fernets(box, old_key_name):
+            """The box's Fernet before the rotation (its old key of its own, else the old SECRET_KEY) and now."""
+            old = box.key_secret(os.environ.get(old_key_name, ""), old_secret_key)
+            return box.fernet_for(old), box.fernet()
+
+        self._two_factor(*fernets(two_factor.BOX, "ROTATE_OLD_TWO_FACTOR_ENCRYPTION_KEY"), apply)
+        self._device_commands(*fernets(device_commands.BOX, "ROTATE_OLD_DEVICE_COMMAND_ENCRYPTION_KEY"), apply)
+        self._flasher(*fernets(flasher_crypto.BOX, "ROTATE_OLD_FLASHER_ENCRYPTION_KEY"), apply)
+        self._interface(*fernets(config_secrets.BOX, "ROTATE_OLD_INTERFACE_ENCRYPTION_KEY"), apply)
         if options["logout_everyone"]:
             self._logout_everyone(apply)
         if options["superuser_password"]:

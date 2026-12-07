@@ -31,6 +31,7 @@ from progeo.helper.project_dbs import (
     release_connection,
     split_enabled,
 )
+from progeo.helper.times import naive
 from progeo.v1.models import (
     EventOrigin,
     ProgeoDevice,
@@ -87,10 +88,6 @@ def is_pair_device(device) -> bool:
     return device.type not in (ProgeoDevice.DeviceType.SMARTEX_IO, ProgeoDevice.DeviceType.IMEI)
 
 
-def _naive(value):
-    return timezone.make_naive(value) if timezone.is_aware(value) else value
-
-
 def _measurements(db, device, start, end, include_archived, lead_days=None):
     """The device's rows from `lead_days` (None: baseline_days) before `start` to `end` (None: open)."""
     rows = ProgeoMeasurement.objects.using(db).filter(device_id=device.pk, last_fetched__isnull=False)
@@ -141,7 +138,7 @@ def _read_rows(rows, width: int):
     (last_fetched, pk): ep/wp at least `width` wide (wider for a longer row),
     NaN-padded; lengths: the longer of a row's two lists."""
     values = rows.values_list("last_fetched", "eigenpotenzial", "wirkpotenzial").order_by("last_fetched", "pk")
-    return _collect(((_naive(at), ep, wp) for at, ep, wp in values.iterator(chunk_size=LOAD_CHUNK_ROWS)),
+    return _collect(((naive(at), ep, wp) for at, ep, wp in values.iterator(chunk_size=LOAD_CHUNK_ROWS)),
                     rows.count(), width)
 
 
@@ -357,7 +354,7 @@ def data_span(db: str, device, start: datetime | None, end: datetime | None,
     span = rows.aggregate(first=Min("last_fetched"), last=Max("last_fetched"))
     if span["first"] is None:
         return None, None
-    return _naive(span["first"]), _naive(span["last"])
+    return naive(span["first"]), naive(span["last"])
 
 
 def _climate_arrays(times, temps, rhs, dews):
@@ -384,7 +381,7 @@ def load_outdoor_climate(db: str, location_id: int | None, start: datetime | Non
         if end is not None:
             stored = stored.filter(hour__lte=end)
         for hour, temp, rh, dew in stored.values_list("hour", "temperature", "humidity", "dew_point"):
-            rows[_naive(hour)] = (temp, rh, dew)
+            rows[naive(hour)] = (temp, rh, dew)
     hours = sorted(rows)
     return _climate_arrays(hours, *(([rows[hour][i] for hour in hours]) for i in range(3)))
 
@@ -413,7 +410,7 @@ def load_device_climate(db: str, device, start: datetime | None, end: datetime |
         .values_list("last_fetched", "temperature", "humidity").order_by("last_fetched", "pk")
     times, temps, rhs = [], [], []
     for at, temp, rh in rows.iterator(chunk_size=5000):
-        times.append(_naive(at))
+        times.append(naive(at))
         temps.append(temp)
         rhs.append(rh)
     return _climate_arrays(times, temps, rhs, [None] * len(times))
@@ -756,7 +753,7 @@ def _int_list(values, name, minimum):
 def _manual_region(start, end):
     """(start, end) of a manual event, naive - ValueError: years outside MANUAL_FIRST_YEAR ..
     MANUAL_LAST_YEAR, not start < end, shorter than MANUAL_MIN_SPAN or longer than MANUAL_MAX_SPAN."""
-    start, end = _naive(start), _naive(end)
+    start, end = naive(start), naive(end)
     if not (start.year >= MANUAL_FIRST_YEAR and end.year <= MANUAL_LAST_YEAR):
         raise ValueError(f"from/to: years {MANUAL_FIRST_YEAR} to {MANUAL_LAST_YEAR} expected")
     if not start < end:

@@ -10,10 +10,7 @@ cannot decrypt raises Unreadable - never read as "no password", never
 overwritten by a read. manage.py rotate_encryption_keys re-encrypts them after
 a key rotation (scripts/rotate_secrets.sh)."""
 
-import base64
-import hashlib
-
-from django.conf import settings
+from progeo.helper.encryption import SecretBox
 
 PREFIX = "fernet:"
 
@@ -23,22 +20,8 @@ class Unreadable(Exception):
     rotate_encryption_keys?). Its message never holds the value."""
 
 
-def key_secret(interface_key=None, secret_key=None):
-    """The secret the key is derived from: INTERFACE_ENCRYPTION_KEY, else
-    SECRET_KEY (the settings', or the given ones - rotate_encryption_keys)."""
-    if interface_key is None and secret_key is None:
-        interface_key, secret_key = getattr(settings, "INTERFACE_ENCRYPTION_KEY", ""), settings.SECRET_KEY
-    return interface_key or secret_key
-
-
-def fernet_for(secret):
-    from cryptography.fernet import Fernet
-
-    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(f"progeo-interface:{secret}".encode()).digest()))
-
-
-def _fernet():
-    return fernet_for(key_secret())
+#: The key of the interface secrets (INTERFACE_ENCRYPTION_KEY, else SECRET_KEY).
+BOX = SecretBox("progeo-interface", "INTERFACE_ENCRYPTION_KEY")
 
 
 def is_encrypted(value) -> bool:
@@ -52,7 +35,7 @@ def encrypt(value) -> str:
         return ""
     if is_encrypted(value):
         return value
-    return PREFIX + _fernet().encrypt(str(value).encode()).decode()
+    return PREFIX + BOX.fernet().encrypt(str(value).encode()).decode()
 
 
 def decrypt(stored) -> str:
@@ -64,6 +47,6 @@ def decrypt(stored) -> str:
     if not is_encrypted(stored):
         return str(stored)
     try:
-        return _fernet().decrypt(stored[len(PREFIX):].encode()).decode()
+        return BOX.fernet().decrypt(stored[len(PREFIX):].encode()).decode()
     except (InvalidToken, ValueError):
         raise Unreadable("cannot be decrypted with the current key") from None

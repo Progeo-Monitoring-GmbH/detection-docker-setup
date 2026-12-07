@@ -43,12 +43,13 @@ from datetime import timedelta
 from io import BytesIO
 
 import requests
-from django.conf import settings
 from django.db import DEFAULT_DB_ALIAS, transaction
 from django.db.models import TextField
 from django.db.models.functions import Cast
 from django.utils import timezone
 
+from progeo.helper.encryption import SecretBox
+from progeo.helper.times import iso
 from progeo.v1.models import LimitedToken, ProgeoDevice, ProgeoDeviceCommand
 
 Command = ProgeoDeviceCommand.Command
@@ -140,28 +141,13 @@ class CommandError(ValueError):
 
 # ---------------------------------------------------------------------------- encryption
 
-def key_secret(command_key=None, secret_key=None):
-    """The secret the key is derived from: DEVICE_COMMAND_ENCRYPTION_KEY, else
-    SECRET_KEY (the settings', or the given ones - rotate_encryption_keys).
-    Changing it without rotate_encryption_keys loses what is stored right now
-    (pending payloads, recent results)."""
-    if command_key is None and secret_key is None:
-        command_key, secret_key = getattr(settings, "DEVICE_COMMAND_ENCRYPTION_KEY", ""), settings.SECRET_KEY
-    return command_key or secret_key
-
-
-def fernet_for(secret):
-    from cryptography.fernet import Fernet
-
-    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(f"progeo-device-command:{secret}".encode()).digest()))
-
-
-def _fernet():
-    return fernet_for(key_secret())
+#: The commands' key. Changing it without rotate_encryption_keys loses what is stored right now
+#: (pending payloads, recent results).
+BOX = SecretBox("progeo-device-command", "DEVICE_COMMAND_ENCRYPTION_KEY")
 
 
 def encrypt(data) -> str:
-    return _ENCRYPTED_PREFIX + _fernet().encrypt(json.dumps(data).encode()).decode()
+    return _ENCRYPTED_PREFIX + BOX.fernet().encrypt(json.dumps(data).encode()).decode()
 
 
 def decrypt(stored):
@@ -171,7 +157,7 @@ def decrypt(stored):
     if not stored or not stored.startswith(_ENCRYPTED_PREFIX):
         return None
     try:
-        return json.loads(_fernet().decrypt(stored[len(_ENCRYPTED_PREFIX):].encode()))
+        return json.loads(BOX.fernet().decrypt(stored[len(_ENCRYPTED_PREFIX):].encode()))
     except (InvalidToken, ValueError):
         return None
 
@@ -542,9 +528,6 @@ def take_commands(raw_hash, results=None, message=None):
 
 def command_row(command):
     """A command as the frontend lists it - never the payload or result."""
-    def iso(value):
-        return value.isoformat() if value else None
-
     return {
         "id": command.pk,
         "command": command.command,

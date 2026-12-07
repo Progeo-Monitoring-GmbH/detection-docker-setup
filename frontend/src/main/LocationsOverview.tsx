@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import DataTable, { Media } from 'react-data-table-component';
+import { Media } from 'react-data-table-component';
 import type { TableColumn } from 'react-data-table-component';
 import { Spinner } from 'react-bootstrap';
 import { useNavigate } from 'react-router';
@@ -10,8 +10,7 @@ import { useAuth } from '../../hooks/CoreAuthProvider';
 import usePermissions from '../../hooks/usePermissions';
 import PanelCard from '../components/ui/kit/PanelCard';
 import { locationAddressLine, matchesLocationSearch } from '../components/location/locationSearch';
-import {
-  progeoTableStyles,
+import SearchableDataTable, {
   selectedRowStyle,
   selectionColumn,
 } from '../components/ui/kit/SearchableDataTable';
@@ -825,10 +824,10 @@ const LocationsOverview = () => {
           onClick={untaggedRowClick(sortedRows, table.openRow)}
           data-testid="locations-table"
         >
-          <DataTable
+          <SearchableDataTable
             columns={table.columns}
             data={sortedRows}
-            customStyles={progeoTableStyles}
+            hideSearch
             {...table.expandable}
             sortServer
             onSort={(column, direction) => query.sortBy(column.id, direction)}

@@ -24,6 +24,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from progeo.helper.basics import ilog
+from progeo.helper.encryption import SecretBox
 
 DB = "default"
 DIGITS = 6
@@ -40,26 +41,12 @@ _RECOVERY_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"  # no 0/o, 1/l/i
 _ENCRYPTED_PREFIX = "fernet:"
 
 
-def key_secret(two_factor_key=None, secret_key=None):
-    """The secret the key is derived from: TWO_FACTOR_ENCRYPTION_KEY, else
-    SECRET_KEY (the settings', or the given ones - rotate_encryption_keys)."""
-    if two_factor_key is None and secret_key is None:
-        two_factor_key, secret_key = getattr(settings, "TWO_FACTOR_ENCRYPTION_KEY", ""), settings.SECRET_KEY
-    return two_factor_key or secret_key
-
-
-def fernet_for(secret):
-    from cryptography.fernet import Fernet
-
-    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(f"progeo-2fa:{secret}".encode()).digest()))
-
-
-def _fernet():
-    return fernet_for(key_secret())
+#: The key of the stored TOTP secrets (TWO_FACTOR_ENCRYPTION_KEY, else SECRET_KEY).
+BOX = SecretBox("progeo-2fa", "TWO_FACTOR_ENCRYPTION_KEY")
 
 
 def _encrypt_secret(secret: str) -> str:
-    return _ENCRYPTED_PREFIX + _fernet().encrypt(secret.encode()).decode()
+    return _ENCRYPTED_PREFIX + BOX.fernet().encrypt(secret.encode()).decode()
 
 
 def _secret(device) -> str | None:
@@ -70,7 +57,7 @@ def _secret(device) -> str | None:
     if not stored.startswith(_ENCRYPTED_PREFIX):
         return stored  # stored before encryption
     try:
-        return _fernet().decrypt(stored[len(_ENCRYPTED_PREFIX):].encode()).decode()
+        return BOX.fernet().decrypt(stored[len(_ENCRYPTED_PREFIX):].encode()).decode()
     except InvalidToken:
         from progeo.helper.basics import elog
 

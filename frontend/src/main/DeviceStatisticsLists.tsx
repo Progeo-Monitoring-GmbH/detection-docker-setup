@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import DataTable, { type TableColumn } from 'react-data-table-component';
+import { type TableColumn } from 'react-data-table-component';
+import SearchableDataTable from '../components/ui/kit/SearchableDataTable';
 import { useTranslation } from 'react-i18next';
 import {
   locationOffRowStyle,
@@ -76,10 +77,11 @@ const StatisticsTable = <T,>({
   /** The row's location is switched off: the striped row (locationFlags.tsx). */
   isOff: (row: T) => boolean;
 }) => (
-  <DataTable
+  <SearchableDataTable
     key={selectionKey}
     columns={columns}
     data={rows}
+    hideSearch
     dense
     customStyles={COMPACT_TABLE_STYLES}
     selectableRows={selectable}
