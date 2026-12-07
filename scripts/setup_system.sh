@@ -97,6 +97,12 @@ ensure_progeo_user() {
 
 ensure_progeo_user
 
+# The random characters come from the kernel (/dev/urandom), not from awk's
+# rand(): srand() seeds it with the time of day, so the secrets could be
+# recomputed from the time of the installation.
+# ASCII only: awk (mawk) cuts strings by bytes, so a "ง" in the alphabet ended
+# up as half a UTF-8 sequence in a secret - and the backend could not read
+# django.env (UnicodeDecodeError in read_env).
 replace_tildes_with_random_chars() {
   local target_file="$1"
 
@@ -109,22 +115,23 @@ replace_tildes_with_random_chars() {
     return 0
   fi
 
+  local count random=""
+  count="$(tr -cd '~' <"${target_file}" | wc -c)"
+  # tr keeps about a third of the random bytes, so read until there are enough.
+  while (( ${#random} < count )); do
+    random+="$(head -c $(( count * 4 + 64 )) /dev/urandom | LC_ALL=C tr -dc 'a-zA-Z0-9!%&()=?_.:,;#+*-')"
+  done
+
   local tmp_file
   tmp_file="$(mktemp)"
 
-  awk '
-    BEGIN {
-      chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!ยง%&()=?-_.:,;#+*"
-      n = length(chars)
-      srand()
-    }
+  RANDOM_CHARS="${random}" awk '
     {
       out = ""
       for (i = 1; i <= length($0); i++) {
         c = substr($0, i, 1)
         if (c == "~") {
-          idx = int(rand() * n) + 1
-          out = out substr(chars, idx, 1)
+          out = out substr(ENVIRON["RANDOM_CHARS"], ++used, 1)
         } else {
           out = out c
         }
@@ -197,6 +204,55 @@ configure_non_root_docker() {
   log_info "${target_users[*]} must log out/in (or reboot) before running docker without sudo."
 }
 
+# Docker's builder deletes build cache beyond its size limit - by default
+# about a tenth of the disk, 3 GB on a 32 GB device. One full build of this
+# project needs more (Rust toolchain, node_modules, pip cache, compiled wheels),
+# so the intermediate stages were gone before the next deploy, which then
+# installed and compiled everything again. Allow a third of the disk (5 to
+# 30 GB). An existing daemon.json is left alone.
+configure_build_cache() {
+  local daemon_json="/etc/docker/daemon.json"
+  if [[ -f "${daemon_json}" ]]; then
+    if ! grep -q '"builder"' "${daemon_json}"; then
+      log_info "${daemon_json} exists and sets no build cache limit (builder.gc.defaultKeepStorage) - not changed"
+    fi
+    return 0
+  fi
+
+  local disk_gb keep_gb
+  disk_gb="$(df --output=size -BG /var/lib/docker 2>/dev/null | tail -n 1 | tr -dc '0-9')"
+  keep_gb=$(( ${disk_gb:-0} / 3 ))
+  if (( keep_gb < 5 )); then
+    keep_gb=5
+  elif (( keep_gb > 30 )); then
+    keep_gb=30
+  fi
+
+  mkdir -p "$(dirname "${daemon_json}")"
+  cat >"${daemon_json}" <<EOF
+{
+  "builder": {
+    "gc": {
+      "enabled": true,
+      "defaultKeepStorage": "${keep_gb}GB"
+    }
+  }
+}
+EOF
+  if ! dockerd --validate --config-file "${daemon_json}" >/dev/null 2>&1; then
+    rm -f "${daemon_json}"
+    log_info "This Docker version does not accept the build cache limit - left at its default"
+    return 0
+  fi
+
+  if [[ -z "$(docker ps -q 2>/dev/null)" ]]; then
+    systemctl restart docker
+    log_success "Build cache limit set to ${keep_gb} GB (${daemon_json})"
+  else
+    log_info "Build cache limit of ${keep_gb} GB written to ${daemon_json} - active after: sudo systemctl restart docker (restarts the containers)"
+  fi
+}
+
 # The backend image creates its progeo user with these ids, so files it writes into the
 # bind-mounted media/ and logs/ belong to the host's progeo user, and it joins the host's
 # docker group (owner of /var/run/docker.sock). Kept if already numeric.
@@ -260,6 +316,7 @@ chmod 660 /var/run/docker.sock
 log_success "Git and Docker Compose installed"
 
 configure_non_root_docker
+configure_build_cache
 
 
 log_info "Installing and configuring UFW..."

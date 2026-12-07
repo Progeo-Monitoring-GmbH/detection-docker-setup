@@ -1,17 +1,21 @@
 FROM node:26.13.1-alpine AS node
 
+WORKDIR /home/progeo-frontend
+
+# The packages first - before the build args and the .env: this layer only
+# depends on package-lock.json, so a changed address or source file does not
+# install them again (a minute on a Raspberry Pi). The cache mount keeps npm's
+# downloads for when the layer is built again after all (new lock file, or
+# Docker removed the intermediate layers from its build cache).
+COPY ./frontend/package.json ./frontend/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
+
 ARG FRONTEND_URL
 ARG VITE_SERVER_ENV
 
-WORKDIR /home/progeo-frontend
-
-COPY ./frontend/package.json ./frontend/package-lock.json ./
 COPY ./docker/frontend/.env.production ./.env
-
 RUN sed -i -r "s|FRONTEND-TEMPLATE|${FRONTEND_URL}|g" ./.env
 RUN sed -i -r "s|SERVER_ENV-TEMPLATE|${VITE_SERVER_ENV}|g" ./.env
-
-RUN npm ci
 
 COPY ./frontend .
 RUN npm audit fix --omit=dev --dry-run --json 2>&1 | tee npm-audit.log

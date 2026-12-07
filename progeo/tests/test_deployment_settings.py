@@ -19,6 +19,7 @@ from django.test import override_settings
 
 import progeo.settings as production
 from progeo import checks
+from progeo.helper.basics import read_env
 
 ROOT = Path(__file__).resolve().parents[2]
 GOOD_KEY = "k" * 64
@@ -309,3 +310,20 @@ def test_the_import_logs_a_backup_private_key_next_to_its_keys(tmp_path, caplog)
     with caplog.at_level(logging.WARNING, logger=backup_import.__name__):
         assert backup_import.warn_about_backup_private_keys([staging_key]) ==             [str(tmp_path / "backup-private-key.asc")]
     assert "backup-private-key.asc is on this server" in caplog.text
+
+
+# -- read_env --------------------------------------------------------------------
+
+def test_read_env_names_the_variable_with_a_broken_character(tmp_path, monkeypatch):
+    """2026-12-07: half a UTF-8 sequence in a generated SIGNING_KEY (setup_system.sh)
+    stopped the backend with a bare UnicodeDecodeError and a byte position."""
+    monkeypatch.delenv("READ_ENV_TEST_FIRST", raising=False)
+    env_file = tmp_path / "django.env"
+    env_file.write_bytes(b'READ_ENV_TEST_FIRST="ok"\n' b'READ_ENV_TEST_BROKEN="ab\xc2cd"\n' b'READ_ENV_TEST_LAST="ok"\n')
+
+    with pytest.raises(SystemExit) as stopped:
+        read_env(str(env_file))
+
+    assert "READ_ENV_TEST_BROKEN" in str(stopped.value)
+    assert "READ_ENV_TEST_FIRST" not in str(stopped.value)
+    assert "READ_ENV_TEST_FIRST" not in os.environ  # nothing is taken from a broken file
