@@ -2318,7 +2318,13 @@ class StatusViewSet(ProgeoModalViewSet):
             })
 
         return RequestSuccess({
-            "location": {"id": location.pk, "project_id": location.project_id, "name": location.name},
+            "location": {
+                "id": location.pk,
+                "project_id": location.project_id,
+                "name": location.name,
+                # The device config editor shows and saves the location's PE switch.
+                "pe_geschaltet": bool(location.pe_geschaltet),
+            },
             "devices": rows,
             "stats": device_stats(rows, pinged),
             "pinged": pinged,

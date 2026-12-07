@@ -30,6 +30,12 @@ export type OverviewDevice = {
   notify_on_measurements?: boolean;
   /** M5 AIN4 controller (its own config format and command set). */
   is_m5?: boolean;
+  /** Read by the config editor (DeviceConfigDialog). */
+  project_id?: number | string | null;
+  device_ip?: string | null;
+  pull_resistance?: number | null;
+  /** Legacy GPRS controller: configured through its answer (LegacyGprsConfigPanel). */
+  legacy_gprs?: { script: string; role: string } | null;
 };
 
 type OverviewStats = {
@@ -42,7 +48,8 @@ type OverviewStats = {
 };
 
 export type Overview = {
-  location: { id: number; project_id: number | null; name: string | null };
+  /** pe_geschaltet: ProgeoLocation.pe_geschaltet, shown in the config editor. */
+  location: { id: number; project_id: number | null; name: string | null; pe_geschaltet?: boolean };
   devices: OverviewDevice[];
   stats: OverviewStats;
   pinged: boolean;

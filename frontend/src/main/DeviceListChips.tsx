@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
-import { Activity, Image, Sliders, Terminal } from 'react-bootstrap-icons';
+import { Activity, Image, Sliders, Terminal, Wrench } from 'react-bootstrap-icons';
 import { Spinner } from 'react-bootstrap';
 import DeleteIconButton from '../components/ui/kit/DeleteIconButton';
 import { repeatedTestId } from '../testIds';
@@ -189,6 +189,7 @@ export type ActionRights = {
 
 export type ActionHandlers = {
   onCommands: (device: OverviewDevice) => void;
+  onConfigure: (device: OverviewDevice) => void;
   onTestMeasurements: (device: OverviewDevice) => void;
   onDelete: (device: OverviewDevice) => void;
 };
@@ -224,7 +225,7 @@ export const DeviceActions = ({
   );
 };
 
-/** Settings, Lageplan wizard and test measurements - they belong to a location. */
+/** Config, settings, Lageplan wizard and test measurements - they belong to a location. */
 const LocationActions = ({
   device,
   rights,
@@ -239,6 +240,19 @@ const LocationActions = ({
   const { canEdit, isSuperuser, isStaff, canProvision } = rights;
   return (
     <>
+      {/* The device's config/device_config.lua, read from and sent to the
+          device - writing it needs module_devices_edit (it holds the WiFi
+          password, too). */}
+      {canEdit && (
+        <ActionButton
+          label={t('devices_action_configure')}
+          testId="device-list-configure"
+          device={device}
+          onClick={() => handlers.onConfigure(device)}
+        >
+          <Wrench size={14} />
+        </ActionButton>
+      )}
       {/* "Einstellungen" is a superuser-only portal page. */}
       {canEdit && isSuperuser && (
         <ActionButton

@@ -6,6 +6,7 @@ import DeviceCommandsDialog from '../components/device/DeviceCommandsDialog';
 import DeviceProvisionPanel, { type ProvisionedDevice } from '../components/device/DeviceProvisionPanel';
 import ProvisionTestMeasurements from '../components/device/ProvisionTestMeasurements';
 import { staffFlags } from './access';
+import DeviceConfigDialog from './DeviceConfigDialog';
 import useLocationParam from './useLocationParam';
 import usePickableLocations from '../components/location/usePickableLocations';
 import { type OverviewDevice, projectExampleOf } from './deviceListModel';
@@ -104,6 +105,9 @@ const DeviceListView = () => {
   const [deleteTarget, setDeleteTarget] = useState<OverviewDevice | null>(null);
   // Controller commands (sample/cc) of this device - staff only.
   const [commandsTarget, setCommandsTarget] = useState<OverviewDevice | null>(null);
+  // The device whose config the live editor shows (its id: the row is
+  // looked up in the overview, which is reloaded after a save).
+  const [configId, setConfigId] = useState<number | null>(null);
   // "Gerät hinzufügen" is open.
   const [adding, setAdding] = useState(false);
   // The device whose test measurements are shown (new or picked in the list).
@@ -116,6 +120,7 @@ const DeviceListView = () => {
     // Setup and test measurements belong to the previous location.
     setAdding(false);
     setTestDevice(null);
+    setConfigId(null);
     showLocation(locationId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locationId]);
@@ -130,10 +135,12 @@ const DeviceListView = () => {
   // -- rendering ---------------------------------------------------------------
 
   const projectExample = projectExampleOf(overview);
+  const configDevice = overview?.devices.find((device) => device.id === configId) ?? null;
   const columns = useDeviceColumns({
     rights,
     handlers: {
       onCommands: setCommandsTarget,
+      onConfigure: (device) => setConfigId(device.id),
       onTestMeasurements: (device) => setTestDevice(testDeviceOf(device)),
       onDelete: setDeleteTarget,
     },
@@ -190,6 +197,19 @@ const DeviceListView = () => {
       )}
 
       <CommandsOf device={commandsTarget} rights={rights} onClose={() => setCommandsTarget(null)} />
+
+      {configDevice && overview && (
+        <DeviceConfigDialog
+          // A fresh editor per device: its form starts from the device's config.
+          key={configDevice.id}
+          device={configDevice}
+          locationId={overview.location.id}
+          peSwitched={Boolean(overview.location.pe_geschaltet)}
+          canEdit={rights.canEdit}
+          onSaved={() => reload(locationId)}
+          onClose={() => setConfigId(null)}
+        />
+      )}
 
       <DeleteDeviceDialog
         target={deleteTarget}

@@ -116,6 +116,7 @@ def test_location_devices_lists_only_the_locations_devices(api_client, overview_
     body = api_client.get(URL, {"location": location.pk}).json()
 
     assert body["location"]["project_id"] == 940001
+    assert body["location"]["pe_geschaltet"] is False
     rows = {row["id"]: row for row in body["devices"]}
     assert list(rows) == [fresh.id, stale.id, silent.id]
     assert (rows[fresh.id]["online"], rows[fresh.id]["hash_kind"], rows[fresh.id]["ip"]) == (True, "project", "10.0.0.5")

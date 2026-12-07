@@ -1,0 +1,12 @@
+/* The device config editor of the device overview (DeviceConfigDialog). */
+
+.device-config-dialog .device-config-dialog-title {
+  font-size: 1.1rem;
+  font-weight: 400;
+}
+
+.device-config-dialog .device-config-dialog-hint {
+  color: var(--bs-secondary-color);
+  font-size: 0.9rem;
+  margin-bottom: 0.75rem;
+}
