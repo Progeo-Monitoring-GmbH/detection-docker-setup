@@ -27,16 +27,14 @@ const SensorSwatch = ({ color }: { color: string | null }) => (
   />
 );
 
-/** The sensor column: its swatch, its label (gray when disabled), the "selected" badge. */
+/** The sensor column: its swatch, its label (gray when disabled). */
 const SensorCell = ({
   sensor,
   color,
-  primary,
   t,
 }: {
   sensor: ZeitreiheSensor;
   color: string | null;
-  primary: boolean;
   t: TFunction;
 }) => (
   <span data-tag="allowRowEvents" className="zeitreihe-sensor-cell">
@@ -56,15 +54,6 @@ const SensorCell = ({
     >
       {sensor.label}
     </span>
-    {primary && (
-      <span
-        data-tag="allowRowEvents"
-        className="zeitreihe-selected-badge"
-        data-testid="zeitreihe-selected-badge"
-      >
-        {t('status_zeitreihe_selected')}
-      </span>
-    )}
   </span>
 );
 
@@ -98,12 +87,10 @@ export const zeitreiheColumns = ({
   t,
   readingUnit,
   colorOf,
-  primaryId,
 }: {
   t: TFunction;
   readingUnit: ReadingUnit;
   colorOf: (id: string) => string | null;
-  primaryId: string | null;
 }): TableColumn<ZeitreiheSensor>[] => [
   {
     id: 'sensor',
@@ -115,7 +102,6 @@ export const zeitreiheColumns = ({
       <SensorCell
         sensor={sensor}
         color={colorOf(sensor.id)}
-        primary={sensor.id === primaryId}
         t={t}
       />
     ),
@@ -233,12 +219,16 @@ export const ZeitreiheActions = ({
   );
 };
 
+/** The selected sensor's row (the plot's first entry). */
+export const ZEITREIHE_SELECTED_ROW_CLASS = 'zeitreihe-row-selected';
+
 /** One of the linked tables: its title and count, its hint - and its rows. */
 export const ZeitreiheTable = ({
   kind,
   hint,
   data,
   columns,
+  primaryId,
   highlighted,
   onToggle,
   onHighlight,
@@ -247,6 +237,7 @@ export const ZeitreiheTable = ({
   hint: string;
   data: ZeitreiheSensor[];
   columns: TableColumn<ZeitreiheSensor>[];
+  primaryId: string | null;
   highlighted: string | null;
   onToggle: (id: string) => void;
   onHighlight: (id: string | null) => void;
@@ -280,6 +271,10 @@ export const ZeitreiheTable = ({
           paginationPerPage={TABLE_PAGE}
           paginationComponentOptions={{ noRowsPerPage: true }}
           conditionalRowStyles={[
+            {
+              when: (sensor) => sensor.id === primaryId,
+              classNames: [ZEITREIHE_SELECTED_ROW_CLASS],
+            },
             {
               when: (sensor) => sensor.id === highlighted,
               style: { backgroundColor: 'rgba(11, 54, 89, .08)' },

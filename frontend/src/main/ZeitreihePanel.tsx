@@ -60,7 +60,7 @@ const TABLES: {
  * triggered ones; "Zurücksetzen" goes back to the default.
  *
  * The first entry is the selected sensor (picked on the plan, else the top
- * one) - bolder and marked "selected". "Glättung" (on by default) merges
+ * one) - bolder, marked "selected" in the legend, its table rows tinted. "Glättung" (on by default) merges
  * readings close together into their mean; off, every reading shows.
  */
 const ZeitreihePanel = ({
@@ -102,8 +102,8 @@ const ZeitreihePanel = ({
 
   const columns = useMemo(
     () =>
-      zeitreiheColumns({ t, readingUnit, colorOf: shown.colorOf, primaryId }),
-    // colorOf and primaryId follow shownIds.
+      zeitreiheColumns({ t, readingUnit, colorOf: shown.colorOf }),
+    // colorOf follows shownIds.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [t, shown.shownKey, readingUnit],
   );
@@ -182,6 +182,7 @@ const ZeitreihePanel = ({
                   hint={tableHint[kind]}
                   data={rows(sensors)}
                   columns={columns}
+                  primaryId={primaryId}
                   highlighted={highlighted}
                   onToggle={toggleSensor}
                   onHighlight={setHighlighted}
