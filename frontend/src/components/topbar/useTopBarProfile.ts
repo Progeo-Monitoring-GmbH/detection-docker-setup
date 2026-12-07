@@ -78,7 +78,8 @@ export const useTopBarProfile = () => {
 
   // Again after Mein Konto closed: the name may have changed there.
   const loadProfile = () => {
-    void axiosConfig.perform_get(
+    // Shared with the Matrix banner's request for the same profile.
+    void axiosConfig.perform_get_shared(
       auth,
       '/v1/user/profile/',
       (response) => {

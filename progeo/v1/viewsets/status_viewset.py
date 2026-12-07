@@ -14,7 +14,7 @@ from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.files.storage import FileSystemStorage
 from django.db import transaction
-from django.db.models import OuterRef, Subquery
+from django.db.models import Count, Max, OuterRef, Q, Subquery
 from django.http import (
     FileResponse,
     JsonResponse,
@@ -25,6 +25,7 @@ from django.utils import timezone
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.serializers import DateTimeField
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from progeo.authentication import ExpiringTokenAuthentication
@@ -80,6 +81,7 @@ from progeo.helper.project_dbs import (
     release_connection,
     split_enabled,
 )
+from progeo.helper.request_params import int_param
 from progeo.tasks import collect_host_storage_info, run_cad_import
 from progeo.v1.creator import create_progeo_measure_point_safe, save_lageplan_upload
 from progeo.v1.helper import dlog
@@ -121,6 +123,12 @@ def _request_accounts(request):
 
 # Plan PDFs of one upload (a job each, see upload_measure_points_from_pdf).
 MAX_PDF_UPLOADS = 20
+# /v1/status/measurements/ without ?since_hours= / ?limit=: the last day and
+# the newest 500 - it used to load and serialize every measurement of every
+# database the user may see.
+MEASUREMENTS_SINCE_HOURS = 24
+MEASUREMENTS_LIMIT = 500
+MEASUREMENTS_MAX_LIMIT = 5000
 
 
 def _measure_point_location(request, params):
@@ -407,65 +415,74 @@ class StatusViewSet(ProgeoModalViewSet):
     @require_module_permissions("module_measurements_enabled")
     @action(detail=False, url_path="measurements", methods=["GET"])
     def measurements(self, request, *args, **kwargs):
-        since_hours_raw = request.query_params.get("since_hours")
-        since = None
-        if since_hours_raw not in [None, ""]:
-            try:
-                since_hours = max(0, int(since_hours_raw))
-                since = timezone.now() - timedelta(hours=since_hours)
-            except (TypeError, ValueError):
-                return RequestFailed({"reason": "since_hours must be an integer"})
+        """The newest measurements the user may see ("measurements", newest
+        id first per database) and a summary per device
+        ("overview_by_device"). Bounded: the last ?since_hours= hours
+        (MEASUREMENTS_SINCE_HOURS without it) and at most ?limit= measurements
+        (MEASUREMENTS_LIMIT, up to MEASUREMENTS_MAX_LIMIT) - the summary counts
+        every measurement of the time window, in the database."""
+        params = request.query_params
+        since_hours = int_param(params, "since_hours", MEASUREMENTS_SINCE_HOURS, minimum=0)
+        limit = int_param(params, "limit", MEASUREMENTS_LIMIT, minimum=1, maximum=MEASUREMENTS_MAX_LIMIT)
+        since = timezone.now() - timedelta(hours=since_hours)
 
-        def account_measurements(account, db_name, location_ids=None):
-            queryset = (
-                ProgeoMeasurement.for_account(account, using=db_name, user=request.user)
-                .select_related("device")
-                .order_by("-id")
+        serialized = []
+        grouped = {}
+
+        def read(account, db_name, location_ids=None):
+            queryset = ProgeoMeasurement.for_account(account, using=db_name, user=request.user).filter(
+                last_fetched__gte=since
             )
             if location_ids is not None:
                 queryset = queryset.filter(device__location_id__in=location_ids)
-            if since:
-                queryset = queryset.filter(last_fetched__gte=since)
-            return ProgeoMeasurementSerializer(queryset, many=True).data
-
-        serialized = []
-        for account in _request_accounts(request):
-            if split_enabled():
-                for db_name, location_ids in visible_locations_by_db(request.user, account).items():
-                    try:
-                        serialized.extend(account_measurements(account, db_name, location_ids))
-                    finally:
-                        release_connection(db_name)
-            else:
-                serialized.extend(account_measurements(account, account_db(account)))
-
-        grouped = {}
-        for item in serialized:
-            device_id = item.get("device")
-            if device_id not in grouped:
-                grouped[device_id] = {
-                    "device": device_id,
-                    "device_mac": item.get("device_mac"),
-                    "device_hash": item.get("device_hash"),
+            devices = queryset.order_by().values("device", "device__mac", "device__raw_hash").annotate(
+                count=Count("pk"),
+                watching=Count("pk", filter=Q(is_watching=True)),
+                # pk is chronological: the highest one is the newest measurement.
+                newest_id=Max("pk"),
+                newest=Max("last_fetched"),
+            )
+            for row in devices:
+                group = grouped.setdefault(row["device"], {
+                    "device": row["device"],
+                    "device_mac": row["device__mac"],
+                    "device_hash": row["device__raw_hash"],
                     "measurement_count": 0,
                     "watching_count": 0,
                     "latest_measurement_id": None,
                     "latest_last_fetched": None,
-                }
+                })
+                group["measurement_count"] += row["count"]
+                group["watching_count"] += row["watching"]
+                if group["latest_last_fetched"] is None or row["newest"] >= group["latest_last_fetched"]:
+                    group["latest_last_fetched"] = row["newest"]
+                    group["latest_measurement_id"] = row["newest_id"]
+            remaining = limit - len(serialized)
+            if remaining > 0:
+                newest = queryset.select_related("device").order_by("-id")[:remaining]
+                serialized.extend(ProgeoMeasurementSerializer(newest, many=True).data)
 
-            group = grouped[device_id]
-            group["measurement_count"] += 1
-            if item.get("is_watching"):
-                group["watching_count"] += 1
+        for account in _request_accounts(request):
+            if split_enabled():
+                for db_name, location_ids in visible_locations_by_db(request.user, account).items():
+                    try:
+                        read(account, db_name, location_ids)
+                    finally:
+                        release_connection(db_name)
+            else:
+                read(account, account_db(account))
 
-            current_latest = group.get("latest_last_fetched") or ""
-            candidate = item.get("last_fetched") or ""
-            if candidate >= current_latest:
-                group["latest_last_fetched"] = item.get("last_fetched")
-                group["latest_measurement_id"] = item.get("id")
-
-        overview_by_device = sorted(grouped.values(), key=lambda row: row.get("device") or 0)
-        return RequestSuccess({"measurements": serialized, "overview_by_device": overview_by_device})
+        # The time as the measurements' own "last_fetched" is written.
+        as_text = DateTimeField().to_representation
+        overview_by_device = sorted(grouped.values(), key=lambda row: row["device"] or 0)
+        for group in overview_by_device:
+            group["latest_last_fetched"] = as_text(group["latest_last_fetched"])
+        return RequestSuccess({
+            "measurements": serialized,
+            "overview_by_device": overview_by_device,
+            "since_hours": since_hours,
+            "limit": limit,
+        })
 
     @calc_runtime
     @require_module_permissions("module_measurements_enabled")
@@ -659,6 +676,7 @@ class StatusViewSet(ProgeoModalViewSet):
 
     @calc_runtime
     @require_module_permissions("module_devices_enabled", "module_devices_edit")
+    @require_staff_permissions()
     @action(detail=False, url_path="measure_points/airtable_documents", methods=["GET"])
     def airtable_documents(self, request, *args, **kwargs):
         """Staff: the location's MEA documents and drawings (Zeichnungen
@@ -669,8 +687,6 @@ class StatusViewSet(ProgeoModalViewSet):
         of another project (e.g. a source project of a merged one)."""
         from progeo.helper import airtable_documents
 
-        if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
         location, _db_name, error = self._wizard_location(request)
         if error:
             return error
@@ -684,14 +700,13 @@ class StatusViewSet(ProgeoModalViewSet):
 
     @calc_runtime
     @require_module_permissions("module_devices_enabled", "module_devices_edit")
+    @require_staff_permissions()
     @action(detail=False, url_path="measure_points/airtable_documents/download", methods=["GET"])
     def airtable_document_download(self, request, *args, **kwargs):
         """Staff: one of airtable_documents (?document=<record id>) as a file -
         fetched from Airtable now and passed through (its URL expires)."""
         from progeo.helper import airtable_documents
 
-        if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
         location, _db_name, error = self._wizard_location(request)
         if error:
             return error
@@ -1974,11 +1989,10 @@ class StatusViewSet(ProgeoModalViewSet):
 
     @calc_runtime
     @require_module_permissions("module_devices_enabled")
+    @require_staff_permissions()
     @action(detail=False, url_path="list_connected", methods=["GET"])
     def list_connected(self, request, *args, **kwargs):
         # Controller network tooling - creates locations/devices of the controller account.
-        if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
         account = _get_controller_account()
         if not account:
             return RequestFailed({"reason": "No account configured"})
@@ -2050,6 +2064,7 @@ class StatusViewSet(ProgeoModalViewSet):
 
     @calc_runtime
     @require_module_permissions("module_devices_enabled")
+    @require_staff_permissions()
     @action(detail=False, url_path="device_statistics", methods=["GET"])
     def device_statistics(self, request, *args, **kwargs):
         """Staff-only inventory statistics of the account's devices and
@@ -2069,8 +2084,6 @@ class StatusViewSet(ProgeoModalViewSet):
         `cached_only=1` {"missing": true} instead of building it in this
         request when it expired; without, it is built here in one go.
         """
-        if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
         params = request.query_params
 
         def flag(name):
@@ -2114,6 +2127,7 @@ class StatusViewSet(ProgeoModalViewSet):
 
     @calc_runtime
     @require_module_permissions("module_devices_enabled")
+    @require_staff_permissions()
     @action(detail=False, url_path="device_statistics/delete", methods=["POST"])
     def device_statistics_delete(self, request, *args, **kwargs):
         """Delete selected statistics rows (staff).
@@ -2124,8 +2138,6 @@ class StatusViewSet(ProgeoModalViewSet):
         cascaded by accident. Every row names its database, because ids are
         only unique within one project database.
         """
-        if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
         accounts = [account for account in _request_accounts(request) if account]
         if not accounts:
             return RequestFailed({"reason": "No account for this user"})
@@ -2314,6 +2326,7 @@ class StatusViewSet(ProgeoModalViewSet):
 
     @calc_runtime
     @require_module_permissions("module_devices_enabled")
+    @require_staff_permissions()
     @action(detail=False, url_path="devices/detailed", methods=["GET", "POST"])
     def list_device_status_detailed(self, request, *args, **kwargs):
         """Staff: starts the status of every device of every database (read,
@@ -2322,8 +2335,6 @@ class StatusViewSet(ProgeoModalViewSet):
         running is answered again (reused) - helper/device_status_job.py."""
         from progeo.helper import device_status_job
 
-        if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
         try:
             job_id, reused = device_status_job.start_job(request.user)
         except device_status_job.JobError as exc:
@@ -2333,6 +2344,7 @@ class StatusViewSet(ProgeoModalViewSet):
 
     @calc_runtime
     @require_module_permissions("module_devices_enabled")
+    @require_staff_permissions()
     @action(detail=False, url_path=r"devices/detailed/(?P<job_id>[0-9a-f]{32})", methods=["GET"])
     def device_status_detailed_job(self, request, job_id=None, *args, **kwargs):
         """Staff: {"job": {job_id, status: queued|running|done|failed, progress,
@@ -2341,8 +2353,6 @@ class StatusViewSet(ProgeoModalViewSet):
         the user's own jobs only."""
         from progeo.helper import device_status_job
 
-        if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
         job = device_status_job.get_job(job_id)
         if job is None or job.get("user_id") != request.user.pk:
             return RequestFailed({"reason": "Job not found"}, status=404)

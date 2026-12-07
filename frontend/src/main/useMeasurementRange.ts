@@ -17,13 +17,10 @@ import type { MeasurementRange } from './timeRanges';
 const measurementRangeUrl = (locationId: number, demo: boolean, kind?: DeviceKind) =>
   `${demo ? '/v1/demo' : '/v1/location'}/${locationId}/measurement-range/${kind ? `?kind=${kind}` : ''}`;
 
-/** The answer of measurement-range/ - missing fields as null (count 0). */
-const rangeOf = (
-  data: (Omit<Partial<MeasurementRange>, 'count'> & { count?: unknown }) | undefined,
-): MeasurementRange => ({
+/** The answer of measurement-range/ - missing fields as null. */
+const rangeOf = (data: Partial<MeasurementRange> | undefined): MeasurementRange => ({
   first: data?.first ?? null,
   last: data?.last ?? null,
-  count: Number(data?.count ?? 0),
   next: data?.next ?? null,
   offline_after: data?.offline_after ?? null,
 });

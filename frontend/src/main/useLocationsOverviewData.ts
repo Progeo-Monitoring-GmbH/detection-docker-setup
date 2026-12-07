@@ -50,7 +50,8 @@ export const useLocationsOverviewData = () => {
    * search filter in the view, they never reload.
    */
   const fetchLocations = () => {
-    void axiosConfig.perform_get(
+    // Shared with the sidebar's request for the same list (its location count).
+    void axiosConfig.perform_get_shared(
       auth,
       '/v1/location/min/',
       (response) => {

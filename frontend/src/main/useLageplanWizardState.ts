@@ -206,7 +206,8 @@ export const useWizardLocations = (
     const fetchLocations = async () => {
       setLocationLoading(true);
       try {
-        await axiosConfig.perform_get(
+        // Shared with the sidebar's request for the same list.
+        await axiosConfig.perform_get_shared(
           auth,
           '/v1/location/min/',
           (response) => {

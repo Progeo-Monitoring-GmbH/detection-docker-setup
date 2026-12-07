@@ -9,20 +9,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // smartex dm (1) unless a test picks another product.
 const LOCATION = { id: 7, project_id: 7078, name: 'Halle 7', project_type: 1 };
 
-vi.mock('../axiosConfig', () => ({
-  default: {
-    perform_get: (_auth: unknown, url: string, ok: (response: unknown) => void) => {
-      requested.push(url);
-      if (url === '/v1/location/min/') {
-        ok({ data: [{ ...LOCATION, project_type: product.type }] });
-      } else if (url.startsWith('/v1/status/measure_points/')) {
-        ok({ data: { points: [], devices: [], lageplans: [] } });
-      }
-      return Promise.resolve();
-    },
-    perform_post: () => Promise.resolve(),
-  },
-}));
+vi.mock('../axiosConfig', () => {
+  const get = (_auth: unknown, url: string, ok: (response: unknown) => void) => {
+    requested.push(url);
+    if (url === '/v1/location/min/') {
+      ok({ data: [{ ...LOCATION, project_type: product.type }] });
+    } else if (url.startsWith('/v1/status/measure_points/')) {
+      ok({ data: { points: [], devices: [], lageplans: [] } });
+    }
+    return Promise.resolve();
+  };
+  // The location list is a shared request - answered like every other GET.
+  return { default: { perform_get: get, perform_get_shared: get, perform_post: () => Promise.resolve() } };
+});
 const product = vi.hoisted(() => ({ type: 1 }));
 // Every GET the wizard sends.
 const requested = vi.hoisted(() => [] as string[]);

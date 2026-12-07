@@ -136,6 +136,53 @@ def test_measurements_require_permission(api_client, world):
     assert api_client.get("/v1/status/measurements/").status_code == 403
 
 
+def test_measurements_cover_the_last_day_by_default(api_client, world):
+    _location, _hidden_location, (first, _second), measurements, _hidden, user = world
+    old =f.make_measurement(first, pairs=[4], fetched_at=timezone.now() - timedelta(hours=30))
+    api_client.force_authenticate(user=user)
+
+    recent = _get(api_client, "/v1/status/measurements/")
+    longer = _get(api_client, "/v1/status/measurements/", since_hours=48)
+
+    assert recent["since_hours"] == 24
+    assert old.id not in {row["id"] for row in recent["measurements"]}
+    assert {row["id"] for row in longer["measurements"]} == {old.id, *(m.id for m in measurements)}
+    counts = {row["device"]: row["measurement_count"] for row in longer["overview_by_device"]}
+    assert counts[first.id] == 3
+
+
+def test_measurements_limit_cuts_the_list_but_not_the_overview(api_client, world):
+    _location, _hidden_location, (first, second), measurements, _hidden, user = world
+    api_client.force_authenticate(user=user)
+
+    body = _get(api_client, "/v1/status/measurements/", limit=1)
+
+    assert body["limit"] == 1
+    assert [row["id"] for row in body["measurements"]] == [measurements[2].id]  # the newest one
+    by_device = {row["device"]: row for row in body["overview_by_device"]}
+    assert by_device[first.id]["measurement_count"] == 2
+    assert by_device[second.id]["measurement_count"] == 1
+    newest = next(row for row in _get(api_client, "/v1/status/measurements/")["measurements"]
+                  if row["id"] == measurements[1].id)
+    assert by_device[first.id]["latest_last_fetched"] == newest["last_fetched"]
+
+
+@pytest.mark.parametrize(("asked", "used"), [("0", 1), ("-3", 1), ("999999", 5000), ("", 500)])
+def test_measurements_limit_is_clamped(api_client, world, asked, used):
+    api_client.force_authenticate(user=world[5])
+
+    assert _get(api_client, "/v1/status/measurements/", limit=asked)["limit"] == used
+
+
+def test_measurements_reject_non_integer_limit(api_client, world):
+    api_client.force_authenticate(user=world[5])
+
+    response = api_client.get("/v1/status/measurements/", {"limit": "many"})
+
+    assert response.status_code == 400
+    assert response.json()["reason"] == "limit must be an integer"
+
+
 # -- measurements/watch ------------------------------------------------------
 
 def _watch(api_client, payload):

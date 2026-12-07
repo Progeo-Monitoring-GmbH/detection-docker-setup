@@ -10,6 +10,8 @@ def rest_framework(datetime_format: str) -> dict:
     """settings.REST_FRAMEWORK."""
     return {
         "DATETIME_FORMAT": datetime_format,
+        # RequestError (helper/basics.py) as its RequestFailed answer.
+        "EXCEPTION_HANDLER": "progeo.helper.basics.request_exception_handler",
 
         "DEFAULT_PERMISSION_CLASSES": [
             "rest_framework.permissions.IsAuthenticated",

@@ -39,7 +39,8 @@ const useMatrixPromoState = (audience: boolean) => {
     if (hidden || !audience) {
       return;
     }
-    void axiosConfig.perform_get(
+    // Shared with the top bar's request for the same profile.
+    void axiosConfig.perform_get_shared(
       auth,
       '/v1/user/profile/',
       (response) => setAccount((response?.data?.matrix as MatrixAccount | null) || null),

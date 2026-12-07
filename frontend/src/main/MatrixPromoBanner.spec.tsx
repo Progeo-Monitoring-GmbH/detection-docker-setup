@@ -21,7 +21,8 @@ vi.mock('../../hooks/usePermissions', () => ({
 }));
 vi.mock('../axiosConfig', () => ({
   default: {
-    perform_get: (_auth: unknown, _url: string, ok: (response: unknown) => void) => {
+    // The profile is a request shared with the top bar.
+    perform_get_shared: (_auth: unknown, _url: string, ok: (response: unknown) => void) => {
       state.gets += 1;
       ok({ data: { matrix: state.matrix } });
       return Promise.resolve();

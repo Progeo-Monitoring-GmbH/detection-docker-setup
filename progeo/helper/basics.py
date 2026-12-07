@@ -39,6 +39,34 @@ class RequestFailed(Response):
         super().__init__(data=data, status=status, **kwargs)
 
 
+class RequestError(Exception):
+    """Ends a request with RequestFailed({"reason": reason, **data}, status)
+    from anywhere below its view - a helper that looks something up or reads
+    a parameter raises it instead of returning (value, error) for every
+    caller to check. request_exception_handler makes the answer of it.
+    Raised inside transaction.atomic() it rolls that back, unlike a returned
+    RequestFailed: raise it while reading the request, before changing data."""
+
+    def __init__(self, reason, status=400, **data):
+        super().__init__(reason)
+        self.reason = reason
+        self.status = status
+        self.data = data
+
+    def response(self):
+        return RequestFailed({"reason": self.reason, **self.data}, status=self.status)
+
+
+def request_exception_handler(exc, context):
+    """REST_FRAMEWORK["EXCEPTION_HANDLER"] (drf_config.py): RequestError as
+    its RequestFailed, everything else as DRF answers it."""
+    if isinstance(exc, RequestError):
+        return exc.response()
+    from rest_framework.views import exception_handler
+
+    return exception_handler(exc, context)
+
+
 # ######################################################################## #
 # #####  H E L P E R - F U N C T I O N S ################################# #
 # ######################################################################## #

@@ -7,9 +7,7 @@ from django.db.models import DateTimeField, OuterRef, Subquery
 from django.utils import timezone
 from rest_framework.decorators import action
 
-from progeo.decorator import (
-    require_module_permissions,
-)
+from progeo.decorator import require_module_permissions, require_staff_permissions
 from progeo.helper import airtable_device_configs, airtable_locations, device_commands
 from progeo.helper import device_provisioning as provisioning
 from progeo.helper.account_db import default_account
@@ -465,6 +463,7 @@ class DeviceProvisioningMixin:
     # Staff-only: both look at (and write) the locations of every account.
 
     @require_module_permissions("module_devices_provision")
+    @require_staff_permissions()
     @action(detail=False, url_path="provision/airtable/sync", methods=["POST"])
     def provision_airtable_sync(self, request, *args, **kwargs):
         """Fetch the Airtable projects in airtable_locations.STATUSES
@@ -473,8 +472,6 @@ class DeviceProvisioningMixin:
         merge-update their existing locations and return the projects
         without one with their status (`signed` goes to
         provision/airtable/import)."""
-        if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
         try:
             rows = airtable_locations.fetch_rows(AirtableHelper())
         except airtable_locations.AirtableSyncError as exc:
@@ -490,12 +487,11 @@ class DeviceProvisioningMixin:
         })
 
     @require_module_permissions("module_devices_provision")
+    @require_staff_permissions()
     @action(detail=False, url_path="provision/airtable/import", methods=["POST"])
     def provision_airtable_import(self, request, *args, **kwargs):
         """Create a location under `account` for each of `project_ids` (of
         the signed sync result)."""
-        if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
         try:
             rows = airtable_locations.unsign_rows(request.data.get("signed"))
         except airtable_locations.AirtableSyncError as exc:

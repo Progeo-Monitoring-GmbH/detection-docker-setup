@@ -209,6 +209,30 @@ def test_climate_allows_three_years(api_client, climate_location):
     assert api_client.get(f"/v1/location/{location.id}/climate/?days=5000").json()["days"] == 1096
 
 
+def test_views_load_the_payload_only_where_the_samples_come_from_it():
+    """_lean: raw_data stays in the database for measurements with stored
+    potentials; the others get theirs in one query, not one each."""
+    from django.test.utils import CaptureQueriesContext
+
+    from progeo.v1.viewsets.locations_viewset import _lean
+
+    device = f.make_device(f.make_location(f.make_account(), project_id=4344), raw_hash=f.unique("lean"))
+    stored = f.make_measurement(device, pairs=[5, 7])
+    old = [f.make_measurement(device), f.make_measurement(device)]
+    rows = ProgeoMeasurement.objects.using(f.DB)
+    rows.filter(pk=stored.pk).update(raw_data={"imei": "350000000000001"})
+    rows.filter(pk=old[0].pk).update(raw_data={"samples": [0, 3, 0, 4]})
+    rows.filter(pk=old[1].pk).update(raw_data={"measure": {"samples": [0, 8]}})
+
+    with CaptureQueriesContext(connections[f.DB]) as captured:
+        loaded = _lean(rows.filter(device=device).order_by("pk")[:10])
+        samples = [row.get_sample_values(raw=True) for row in loaded]
+
+    assert samples == [[0, 5, 0, 7], [0, 3, 0, 4], [0, 8]]
+    assert len(captured) == 2
+    assert [("raw_data" in row.get_deferred_fields()) for row in loaded] == [True, False, False]
+
+
 def test_measurement_range_reports_the_data_span(api_client, climate_location):
     location, day = climate_location
 
@@ -216,7 +240,7 @@ def test_measurement_range_reports_the_data_span(api_client, climate_location):
 
     assert response.status_code == 200, response.content
     body = response.json()
-    assert body["count"] == 3
+    assert "count" not in body  # counting read every measurement of the location
     assert datetime.datetime.fromisoformat(body["first"]) == day - timedelta(hours=2)
     assert datetime.datetime.fromisoformat(body["last"]) > datetime.datetime.fromisoformat(body["first"])
 
@@ -278,13 +302,13 @@ def test_measurement_range_by_kind(api_client, mixed_location):
     climate = api_client.get(url + "?kind=climate").json()
     everything = api_client.get(url).json()
 
+    assert datetime.datetime.fromisoformat(leak["first"]) == now - timedelta(hours=3)
     assert datetime.datetime.fromisoformat(leak["last"]) == now - timedelta(hours=2)
-    assert leak["count"] == 2
     # The climate sensor's 10-min interval does not move the leak forecast.
     assert datetime.datetime.fromisoformat(leak["next"]) == now - timedelta(hours=1)
+    assert climate["first"] == climate["last"]
     assert datetime.datetime.fromisoformat(climate["last"]) == now - timedelta(minutes=5)
-    assert climate["count"] == 1
-    assert everything["count"] == 3
+    assert datetime.datetime.fromisoformat(everything["first"]) == now - timedelta(hours=3)
     assert datetime.datetime.fromisoformat(everything["last"]) == now - timedelta(minutes=5)
 
 

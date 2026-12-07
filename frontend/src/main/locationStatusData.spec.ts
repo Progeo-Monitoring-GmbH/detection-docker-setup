@@ -101,7 +101,7 @@ describe('historySpecFor', () => {
 
   it('covers the measurement range', () => {
     const spec = historySpecFor(
-      { first: '2026-10-01T00:00:00Z', last: '2026-10-29T00:00:00Z', count: 10 },
+      { first: '2026-10-01T00:00:00Z', last: '2026-10-29T00:00:00Z' },
       false,
       now,
     );
@@ -112,7 +112,7 @@ describe('historySpecFor', () => {
 
   it('falls back to the last 90 days without measurements or on failure', () => {
     for (const spec of [
-      historySpecFor({ first: null, last: null, count: 0 }, false, now),
+      historySpecFor({ first: null, last: null }, false, now),
       historySpecFor(null, true, now),
     ]) {
       expect(spec).not.toBeNull();

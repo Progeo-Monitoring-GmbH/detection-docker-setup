@@ -27,6 +27,7 @@ from progeo.decorator import (
     has_module_permissions,
     permission_denied_response,
     require_module_permissions,
+    require_staff_permissions,
 )
 from progeo.helper import device_commands, device_sms, firmware_update
 from progeo.helper.account_db import account_db, default_account
@@ -158,13 +159,12 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
         return super().destroy(request, *args, **kwargs)
 
     @require_module_permissions("module_devices_enabled")
+    @require_staff_permissions()
     @action(detail=True, url_path="notify_on_measurements", methods=["POST"])
     def set_notify_on_measurements(self, request, pk=None, *args, **kwargs):
         """{"enabled": true|false} - staff only. While set, the device's next
         measurement mails every staff user once and clears it again
         (helper/measurement_notice.py). ?location= names the database."""
-        if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
         enabled = request.data.get("enabled") if isinstance(request.data, dict) else None
         if isinstance(enabled, str):
             enabled = {"true": True, "1": True, "false": False, "0": False}.get(enabled.strip().lower())
@@ -523,15 +523,13 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
         return RequestSuccess({"data": echo, "measurement": asdict(measurement)})
 
 
+    @require_staff_permissions()
     @action(detail=False, url_path="legacy/fetch", methods=["POST"])
     def fetch_legacy_project(self, request, *args, **kwargs):
         """Download https://data-progeo.net/gprs{project_id}.txt, parse it and
         import the measurements. Entries are only created when no measurement
         exists for the same project_id + datetime (no duplicates).
         """
-        if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
-
         project_id = request.data.get("project_id")
         try:
             project_id = int(project_id)

@@ -25,7 +25,8 @@ HISTORY = 400  # max_values entries of a long-open alarm
 
 
 def _request(user):
-    return SimpleNamespace(user=user, query_params={})
+    # .method: what the permission decorators know a request by.
+    return SimpleNamespace(user=user, query_params={}, method="GET")
 
 
 def _open_alarm(device, peak, status=ProgeoAlarm.Status.NEU):

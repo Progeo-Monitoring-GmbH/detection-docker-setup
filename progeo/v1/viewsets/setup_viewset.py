@@ -16,7 +16,7 @@ from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
-from progeo.decorator import calc_runtime, require_module_permissions
+from progeo.decorator import calc_runtime, require_module_permissions, require_staff_permissions
 from progeo.helper.account_db import default_account
 from progeo.helper.basics import (
     RequestFailed,
@@ -28,7 +28,6 @@ from progeo.helper.basics import (
 from progeo.helper.cacher import search_clear_cache
 from progeo.helper.controller_wifi import get_controller_wifi
 from progeo.helper.emails import send_info_mail
-from progeo.helper.location_access import is_staff_admin
 from progeo.helper.mfs_log import create_MfS_log
 from progeo.helper.tokens import revoke_user_tokens
 from progeo.security import safe_join
@@ -180,12 +179,11 @@ class SetupViewSet(viewsets.ViewSet):
             elog("celery status:", repr(e))
             return RequestFailed({"celery": "error", "reason": "Background worker not reachable"})
 
+    # Same rules as StaffUserPasswordView: staff only, superusers only by superusers.
     @require_module_permissions("module_admin_enabled")
+    @require_staff_permissions()
     @action(detail=False, url_path="change_pw", methods=["POST"])
     def change_user_password(self, request, *args, **kwargs):
-        # Same rules as StaffUserPasswordView: staff only, superusers only by superusers.
-        if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
         _user = request.data.get("user")
         if not _user:
             return RequestFailed({"reason": "No user"})
@@ -272,10 +270,9 @@ class AccountViewSet(ProgeoModalViewSet):
         return Account.objects.filter(users=self.request.user)
 
     @calc_runtime
+    @require_staff_permissions()
     @action(detail=False, url_path="templates", methods=["GET"])
     def get_available_templates(self, request, *args, **kwargs):
         # The template folder of the default account - the same for everyone.
-        if not is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
         templates, _ = default_account().get_templates()
         return RequestSuccess({"templates": FileSerializer(templates, many=True).data})

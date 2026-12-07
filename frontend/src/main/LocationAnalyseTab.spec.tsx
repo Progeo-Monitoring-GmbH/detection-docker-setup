@@ -22,7 +22,6 @@ const translation = vi.hoisted(() => ({ t: (key: string) => key }));
 const measurementRange = vi.hoisted(() => ({
   first: '2020-01-01T00:00:00Z',
   last: null,
-  count: 1,
 }));
 const snackbar = vi.hoisted(() => ({ enqueueSnackbar: vi.fn() }));
 // Stable per test like the real context - loads depend on it.

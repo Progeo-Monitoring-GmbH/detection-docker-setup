@@ -20,6 +20,7 @@ from django.db.models import (
     Avg,
     BooleanField,
     Count,
+    DurationField,
     ExpressionWrapper,
     F,
     Max,
@@ -27,8 +28,9 @@ from django.db.models import (
     OuterRef,
     Q,
     Subquery,
+    Window,
 )
-from django.db.models.functions import TruncDay
+from django.db.models.functions import Lag, TruncDay
 from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework.authentication import SessionAuthentication
@@ -57,6 +59,7 @@ from progeo.helper import (
 )
 from progeo.helper.account_db import account_db, default_account
 from progeo.helper.basics import (
+    RequestError,
     RequestFailed,
     RequestSuccess,
     dlog,
@@ -79,6 +82,7 @@ from progeo.helper.location_access import (
     can_see_location,
     configured_accounts,
     is_account_member,
+    is_staff_admin,
     listed_locations,
     location_q,
     resolve_request_accounts,
@@ -93,6 +97,7 @@ from progeo.helper.project_dbs import (
     map_databases,
     split_enabled,
 )
+from progeo.helper.request_params import datetime_param, int_param
 from progeo.tasks import render_heatmap_video
 from progeo.v1.creator import save_lageplan_upload
 from progeo.v1.models import (
@@ -143,7 +148,7 @@ def _may_revoke_account(user, account) -> bool:
     and customer admins (module_customer_admin_enabled) who are members of it -
     they manage the customers of their account; another customer admin only
     staff take out (helper/account_members.account_change_refusal)."""
-    if _is_staff_admin(user):
+    if is_staff_admin(user):
         return True
     return bool(
         account is not None
@@ -165,26 +170,22 @@ def _as_bool(value) -> bool:
 
 
 def _target_lageplan(db_name, location, lageplan_id):
-    """(lageplan, error) for edits of one of the location's Lageplans: the
-    one with `lageplan_id` (the wizard's pick), else the active one (same
-    choice as the status view)."""
+    """The Lageplan an edit of the location works on: the one with
+    `lageplan_id` (the wizard's pick), else the active one (same choice as
+    the status view). RequestError without it."""
     lageplans = ProgeoLageplan.objects.using(db_name).filter(location=location)
     if lageplan_id not in (None, ""):
         try:
             lageplan = lageplans.filter(pk=int(lageplan_id)).first()
         except (TypeError, ValueError):
-            return None, RequestFailed({"reason": "Invalid lageplan_id"})
+            raise RequestError("Invalid lageplan_id") from None
         if not lageplan:
-            return None, RequestFailed({"reason": "Lageplan not found for this location"})
-        return lageplan, None
+            raise RequestError("Lageplan not found for this location")
+        return lageplan
     lageplan = lageplans.order_by(*ProgeoLageplan.ORDER).first()
     if not lageplan:
-        return None, RequestFailed({"reason": "No Lageplan uploaded for this location"})
-    return lageplan, None
-
-
-def _is_staff_admin(user) -> bool:
-    return bool(getattr(user, "is_staff", False) or getattr(user, "is_superuser", False))
+        raise RequestError("No Lageplan uploaded for this location")
+    return lageplan
 
 
 def _is_customer_admin(user) -> bool:
@@ -195,7 +196,7 @@ def _is_customer_admin(user) -> bool:
     single actions still need their own permissions (module_notifications_add,
     module_user_invitable, module_user_revokable)."""
     return (
-        _is_staff_admin(user)
+        is_staff_admin(user)
         or has_module_permissions(user, "module_locations_edit")
         or has_module_permissions(user, CUSTOMER_ADMIN_PERMISSION)
     )
@@ -254,34 +255,35 @@ def _rounded(value, digits=2):
 MISSED_FOR_OFFLINE = 3
 
 
-def _device_schedules(location, account, user, kind=None):
-    """[(newest measurement, send interval in s)] of the location's measured
-    devices with an interval (data_interval > 0). `kind`: only the devices of
-    that kind (device_kinds.py)."""
+def _device_spans(location, account, user, kind=None):
+    """[(first, last measurement time, send interval in s)] of the location's
+    measured devices. `kind`: only the devices of that kind (device_kinds.py).
+    One query: per device its oldest and its newest measurement by time - in a
+    project database two lookups in the (device_id, last_fetched) index
+    instead of reading every measurement of the location."""
     db_name = location_db(location, account)
-    newest = (
+    times = (
         ProgeoMeasurement.for_account(account, using=db_name, user=user)
         .filter(device=OuterRef("pk"))
-        # pk is chronological - no index on last_fetched needed.
-        .order_by("-pk")
-        .values("last_fetched")[:1]
+        .values("last_fetched")
     )
     devices = (
         ProgeoDevice.objects.using(db_name)
-        .filter(kind_q(kind), location=location, data_interval__gt=0)
-        .annotate(newest=Subquery(newest))
-        .values_list("newest", "data_interval")
+        .filter(kind_q(kind), location=location)
+        .annotate(
+            first=Subquery(times.order_by("last_fetched")[:1]),
+            last=Subquery(times.order_by("-last_fetched")[:1]),
+        )
+        .values_list("first", "last", "data_interval")
     )
-    return [(newest, interval) for newest, interval in devices if newest is not None]
+    return [span for span in devices if span[1] is not None]
 
 
-def next_measurement_of(location, account, user, kind=None, schedules=None):
+def next_measurement_of(schedules):
     """When the location's next measurement is expected: per device its
     newest measurement plus its send interval (data_interval), the earliest
     of them. None without a measured device with an interval. May lie in the
-    past (overdue). `kind`: only the devices of that kind (device_kinds.py)."""
-    if schedules is None:
-        schedules = _device_schedules(location, account, user, kind)
+    past (overdue). `schedules`: [(newest measurement, send interval in s)]."""
     return min((newest + timedelta(seconds=interval) for newest, interval in schedules), default=None)
 
 
@@ -317,23 +319,22 @@ def latest_measurement_id_of(location, account, user, kind=None):
 
 
 def measurement_range_of(location, account, user, kind=None):
-    """{"first", "last", "count", "next", "offline_after"} of a location's
+    """{"first", "last", "next", "offline_after"} of a location's
     measurements (measurement time); "next" is the expected next one
     (next_measurement_of), "offline_after" when the installation counts as
     offline (offline_after_of). `kind`: only the measurements of that kind of
-    device (device_kinds.py)."""
-    stats = (
-        ProgeoMeasurement.for_account(account, using=location_db(location, account), user=user)
-        .filter(kind_q(kind, "device__"), device__location=location)
-        .aggregate(first=Min("last_fetched"), last=Max("last_fetched"), count=Count("id"))
-    )
-    schedules = _device_schedules(location, account, user, kind) if stats["last"] else []
-    upcoming = next_measurement_of(location, account, user, kind, schedules)
+    device (device_kinds.py). No count: it read every measurement of the
+    location on each call, and no page shows it."""
+    spans = _device_spans(location, account, user, kind)
+    first = min((first for first, _last, _interval in spans), default=None)
+    last = max((last for _first, last, _interval in spans), default=None)
+    # Devices without a send interval (data_interval 0) have no schedule.
+    schedules = [(newest, interval) for _first, newest, interval in spans if interval and interval > 0]
+    upcoming = next_measurement_of(schedules)
     offline_after = offline_after_of(schedules)
     return {
-        "first": stats["first"].isoformat() if stats["first"] else None,
-        "last": stats["last"].isoformat() if stats["last"] else None,
-        "count": stats["count"],
+        "first": first.isoformat() if first else None,
+        "last": last.isoformat() if last else None,
         "next": upcoming.isoformat() if upcoming else None,
         "offline_after": offline_after.isoformat() if offline_after else None,
     }
@@ -341,11 +342,8 @@ def measurement_range_of(location, account, user, kind=None):
 
 def _window_days(request):
     """?days=N (the Analyse tab's "last 24 h / 7 / 30 days"), clamped to
-    1..MAX_HISTORY_DAYS; None without it. ValueError if not an integer."""
-    raw = request.query_params.get("days")
-    if raw in (None, ""):
-        return None
-    return max(1, min(int(raw), MAX_HISTORY_DAYS))
+    1..MAX_HISTORY_DAYS; None without it. RequestError if not an integer."""
+    return int_param(request.query_params, "days", minimum=1, maximum=MAX_HISTORY_DAYS)
 
 
 # Heatmap in steps (?step=<seconds>): at most this many frames per request.
@@ -364,12 +362,6 @@ def _days_window(days, until):
     comparison with the past), else up to now (to: None)."""
     end = _db_datetime(until) if until else None
     return (end or timezone.now()) - timedelta(days=days), end
-
-
-def _query_datetime(request, name):
-    """?<name>= as a datetime (ISO-8601); None without it. ValueError if invalid."""
-    raw = request.query_params.get(name)
-    return datetime.fromisoformat(raw) if raw not in (None, "") else None
 
 
 def _db_datetime(value):
@@ -715,6 +707,26 @@ class _FrameMatrix:
         return data
 
 
+def _lean(measurements):
+    """The measurements of the queryset `measurements` as a list, for views
+    that read their sample values only: without raw_data (the device's
+    payload - a few hundred bytes per measurement, 10 kB in some projects),
+    which the samples come from just where no potentials are stored (a
+    measurement being ingested, old imports). Those get theirs in one more
+    query - never one per measurement."""
+    rows = list(measurements.defer("raw_data"))
+    bare = [row for row in rows if row.eigenpotenzial is None or row.wirkpotenzial is None]
+    if bare:
+        payloads = dict(
+            ProgeoMeasurement.objects.using(measurements.db)
+            .filter(pk__in=[row.pk for row in bare])
+            .values_list("pk", "raw_data")
+        )
+        for row in bare:
+            row.raw_data = payloads.get(row.pk, {})
+    return rows
+
+
 def _spread_over_window(queryset, limit):
     """(at most `limit` measurements of `queryset`, oldest first, total count
     in it). A time window can hold far more measurements than a chart shows:
@@ -724,7 +736,7 @@ def _spread_over_window(queryset, limit):
     total = len(ids)
     if total > limit:
         ids = [ids[-1]] if limit == 1 else [ids[round(i * (total - 1) / (limit - 1))] for i in range(limit)]
-    return list(queryset.filter(pk__in=ids).order_by("last_fetched", "pk")), total
+    return _lean(queryset.filter(pk__in=ids).order_by("last_fetched", "pk")), total
 
 
 # A device without a measurement for longer than this is offline - the
@@ -738,21 +750,33 @@ def _offline_spans(queryset, window_from, window_to):
     apart - from all of them, not the spread shown (a year's spread is far
     sparser than a day). The measurement before the window counts (a gap
     reaching into it), and the end: a device silent since is offline until
-    then. A device without any measurement before the window's end has none."""
+    then. A device without any measurement before the window's end has none.
+    The gaps inside the window are found in the database (each measurement
+    against the one before it) - only they are read, not every timestamp of
+    the window (150,000 for three years of a 10-minute device)."""
     end = window_to or timezone.now()
     inside = queryset.filter(last_fetched__gte=window_from, last_fetched__lte=end)
-    times = list(inside.order_by("last_fetched").values_list("last_fetched", flat=True))
     before = (queryset.filter(last_fetched__lt=window_from)
               .order_by("-last_fetched").values_list("last_fetched", flat=True).first())
-    if before is not None:
-        times.insert(0, before)
-    if not times:
-        return []
-    spans = []
-    for start, stop in zip(times, [*times[1:], end], strict=False):
-        if stop - start > OFFLINE_GAP:
-            spans.append({"from": max(start, window_from).isoformat(), "to": stop.isoformat()})
-    return spans
+    edges = inside.aggregate(first=Min("last_fetched"), last=Max("last_fetched"))
+    if edges["first"] is None:
+        silences = [(before, end)] if before is not None else []
+    else:
+        gaps = (
+            inside.order_by()
+            .annotate(previous=Window(Lag("last_fetched"), order_by=F("last_fetched").asc()))
+            .annotate(silence=ExpressionWrapper(F("last_fetched") - F("previous"), output_field=DurationField()))
+            .filter(silence__gt=OFFLINE_GAP)
+            .order_by("last_fetched")
+            .values_list("previous", "last_fetched")
+        )
+        silences = [(before, edges["first"])] if before is not None else []
+        silences += [*gaps, (edges["last"], end)]
+    return [
+        {"from": max(start, window_from).isoformat(), "to": stop.isoformat()}
+        for start, stop in silences
+        if stop - start > OFFLINE_GAP
+    ]
 
 
 def _sensor_points_data(points, location, db_name, names=None):
@@ -859,7 +883,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         # Staff-wide fallback: lets a staff/admin user act on a location
         # outside their own bound account (e.g. the Verwaltung cross-tenant
         # dashboard's permissions modal, reusing access/access_delete as-is).
-        if user and _is_staff_admin(user):
+        if user and is_staff_admin(user):
             for account in configured_accounts():
                 qs = ProgeoLocation.objects.using(account_db(account)).filter(account=account)
                 location = (
@@ -868,6 +892,15 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
                 if location:
                     return location, account
         return None, None
+
+    @classmethod
+    def _location(cls, request, pk=None, project_id=None):
+        """_find_location for an action that needs the location: without one
+        the request ends with "Location not found" (RequestError)."""
+        location, account = cls._find_location(request, pk=pk, project_id=project_id)
+        if not location:
+            raise RequestError("Location not found")
+        return location, account
 
     @classmethod
     def _find_project_locations(cls, request, project_ids):
@@ -895,7 +928,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
 
         for account in cls._resolve_request_accounts(request):
             scan(account, location_q(user, account))
-        if user and _is_staff_admin(user):
+        if user and is_staff_admin(user):
             for account in configured_accounts():
                 scan(account, Q(account=account))
         return found
@@ -967,7 +1000,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
             "manager", "telefon", "mail", "project_type", "parent_location", "merged_at",
         )
         # Staff see the readiness score next to the names (location_readiness).
-        staff = _is_staff_admin(getattr(request, "user", None))
+        staff = is_staff_admin(getattr(request, "user", None))
         # Staff and customer admins: the customer's project number (shown and searched).
         project_nr = account_members.sees_customer_project_nr(getattr(request, "user", None))
         extra_fields = (("readiness_score",) if staff else ()) + (("customer_project_nr",) if project_nr else ())
@@ -1096,14 +1129,13 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
     # Ids per GET /v1/location/flags/ request.
     FLAGS_MAX_IDS = 500
 
+    @require_staff_permissions()
     @action(detail=False, url_path="flags", methods=["GET"])
     def flags(self, request, *args, **kwargs):
         """Staff: the "switched off" flags of locations, for the striped rows of
         every location table - ?ids=1,2,3 -> {"flags": {id: {notifications_disabled,
         purgeable}}}. Read from "default" (where both are switched), ids not
         there from the configured accounts' databases; unknown ids are left out."""
-        if not _is_staff_admin(getattr(request, "user", None)):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
         try:
             ids = {int(value) for value in request.query_params.get("ids", "").split(",") if value.strip()}
         except ValueError:
@@ -1124,6 +1156,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
                              "readiness_score": readiness_score}
         return RequestSuccess({"flags": {str(pk): value for pk, value in found.items()}})
 
+    @require_staff_permissions()
     @action(detail=True, url_path="readiness", methods=["GET"])
     def readiness(self, request, pk=None, *args, **kwargs):
         """Staff: the "is the location ready?" checklist of one location
@@ -1132,11 +1165,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         status, values}], at}."""
         from progeo.helper.location_readiness import check_location
 
-        if not _is_staff_admin(getattr(request, "user", None)):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
+        location, account = self._location(request, pk)
         result = check_location(location, account)
         return RequestSuccess({
             "location": {"id": location.pk, "project_id": location.project_id, "name": location.name,
@@ -1144,6 +1173,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
             **result,
         })
 
+    @require_staff_permissions()
     @action(detail=True, url_path="readiness/airtable", methods=["POST"])
     def readiness_airtable(self, request, pk=None, *args, **kwargs):
         """Staff, checklist "Mit Airtable verknüpft" -> "Beheben": load the
@@ -1160,11 +1190,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         from progeo.helper.airtable_locations import AirtableSyncError, link_location
         from progeo.helper.location_readiness import check_location
 
-        if not _is_staff_admin(getattr(request, "user", None)):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
+        location, account = self._location(request, pk)
         accept = request.data.get("accept") if isinstance(request.data, dict) else None
         if accept is not None and not isinstance(accept, dict):
             return RequestFailed({"reason": "accept must be an object {field: value}"})
@@ -1182,6 +1208,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
             "airtable": linked,
         })
 
+    @require_staff_permissions()
     @action(detail=False, url_path="readiness", methods=["GET"])
     def readiness_list(self, request, *args, **kwargs):
         """Staff: the stored scores of every location of the configured
@@ -1190,8 +1217,6 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         have score None (run the location_readiness command)."""
         from progeo.helper.location_readiness import CHECK_KEYS, FAIL, level_of
 
-        if not _is_staff_admin(getattr(request, "user", None)):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
         rows = {}
         for database in dict.fromkeys(account_db(account) for account in configured_accounts()):
             for location in ProgeoLocation.objects.using(database).only(
@@ -1214,6 +1239,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         return RequestSuccess({"locations": ordered})
 
     @require_module_permissions("module_locations_enabled")
+    @require_staff_permissions()
     @action(detail=True, url_path="purgeable", methods=["POST"])
     def purgeable(self, request, pk=None, *args, **kwargs):
         """Staff mark a stale / never-measured location as purgeable
@@ -1225,8 +1251,6 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         from progeo.helper.readiness_qa import purgeable_changed
         from progeo.v1.viewsets.status_viewset import _request_accounts
 
-        if not _is_staff_admin(getattr(request, "user", None)):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
         data = request.data if hasattr(request.data, "get") else {}
         if "purgeable" not in data:
             return RequestFailed({"reason": "purgeable must be true, false or null"})
@@ -1236,9 +1260,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
                 value.strip().lower(), "invalid")
         if value not in (True, False, None):
             return RequestFailed({"reason": "purgeable must be true, false or null"})
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
+        location, account = self._location(request, pk)
         qa = None
         if location.purgeable != value:
             location.purgeable = value
@@ -1268,9 +1290,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         if value is not None and len(value) > max_length:
             return RequestFailed({"reason": f"customer_project_nr has at most {max_length} characters",
                                   "code": "too_long"})
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
+        location, account = self._location(request, pk)
         if location.customer_project_nr != value:
             location.customer_project_nr = value
             location.save(using=account_db(account), update_fields=["customer_project_nr"])
@@ -1379,14 +1399,12 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
                 may send {email, transport, type} to assign an Objektleitung
                 by email address (see _objektleitung_user).
         """
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
+        location, account = self._location(request, pk)
         db_name = location_db(location, account)
 
         if request.method == "GET":
             viewer = request.user
-            is_staff = _is_staff_admin(viewer)
+            is_staff = is_staff_admin(viewer)
             # Who manages the access of this location sees everyone's contact
             # data - customer admins always; everyone else only their own rule
             # and the assigned Objektleitung - not the other customers'
@@ -1491,7 +1509,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         user_id = request.data.get("user_id")
         email = (request.data.get("email") or "").strip()
         objektleitung = request.data.get("objektleitung")
-        if objektleitung is not None and not _is_staff_admin(request.user):
+        if objektleitung is not None and not is_staff_admin(request.user):
             # Assigning the Objektleitung is ProGeo's job (Einstellungen tab).
             return permission_denied_response(["staff"])
         if email and not access_id and user_id is None:
@@ -1509,12 +1527,12 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
             if not rule:
                 return RequestFailed({"reason": "Access rule not found"})
             # Staff rules are hidden from customers - and not theirs to change.
-            if not _is_staff_admin(request.user) and _staff_user_ids({rule.user_id, user_id or rule.user_id}):
+            if not is_staff_admin(request.user) and _staff_user_ids({rule.user_id, user_id or rule.user_id}):
                 return RequestFailed({"reason": "Access rule not found"})
         else:
             if not user_id:
                 return RequestFailed({"reason": "user_id required to create an access rule"})
-            if not _is_staff_admin(request.user) and _staff_user_ids({user_id}):
+            if not is_staff_admin(request.user) and _staff_user_ids({user_id}):
                 return RequestFailed({"reason": "User not found"})
             rule = (
                 ProgeoAccess.objects.using(db_name)
@@ -1574,7 +1592,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         password, whose ProgeoAccess rule keeps the email notifications going
         to that address. Staff only, like assigning staff users.
         Returns (user, None) or (None, error response)."""
-        if not _is_staff_admin(request.user):
+        if not is_staff_admin(request.user):
             return None, permission_denied_response(["staff"])
         email = email.lower()
         try:
@@ -1670,7 +1688,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         # notifications). Customers can't hand access to a user id: they
         # invite by email address (access/invite) - picking from user ids
         # let them reach the users of every customer sharing the account.
-        return _is_staff_admin(request.user) and User.objects.filter(pk=user_id, is_active=True).exists()
+        return is_staff_admin(request.user) and User.objects.filter(pk=user_id, is_active=True).exists()
 
     @require_module_permissions("module_notifications_enabled", "module_notifications_add")
     @action(detail=True, url_path="access/account-member", methods=["POST"])
@@ -1682,10 +1700,8 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         (single access) - new people come in by email (access/invite).
         Revoking account membership is intentionally not offered per
         location (it would affect all of them)."""
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
-        is_staff = _is_staff_admin(request.user)
+        location, account = self._location(request, pk)
+        is_staff = is_staff_admin(request.user)
         if not (is_staff or account.users.filter(pk=request.user.pk).exists()):
             return permission_denied_response(["account_member"])
         if not _is_customer_admin(request.user):
@@ -1722,16 +1738,14 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
             take_invite_slot,
         )
 
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
+        location, account = self._location(request, pk)
         user = request.user
         if not _is_customer_admin(user):
             return permission_denied_response(["module_locations_edit"])
         if not holds_permission(user, "module_user_invitable"):
             return permission_denied_response(["module_user_invitable"])
         scope = str(request.data.get("scope") or "single")
-        if scope == "account" and not (_is_staff_admin(user) or account.users.filter(pk=user.pk).exists()):
+        if scope == "account" and not (is_staff_admin(user) or account.users.filter(pk=user.pk).exists()):
             return permission_denied_response(["account_member"])
         if not take_invite_slot(user):
             return Response({"success": False, "reason": "Too many invitations - please try again later"}, status=429)
@@ -1754,9 +1768,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         customers the users of their own accounts). Who may invite here only."""
         from progeo.helper.location_invites import invite_candidates
 
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
+        location, account = self._location(request, pk)
         user = request.user
         if not _is_customer_admin(user):
             return permission_denied_response(["module_locations_edit"])
@@ -1778,9 +1790,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
           account's locations go too: they would leave them single access to
           every object whose notifications they had set.
         """
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
+        location, account = self._location(request, pk)
         viewer = request.user
         # Revoking - single access or an account membership - needs module_user_revokable.
         if not holds_permission(viewer, "module_user_revokable"):
@@ -1795,7 +1805,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         except (TypeError, ValueError):
             return RequestFailed({"reason": "id required"})
         rules = ProgeoAccess.objects.using(db_name).filter(pk=access_id, location=location)
-        if not _is_staff_admin(viewer):
+        if not is_staff_admin(viewer):
             # Staff rules are hidden from customers - and not theirs to delete.
             rule = rules.first()
             if rule is not None and _staff_user_ids({rule.user_id}):
@@ -1826,32 +1836,26 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         return RequestSuccess({"user_id": member.pk, "account": account.pk, "rules_deleted": rules})
 
     def _superuser_location(self, request, pk):
-        """(location, account, error) - measurement maintenance is superuser-only."""
+        """(location, account) - measurement maintenance is superuser-only
+        (RequestError for anyone else, or without the location)."""
         if not getattr(request.user, "is_superuser", False):
-            return None, None, RequestFailed({"reason": "Superuser access required"}, status=403)
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return None, None, RequestFailed({"reason": "Location not found"})
-        return location, account, None
+            raise RequestError("Superuser access required", status=403)
+        return self._location(request, pk)
 
     def _staff_location(self, request, pk):
-        """(location, account, error) - heat-limitation maintenance is staff-only
-        (is_staff or is_superuser), unlike the superuser-only maintenance actions."""
-        if not _is_staff_admin(request.user):
-            return None, None, RequestFailed({"reason": "Staff access required"}, status=403)
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return None, None, RequestFailed({"reason": "Location not found"})
-        return location, account, None
+        """(location, account) - heat-limitation maintenance is staff-only
+        (is_staff or is_superuser), unlike the superuser-only maintenance
+        actions (RequestError for anyone else, or without the location)."""
+        if not is_staff_admin(request.user):
+            raise RequestError("Staff access required", status=403)
+        return self._location(request, pk)
 
     @action(detail=True, url_path="devices/names", methods=["GET", "POST"])
     def device_names(self, request, pk=None, *args, **kwargs):
         """Superuser: GET lists the location's devices with their custom name
         (ProgeoDevice.mac); POST {"devices": [{"id", "name"}]} renames just
         those devices (an empty name falls back to the hardware name)."""
-        location, account, error = self._superuser_location(request, pk)
-        if error:
-            return error
+        location, account = self._superuser_location(request, pk)
         db_name = location_db(location, account)
         queryset = ProgeoDevice.objects.using(db_name).filter(location=location).order_by("hardware", "id")
 
@@ -1898,9 +1902,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
     def measurements_clean(self, request, pk=None, *args, **kwargs):
         """Delete every measurement of the location (alarms hang off their
         measurement and go with them). Devices, plans and points stay."""
-        location, account, error = self._superuser_location(request, pk)
-        if error:
-            return error
+        location, account = self._superuser_location(request, pk)
         with transaction.atomic(using=location_db(location, account)):
             deleted, _ = (
                 ProgeoMeasurement.objects.using(location_db(location, account)).filter(device__location=location).delete()
@@ -1917,9 +1919,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
             _serialize_instance,
         )
 
-        location, account, error = self._superuser_location(request, pk)
-        if error:
-            return error
+        location, account = self._superuser_location(request, pk)
         fields = _concrete_fields(ProgeoMeasurement)
         rows = [
             _serialize_instance("ProgeoMeasurement", fields, measurement)
@@ -1945,9 +1945,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
             _row_to_kwargs,
         )
 
-        location, account, error = self._superuser_location(request, pk)
-        if error:
-            return error
+        location, account = self._superuser_location(request, pk)
         payload = request.data
         rows = payload.get("data") if isinstance(payload, dict) else payload
         if not isinstance(rows, list):
@@ -1999,7 +1997,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         except (TypeError, ValueError):
             return RequestFailed({"reason": "user_id required"})
 
-        is_staff = _is_staff_admin(request.user)
+        is_staff = is_staff_admin(request.user)
         account = None
         user = None
         for candidate_account in self._resolve_request_accounts(request):
@@ -2103,17 +2101,12 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
                 never triggers an alarm (helper/alarm_thresholds.py) - set on
                 every point of the sensor. GET reports "disabled" per sensor.
         """
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
+        location, account = self._location(request, pk)
         db_name = location_db(location, account)
         points_qs = ProgeoMeasurePoint.objects.using(db_name).filter(location=location)
 
         if request.method == "GET":
-            try:
-                days = _window_days(request)
-            except ValueError:
-                return RequestFailed({"reason": "days must be an integer"})
+            days = _window_days(request)
             points = list(points_qs.order_by("sensor_order", "id"))
             by_order = {}
             for point in points:
@@ -2238,18 +2231,21 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
             .filter(device__location=location, last_fetched__gte=_db_datetime(since))
             .order_by()
         )
+        # raw_data only for the measurements whose samples come from it (see _lean).
+        stored = Q(eigenpotenzial__isnull=False, wirkpotenzial__isnull=False)
         maxima = {}
-        for measurement in measurements.iterator(chunk_size=500):
-            for sensor, value in _sensor_values(measurement, starts).items():
-                if value is not None and (sensor not in maxima or value > maxima[sensor]):
-                    maxima[sensor] = value
+        for source in (measurements.filter(stored).defer("raw_data"), measurements.exclude(stored)):
+            for measurement in source.iterator(chunk_size=500):
+                for sensor, value in _sensor_values(measurement, starts).items():
+                    if value is not None and (sensor not in maxima or value > maxima[sensor]):
+                        maxima[sensor] = value
         return maxima
 
     @staticmethod
     def _sensor_count(location, db_name, sample=50):
         """How many sensors the object's devices report (pairs per
         measurement), over its latest `sample` measurements."""
-        measurements = (
+        measurements = _lean(
             ProgeoMeasurement.objects.using(db_name)
             .filter(device__location=location)
             .order_by("-id")[:sample]
@@ -2266,9 +2262,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         only lists them under module_locations_enabled so Einstellungen
         doesn't need module_devices_enabled just to see what's there).
         """
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
+        location, account = self._location(request, pk)
         devices = ProgeoDevice.objects.using(location_db(location, account)).filter(location=location).order_by("id")
         return RequestSuccess({"devices": DeviceSerializer(devices, many=True).data})
 
@@ -2287,9 +2281,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         delivery/read receipts (EMail.sent_to is one string for the whole
         send), SMS-reply acknowledgement.
         """
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
+        location, account = self._location(request, pk)
         db_name = location_db(location, account)
 
         try:
@@ -2556,10 +2548,8 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         (Nominatim, helper/legacy/geo.py) and store them. Existing
         coordinates are kept - this only fills in missing ones. Staff may
         send {"force": true} to look a set position up again (Objekt tab)."""
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
-        force = _is_staff_admin(request.user) and request.data.get("force") in (True, "true", "1", 1)
+        location, account = self._location(request, pk)
+        force = is_staff_admin(request.user) and request.data.get("force") in (True, "true", "1", 1)
         # 0/0 is the "unknown" of old imports - fill it in like a missing position.
         if not force and has_position(location.latitude, location.longitude):
             return RequestFailed({"reason": "The location already has coordinates"})
@@ -2633,7 +2623,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         from rest_framework.exceptions import PermissionDenied
 
         user = self.request.user
-        if _is_staff_admin(user):
+        if is_staff_admin(user):
             return
         data = serializer.validated_data
         instance = serializer.instance
@@ -2675,9 +2665,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         if not location_id:
             return RequestFailed({"reason": "Missing parameter: location_id"})
 
-        location, account = self._find_location(request, project_id=location_id)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
+        location, account = self._location(request, project_id=location_id)
         db_name = location_db(location, account)
 
         try:
@@ -2697,9 +2685,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
 
         # The alignment belongs to the Lageplan image, not the location: the
         # one picked in the wizard (lageplan_id), else the active one.
-        lageplan, error = _target_lageplan(db_name, location, request.data.get("lageplan_id"))
-        if error:
-            return error
+        lageplan = _target_lageplan(db_name, location, request.data.get("lageplan_id"))
 
         lageplan.offset_x = offset_x
         lageplan.offset_y = offset_y
@@ -2743,9 +2729,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         if not location_id:
             return RequestFailed({"reason": "Missing parameter: location_id"})
 
-        location, account = self._find_location(request, project_id=location_id)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
+        location, account = self._location(request, project_id=location_id)
         db_name = location_db(location, account)
 
         values = {}
@@ -2765,9 +2749,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         if "meters_per_pixel" in values and values["meters_per_pixel"] <= 0:
             return RequestFailed({"reason": "meters_per_pixel must be positive"})
 
-        lageplan, error = _target_lageplan(db_name, location, request.data.get("lageplan_id"))
-        if error:
-            return error
+        lageplan = _target_lageplan(db_name, location, request.data.get("lageplan_id"))
 
         for field, value in values.items():
             setattr(lageplan, field, value)
@@ -2791,9 +2773,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
     def _heat_limitations_data(self, request, pk):
         """Staff: the location's Lageplans with their heat limitations plus the
         target plan's list - for copying areas to another plan/location."""
-        location, account, error = self._staff_location(request, pk)
-        if error:
-            return error
+        location, account = self._staff_location(request, pk)
         db_name = location_db(location, account)
         lageplans = list(
             ProgeoLageplan.objects.using(db_name).filter(location=location).order_by(*ProgeoLageplan.ORDER)
@@ -2801,9 +2781,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         lageplan_id = request.query_params.get("lageplan_id")
         target = None
         if lageplans or lageplan_id not in (None, ""):
-            target, error = _target_lageplan(db_name, location, lageplan_id)
-            if error:
-                return error
+            target = _target_lageplan(db_name, location, lageplan_id)
 
         def areas(lageplan):
             return [area for area in (lageplan.heat_limitations or []) if isinstance(area, dict)] if lageplan else []
@@ -2829,13 +2807,9 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         location's Lageplans (`lageplan_id`, else the active one) - returns
         the new list of areas or an error response. Locked while it runs, so
         two editors don't drop each other's areas."""
-        location, account, error = self._staff_location(request, pk)
-        if error:
-            return error
+        location, account = self._staff_location(request, pk)
         db_name = location_db(location, account)
-        lageplan, error = _target_lageplan(db_name, location, request.data.get("lageplan_id"))
-        if error:
-            return error
+        lageplan = _target_lageplan(db_name, location, request.data.get("lageplan_id"))
         with transaction.atomic(using=db_name):
             lageplan = ProgeoLageplan.objects.using(db_name).select_for_update().get(pk=lageplan.pk)
             areas = [area for area in (lageplan.heat_limitations or []) if isinstance(area, dict)]
@@ -2876,9 +2850,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         """Staff: the heatmap's kernel width (σ) of one of the location's
         Lageplans - POST {lageplan_id, sigma}; `sigma` null (or empty) means
         "Auto σ". Everyone's heatmap of that plan uses it."""
-        location, account, error = self._staff_location(request, pk)
-        if error:
-            return error
+        location, account = self._staff_location(request, pk)
         raw = request.data.get("sigma")
         sigma = None
         if raw not in (None, ""):
@@ -2892,9 +2864,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
                 })
             sigma = round(sigma, 4)
         db_name = location_db(location, account)
-        lageplan, error = _target_lageplan(db_name, location, request.data.get("lageplan_id"))
-        if error:
-            return error
+        lageplan = _target_lageplan(db_name, location, request.data.get("lageplan_id"))
         ProgeoLageplan.objects.using(db_name).filter(pk=lageplan.pk).update(heat_sigma=sigma)
         forget_location_answers()  # update() sends no post_save
         return RequestSuccess({"lageplan_id": lageplan.pk, "heat_sigma": sigma})
@@ -2905,9 +2875,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         location's Lageplans - POST {lageplan_id, exponent}; `exponent` null
         (or empty, or 1) means linear. Everyone's heatmap of that plan uses
         it (only staff see its slider)."""
-        location, account, error = self._staff_location(request, pk)
-        if error:
-            return error
+        location, account = self._staff_location(request, pk)
         raw = request.data.get("exponent")
         exponent = None
         if raw not in (None, ""):
@@ -2924,9 +2892,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
             if exponent == ProgeoLageplan.HEAT_EXPONENT_MIN:
                 exponent = None  # linear - the default
         db_name = location_db(location, account)
-        lageplan, error = _target_lageplan(db_name, location, request.data.get("lageplan_id"))
-        if error:
-            return error
+        lageplan = _target_lageplan(db_name, location, request.data.get("lageplan_id"))
         ProgeoLageplan.objects.using(db_name).filter(pk=lageplan.pk).update(heat_exponent=exponent)
         forget_location_answers()  # update() sends no post_save
         return RequestSuccess({"lageplan_id": lageplan.pk, "heat_exponent": exponent})
@@ -2957,13 +2923,9 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         one sensor inside; sensors outside every outline get an area around
         their cluster.
         Nothing is stored - heat-limitations/replace/ does that."""
-        location, account, error = self._staff_location(request, pk)
-        if error:
-            return error
+        location, account = self._staff_location(request, pk)
         db_name = location_db(location, account)
-        lageplan, error = _target_lageplan(db_name, location, request.data.get("lageplan_id"))
-        if error:
-            return error
+        lageplan = _target_lageplan(db_name, location, request.data.get("lageplan_id"))
         root = os.path.realpath(settings.UPLOAD_DIR)
         name = lageplan.lageplan.name if lageplan.lageplan else ""
         path = os.path.realpath(os.path.join(root, name))
@@ -3051,9 +3013,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         POST {from, to, device?, archived: true|false} sets the flag on all of
         them: {changed, total, archived}. from/to ISO-8601 (last_fetched); without
         `device` every device of the location."""
-        location, account, error = self._staff_location(request, pk)
-        if error:
-            return error
+        location, account = self._staff_location(request, pk)
         db_name = location_db(location, account)
         params = request.query_params if request.method == "GET" else request.data
         try:
@@ -3105,41 +3065,16 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
     @require_module_permissions("module_locations_enabled", "module_measurements_enabled")
     @action(detail=True, url_path="measurements", methods=["GET"])
     def measurements(self, request, pk=None, *args, **kwargs):
-        try:
-            limit = int(request.query_params.get("limit", 300))
-        except (TypeError, ValueError):
-            return RequestFailed({"reason": "limit must be an integer"})
-        limit = max(1, min(limit, 2000))
-
-        year_raw = request.query_params.get("year")
-        year = None
-        if year_raw not in [None, ""]:
-            try:
-                year = int(year_raw)
-            except (TypeError, ValueError):
-                return RequestFailed({"reason": "year must be an integer"})
-        try:
-            days = _window_days(request)
-        except ValueError:
-            return RequestFailed({"reason": "days must be an integer"})
+        params = request.query_params
+        limit = int_param(params, "limit", 300, minimum=1, maximum=2000)
+        year = int_param(params, "year")
+        days = _window_days(request)
         # With ?days=: the days up to ?to= (ISO-8601) instead of up to now -
         # the same period in the past (the Analyse tab's comparison).
-        try:
-            until = _query_datetime(request, "to")
-        except ValueError:
-            return RequestFailed({"reason": "to must be an ISO-8601 timestamp"})
+        until = datetime_param(params, "to")
+        device_id = int_param(params, "device")
 
-        device_raw = request.query_params.get("device")
-        device_id = None
-        if device_raw not in [None, ""]:
-            try:
-                device_id = int(device_raw)
-            except (TypeError, ValueError):
-                return RequestFailed({"reason": "device must be an integer"})
-
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
+        location, account = self._location(request, pk)
         db_name = location_db(location, account)
         # Staff: ?raw=1 / ?noise_profile=<id> instead of the active Störungsprofile.
         view, error = noise_view_of(request, location, db_name)
@@ -3163,7 +3098,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         total = None
         offline = []
         if year:
-            queryset = queryset.select_related("device").filter(last_fetched__year=year).order_by("-id")
+            queryset = _lean(queryset.select_related("device").filter(last_fetched__year=year).order_by("-id"))
         elif days:
             # The last `days` days (up to ?to=), at most `limit` measurements
             # spread over them - newest first.
@@ -3176,7 +3111,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
             queryset, total = _spread_over_window(window, limit)
             queryset.reverse()
         else:
-            queryset = queryset.select_related("device").order_by("-id")[:limit]
+            queryset = _lean(queryset.select_related("device").order_by("-id")[:limit])
 
         with view:
             serialized = ProgeoMeasurementSerializer(queryset, many=True).data
@@ -3202,9 +3137,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         kind: leak or climate (helper/device_kinds.py) - the status tab asks the devices of its kind."""
         from progeo.helper.device_kinds import kind_of_type
 
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
+        location, account = self._location(request, pk)
 
         devices = ProgeoDevice.objects.using(location_db(location, account)).filter(location=location).order_by("id")
         requestable = [device for device in devices if (device.chip_id or "").strip()]
@@ -3241,9 +3174,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         """
         from progeo.tasks import request_device_measurement
 
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
+        location, account = self._location(request, pk)
 
         try:
             kind = parse_kind(request.data.get("kind"))
@@ -3359,10 +3290,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
             return RequestFailed({"reason": "from/to must be ISO-8601 timestamps"})
         # Or ?days=N: the last N days (up to ?to=, else now), spread over
         # them (see _spread_over_window).
-        try:
-            days = _window_days(request)
-        except ValueError:
-            return RequestFailed({"reason": "days must be an integer"})
+        days = _window_days(request)
         if days:
             time_from, time_to = _days_window(days, time_to)
 
@@ -3404,9 +3332,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         except ValueError:
             return RequestFailed({"reason": KIND_REASON})
 
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
+        location, account = self._location(request, pk)
         db_name = location_db(location, account)
 
         # ?lageplan=<id>: only the sensors on that plan (the analyse page's
@@ -3474,7 +3400,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         else:
             # Newest `limit` measurements (pk order is chronological), then
             # reversed so the frames (slider and video export) run oldest -> newest.
-            queryset = list(queryset.order_by("-pk")[:limit])
+            queryset = _lean(queryset.order_by("-pk")[:limit])
             queryset.reverse()
             total = len(queryset)
 
@@ -3525,7 +3451,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         measurement - a sensor keeps its device's previous value, from before
         the window too (so the first frames are complete). `measured` names
         when each sensor's newest value was measured."""
-        newest = list(queryset.order_by("-pk")[:LATEST_MEASUREMENTS])
+        newest = _lean(queryset.order_by("-pk")[:LATEST_MEASUREMENTS])
         newest.reverse()
         rows = []
         if newest:
@@ -3539,8 +3465,9 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
             before = [
                 measurement
                 for device_id in device_ids
-                if (measurement := queryset.filter(device_id=device_id, pk__lt=newest[0].pk)
-                    .order_by("-pk").first()) is not None
+                for measurement in _lean(
+                    queryset.filter(device_id=device_id, pk__lt=newest[0].pk).order_by("-pk")[:1]
+                )
             ]
             rows = sorted(before, key=lambda row: row.pk) + newest
         state, measured, timestamps, frames = {}, {}, [], []
@@ -3590,9 +3517,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
             return RequestFailed({"reason": "days must be an integer"})
         days = max(1, min(days, MAX_HISTORY_DAYS))
 
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
+        location, account = self._location(request, pk)
         db_name = location_db(location, account)
 
         since = timezone.now() - timedelta(days=days)
@@ -3694,9 +3619,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
             return RequestFailed({"reason": "days must be an integer"})
         days = max(1, min(days, MAX_HISTORY_DAYS))
 
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
+        location, account = self._location(request, pk)
         db_name = location_db(location, account)
 
         devices = {
@@ -3765,9 +3688,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
             kind = parse_kind(request.query_params.get("kind"))
         except ValueError:
             return RequestFailed({"reason": KIND_REASON})
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
+        location, account = self._location(request, pk)
         return RequestSuccess(measurement_range_of(location, account, request.user, kind))
 
     @require_module_permissions("module_locations_enabled", "module_measurements_enabled")
@@ -3780,9 +3701,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
             kind = parse_kind(request.query_params.get("kind"))
         except ValueError:
             return RequestFailed({"reason": KIND_REASON})
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
+        location, account = self._location(request, pk)
         return RequestSuccess({"id": latest_measurement_id_of(location, account, request.user, kind)})
 
     # ------------------------------------------------------------------
@@ -3800,6 +3719,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
 
         return notification_recipients(location, db_name)
 
+    @require_staff_permissions()
     @action(detail=True, url_path="test_notification", methods=["GET", "POST"])
     def test_notification(self, request, pk=None, *args, **kwargs):
         """Testleackage (mockup: `showTest: admin`). GET previews the
@@ -3809,12 +3729,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         messenger via helper/messenger.py - and reports per-recipient results instead of failing the whole
         request when one channel is unavailable/misconfigured. Goes out even while the location's
         notifications are disabled (bypass_location_switch): staff test before switching them on."""
-        if not _is_staff_admin(getattr(request, "user", None)):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
-
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
+        location, account = self._location(request, pk)
         db_name = location_db(location, account)
         recipients = self._notification_recipients(location, db_name)
 
@@ -3898,7 +3813,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
             queryset = queryset.filter(last_fetched__gte=time_from)
         if time_to:
             queryset = queryset.filter(last_fetched__lte=time_to)
-        measurements = list(queryset.order_by("-last_fetched", "-id")[:limit])[::-1]
+        measurements = _lean(queryset.order_by("-last_fetched", "-id")[:limit])[::-1]
 
         timestamps = [measurement.last_fetched for measurement in measurements]
         # By sensor_order (a device's pair 1 is its first_sensor_order); a
@@ -3922,9 +3837,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         """CSV-Export (Analyse): one row per measurement timestamp, one
         column per measurement point, for the currently viewed range
         (optional ?from=&to=, ISO-8601 - same convention as get_heatmap_data)."""
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
+        location, account = self._location(request, pk)
         db_name = location_db(location, account)
         # Staff: ?raw=1 - the raw values instead of the cleaned ones.
         view, error = noise_view_of(request, location, db_name)
@@ -3936,7 +3849,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         except (TypeError, ValueError):
             return RequestFailed({"reason": "from/to must be ISO-8601 timestamps"})
 
-        raw = _is_staff_admin(request.user) and request.query_params.get("raw") in ("1", "true")
+        raw = is_staff_admin(request.user) and request.query_params.get("raw") in ("1", "true")
         response = HttpResponse(content_type="text/csv")
         response["Content-Disposition"] = (
             f'attachment; filename="{location.project_id or location.id}-messwerte{"-roh" if raw else ""}.csv"'
@@ -4023,9 +3936,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
     def export_pdf(self, request, pk=None, *args, **kwargs):
         """PDF-Report (Analyse): a download of the measurement table, like
         export_csv (optional ?from=&to=, ISO-8601) - nothing is mailed."""
-        location, account = self._find_location(request, pk=pk)
-        if not location:
-            return RequestFailed({"reason": "Location not found"})
+        location, account = self._location(request, pk)
         db_name = location_db(location, account)
         try:
             points, timestamps, series = self._measurement_series(location, account, db_name, request)
@@ -4088,12 +3999,11 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         cache.set(key, worst, OVERVIEW_SEVERITY_CACHE_SECONDS)
         return worst
 
+    @require_staff_permissions()
     @action(detail=False, url_path="accounts", methods=["GET"])
     def accounts(self, request, *args, **kwargs):
         """Every Account, for the Anlegen account picker. Staff-only - a
         regular customer user has no reason to see other accounts' names."""
-        if not _is_staff_admin(getattr(request, "user", None)):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
         rows = [
             {"id": account.id, "name": account.name}
             for account in Account.objects.using("default").all().order_by("name")
@@ -4152,6 +4062,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         ordered = sorted(projects.values(), key=lambda entry: (entry["project_id"] != exact, entry["project_id"]))
         return RequestSuccess({"projects": ordered[: self.PROJECT_SEARCH_LIMIT]})
 
+    @require_staff_permissions()
     @action(detail=False, url_path="nr-check", methods=["GET"])
     def nr_check(self, request, *args, **kwargs):
         """Anlegen: is Objekt-Nr. `?nr=` still free? Staff-only - it names
@@ -4160,8 +4071,6 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         -> {"nr", "free", "used_by": [{id, name, account}], "suggestion"}:
         `suggestion` is the next number above the highest one in use.
         Without `nr` only the suggestion (free/used_by: null)."""
-        if not _is_staff_admin(getattr(request, "user", None)):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
         raw = (request.query_params.get("nr") or "").strip()
         nr = None
         if raw:
@@ -4200,6 +4109,7 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         "customer_project_nr",
     )
 
+    @require_staff_permissions()
     @action(detail=False, url_path="admin_overview", methods=["GET"])
     def admin_overview(self, request, *args, **kwargs):
         """Verwaltung: cross-tenant dashboard for ProGeo staff - every
@@ -4213,8 +4123,6 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         locations. "count" is always the total, "next_offset" the start of
         the next chunk (null after the last). Without them: every row, and
         "kpis" over all of them (a chunked page sums the rows itself)."""
-        if not _is_staff_admin(getattr(request, "user", None)):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
         try:
             offset = max(0, int(request.query_params.get("offset", 0)))
             limit = request.query_params.get("limit")
@@ -4296,14 +4204,12 @@ class LocationViewSet(NoiseProfilesMixin, CouplingRunsMixin, ProgeoModalViewSet)
         fs = FileSystemStorage(location=settings.UPLOAD_DIR)
         return fs.save(filename, uploaded_file)
 
+    @require_staff_permissions()
     @action(detail=False, url_path="create_object", methods=["POST"])
     def create_object(self, request, *args, **kwargs):
         """Anlegen: creates a new ProgeoLocation under a chosen existing
         Account (the account dropdown, per the user's own scoping decision -
         no new-account provisioning). Staff-only."""
-        if not _is_staff_admin(getattr(request, "user", None)):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
-
         try:
             account_id = int(request.data.get("account_id"))
         except (TypeError, ValueError):

@@ -16,13 +16,10 @@ from django.contrib.auth.models import User
 
 from progeo.helper.account_db import account_db
 from progeo.helper.basics import ilog
+from progeo.helper.location_access import is_staff_admin
 from progeo.v1.models import CUSTOMER_ADMIN_PERMISSION
 
 _USER_DB = "default"
-
-
-def is_staff_admin(user) -> bool:
-    return bool(getattr(user, "is_staff", False) or getattr(user, "is_superuser", False))
 
 
 def is_customer_admin(user) -> bool:

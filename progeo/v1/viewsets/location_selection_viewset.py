@@ -13,13 +13,10 @@ from progeo.decorator import (
 )
 from progeo.helper.account_db import account_db
 from progeo.helper.basics import RequestFailed, RequestSuccess
+from progeo.helper.location_access import is_staff_admin
 from progeo.helper.project_dbs import location_db
 from progeo.v1.models import ProgeoAccess
-from progeo.v1.viewsets.locations_viewset import (
-    LocationViewSet,
-    _is_customer_admin,
-    _is_staff_admin,
-)
+from progeo.v1.viewsets.locations_viewset import LocationViewSet, _is_customer_admin
 
 SELECTABLE = "module_locations_selectable"
 MERGABLE = "module_locations_mergable"
@@ -68,7 +65,7 @@ class LocationSelectionViewSet(viewsets.ViewSet):
         the buttons are hidden the same way), the module `codes` as usual."""
         user = request.user
         missing = missing_held_permissions(user, SELECTABLE, *held)
-        if not _is_staff_admin(user):
+        if not is_staff_admin(user):
             missing += [code for code in codes if not has_module_permissions(user, code)]
         return permission_denied_response(missing) if missing else None
 
@@ -203,7 +200,7 @@ class LocationSelectionViewSet(viewsets.ViewSet):
         from progeo.helper.location_access import is_account_member
 
         user = request.user
-        if _is_staff_admin(user):
+        if is_staff_admin(user):
             return True
         return has_module_permissions(user, "module_locations_edit") and is_account_member(user, account)
 
@@ -275,7 +272,7 @@ class LocationSelectionViewSet(viewsets.ViewSet):
         if (denied := self._refused(request, "module_locations_edit", held=(MERGABLE,))) is not None:
             return denied
         job = get_job(str(request.query_params.get("id") or "").strip())
-        if job is None or (job.get("user_id") != request.user.pk and not _is_staff_admin(request.user)):
+        if job is None or (job.get("user_id") != request.user.pk and not is_staff_admin(request.user)):
             return RequestFailed({"reason": "Merge not found"})
         # "stale": still queued long after it was started - no worker took it
         # (one running older code discards it); the dialog offers to start it again.

@@ -16,7 +16,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const rangeFrom = (daysBack: number): MeasurementRange => ({
   first: new Date(NOW - daysBack * DAY_MS).toISOString(),
   last: new Date(NOW - DAY_MS).toISOString(),
-  count: 100,
 });
 
 const LONG = timeRangeCandidates({ long: true });
@@ -89,13 +88,13 @@ describe('availableTimeRanges', () => {
 
   it('offers only the shortest range without measurements', () => {
     expect(
-      availableTimeRanges({ first: null, last: null, count: 0 }, LONG, NOW),
+      availableTimeRanges({ first: null, last: null }, LONG, NOW),
     ).toEqual(['24h']);
   });
 
   it('ignores an unparsable first timestamp', () => {
     expect(
-      availableTimeRanges({ first: 'garbage', last: null, count: 1 }, LONG, NOW),
+      availableTimeRanges({ first: 'garbage', last: null }, LONG, NOW),
     ).toEqual(['24h', '7d', '30d']);
   });
 

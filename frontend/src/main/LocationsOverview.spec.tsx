@@ -70,6 +70,10 @@ vi.mock('../axiosConfig', () => ({
       }
       return Promise.resolve();
     },
+    // The location list is a request shared with the sidebar - answered by the same server.
+    perform_get_shared(auth: unknown, url: string, ok: (response: unknown) => void, fail: (error: unknown) => void) {
+      return this.perform_get(auth, url, ok, fail);
+    },
   },
 }));
 vi.mock('./overviewCache', async (importOriginal) => ({

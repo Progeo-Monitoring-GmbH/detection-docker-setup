@@ -307,6 +307,28 @@ def test_the_offline_spans_of_the_period_come_from_all_measurements(api_client, 
     assert len(body["offline"]) == 1
 
 
+def test_a_device_silent_for_the_whole_period_is_offline_all_of_it(api_client, world):
+    user = f.make_user(perms=READ_PERMS)
+    world["account"].users.add(user)
+    api_client.force_authenticate(user=user)
+    location = f.make_location(world["account"])
+    silent, unused = f.make_device(location), f.make_device(location)
+    now = timezone.now()
+    f.make_measurement(silent, fetched_at=now - f.minutes(10 * 24 * 60))
+
+    def offline(device):
+        body = api_client.get(f"/v1/location/{location.id}/measurements/?days=5&device={device.id}").json()
+        return [(datetime.fromisoformat(span["from"]), datetime.fromisoformat(span["to"])) for span in body["offline"]]
+
+    # Nothing inside the period: one span from its start (not from the
+    # measurement 10 days ago) up to now.
+    (start, stop), = offline(silent)
+    assert abs((start - (now - f.minutes(5 * 24 * 60))).total_seconds()) < 60
+    assert abs((stop - timezone.now()).total_seconds()) < 60
+    # A device that never measured has no span.
+    assert offline(unused) == []
+
+
 def test_location_details_skip_lageplans(api_client, world):
     user = f.make_user(perms=READ_PERMS)
     world["account"].users.add(user)

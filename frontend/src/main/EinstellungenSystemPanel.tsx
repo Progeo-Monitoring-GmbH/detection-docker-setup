@@ -11,6 +11,7 @@ import DeviceConfigPanel, {
 import LegacyGprsConfigPanel from '../components/device/LegacyGprsConfigPanel';
 import type { PortalOutletContext } from './LocationPortalLayout';
 import { getProjectTypeLabel } from './projectType';
+import { useProjectTypeOptions } from './projectTypeOptions';
 import { repeatedTestId, testId } from '../testIds';
 import { useRequest } from '../hooks/useRequest';
 import { useLocationFieldDraft } from './useLocationFieldDraft';
@@ -22,8 +23,6 @@ type Device = ConfigDevice & {
   /** Legacy GPRS controller: configured through its answer (LegacyGprsConfigPanel). */
   legacy_gprs?: { script: string; role: 'main' | 'second' } | null;
 };
-
-type ProjectTypeOption = { value: number; label: string };
 
 /** ProgeoLocation.Language - named in their own language, like a language switch. */
 const LOCATION_LANGUAGES = LANGUAGES.map(({ code, name }) => ({ value: code, label: name }));
@@ -39,7 +38,6 @@ const ProductField = ({
   locationId,
   canEditProduct,
 }: LocationProps & { canEditProduct: boolean }) => {
-  const auth = useAuth();
   const { t } = useTranslation();
   const [projectType, saveProjectType] = useLocationFieldDraft(
     locationId,
@@ -47,14 +45,7 @@ const ProductField = ({
     (value) => ({ project_type: value === '' ? null : Number(value) }),
   );
   // Failing is non-fatal: the read-only label below works without the options.
-  const { data: projectTypes } = useRequest<ProjectTypeOption[]>(
-    '/v1/location/project-types/',
-    {
-      auth,
-      transform: (body) => (body?.project_types || []) as ProjectTypeOption[],
-    },
-  );
-  const projectTypeOptions = projectTypes ?? [];
+  const projectTypeOptions = useProjectTypeOptions();
 
   const projectTypeLabel = (value: number | null) =>
     getProjectTypeLabel(

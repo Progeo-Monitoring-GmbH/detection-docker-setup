@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import axiosConfig from '../src/axiosConfig';
 import { AuthContextType, useAuth } from './CoreAuthProvider';
+import { createListeners } from '../src/listeners';
 import { isPendingUser } from '../src/main/pendingReview';
 import { onPermissionsChanged } from '../src/permissionVersion';
 import { tokenUserKey } from '../src/tokenRefresh';
@@ -244,6 +245,117 @@ export const useActivityTrackingFlag = () => {
   );
 };
 
+/**
+ * The state every usePermissions shares: a component that mounts later has
+ * the permissions at its first render (each hook used to start as "loading"
+ * with none and render a second time), and a change reaches all of them at
+ * once. It belongs to one user and view (permissionCacheKey).
+ */
+type PermissionState = {
+  /** The user and view it belongs to ('' logged out). */
+  key: string;
+  payload: ModulePermissionPayload;
+  isLoading: boolean;
+  error: unknown;
+};
+
+const LOGGED_OUT: PermissionState = {
+  key: '',
+  payload: EMPTY_PERMISSIONS,
+  isLoading: false,
+  error: null,
+};
+
+let permissionState = LOGGED_OUT;
+const stateListeners = createListeners();
+const getPermissionState = () => permissionState;
+
+const setPermissionState = (next: PermissionState) => {
+  const same =
+    next.key === permissionState.key &&
+    next.payload === permissionState.payload &&
+    next.isLoading === permissionState.isLoading &&
+    next.error === permissionState.error;
+  if (!same) {
+    permissionState = next;
+    stateListeners.notify();
+  }
+};
+
+/** The user of a permissionCacheKey - its views (viewAsUser) share it. */
+const userOfKey = (key: string) => key.replace(/\|as_user$/, '');
+
+/**
+ * What `key`'s hooks show of `state`. Another view of the same user keeps
+ * its permissions while the new ones load, as before; another user's are
+ * never shown, not even for a render.
+ */
+const stateFor = (
+  state: PermissionState,
+  key: string,
+  token: string,
+): PermissionState => {
+  if (!token) {
+    return LOGGED_OUT;
+  }
+  if (state.key === key) {
+    return state;
+  }
+  const sameUser = Boolean(state.key) && userOfKey(state.key) === userOfKey(key);
+  return {
+    key,
+    payload: sameUser ? state.payload : EMPTY_PERMISSIONS,
+    isLoading: true,
+    error: null,
+  };
+};
+
+/** Load the permissions of `auth`'s user and view into the shared state. */
+const loadPermissions = (auth: AuthContextType, token: string) => {
+  const key = permissionCacheKey(auth, token);
+  if (!token) {
+    clearPermissionsCache();
+    setPermissionState(LOGGED_OUT);
+    return;
+  }
+  if (cachedPermissionPayload && cachedToken === key) {
+    setPermissionState({
+      key,
+      payload: cachedPermissionPayload,
+      isLoading: false,
+      error: null,
+    });
+    return;
+  }
+  if (isPendingUser(auth?.user)) {
+    // Nothing to ask for (fetchPermissionPayload) - no "loading" in between.
+    setPermissionState({ ...LOGGED_OUT, key });
+    return;
+  }
+  setPermissionState({
+    key,
+    payload: stateFor(permissionState, key, token).payload,
+    isLoading: true,
+    error: null,
+  });
+  fetchPermissionPayload(auth, token)
+    .then((payload) => {
+      if (permissionState.key === key) {
+        setPermissionState({ key, payload, isLoading: false, error: null });
+      }
+    })
+    .catch((error: unknown) => {
+      if (permissionState.key === key) {
+        setPermissionState({
+          key,
+          payload: EMPTY_PERMISSIONS,
+          isLoading: false,
+          error,
+        });
+      }
+    });
+};
+
 const usePermissions = () => {
   const auth = useAuth();
   const token = auth?.token || '';
@@ -251,58 +363,19 @@ const usePermissions = () => {
   const isAdmin = Boolean(
     (auth?.user as { is_superuser?: boolean } | null)?.is_superuser,
   );
-  const [permissionPayload, setPermissionPayload] =
-    useState<ModulePermissionPayload>(EMPTY_PERMISSIONS);
-  const [isLoading, setIsLoading] = useState(Boolean(token));
-  const [error, setError] = useState(null);
+  const shared = useSyncExternalStore(
+    stateListeners.subscribe,
+    getPermissionState,
+  );
+  const {
+    payload: permissionPayload,
+    isLoading,
+    error,
+  } = stateFor(shared, cacheKey, token);
 
+  // Also after a failed request: asked again when the page changes (`auth`).
   useEffect(() => {
-    let isMounted = true;
-
-    if (!token) {
-      clearPermissionsCache();
-      setPermissionPayload(EMPTY_PERMISSIONS);
-      setIsLoading(false);
-      setError(null);
-      return () => {
-        isMounted = false;
-      };
-    }
-
-    if (cachedPermissionPayload && cachedToken === cacheKey) {
-      setPermissionPayload(cachedPermissionPayload);
-      setIsLoading(false);
-      setError(null);
-      return () => {
-        isMounted = false;
-      };
-    }
-
-    setIsLoading(true);
-    setError(null);
-
-    fetchPermissionPayload(auth, token)
-      .then((payload) => {
-        if (!isMounted) {
-          return;
-        }
-
-        setPermissionPayload(payload);
-        setIsLoading(false);
-      })
-      .catch((nextError) => {
-        if (!isMounted) {
-          return;
-        }
-
-        setPermissionPayload(EMPTY_PERMISSIONS);
-        setError(nextError);
-        setIsLoading(false);
-      });
-
-    return () => {
-      isMounted = false;
-    };
+    loadPermissions(auth, token);
   }, [auth, token, cacheKey]);
 
   // The permissions changed on the server (a new X-Permissions-Version):
@@ -311,23 +384,20 @@ const usePermissions = () => {
     if (!token) {
       return undefined;
     }
-    let isMounted = true;
     const refetch = () => {
       fetchPermissionPayload(auth, token)
         .then((payload) => {
-          if (isMounted) {
-            setPermissionPayload(payload);
-            setError(null);
+          if (permissionState.key === cacheKey) {
+            setPermissionState({ ...permissionState, payload, error: null });
           }
         })
         .catch(() => undefined);
     };
     refetchers.add(refetch);
     return () => {
-      isMounted = false;
       refetchers.delete(refetch);
     };
-  }, [auth, token]);
+  }, [auth, token, cacheKey]);
 
   const permissions = permissionPayload.permissions;
 
@@ -373,15 +443,21 @@ const usePermissions = () => {
       clearPermissionsCache();
       try {
         const payload = await fetchPermissionPayload(auth, token);
-        setPermissionPayload(payload);
-        setError(null);
+        setPermissionState({
+          key: cacheKey,
+          payload,
+          isLoading: false,
+          error: null,
+        });
         return payload;
       } catch (nextError) {
         // Kept apart from "no permissions": the caller shows a load error.
-        setError(nextError as null);
+        setPermissionState({
+          ...stateFor(permissionState, cacheKey, token),
+          isLoading: false,
+          error: nextError,
+        });
         throw nextError;
-      } finally {
-        setIsLoading(false);
       }
     },
   };

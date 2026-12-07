@@ -10,6 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from progeo.authentication import ExpiringTokenAuthentication
+from progeo.decorator import require_staff_permissions
 from progeo.helper.basics import RequestFailed, RequestSuccess, elog
 from progeo.helper.project_dbs import release_connection
 from progeo.v1.models import (
@@ -41,10 +42,6 @@ EXPORTABLE_MODELS = {
     "EMail": EMail,
     "AlarmDailyReport": AlarmDailyReport,
 }
-
-
-def _is_staff_admin(user) -> bool:
-    return bool(getattr(user, "is_staff", False) or getattr(user, "is_superuser", False))
 
 
 def _concrete_fields(model):
@@ -101,11 +98,9 @@ class DataTransferViewSet(viewsets.ViewSet):
     authentication_classes = [JWTAuthentication, ExpiringTokenAuthentication, SessionAuthentication]
     permission_classes = [IsAuthenticated]
 
+    @require_staff_permissions()
     @action(detail=False, url_path="export", methods=["GET"])
     def export(self, request, *args, **kwargs):
-        if not _is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
-
         raw_models = request.query_params.get("models", "")
         requested = []
         for name in raw_models.split(","):
@@ -154,11 +149,9 @@ class DataTransferViewSet(viewsets.ViewSet):
         response["Content-Disposition"] = f'attachment; filename="{filename}"'
         return response
 
+    @require_staff_permissions()
     @action(detail=False, url_path="import", methods=["POST"])
     def import_data(self, request, *args, **kwargs):
-        if not _is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
-
         db_name = request.query_params.get("db") or "default"
         if db_name not in settings.DATABASES:
             return RequestFailed({"reason": f"db='{db_name}' is not a configured database alias"})

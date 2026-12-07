@@ -13,6 +13,7 @@ import PhoneInput from '../components/ui/PhoneInput';
 import { childTestId, repeatedTestId } from '../testIds';
 import { readJsonFile } from '../readJsonFile';
 import { useLatestRef } from '../components/ui/useLatestRef';
+import { useProjectTypeOptions } from './projectTypeOptions';
 import './LocationAnlegenView.css';
 
 type AccountOption = { id: number; name: string };
@@ -67,7 +68,6 @@ export const importSummary = (payload: unknown): { rows: number; summary: string
 
 /** Wait this long after the last keystroke before asking the backend. */
 const NR_CHECK_DELAY_MS = 350;
-type ProjectTypeOption = { value: number; label: string };
 
 type FormState = {
   accountId: string;
@@ -206,7 +206,7 @@ const LocationAnlegenView = () => {
   const { t } = useTranslation();
 
   const [accounts, setAccounts] = useState<AccountOption[]>([]);
-  const [projectTypes, setProjectTypes] = useState<ProjectTypeOption[]>([]);
+  const projectTypes = useProjectTypeOptions();
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [visualizationFiles, setVisualizationFiles] = useState<File[]>([]);
   const [coordinateFiles, setCoordinateFiles] = useState<File[]>([]);
@@ -263,9 +263,6 @@ const LocationAnlegenView = () => {
   useEffect(() => {
     void axiosConfig.perform_get(auth, '/v1/location/accounts/', (response) => {
       setAccounts((response?.data?.accounts || []) as AccountOption[]);
-    });
-    void axiosConfig.perform_get(auth, '/v1/location/project-types/', (response) => {
-      setProjectTypes((response?.data?.project_types || []) as ProjectTypeOption[]);
     });
     // The next free number, offered while the field is empty.
     void axiosConfig.perform_get(auth, '/v1/location/nr-check/', (response) => {

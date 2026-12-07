@@ -56,7 +56,6 @@ export type MeasurementRange = {
   first: string | null;
   /** Newest measurement time (ISO), null without measurements. */
   last: string | null;
-  count: number;
   /** When the next measurement is expected (ISO; per device newest + send
    * interval, the earliest) - may be past (overdue); null if unknown. */
   next?: string | null;

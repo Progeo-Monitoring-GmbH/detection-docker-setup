@@ -19,15 +19,13 @@ from datetime import datetime
 from rest_framework.decorators import action
 
 from progeo.helper import noise_profiles
-from progeo.helper.basics import RequestFailed, RequestSuccess
+from progeo.helper.basics import RequestError, RequestFailed, RequestSuccess
+from progeo.helper.location_access import is_staff_admin
 from progeo.helper.project_dbs import location_db
+from progeo.helper.request_params import int_param
 from progeo.v1.models import ProgeoDevice, ProgeoMeasurement, ProgeoNoiseProfile
 
 NAME_MAX_LEN = ProgeoNoiseProfile._meta.get_field("name").max_length
-
-
-def _is_staff(user):
-    return bool(getattr(user, "is_staff", False) or getattr(user, "is_superuser", False))
 
 
 def _int_or_none(value):
@@ -53,7 +51,7 @@ def noise_view_of(request, location, db_name):
     its device instead of the active one). Others always read the active
     profiles - the parameters are ignored."""
     params = request.query_params
-    if not _is_staff(request.user):
+    if not is_staff_admin(request.user):
         return nullcontext(), None
     raw = str(params.get("raw", "")).strip().lower() in ("1", "true", "yes", "on")
     masks = {}
@@ -75,11 +73,9 @@ class NoiseProfilesMixin:
     """Needs the LocationViewSet's _staff_location."""
 
     def _noise_location(self, request, pk):
-        """(location, db_name, error) - staff only."""
-        location, account, error = self._staff_location(request, pk)
-        if error:
-            return None, None, error
-        return location, location_db(location, account), None
+        """(location, db_name) - staff only (RequestError for anyone else)."""
+        location, account = self._staff_location(request, pk)
+        return location, location_db(location, account)
 
     @staticmethod
     def _location_device(db_name, location, device_id):
@@ -94,9 +90,7 @@ class NoiseProfilesMixin:
     @action(detail=True, url_path="noise-profiles", methods=["GET"])
     def noise_profiles(self, request, pk=None, *args, **kwargs):
         """Staff: every Störungsprofil of the location's devices, newest first."""
-        location, db_name, error = self._noise_location(request, pk)
-        if error:
-            return error
+        location, db_name = self._noise_location(request, pk)
         profiles = _location_profiles(db_name, location).select_related("created_by").order_by("-pk")
         return RequestSuccess({"profiles": [noise_profiles.profile_data(profile) for profile in profiles]})
 
@@ -111,9 +105,7 @@ class NoiseProfilesMixin:
             _window_days,
         )
 
-        location, db_name, error = self._noise_location(request, pk)
-        if error:
-            return error
+        location, db_name = self._noise_location(request, pk)
         device = self._location_device(db_name, location, request.query_params.get("device"))
         if device is None:
             return RequestFailed({"reason": "Device not found"})
@@ -148,9 +140,7 @@ class NoiseProfilesMixin:
         """Staff: POST {device, name, mask_e, mask_w, source_from?, source_to?,
         source_count?} creates a profile (inactive); with `id` it replaces that
         one's name and masks (an active one cleans with them at once)."""
-        location, db_name, error = self._noise_location(request, pk)
-        if error:
-            return error
+        location, db_name = self._noise_location(request, pk)
         data = request.data
         name = str(data.get("name") or "").strip()
         if not name:
@@ -202,37 +192,28 @@ class NoiseProfilesMixin:
         return RequestSuccess({"profile": noise_profiles.profile_data(profile)})
 
     def _location_profile(self, request, pk):
-        """(profile, db_name, error) of POST {id}."""
-        location, db_name, error = self._noise_location(request, pk)
-        if error:
-            return None, None, error
-        try:
-            profile_id = _int_or_none(request.data.get("id"))
-        except (TypeError, ValueError):
-            return None, None, RequestFailed({"reason": "id must be an integer"})
+        """(profile, db_name) of POST {id} - RequestError without it."""
+        location, db_name = self._noise_location(request, pk)
+        profile_id = int_param(request.data, "id")
         if profile_id is None:
-            return None, None, RequestFailed({"reason": "id required"})
+            raise RequestError("id required")
         profile = _location_profiles(db_name, location).filter(pk=profile_id).first()
         if profile is None:
-            return None, None, RequestFailed({"reason": "Noise profile not found"})
-        return profile, db_name, None
+            raise RequestError("Noise profile not found")
+        return profile, db_name
 
     @action(detail=True, url_path="noise-profiles/activate", methods=["POST"])
     def noise_profiles_activate(self, request, pk=None, *args, **kwargs):
         """Staff: POST {id} - the profile cleans its device's values everywhere
         from now on; the device's previously active one is switched off."""
-        profile, db_name, error = self._location_profile(request, pk)
-        if error:
-            return error
+        profile, db_name = self._location_profile(request, pk)
         noise_profiles.activate(profile, db_name)
         return RequestSuccess({"profile": noise_profiles.profile_data(profile)})
 
     @action(detail=True, url_path="noise-profiles/deactivate", methods=["POST"])
     def noise_profiles_deactivate(self, request, pk=None, *args, **kwargs):
         """Staff: POST {device} - the device's values are raw again."""
-        location, db_name, error = self._noise_location(request, pk)
-        if error:
-            return error
+        location, db_name = self._noise_location(request, pk)
         device = self._location_device(db_name, location, request.data.get("device"))
         if device is None:
             return RequestFailed({"reason": "Device not found"})
@@ -241,9 +222,7 @@ class NoiseProfilesMixin:
     @action(detail=True, url_path="noise-profiles/delete", methods=["POST"])
     def noise_profiles_delete(self, request, pk=None, *args, **kwargs):
         """Staff: POST {id} - deletes the profile (an active one: raw values again)."""
-        profile, db_name, error = self._location_profile(request, pk)
-        if error:
-            return error
+        profile, db_name = self._location_profile(request, pk)
         was_active = profile.is_active
         profile_id = profile.pk
         profile.delete(using=db_name)

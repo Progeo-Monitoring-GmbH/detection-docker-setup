@@ -265,7 +265,6 @@ beforeEach(() => {
   api.range = {
     first: new Date(NOW - 60 * 24 * HOUR).toISOString(),
     last: new Date(NOW - HOUR).toISOString(),
-    count: 100,
     next: null,
   };
   panels.plan = null;

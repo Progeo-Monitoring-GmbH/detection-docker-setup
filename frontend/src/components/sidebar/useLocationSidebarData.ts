@@ -107,7 +107,8 @@ export const useLocationCount = (canListLocations: boolean) => {
     if (!canListLocations) {
       return;
     }
-    void axiosConfig.perform_get(
+    // Shared: the page behind (overview, a picker) asks for the same list.
+    void axiosConfig.perform_get_shared(
       authRef.current,
       '/v1/location/min/',
       (response) =>

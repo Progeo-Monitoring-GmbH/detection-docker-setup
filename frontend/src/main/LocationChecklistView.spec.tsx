@@ -63,6 +63,8 @@ vi.mock('../axiosConfig', () => ({
         ok({ data: answer() });
       }
     },
+    // The location picker's list - not what these tests are about.
+    perform_get_shared: () => Promise.resolve(),
   },
 }));
 vi.mock('../../hooks/CoreAuthProvider', () => ({ useAuth: () => hooks.auth }));

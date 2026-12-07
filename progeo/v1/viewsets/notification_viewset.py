@@ -41,6 +41,7 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from progeo.authentication import ExpiringTokenAuthentication
+from progeo.decorator import staff_permissions_denied
 from progeo.helper import notification_cases as cases
 from progeo.helper.basics import RequestFailed, RequestSuccess, ilog
 from progeo.v1.models import (
@@ -110,10 +111,6 @@ class NotificationOneClickUnsubscribeView(_LinkView):
 
 # ---------------------------------------------------------------------------- staff
 
-def _is_staff_admin(user) -> bool:
-    return bool(getattr(user, "is_staff", False) or getattr(user, "is_superuser", False))
-
-
 def _time(value):
     return cases.fmt(value) if value else None
 
@@ -181,9 +178,7 @@ class NotificationCaseViewSet(viewsets.ViewSet):
 
     @staticmethod
     def _denied(request):
-        if _is_staff_admin(request.user):
-            return None
-        return Response({"success": False, "reason": "Staff access required"}, status=403)
+        return staff_permissions_denied(request.user)
 
     def _case(self, request, pk):
         denied = self._denied(request)

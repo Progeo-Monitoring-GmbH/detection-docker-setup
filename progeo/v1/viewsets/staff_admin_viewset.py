@@ -13,6 +13,7 @@ from progeo.decorator import staff_permissions_denied
 from progeo.helper import account_members
 from progeo.helper.account_db import account_db
 from progeo.helper.basics import RequestFailed, RequestSuccess
+from progeo.helper.location_access import is_staff_admin
 from progeo.helper.password_rules import (
     WEAK_REASON,
     generate_password,
@@ -34,16 +35,12 @@ _USER_DB = "default"
 _DEFAULT_USER_PERMISSION_CODES = {code for code, _ in DEFAULT_USER_PERMISSIONS}
 
 
-def _is_staff_admin(user) -> bool:
-    return bool(getattr(user, "is_staff", False) or getattr(user, "is_superuser", False))
-
-
 def _is_customer_admin(user) -> bool:
     """A customer managing the users of their own account(s) - module
     permission CUSTOMER_ADMIN_PERMISSION, no staff flag. Staff are no customer admins:
     they manage everyone."""
     return bool(
-        user and getattr(user, "is_active", False) and not _is_staff_admin(user)
+        user and getattr(user, "is_active", False) and not is_staff_admin(user)
         and user.has_perm(f"progeo.{CUSTOMER_ADMIN_PERMISSION}")
     )
 
@@ -58,7 +55,7 @@ def _managed_users(admin):
     admin the customers (no staff, no superusers) of their accounts - not
     themselves."""
     users = User.objects.using(_USER_DB)
-    if _is_staff_admin(admin):
+    if is_staff_admin(admin):
         return users.all()
     account_ids = [account.pk for account in _admin_accounts(admin)]
     return (
@@ -101,7 +98,7 @@ def _accounts_with_locations(accounts) -> set:
 
 def _require_user_admin(request):
     """None for staff and customer admins (the users table), else the refusal."""
-    if _is_staff_admin(request.user):
+    if is_staff_admin(request.user):
         return staff_permissions_denied(request.user, "module_admin_staff_enabled")
     if _is_customer_admin(request.user):
         return None
@@ -137,7 +134,7 @@ def _grantable_codes(user):
     if getattr(user, "is_superuser", False):
         return set(MODULE_PERMISSION_CODES)
     own = {code for code in MODULE_PERMISSION_CODES if user.has_perm(f"progeo.{code}")}
-    if _is_staff_admin(user):
+    if is_staff_admin(user):
         return own | {CUSTOMER_ADMIN_PERMISSION}
     return own - {CUSTOMER_ADMIN_PERMISSION}
 
@@ -215,7 +212,7 @@ def _shown_accounts(admin, user_ids=None):
     """_accounts_by_user() as `admin` may see it: a customer admin only their
     own accounts - not which other customers' accounts their users are in."""
     accounts = _accounts_by_user(user_ids)
-    if _is_staff_admin(admin):
+    if is_staff_admin(admin):
         return accounts
     own = {account.pk for account in _admin_accounts(admin)}
     return {user_id: [entry for entry in entries if entry["id"] in own] for user_id, entries in accounts.items()}
@@ -341,7 +338,7 @@ class StaffUserListView(APIView):
         accounts = _shown_accounts(request.user)
         # Counted against all of a user's accounts - also those a customer admin doesn't see.
         single_access = _single_access_counts([user.pk for user in users])
-        customer = not _is_staff_admin(request.user)
+        customer = not is_staff_admin(request.user)
         admin_accounts = (
             [{"id": account.pk, "name": account.name} for account in _admin_accounts(request.user)] if customer else []
         )
@@ -390,7 +387,7 @@ class StaffUserListView(APIView):
         # The new user's accounts: "accounts" (ids, account_members.account_scope),
         # or a customer admin's single "account_id". A customer admin creates
         # customers of at least one of their accounts - else they couldn't see them.
-        customer = not _is_staff_admin(request.user)
+        customer = not is_staff_admin(request.user)
         if customer and (data.get("is_staff") or data.get("is_superuser")):
             return RequestFailed({"reason": "Only staff may create staff users"}, status=403)
         scope = {account.pk: account for account in account_members.account_scope(request.user)}
@@ -454,7 +451,7 @@ class StaffUserListView(APIView):
                 return RequestFailed({"reason": " ".join(errors), "code": "password", "errors": errors})
 
         grantable = _grantable_codes(request.user)
-        is_staff = bool(data.get("is_staff", False)) and _is_staff_admin(request.user)
+        is_staff = bool(data.get("is_staff", False)) and is_staff_admin(request.user)
         # Only superusers may create other superusers.
         is_superuser = bool(data.get("is_superuser", False)) and request.user.is_superuser
 
@@ -553,7 +550,7 @@ class StaffUserDetailView(APIView):
         grantable = _grantable_codes(request.user)
         denied_codes = []
         update_fields = []
-        customer = not _is_staff_admin(request.user)
+        customer = not is_staff_admin(request.user)
         if customer:
             # Staff flags and the second factor stay staff business; the
             # form sends is_staff: false along - that is no change.
@@ -888,13 +885,3 @@ class StaffUserQrCodesView(APIView):
             "created": created,
             "skipped": skipped,
         })
-
-
-# Convenience action methods for the ViewSet-style route mapping used below.
-def _check_staff(fn):
-    def _wrapper(request, *args, **kwargs):
-        if not _is_staff_admin(request.user):
-            return RequestFailed({"reason": "Staff access required"}, status=403)
-        return fn(request, *args, **kwargs)
-
-    return _wrapper

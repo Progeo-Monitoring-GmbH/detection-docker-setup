@@ -1,7 +1,4 @@
-import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useAuth } from '../../hooks/CoreAuthProvider.tsx';
-import axiosConfig from '../axiosConfig';
 import PanelCard from '../components/ui/kit/PanelCard';
 import LabeledInput from '../components/ui/kit/LabeledInput';
 import PhoneInput from '../components/ui/PhoneInput';
@@ -10,38 +7,14 @@ import type { LocationDetail } from './locationTypes';
 import { formatDate, formatRelativeTime } from './dateFormat';
 import { getProjectTypeLabel } from './projectType';
 import { CUSTOMER_PROJECT_NR_MAX_LENGTH, onlineSince } from './objektForm';
-import type { FormState, ProjectTypeOption } from './objektForm';
+import type { FormState } from './objektForm';
+import { useProjectTypeOptions } from './projectTypeOptions';
 
 /** The form, a setter per field, and the loaded location (read-only figures). */
 type SectionProps = {
   form: FormState;
   set: (field: keyof FormState) => (value: string) => void;
   location: LocationDetail | null;
-};
-
-/** The product choices (PROJECT_TYPE_CHOICES) from the backend. */
-const useProjectTypeOptions = () => {
-  const auth = useAuth();
-  const [projectTypeOptions, setProjectTypeOptions] = useState<
-    ProjectTypeOption[]
-  >([]);
-  useEffect(() => {
-    void axiosConfig.perform_get(
-      auth,
-      '/v1/location/project-types/',
-      (response) => {
-        setProjectTypeOptions(
-          (response?.data?.project_types || []) as ProjectTypeOption[],
-        );
-      },
-      () => {
-        // Non-fatal: the read-only label fallback below still works from the
-        // locally mirrored enum, so a failed fetch just disables editing.
-      },
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  return projectTypeOptions;
 };
 
 /** Project number(s), name, online since, last measurement. */

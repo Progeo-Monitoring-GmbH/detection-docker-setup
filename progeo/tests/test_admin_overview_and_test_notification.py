@@ -16,8 +16,9 @@ from progeo.v1.viewsets.locations_viewset import LocationViewSet
 
 def _fake_request(user=None, query_params=None):
     """Enough of a DRF request for _find_location/_resolve_request_accounts/
-    the actions under test - they only ever read .user and .query_params."""
-    return SimpleNamespace(user=user, query_params=query_params or {})
+    the actions under test - they only ever read .user and .query_params;
+    .method is what the permission decorators know a request by."""
+    return SimpleNamespace(user=user, query_params=query_params or {}, method="GET")
 
 
 # -- _worst_open_severity --------------------------------------------------
