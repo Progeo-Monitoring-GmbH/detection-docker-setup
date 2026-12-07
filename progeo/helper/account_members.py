@@ -6,7 +6,7 @@ account) - who may change them and how a member is taken out.
   accounts, and only of customers who are no customer admins: never their
   own memberships, never those of another customer admin - so no customer
   admin can lock out another one (or themselves). Same rule on /staff/
-  (staff_admin_viewset) and on the Rechte tab (locations_viewset, Revoke).
+  (staff_admin_viewset) and on the Rechte tab (location_access_mixin, Revoke).
 
 Taking a member out also deletes their access rules on the account's
 locations: they would leave them single access to every object whose

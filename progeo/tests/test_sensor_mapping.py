@@ -12,6 +12,7 @@ from django.utils import timezone
 from progeo.helper import cad_import, klemmliste_names, sensor_mapping
 from progeo.helper.alarm_evaluation import evaluate_measurements_db
 from progeo.helper.alarm_thresholds import evaluate_sensor_thresholds
+from progeo.helper.heatmap_frames import device_starts, sensor_values
 from progeo.helper.sensor_mapping import SensorMap, load_maps
 from progeo.tests import factories as f
 from progeo.v1.models import (
@@ -21,7 +22,6 @@ from progeo.v1.models import (
     ProgeoMeasurePoint,
     ProgeoSensorMapping,
 )
-from progeo.v1.viewsets.locations_viewset import _device_starts, _sensor_values
 
 _windows = itertools.count()
 MAPPING_URL = "/v1/status/measure_points/sensor_mapping/"
@@ -85,10 +85,10 @@ def test_a_device_reads_its_mapping_and_the_heatmap_follows_the_measurement_time
 
     fresh = ProgeoDevice.objects.using(f.DB).get(pk=device.pk)
     assert fresh.sensor_order_of(1, at(10)) == 2 and fresh.sensor_order_of(1, at(30)) is None
-    starts = _device_starts(location, f.DB)
+    starts = device_starts(location, f.DB)
     # The past keeps its meaning, the mapping counts from its time on.
-    assert _sensor_values(old, starts) == {1: 10, 2: 20, 3: 30}
-    assert _sensor_values(new, starts) == {1: 10, 2: 30}
+    assert sensor_values(old, starts) == {1: 10, 2: 20, 3: 30}
+    assert sensor_values(new, starts) == {1: 10, 2: 30}
 
 
 @pytest.mark.django_db
@@ -212,11 +212,11 @@ def test_the_klemmliste_maps_the_inputs_onto_the_points_from_now_on(api_client, 
         == {1: "D_1", 2: "D_2", 3: "D_3"}
     assert ProgeoDevice.objects.using(f.DB).get(pk=device.pk).first_sensor_order == 1
     # The measurement before keeps its meaning; a new one is mapped.
-    starts = _device_starts(location, f.DB)
-    assert _sensor_values(old, starts) == {1: 10, 2: 20, 3: 30, 4: 40}
+    starts = device_starts(location, f.DB)
+    assert sensor_values(old, starts) == {1: 10, 2: 20, 3: 30, 4: 40}
     new = f.make_measurement(device, pairs=[10, 20, 30, 40], fetched_at=version.valid_from
                              + datetime.timedelta(minutes=1))
-    assert _sensor_values(new, starts) == {1: 10, 2: 30, 3: 40}
+    assert sensor_values(new, starts) == {1: 10, 2: 30, 3: 40}
 
 
 # An MPLE list (5955 Memphis): wired MPLE 1, 70, 3 (no MPLE 4-69). The

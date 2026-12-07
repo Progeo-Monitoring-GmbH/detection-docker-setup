@@ -262,23 +262,23 @@ def test_steps_with_days_count_from_now(api_client, stepped_location):
 
 
 def _frames_as_dicts(queryset, time_from, time_to, step, starts, profile):
-    """_step_frames the plain way: a dict per frame, carried by _aligned_series."""
-    from progeo.v1.viewsets.locations_viewset import _aligned_series, _sensor_values
+    """step_frames the plain way: a dict per frame, carried by aligned_series."""
+    from progeo.helper.heatmap_frames import aligned_series, sensor_values
 
     frames = {}
     for measurement in queryset.filter(last_fetched__gte=time_from, last_fetched__lte=time_to):
         frame = frames.setdefault(int((measurement.last_fetched - time_from).total_seconds() // step), {})
-        for sensor, value in _sensor_values(measurement, starts, profile).items():
+        for sensor, value in sensor_values(measurement, starts, profile).items():
             if sensor not in frame or abs(value) > abs(frame[sensor]):
                 frame[sensor] = value
     order = sorted(frames)
     timestamps = [(time_from + timedelta(seconds=index * step)).timestamp() for index in order]
-    return timestamps, _aligned_series([frames[index] for index in order]), len(queryset)
+    return timestamps, aligned_series([frames[index] for index in order]), len(queryset)
 
 
 @pytest.fixture
 def wide_location():
-    """A device of 40 sensors (the numpy path of _step_frames) - one of its
+    """A device of 40 sensors (the numpy path of step_frames) - one of its
     measurements only in raw_data - and one of 3 sensors (41-43) measuring
     less often, so frames carry its values."""
     import random
@@ -311,12 +311,12 @@ def test_steps_of_wide_measurements_equal_the_plain_frames(wide_location, profil
     from contextlib import nullcontext
 
     from progeo.helper import noise_profiles
+    from progeo.helper.heatmap_frames import device_starts, step_frames
     from progeo.v1.models import ProgeoMeasurement
-    from progeo.v1.viewsets.locations_viewset import _device_starts, _step_frames
 
     location, wide, start = wide_location
     queryset = ProgeoMeasurement.objects.using(f.DB).filter(device__location=location)
-    starts = _device_starts(location, f.DB)
+    starts = device_starts(location, f.DB)
     # A Störungsprofil covering half of the wide device's sensors.
     mask = noise_profiles.NoiseMask([150] * 20, [90] * 20)
     views = {
@@ -329,7 +329,7 @@ def test_steps_of_wide_measurements_equal_the_plain_frames(wide_location, profil
     for step in (1800, 3600):
         with views[view]():
             expected = _frames_as_dicts(queryset, start, end, step, starts, profile)
-            frames = _step_frames(queryset, start, end, step, starts, profile)
+            frames = step_frames(queryset, start, end, step, starts, profile)
         assert frames == expected
         assert sorted(frames[1]) == list(range(1, 44)) and frames[2] == 58 + 20
 

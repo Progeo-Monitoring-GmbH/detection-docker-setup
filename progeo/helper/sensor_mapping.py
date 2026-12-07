@@ -12,7 +12,7 @@ is not reinterpreted.
 
 SensorMap answers for one device (all its versions); every place that turns
 a pair index into a sensor number goes through it (ProgeoDevice.sensor_order_of,
-the heatmap's _sensor_values, alarm evaluation and check, fine-tuning).
+the heatmap's sensor_values, alarm evaluation and check, fine-tuning).
 """
 from bisect import bisect_right
 from dataclasses import dataclass, field

@@ -16,7 +16,8 @@ from progeo.helper.basics import RequestFailed, RequestSuccess
 from progeo.helper.location_access import is_staff_admin
 from progeo.helper.project_dbs import location_db
 from progeo.v1.models import ProgeoAccess
-from progeo.v1.viewsets.locations_viewset import LocationViewSet, _is_customer_admin
+from progeo.v1.viewsets.location_access_mixin import is_customer_admin
+from progeo.v1.viewsets.locations_viewset import LocationViewSet
 
 SELECTABLE = "module_locations_selectable"
 MERGABLE = "module_locations_mergable"
@@ -125,7 +126,7 @@ class LocationSelectionViewSet(viewsets.ViewSet):
         if (denied := self._refused(request, "module_notifications_enabled", "module_notifications_add",
                                     held=(INVITABLE,))) is not None:
             return denied
-        if not _is_customer_admin(request.user):
+        if not is_customer_admin(request.user):
             return permission_denied_response(["module_locations_edit"])
         data = request.data if isinstance(request.data, dict) else {}
         selected = self._selected(request, data.get("ids"))

@@ -55,7 +55,7 @@ AREA_MODULES = {
         verwaltung_overview_perf project_portal device_kinds device_inputs mx_va_plan
     """,
     "measurements": """
-        archived_measurements catch_up_legacy_files climate_heatmap evaluate_measurement heatmap_video
+        archived_measurements catch_up_legacy_files climate_heatmap evaluate_measurement heatmap_cache heatmap_video
         heat_limitations_api location_climate measurement_history noise_profiles sensor_mapping
     """,
     "notifications": """
@@ -65,7 +65,7 @@ AREA_MODULES = {
     "operations": """
         activity activity_sessions celery_schedule clear_logs debug_guard debug_toolbar logout_everyone rotate_secrets config_secrets
         deployment_settings docker_agent docker_api health logging_handler log_stream metrics
-        periodic_task_skipping sentry_shutdown task_config_errors storage_info
+        periodic_task_skipping request_params sentry_shutdown task_config_errors storage_info
     """,
 }
 

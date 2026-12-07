@@ -253,6 +253,18 @@ services:
     depends_on:
       - progeo-frontend
       - progeo-backend
+    # Its access/error log (client IP, request, status) in Grafana: Docker
+    # keeps the output as json-file with the label in every line, progeo-alloy
+    # reads it from /var/lib/docker/containers and keeps only these lines
+    # (docker/monitoring/alloy/config.alloy). Bounded: 5 x 50 MB.
+    labels:
+      progeo_loki: nginx
+    logging:
+      driver: json-file
+      options:
+        max-size: 50m
+        max-file: '5'
+        labels: progeo_loki
     volumes:
       - /etc/letsencrypt:/etc/letsencrypt
       - ${CERT_LOCAL}:/etc/nginx/ssl
@@ -585,6 +597,9 @@ services:
     volumes:
       - ./docker/monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
       - ./logs/backend:/var/log/progeo:ro
+      # Container output as Docker keeps it (json-file) - read-only, for
+      # nginx's access log (progeo_loki=nginx); the rest is dropped.
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
       # Read position per file: a restart doesn't resend or skip lines.
       - alloy_data:/var/lib/alloy/data
     depends_on:

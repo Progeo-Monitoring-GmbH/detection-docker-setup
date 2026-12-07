@@ -8,8 +8,8 @@ Without that profile, nothing here is pulled or started.
 | progeo-prometheus | prom/prometheus | Scrapes all targets and evaluates [alert rules](prometheus/rules/alerts.yml) |
 | progeo-alertmanager | prom/alertmanager | Mails alerts to `ALERT_EMAIL` |
 | progeo-grafana | grafana/grafana-oss | Dashboards in folder "Progeo"; firing alerts and silences under Alerting |
-| progeo-loki | grafana/loki | Stores the lines of the backend's log files (`LOKI_RETENTION_PERIOD`, 30d) |
-| progeo-alloy | grafana/alloy | Tails `logs/backend/*.log` and `errors.jsonl` and pushes them to Loki |
+| progeo-loki | grafana/loki | Stores the lines of the backend's log files and nginx's access/error log (`LOKI_RETENTION_PERIOD`, 30d) |
+| progeo-alloy | grafana/alloy | Tails `logs/backend/*.log`, `errors.jsonl` and the Docker log of `progeo-nginx` and pushes them to Loki |
 | progeo-flower | mher/flower | Celery tasks and workers (from the `-E` worker events) |
 | progeo-agent-report | python (alpine) | "Generate Agent-Report": the server's state as `report.json` with `PROMPT.md` for a coding agent |
 | progeo-postgres-exporter | prometheuscommunity/postgres-exporter | Connections, transactions, locks, sizes, `pg_stat_statements` |
@@ -125,6 +125,12 @@ docker exec progeo-prometheus wget -qO- --header 'Content-Type: application/json
   - [logs.json](grafana/dashboards/logs.json) ("Progeo Logs") browses all lines by file, level and text; the overview shows only WARNING/ERROR/CRITICAL.
   - In Explore: `{job="progeo-backend", file="daily.log"} |= "dbbackup"`.
   - `LOKI_RETENTION_PERIOD` must be a multiple of 24h.
+- **nginx log (client IPs):** Alloy also reads the Docker json logs (`/var/lib/docker/containers`, mounted read-only) and keeps only the lines of containers labelled `progeo_loki=nginx` (`progeo-nginx` in `docker-compose.prod.yml`; the label is written into each log line by the `json-file` option `labels`).
+  - Labels: `job="progeo-nginx"`, `stream` (`stdout` = access log, `stderr` = error log) and `status` on access lines. The client IP stays in the line: one label value per address would overload Loki.
+  - Who sent a request, and what else came from that address: `{job="progeo-nginx"} |= "/api/v2/"`, then `{job="progeo-nginx"} |= "203.0.113.77"`. 404s by path: `sum by (status) (count_over_time({job="progeo-nginx", status=~"4.."}[1h]))`.
+  - Tokens are masked twice: nginx's `sanitized` log format masks `?token=`, Alloy masks `token=` and the token path segments of the link routes (`/login/link/`, `/account/invite/`, `/password/reset/`, `/demo/login/`, one-click notifications ...), in the request and in the referer.
+  - The lines carry nginx's own time (Docker's timestamp). Alloy starts at the end of each file, so older lines never reach Loki; IPs are kept for `LOKI_RETENTION_PERIOD`.
+  - Only after `docker compose up -d progeo-nginx progeo-alloy`: the label and the log options take effect when the container is created.
 - **Cron jobs:** [cronjobs.json](grafana/dashboards/cronjobs.json) shows last run, last success age, duration and running state. The wrapper [run_job.sh](../backend/cronjobs/run_job.sh) writes status files to `CRON_STATUS_DIR` (default `LOG_DIR/cron`); the backend exposes them at `/metrics`.
 - **Database writes:** [database-writes.json](grafana/dashboards/database-writes.json) counts HTTP write requests per account database. It is a top-20/top-10 view so an installation with ~1000 databases stays cheap to query; the metric itself is a lightweight counter, not a SQL statement counter.
 - **Dashboards** are generated JSON in [grafana/dashboards](grafana/dashboards). Grafana re-reads them every 30s.

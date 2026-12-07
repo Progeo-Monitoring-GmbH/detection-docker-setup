@@ -1,4 +1,4 @@
-"""Cache of the heatmap's stepped frames (LocationViewSet._step_frames) in
+"""Cache of the heatmap's stepped frames (heatmap_frames.step_frames) in
 blocks of a day - the status page's whole history.
 
 The whole history of a large location takes seconds to compute (tens of
@@ -38,6 +38,7 @@ import zlib
 from django.db import connections
 from django.db.models import Q
 
+from progeo.helper import heatmap_frames
 from progeo.helper.basics import wlog
 from progeo.helper.safe_cache import cache_add, cache_get, cache_get_many, cache_set, cache_set_many
 
@@ -144,15 +145,13 @@ def _unpack(data):
 
 
 def step_frames(queryset, time_from, time_to, step, starts, profile, *, db_name, location_id, kind):
-    """_step_frames(queryset, time_from, time_to, step, starts, profile) -
-    (timestamps, {sensor: values}, number of measurements) - with the blocks
-    that didn't change from the cache. `queryset`: the measurements the
-    requesting user may see (the view checked the location's access)."""
-    from progeo.v1.viewsets import locations_viewset as views
-
+    """heatmap_frames.step_frames(queryset, time_from, time_to, step, starts,
+    profile) - (timestamps, {sensor: values}, number of measurements) - with
+    the blocks that didn't change from the cache. `queryset`: the measurements
+    the requesting user may see (the view checked the location's access)."""
     block = block_seconds(step)
     if block is None:
-        return views._step_frames(queryset, time_from, time_to, step, starts, profile)
+        return heatmap_frames.step_frames(queryset, time_from, time_to, step, starts, profile)
     rows = queryset.filter(last_fetched__gte=time_from, last_fetched__lte=time_to)
     origin, own = _origin(time_from, step)
     # Frame index (from time_from) of the first frame of block 0.
@@ -180,7 +179,7 @@ def step_frames(queryset, time_from, time_to, step, starts, profile, *, db_name,
             begin = origin + _seconds(start * block)
             end = origin + _seconds((stop + 1) * block)
             condition |= Q(last_fetched__gte=begin, last_fetched__lt=end)
-        matrix, narrow, _total = views._fill_frames(rows.filter(condition), time_from, step, starts, profile)
+        matrix, narrow, _total = heatmap_frames.fill_frames(rows.filter(condition), time_from, step, starts, profile)
         matrix.merge(narrow)
         fresh = {
             number: matrix.export(shift + number * frames_per_block, shift + (number + 1) * frames_per_block)
@@ -192,12 +191,12 @@ def step_frames(queryset, time_from, time_to, step, starts, profile, *, db_name,
              if _closed(origin + _seconds((number + 1) * block))},
             TTL_SECONDS,
         )
-    matrix = views._FrameMatrix.from_parts(
+    matrix = heatmap_frames.FrameMatrix.from_parts(
         [(shift + number * frames_per_block, parts[number]) for number in sorted(parts)]
     )
     order = sorted(matrix.rows)
     total = sum(count for count, _highest, _sum in fingerprints.values())
-    return views._frame_timestamps(time_from, step, order), matrix.series(order), total
+    return heatmap_frames.frame_timestamps(time_from, step, order), matrix.series(order), total
 
 
 # A block still receiving measurements is not stored: an ingest saves a new

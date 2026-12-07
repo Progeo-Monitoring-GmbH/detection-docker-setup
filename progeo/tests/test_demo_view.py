@@ -645,11 +645,11 @@ def test_demo_user_may_export_the_heatmap_video(api_client, demo, monkeypatch, t
 
     from progeo.helper import heatmap_video
     from progeo.tests.test_heatmap_video import _FakeTask, _frames_zip, _png, _upload
-    from progeo.v1.viewsets import locations_viewset
+    from progeo.v1.viewsets import location_measurements_mixin
 
     jobs = heatmap_video.JOBS_DIR
     monkeypatch.setattr(heatmap_video, "JOBS_DIR", str(tmp_path / "heatmap_videos"))
-    monkeypatch.setattr(locations_viewset.render_heatmap_video, "delay", lambda *args: _FakeTask())
+    monkeypatch.setattr(location_measurements_mixin.render_heatmap_video, "delay", lambda *args: _FakeTask())
     _login(api_client, demo)
 
     response = api_client.post(

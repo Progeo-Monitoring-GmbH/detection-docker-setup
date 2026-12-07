@@ -1,5 +1,5 @@
 """helper/heatmap_cache.py: the status page's whole history (stepped heatmap
-frames) in blocks of a day - equal to _step_frames, recomputed only where
+frames) in blocks of a day - equal to step_frames, recomputed only where
 the measurements changed, and never reached without access to the location."""
 import random
 from datetime import timedelta
@@ -7,9 +7,8 @@ from datetime import timedelta
 import pytest
 from django.utils import timezone
 
-from progeo.helper import heatmap_cache
+from progeo.helper import heatmap_cache, heatmap_frames
 from progeo.tests import factories as f
-from progeo.v1.viewsets import locations_viewset as views
 
 PERMS = ("module_locations_enabled", "module_measurements_enabled")
 DAY = timedelta(days=1)
@@ -57,7 +56,7 @@ def _queryset(history, archived=False):
 
 
 def _cached(history, time_from, step, profile="diff", queryset=None):
-    starts = views._device_starts(history["location"], f.DB)
+    starts = heatmap_frames.device_starts(history["location"], f.DB)
     return heatmap_cache.step_frames(
         _queryset(history) if queryset is None else queryset, time_from, history["now"], step, starts, profile,
         db_name=f.DB, location_id=history["location"].pk, kind=(None, None),
@@ -65,8 +64,8 @@ def _cached(history, time_from, step, profile="diff", queryset=None):
 
 
 def _plain(history, time_from, step, profile="diff", queryset=None):
-    starts = views._device_starts(history["location"], f.DB)
-    return views._step_frames(
+    starts = heatmap_frames.device_starts(history["location"], f.DB)
+    return heatmap_frames.step_frames(
         _queryset(history) if queryset is None else queryset, time_from, history["now"], step, starts, profile,
     )
 
@@ -75,13 +74,13 @@ def _plain(history, time_from, step, profile="diff", queryset=None):
 def fills(monkeypatch):
     """The measurements computed per request (cache misses)."""
     counted = []
-    original = views._fill_frames
+    original = heatmap_frames.fill_frames
 
     def counting(rows, *args):
         counted.append(rows.count())
         return original(rows, *args)
 
-    monkeypatch.setattr(views, "_fill_frames", counting)
+    monkeypatch.setattr(heatmap_frames, "fill_frames", counting)
     return counted
 
 
@@ -194,7 +193,7 @@ def test_archived_measurements_are_a_view_of_their_own(history):
     ProgeoMeasurement.objects.using(f.DB).filter(pk=victim.pk).update(
         archived=True, eigenpotenzial=[0] * 40, wirkpotenzial=[1300] * 40,
     )
-    starts = views._device_starts(history["location"], f.DB)
+    starts = heatmap_frames.device_starts(history["location"], f.DB)
     everything = _queryset(history, archived=True)
     staff = heatmap_cache.step_frames(
         everything, time_from, history["now"], 3600, starts, "diff",
@@ -208,7 +207,7 @@ def test_archived_measurements_are_a_view_of_their_own(history):
 
 def test_without_archived_measurements_staff_and_customers_share_the_days(history, fills):
     """The same rows - the blocks a staff member's visit stored serve the customer."""
-    starts = views._device_starts(history["location"], f.DB)
+    starts = heatmap_frames.device_starts(history["location"], f.DB)
     heatmap_cache.step_frames(
         _queryset(history, archived=True), history["start"], history["now"], 3600, starts, "diff",
         db_name=f.DB, location_id=history["location"].pk, kind=(None, None),

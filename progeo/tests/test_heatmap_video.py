@@ -16,7 +16,7 @@ from PIL import Image
 
 from progeo.helper import heatmap_video
 from progeo.tests import factories as f
-from progeo.v1.viewsets import locations_viewset
+from progeo.v1.viewsets import location_measurements_mixin
 
 PERMS = ("module_locations_enabled", "module_measurements_enabled")
 
@@ -158,7 +158,7 @@ def client_with_perms(api_client):
 
 def test_start_heatmap_video_stores_frames_and_queues_task(client_with_perms, jobs_dir, monkeypatch):
     queued = []
-    monkeypatch.setattr(locations_viewset.render_heatmap_video, "delay",
+    monkeypatch.setattr(location_measurements_mixin.render_heatmap_video, "delay",
                         lambda *args: queued.append(args) or _FakeTask())
     data = _frames_zip({"frames/frame_0001.png": _png(4, 4, 1)})
 
@@ -194,7 +194,7 @@ def test_start_heatmap_video_requires_permissions(api_client, jobs_dir):
      {"ready": True, "error": "ffmpeg failed: boom"}),
 ])
 def test_heatmap_video_result_reports_task_state(client_with_perms, monkeypatch, state, result, expected):
-    monkeypatch.setattr(locations_viewset, "AsyncResult", lambda task_id: _FakeResult(state, result))
+    monkeypatch.setattr(location_measurements_mixin, "AsyncResult", lambda task_id: _FakeResult(state, result))
 
     body = client_with_perms.get("/v1/location/heatmap_video_result/", {"task_id": "task-123"}).json()
 
@@ -206,7 +206,7 @@ def test_heatmap_video_result_reports_task_state(client_with_perms, monkeypatch,
 
 def _queue(monkeypatch):
     queued = []
-    monkeypatch.setattr(locations_viewset.render_heatmap_video, "delay",
+    monkeypatch.setattr(location_measurements_mixin.render_heatmap_video, "delay",
                         lambda *args: queued.append(args) or _FakeTask())
     return queued
 
@@ -240,7 +240,7 @@ def test_the_same_frames_rendered_before_come_back_without_a_render(client_with_
 
 def test_the_same_frames_still_rendering_wait_for_that_render(client_with_perms, jobs_dir, monkeypatch):
     queued = _queue(monkeypatch)
-    monkeypatch.setattr(locations_viewset, "AsyncResult", lambda task_id: _FakeResult("STARTED"))
+    monkeypatch.setattr(location_measurements_mixin, "AsyncResult", lambda task_id: _FakeResult("STARTED"))
     data = _frames_zip({"frames/frame_0001.png": _png(4, 4, 1)})
 
     first, second = _post(client_with_perms, data), _post(client_with_perms, data)
@@ -251,7 +251,7 @@ def test_the_same_frames_still_rendering_wait_for_that_render(client_with_perms,
 
 def test_a_failed_render_is_started_again(client_with_perms, jobs_dir, monkeypatch):
     queued = _queue(monkeypatch)
-    monkeypatch.setattr(locations_viewset, "AsyncResult", lambda task_id: _FakeResult("FAILURE"))
+    monkeypatch.setattr(location_measurements_mixin, "AsyncResult", lambda task_id: _FakeResult("FAILURE"))
     data = _frames_zip({"frames/frame_0001.png": _png(4, 4, 1)})
 
     _post(client_with_perms, data)

@@ -24,6 +24,7 @@ from progeo.helper.location_access import is_staff_admin
 from progeo.helper.project_dbs import location_db
 from progeo.helper.request_params import int_param
 from progeo.v1.models import ProgeoDevice, ProgeoMeasurement, ProgeoNoiseProfile
+from progeo.v1.viewsets.location_common import days_window, db_datetime, window_days
 
 NAME_MAX_LEN = ProgeoNoiseProfile._meta.get_field("name").max_length
 
@@ -99,12 +100,6 @@ class NoiseProfilesMixin:
         """Staff: a draft profile of a device - per sensor the lowest raw EP and
         WP of all its measurements in the period (?days=N up to ?to=, or
         ?from=&to=, ISO-8601). Nothing is saved."""
-        from progeo.v1.viewsets.locations_viewset import (
-            _days_window,
-            _db_datetime,
-            _window_days,
-        )
-
         location, db_name = self._noise_location(request, pk)
         device = self._location_device(db_name, location, request.query_params.get("device"))
         if device is None:
@@ -112,14 +107,14 @@ class NoiseProfilesMixin:
         try:
             time_from = _datetime_or_none(request.query_params.get("from"))
             time_to = _datetime_or_none(request.query_params.get("to"))
-            days = _window_days(request)
+            days = window_days(request)
         except (TypeError, ValueError):
             return RequestFailed({"reason": "days must be an integer, from/to ISO-8601 timestamps"})
         if days:
-            time_from, time_to = _days_window(days, time_to)
+            time_from, time_to = days_window(days, time_to)
         if time_from is None:
             return RequestFailed({"reason": "from (or days) required"})
-        time_from, time_to = _db_datetime(time_from), _db_datetime(time_to)
+        time_from, time_to = db_datetime(time_from), db_datetime(time_to)
         queryset = ProgeoMeasurement.objects.using(db_name).filter(device=device, last_fetched__gte=time_from)
         if time_to:
             queryset = queryset.filter(last_fetched__lte=time_to)
@@ -176,15 +171,13 @@ class NoiseProfilesMixin:
             source_count = max(0, int(data.get("source_count") or 0))
         except (TypeError, ValueError):
             return RequestFailed({"reason": "source_from/source_to must be ISO-8601, source_count an integer"})
-        from progeo.v1.viewsets.locations_viewset import _db_datetime
-
         profile = ProgeoNoiseProfile(
             device=device,
             name=name,
             mask_e=mask_e,
             mask_w=mask_w,
-            source_from=_db_datetime(source_from),
-            source_to=_db_datetime(source_to),
+            source_from=db_datetime(source_from),
+            source_to=db_datetime(source_to),
             source_count=source_count,
             created_by=request.user if getattr(request.user, "pk", None) else None,
         )

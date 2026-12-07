@@ -905,17 +905,17 @@ def test_a_devices_pairs_start_at_its_first_sensor():
 def test_heatmap_series_follow_each_devices_sensors():
     from types import SimpleNamespace
 
-    from progeo.v1.viewsets.locations_viewset import _aligned_series, _sensor_values
+    from progeo.helper.heatmap_frames import aligned_series, sensor_values
 
     first = SimpleNamespace(device_id=1, get_pairs=lambda: [10, 11])
     second = SimpleNamespace(device_id=2, get_pairs=lambda: [20])  # dm 301 on
-    frames = [_sensor_values(measurement, {1: 1, 2: 301}) for measurement in (first, second, first)]
+    frames = [sensor_values(measurement, {1: 1, 2: 301}) for measurement in (first, second, first)]
 
     assert frames[1] == {301: 20}
     # The heatmap keeps a sensor's last value through the other device's measurements ...
-    assert _aligned_series(frames) == {1: [10, 10, 10], 2: [11, 11, 11], 301: [None, 20, 20]}
+    assert aligned_series(frames) == {1: [10, 10, 10], 2: [11, 11, 11], 301: [None, 20, 20]}
     # ... the export leaves them empty.
-    assert _aligned_series(frames, carry=False)[301] == [None, 20, None]
+    assert aligned_series(frames, carry=False)[301] == [None, 20, None]
 
 
 @pytest.mark.parametrize(("ranges", "reason"), [

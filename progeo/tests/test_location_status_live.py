@@ -284,7 +284,7 @@ def test_group_names_keep_the_id_spaces_apart():
 def test_latest_is_the_newest_ten_measurements(api_client, location, other_location, account):
     """One frame per measurement, oldest -> newest - older ones and other
     locations left out."""
-    from progeo.v1.viewsets.locations_viewset import LATEST_MEASUREMENTS
+    from progeo.v1.viewsets.location_measurements_mixin import LATEST_MEASUREMENTS
 
     device = f.make_device(location)
     for value in range(12):
@@ -305,7 +305,7 @@ def test_latest_frames_keep_the_other_devices_values(api_client, location, accou
     """The sensors can be split over devices (1-2 / 3-4): every frame is the
     state at its measurement - the other device's sensors keep their value,
     also one from before the ten."""
-    from progeo.v1.viewsets.locations_viewset import LATEST_MEASUREMENTS
+    from progeo.v1.viewsets.location_measurements_mixin import LATEST_MEASUREMENTS
 
     first = f.make_device(location, first_sensor_order=1)
     second = f.make_device(location, first_sensor_order=3)

@@ -210,11 +210,11 @@ def test_climate_allows_three_years(api_client, climate_location):
 
 
 def test_views_load_the_payload_only_where_the_samples_come_from_it():
-    """_lean: raw_data stays in the database for measurements with stored
+    """lean: raw_data stays in the database for measurements with stored
     potentials; the others get theirs in one query, not one each."""
     from django.test.utils import CaptureQueriesContext
 
-    from progeo.v1.viewsets.locations_viewset import _lean
+    from progeo.v1.viewsets.location_common import lean
 
     device = f.make_device(f.make_location(f.make_account(), project_id=4344), raw_hash=f.unique("lean"))
     stored = f.make_measurement(device, pairs=[5, 7])
@@ -225,7 +225,7 @@ def test_views_load_the_payload_only_where_the_samples_come_from_it():
     rows.filter(pk=old[1].pk).update(raw_data={"measure": {"samples": [0, 8]}})
 
     with CaptureQueriesContext(connections[f.DB]) as captured:
-        loaded = _lean(rows.filter(device=device).order_by("pk")[:10])
+        loaded = lean(rows.filter(device=device).order_by("pk")[:10])
         samples = [row.get_sample_values(raw=True) for row in loaded]
 
     assert samples == [[0, 5, 0, 7], [0, 3, 0, 4], [0, 8]]

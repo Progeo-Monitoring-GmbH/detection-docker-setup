@@ -1,5 +1,7 @@
 // Tails the backend's log files (./logs/backend, mounted read-only) and pushes
 // them to progeo-loki. Labels: job="progeo-backend", file=<basename>, level.
+// And nginx's access/error log (its container output, see "nginx" below):
+// job="progeo-nginx", stream, status.
 //
 // Only *.log and errors.jsonl: *.log.prev / *.log.1 are the same lines again
 // after start-supervisord.sh or supervisord rotated them.
@@ -102,6 +104,93 @@ loki.process "progeo" {
 
   stage.labels {
     values = {level = ""}
+  }
+}
+
+// nginx's access log (client IP, request, status, user agent) and error log.
+// nginx writes both to its container output; Docker keeps that as json-file
+// (docker-compose.prod.yml: logging of progeo-nginx) in
+// /var/lib/docker/containers/<id>/<id>-json.log, mounted read-only - no
+// Docker socket, and nginx never waits for Alloy. Only lines of containers
+// labelled progeo_loki=nginx (the label travels in each line's "attrs") are
+// kept, every other container's output is dropped here.
+local.file_match "docker" {
+  path_targets = [
+    {"__path__" = "/var/lib/docker/containers/*/*-json.log", "job" = "docker"},
+  ]
+  sync_period = "10s"
+}
+
+loki.source.file "docker" {
+  targets       = local.file_match.docker.targets
+  forward_to    = [loki.process.nginx.receiver]
+  tail_from_end = true
+}
+
+loki.process "nginx" {
+  forward_to = [loki.write.loki.receiver]
+
+  // {"log": "<line>\n", "stream": "stdout", "attrs": {"progeo_loki": "nginx"}, "time": "..."}
+  stage.json {
+    expressions = {
+      output  = "log",
+      stream  = "stream",
+      time    = "time",
+      service = "attrs.progeo_loki",
+    }
+  }
+
+  stage.labels {
+    values = {service = "", stream = ""}
+  }
+
+  stage.match {
+    selector            = "{job=\"docker\", service!=\"nginx\"}"
+    action              = "drop"
+    drop_counter_reason = "not_nginx"
+  }
+
+  // The time nginx wrote the line (Docker's), not when Alloy read it.
+  stage.timestamp {
+    source = "time"
+    format = "RFC3339Nano"
+  }
+
+  stage.output {
+    source = "output"
+  }
+
+  // nginx masks token= in the URL itself (nginx.conf: $loggable_request_uri);
+  // this catches the referer and anything else.
+  stage.replace {
+    expression = "(?i)\\btoken=([^&'\"\\s<>*]+)"
+    replace    = "***"
+  }
+  // Tokens as a path segment: the link routes of frontend/src/CoreRoutes.jsx
+  // (magic login, invite, setup, password reset, demo login ...) and the
+  // one-click notification API of progeo/urls.py.
+  stage.replace {
+    expression = "(?i)/(?:login/link|notification|notifications/one-click|account/setup|account/invite|password/reset|access/verify|demo/login)/([^/?&'\"\\s<>*]+)"
+    replace    = "***"
+  }
+
+  // Access lines: '1.2.3.4 - - [07/Dec/2026:01:35:12 +0100] "GET /api/v2/ HTTP/1.1" 404 ...'.
+  // The status becomes a label (few values); the client IP stays in the line
+  // (one label value per address would overload Loki) - filter with |= "1.2.3.4".
+  stage.regex {
+    expression = "^\\S+ - \\S+ \\[[^\\]]+\\] \"[^\"]*\" (?P<status>\\d{3}) "
+  }
+
+  stage.labels {
+    values = {status = ""}
+  }
+
+  stage.static_labels {
+    values = {job = "progeo-nginx"}
+  }
+
+  stage.label_drop {
+    values = ["filename", "service"]
   }
 }
 
