@@ -1,27 +1,35 @@
 #!/usr/bin/env bash
-# Kiosk display for a controller with a touchscreen: Chromium starts in
-# fullscreen mode at login, so the browser bar is hidden. Holding one finger in
-# each of the four screen corners for 2 seconds leaves fullscreen (browser bar
-# and desktop become reachable); the same gesture switches it on again.
+# Kiosk display for a controller with a touchscreen:
+#
+# - Chromium starts in fullscreen mode at login, so the browser bar is hidden.
+# - Holding one finger in each of the four screen corners for 2 seconds leaves
+#   fullscreen (browser bar and desktop become reachable); the same gesture
+#   switches it on again.
+# - While no keyboard is plugged in, an on-screen keyboard (Onboard) appears
+#   when a text field gets the focus. It uses the system's keyboard layout
+#   (/etc/default/keyboard).
 #
 #   sudo bash scripts/setup_kiosk.sh                                   # address: FRONTEND_URL from .env
 #   sudo bash scripts/setup_kiosk.sh --url https://dashboard.progeo.com
 #   sudo bash scripts/setup_kiosk.sh --uninstall
 #
 # Needs a desktop session on X11 with autologin (Raspberry Pi OS / LXDE) and
-# Chromium; installs wmctrl and xdotool. Takes effect at the next login. The address can be changed later
-# in /etc/progeo-kiosk.conf.
+# Chromium; installs wmctrl, xdotool and onboard. Takes effect at the next
+# login. The address can be changed later in /etc/progeo-kiosk.conf.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENV_FILE="${SCRIPT_DIR}/../.env"
 
 CONFIG_FILE="/etc/progeo-kiosk.conf"
-LAUNCHER="/usr/local/bin/progeo-kiosk"
+SESSION="/usr/local/bin/progeo-kiosk"
 GESTURE="/usr/local/bin/progeo-kiosk-gesture"
+KEYBOARD="/usr/local/bin/progeo-kiosk-keyboard"
 AUTOSTART_DIR="/etc/xdg/autostart"
-AUTOSTART_BROWSER="${AUTOSTART_DIR}/progeo-kiosk.desktop"
-AUTOSTART_GESTURE="${AUTOSTART_DIR}/progeo-kiosk-gesture.desktop"
+DCONF_PROFILE="/etc/dconf/profile/user"
+DCONF_DEFAULTS="/etc/dconf/db/local.d/50-progeo-kiosk"
+# gir1.2-atspi-2.0: without it Onboard cannot see which widget has the focus.
+PACKAGES=(wmctrl xdotool curl python3 x11-xkb-utils onboard gir1.2-atspi-2.0 dconf-cli)
 
 log_info() {
   echo "$1"
@@ -45,113 +53,81 @@ default_url() {
 }
 
 uninstall() {
-  rm -f "${AUTOSTART_BROWSER}" "${AUTOSTART_GESTURE}" "${LAUNCHER}" "${GESTURE}" "${CONFIG_FILE}"
-  log_info "Kiosk mode removed. A running browser stays open until the next login."
+  rm -f "${AUTOSTART_DIR}"/progeo-kiosk.desktop "${AUTOSTART_DIR}"/progeo-kiosk-gesture.desktop \
+    "${AUTOSTART_DIR}"/progeo-kiosk-keyboard.desktop \
+    "${SESSION}" "${GESTURE}" "${KEYBOARD}" "${CONFIG_FILE}" "${DCONF_DEFAULTS}"
+  if command -v dconf >/dev/null 2>&1; then
+    dconf update
+  fi
+  log_info "Kiosk mode removed (the installed packages stay). It ends with the next login."
 }
 
-install_launcher() {
-  cat > "${LAUNCHER}" <<'EOF'
-#!/usr/bin/env bash
-# Kiosk browser - installed by detection-docker-setup/scripts/setup_kiosk.sh.
-# Change the address in /etc/progeo-kiosk.conf; rerun that script for anything else.
-#
-#   progeo-kiosk                       start Chromium in fullscreen mode
-#   progeo-kiosk --toggle-fullscreen   leave or re-enter fullscreen (four-corner gesture)
-set -u
+install_packages() {
+  command -v chromium >/dev/null 2>&1 || command -v chromium-browser >/dev/null 2>&1 \
+    || fatal "Chromium is not installed (apt-get install chromium)."
 
-# F11 is Chromium's own fullscreen mode. Fullscreen set by the window manager
-# (wmctrl -b toggle,fullscreen) would keep the tabs and the address bar visible.
-toggle_fullscreen() {
-  wmctrl -x -a chromium || return 0
-  sleep 0.2
-  xdotool key F11
-}
-
-# "none" without a Chromium window. Only in fullscreen mode the window covers
-# the whole display - otherwise the title bar and the panel take their share.
-fullscreen_state() {
-  local window
-  window="$(wmctrl -lGx | awk 'tolower($7) ~ /chromium/ {print $5 " " $6; exit}')"
-  if [[ -z "${window}" ]]; then
-    echo none
-  elif [[ "${window}" == "$(xdotool getdisplaygeometry)" ]]; then
-    echo on
-  else
-    echo off
+  local package missing=()
+  for package in "${PACKAGES[@]}"; do
+    dpkg -s "${package}" >/dev/null 2>&1 || missing+=("${package}")
+  done
+  if (( ${#missing[@]} > 0 )); then
+    log_info "Installing ${missing[*]}..."
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${missing[@]}"
   fi
 }
 
-if [[ "${1:-}" == "--toggle-fullscreen" ]]; then
-  toggle_fullscreen
-  exit 0
-fi
-
-KIOSK_URL=""
-# shellcheck disable=SC1091
-source /etc/progeo-kiosk.conf
-
-browser="$(command -v chromium || command -v chromium-browser)" || exit 1
-
-# The portal's containers need a while after boot; without this wait Chromium
-# would stay on its "This site can't be reached" page.
-for _ in $(seq 90); do
-  curl --silent --insecure --output /dev/null --max-time 3 "${KIOSK_URL}" && break
-  sleep 2
-done
-
-# After a power cut Chromium would otherwise offer to restore the last session.
-preferences="${HOME}/.config/chromium/Default/Preferences"
-if [[ -f "${preferences}" ]]; then
-  sed -i 's/"exited_cleanly":false/"exited_cleanly":true/; s/"exit_type":"[^"]*"/"exit_type":"Normal"/' "${preferences}"
-fi
-
-# --password-store=basic: without it Chromium asks for a keyring password at
-# every start (the autologin session has no unlocked keyring).
-"${browser}" --no-first-run --noerrdialogs --hide-crash-restore-bubble --password-store=basic "${KIOSK_URL}" &
-
-# Chromium ignores --start-fullscreen under openbox (it comes up maximised), so
-# press F11 once its window is there. After a key press the window gets 15
-# seconds to change, so a slow start cannot make two presses cancel each other.
-# At most 3 presses: an odd number ends in fullscreen even if the check is wrong.
-presses=0
-for _ in $(seq 120); do
-  case "$(fullscreen_state)" in
-    on)
-      exit 0
-      ;;
-    off)
-      (( presses++ < 3 )) || exit 1
-      toggle_fullscreen
-      for _ in $(seq 15); do
-        sleep 1
-        [[ "$(fullscreen_state)" == on ]] && exit 0
-      done
-      ;;
-  esac
-  sleep 1
-done
-EOF
-  chmod 755 "${LAUNCHER}"
-}
-
+# One entry of the desktop session's autostart: name, description, command.
 install_autostart() {
   mkdir -p "${AUTOSTART_DIR}"
-  cat > "${AUTOSTART_BROWSER}" <<EOF
+  cat > "${AUTOSTART_DIR}/$1.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=ProGeo kiosk browser
-Comment=Chromium in fullscreen mode (scripts/setup_kiosk.sh)
-Exec=${LAUNCHER}
+Name=$2
+Comment=Installed by scripts/setup_kiosk.sh
+Exec=$3
 NoDisplay=true
 EOF
-  cat > "${AUTOSTART_GESTURE}" <<EOF
-[Desktop Entry]
-Type=Application
-Name=ProGeo kiosk gesture
-Comment=Four-corner touch hold toggles fullscreen (scripts/setup_kiosk.sh)
-Exec=${GESTURE} -- ${LAUNCHER} --toggle-fullscreen
-NoDisplay=true
+}
+
+# System-wide defaults (dconf), so they hold for whoever logs in.
+install_keyboard_settings() {
+  mkdir -p "$(dirname "${DCONF_PROFILE}")" "$(dirname "${DCONF_DEFAULTS}")"
+  if [[ ! -f "${DCONF_PROFILE}" ]]; then
+    printf 'user-db:user\nsystem-db:local\n' > "${DCONF_PROFILE}"
+  elif ! grep -qx 'system-db:local' "${DCONF_PROFILE}"; then
+    echo 'system-db:local' >> "${DCONF_PROFILE}"
+  fi
+
+  # toolkit-accessibility: Chromium tells the keyboard through the
+  # accessibility interface that a text field got the focus.
+  # force-to-top instead of docking: a docked keyboard stays behind the
+  # fullscreen browser. Size and position are set at login (kiosk_session.sh).
+  # The three detections stay off: they only work with Onboard's XInput event
+  # source, and together they crash Onboard when a keyboard is unplugged -
+  # kiosk_session.sh stops Onboard itself while a keyboard is plugged in.
+  cat > "${DCONF_DEFAULTS}" <<'EOF'
+# Installed by detection-docker-setup/scripts/setup_kiosk.sh
+[org/gnome/desktop/interface]
+toolkit-accessibility=true
+
+[org/onboard]
+layout='/usr/share/onboard/layouts/Phone.onboard'
+theme='/usr/share/onboard/themes/Nightshade.theme'
+system-theme-tracking-enabled=false
+show-status-icon=false
+start-minimized=true
+
+[org/onboard/auto-show]
+enabled=true
+hide-on-key-press=false
+tablet-mode-detection-enabled=false
+keyboard-device-detection-enabled=false
+
+[org/onboard/window]
+docking-enabled=false
+force-to-top=true
 EOF
+  dconf update
 }
 
 main() {
@@ -177,22 +153,16 @@ main() {
   fi
   [[ "${url}" =~ ^https?://[^[:space:]\"\']+$ ]] || fatal "no usable address '${url}'. Pass one with --url."
 
-  command -v chromium >/dev/null 2>&1 || command -v chromium-browser >/dev/null 2>&1 \
-    || fatal "Chromium is not installed (apt-get install chromium)."
-
-  local package missing=()
-  for package in wmctrl xdotool curl python3; do
-    command -v "${package}" >/dev/null 2>&1 || missing+=("${package}")
-  done
-  if (( ${#missing[@]} > 0 )); then
-    log_info "Installing ${missing[*]}..."
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${missing[@]}"
-  fi
+  install_packages
 
   printf 'KIOSK_URL=%q\n' "${url}" > "${CONFIG_FILE}"
-  install_launcher
+  install -m 755 "${SCRIPT_DIR}/kiosk_session.sh" "${SESSION}"
   install -m 755 "${SCRIPT_DIR}/kiosk_gesture.py" "${GESTURE}"
-  install_autostart
+  install -m 755 "${SCRIPT_DIR}/kiosk_keyboard.py" "${KEYBOARD}"
+  install_keyboard_settings
+  install_autostart progeo-kiosk "ProGeo kiosk browser" "${SESSION}"
+  install_autostart progeo-kiosk-gesture "ProGeo kiosk gesture" "${SESSION} --gesture"
+  install_autostart progeo-kiosk-keyboard "ProGeo kiosk keyboard" "${SESSION} --keyboard"
 
   # The gesture reads the touchscreen's events, which needs the "input" group.
   local desktop_user="${SUDO_USER:-}"
@@ -203,7 +173,7 @@ main() {
 
   log_info "Kiosk mode installed for ${url}."
   log_info "It starts at the next login (reboot, or: sudo systemctl restart lightdm)."
-  log_info "Leave fullscreen: hold one finger in each screen corner for 2 seconds."
+  log_info "Leave or re-enter fullscreen: hold one finger in each screen corner for 2 seconds."
 }
 
 if [[ "${EUID}" -ne 0 ]]; then
