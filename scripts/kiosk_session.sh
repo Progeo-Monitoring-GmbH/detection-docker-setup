@@ -3,7 +3,9 @@
 # setup_kiosk.sh as /usr/local/bin/progeo-kiosk and started at login
 # (/etc/xdg/autostart/progeo-kiosk*.desktop). Needs X11.
 #
-#   progeo-kiosk                       start Chromium in fullscreen mode
+#   progeo-kiosk                       start Chromium in fullscreen mode, behind the start-up screen
+#   progeo-kiosk --splash              show the start-up screen (logo) - also run from
+#                                      /etc/X11/Xsession.d, before the desktop appears
 #   progeo-kiosk --gesture             four-corner touch hold toggles fullscreen
 #   progeo-kiosk --keyboard            on-screen keyboard while no keyboard is plugged in
 #   progeo-kiosk --toggle-fullscreen   leave or re-enter fullscreen (run by the gesture)
@@ -13,6 +15,8 @@ set -u
 
 GESTURE="/usr/local/bin/progeo-kiosk-gesture"
 KEYBOARD="/usr/local/bin/progeo-kiosk-keyboard"
+SPLASH="/usr/local/bin/progeo-kiosk-splash"
+LOGO="/usr/local/share/progeo-kiosk/logo.png"
 
 # F11 is Chromium's own fullscreen mode. Fullscreen set by the window manager
 # (wmctrl -b toggle,fullscreen) would keep the tabs and the address bar visible.
@@ -20,6 +24,20 @@ toggle_fullscreen() {
   wmctrl -x -a chromium || return 0
   sleep 0.2
   xdotool key F11
+}
+
+# The start-up screen hides the desktop and the starting browser. It ends by
+# itself after 5 minutes (kiosk_splash.py), so it can never block the screen.
+# Returns once it is drawn (at the latest after 10 seconds): the session's
+# start waits for it, or the desktop would be there first.
+start_splash() {
+  pgrep -u "$(id -u)" -f "^[^ ]*python3 ${SPLASH} " >/dev/null && return 0
+  read -r -t 10 _ < <("${SPLASH}" "${LOGO}" 2>/dev/null)
+  return 0
+}
+
+stop_splash() {
+  stop_previous "python3 ${SPLASH} "
 }
 
 # "none" without a Chromium window. Only in fullscreen mode the window covers
@@ -45,36 +63,12 @@ stop_previous() { # interpreter, script and arguments of the command line [signa
   done
 }
 
-start_browser() {
-  local KIOSK_URL="" browser preferences presses=0
-  # shellcheck disable=SC1091
-  source /etc/progeo-kiosk.conf
-  browser="$(command -v chromium || command -v chromium-browser)" || exit 1
-
-  # The portal's containers need a while after boot; without this wait Chromium
-  # would stay on its "This site can't be reached" page.
-  for _ in $(seq 90); do
-    curl --silent --insecure --output /dev/null --max-time 3 "${KIOSK_URL}" && break
-    sleep 2
-  done
-
-  # After a power cut Chromium would otherwise offer to restore the last session.
-  preferences="${HOME}/.config/chromium/Default/Preferences"
-  if [[ -f "${preferences}" ]]; then
-    sed -i 's/"exited_cleanly":false/"exited_cleanly":true/; s/"exit_type":"[^"]*"/"exit_type":"Normal"/' "${preferences}"
-  fi
-
-  # --password-store=basic: without it Chromium asks for a keyring password at
-  # every start (the autologin session has no unlocked keyring).
-  # --force-renderer-accessibility: the on-screen keyboard learns from the
-  # accessibility interface that a text field of a page got the focus.
-  "${browser}" --no-first-run --noerrdialogs --hide-crash-restore-bubble --password-store=basic \
-    --force-renderer-accessibility "${KIOSK_URL}" &
-
-  # Chromium ignores --start-fullscreen under openbox (it comes up maximised), so
-  # press F11 once its window is there. After a key press the window gets 15
-  # seconds to change, so a slow start cannot make two presses cancel each other.
-  # At most 3 presses: an odd number ends in fullscreen even if the check is wrong.
+# Chromium ignores --start-fullscreen under openbox (it comes up maximised), so
+# press F11 once its window is there. After a key press the window gets 15
+# seconds to change, so a slow start cannot make two presses cancel each other.
+# At most 3 presses: an odd number ends in fullscreen even if the check is wrong.
+enter_fullscreen() {
+  local presses=0
   for _ in $(seq 120); do
     case "$(fullscreen_state)" in
       on)
@@ -91,6 +85,81 @@ start_browser() {
     esac
     sleep 1
   done
+  return 1
+}
+
+portal_reachable() {
+  curl --silent --insecure --output /dev/null --max-time 3 "${KIOSK_URL}"
+}
+
+# While a page loads, and on Chromium's "This site can't be reached" page, the
+# window title is the address; once the page is there, it is the page's title.
+page_loaded() {
+  local title host="${KIOSK_URL#*://}"
+  host="${host%%[/:]*}"
+  title="$(wmctrl -lx | awk 'tolower($3) ~ /chromium/ { $1 = $2 = $3 = $4 = ""; print; exit }')"
+  title="${title#"${title%%[![:space:]]*}"}"
+  title="${title% - Chromium}"
+  [[ -n "${title}" && "${title}" != Untitled && "${title}" != "New Tab" && "${title}" != "${host}"* ]]
+}
+
+# Take the start-up screen away once the page is shown - at the latest after
+# 30 seconds, should the title never tell (a page titled like its address).
+reveal_browser() { # second (SECONDS) at which the browser went fullscreen
+  for _ in $(seq 30); do
+    page_loaded && break
+    sleep 1
+  done
+  sleep 3 # the portal draws itself a moment after its title is there
+  # Chromium's hint "To exit full screen, press and hold Esc" stays for 5 seconds.
+  while (( SECONDS - $1 < 7 )); do
+    sleep 1
+  done
+  stop_splash
+}
+
+start_browser() {
+  local KIOSK_URL="" browser preferences reachable=true fullscreen_since
+  # shellcheck disable=SC1091
+  source /etc/progeo-kiosk.conf
+  browser="$(command -v chromium || command -v chromium-browser)" || exit 1
+  start_splash
+  portal_reachable || reachable=false
+
+  # After a power cut Chromium would otherwise offer to restore the last session.
+  preferences="${HOME}/.config/chromium/Default/Preferences"
+  if [[ -f "${preferences}" ]]; then
+    sed -i 's/"exited_cleanly":false/"exited_cleanly":true/; s/"exit_type":"[^"]*"/"exit_type":"Normal"/' "${preferences}"
+  fi
+
+  # --password-store=basic: without it Chromium asks for a keyring password at
+  # every start (the autologin session has no unlocked keyring).
+  # --force-renderer-accessibility: the on-screen keyboard learns from the
+  # accessibility interface that a text field of a page got the focus.
+  "${browser}" --no-first-run --noerrdialogs --hide-crash-restore-bubble --password-store=basic \
+    --force-renderer-accessibility "${KIOSK_URL}" &
+  enter_fullscreen
+  fullscreen_since="${SECONDS}"
+
+  # After boot the portal's containers come up later than the desktop: the
+  # browser is on Chromium's "This site can't be reached" page then - hidden
+  # by the start-up screen for its 5 minutes - and is reloaded as soon as the
+  # portal answers (checked for half an hour).
+  if ! "${reachable}"; then
+    for _ in $(seq 600); do
+      sleep 3
+      if [[ "$(fullscreen_state)" == none ]]; then # the browser was closed
+        stop_splash
+        return 0
+      fi
+      if portal_reachable; then
+        wmctrl -x -a chromium && sleep 0.2 && xdotool key F5
+        sleep 1 # the title is the old page's until the reload starts
+        break
+      fi
+    done
+  fi
+  reveal_browser "${fullscreen_since}"
 }
 
 # True while a real keyboard is plugged in. udev sets ID_INPUT_KEYBOARD only for
@@ -166,7 +235,11 @@ run_keyboard() {
 
 case "${1:-}" in
   --toggle-fullscreen)
+    stop_splash # the gesture also gets a technician past the start-up screen
     toggle_fullscreen
+    ;;
+  --splash)
+    start_splash
     ;;
   --gesture)
     stop_previous "python3 ${GESTURE} "

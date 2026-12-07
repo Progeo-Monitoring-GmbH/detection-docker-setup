@@ -2,6 +2,8 @@
 # Kiosk display for a controller with a touchscreen:
 #
 # - Chromium starts in fullscreen mode at login, so the browser bar is hidden.
+# - Until the portal's page is shown, the logo covers the desktop and the
+#   starting browser (start-up screen).
 # - Holding one finger in each of the four screen corners for 2 seconds leaves
 #   fullscreen (browser bar and desktop become reachable); the same gesture
 #   switches it on again.
@@ -9,7 +11,8 @@
 #   when a text field gets the focus. It uses the system's keyboard layout
 #   (/etc/default/keyboard).
 #
-#   sudo bash scripts/setup_kiosk.sh                                   # address: FRONTEND_URL from .env
+#   sudo bash scripts/setup_kiosk.sh                                   # this machine's portal: FRONTEND_URL from
+#                                                                      # .env, its names are added to /etc/hosts
 #   sudo bash scripts/setup_kiosk.sh --url https://dashboard.progeo.com
 #   sudo bash scripts/setup_kiosk.sh --uninstall
 #
@@ -25,11 +28,16 @@ CONFIG_FILE="/etc/progeo-kiosk.conf"
 SESSION="/usr/local/bin/progeo-kiosk"
 GESTURE="/usr/local/bin/progeo-kiosk-gesture"
 KEYBOARD="/usr/local/bin/progeo-kiosk-keyboard"
+SPLASH="/usr/local/bin/progeo-kiosk-splash"
+SHARE_DIR="/usr/local/share/progeo-kiosk" # the logo is expected there by kiosk_session.sh
+LOGO_SOURCE="${SCRIPT_DIR}/../frontend/public/assets/progeo-logo.png"
+XSESSION_HOOK="/etc/X11/Xsession.d/95progeo-kiosk-splash"
 AUTOSTART_DIR="/etc/xdg/autostart"
 DCONF_PROFILE="/etc/dconf/profile/user"
 DCONF_DEFAULTS="/etc/dconf/db/local.d/50-progeo-kiosk"
+HOSTS_MARK="# progeo-kiosk"
 # gir1.2-atspi-2.0: without it Onboard cannot see which widget has the focus.
-PACKAGES=(wmctrl xdotool curl python3 x11-xkb-utils onboard gir1.2-atspi-2.0 dconf-cli)
+PACKAGES=(wmctrl xdotool curl python3 python3-gi gir1.2-gtk-3.0 x11-xkb-utils onboard gir1.2-atspi-2.0 dconf-cli)
 
 log_info() {
   echo "$1"
@@ -52,10 +60,27 @@ default_url() {
   echo "${url//@PROTOCOL/$(env_value PROTOCOL)}"
 }
 
+# The default address is this machine's own portal: its names (.env) have to
+# resolve on the machine itself, also the API's, which the frontend calls.
+# Names the network's DNS already knows are left alone.
+install_local_names() {
+  local name
+  sed -i "/ ${HOSTS_MARK}\$/d" /etc/hosts
+  for name in $(env_value DNS_FRONT_NAMES) $(env_value DNS_BACK_NAMES); do
+    [[ "${name}" =~ ^[A-Za-z0-9.-]+$ ]] || continue
+    if ! getent hosts "${name}" >/dev/null 2>&1; then
+      echo "127.0.0.1 ${name} ${HOSTS_MARK}" >> /etc/hosts
+      log_info "Added ${name} to /etc/hosts (this machine)."
+    fi
+  done
+}
+
 uninstall() {
+  sed -i "/ ${HOSTS_MARK}\$/d" /etc/hosts
   rm -f "${AUTOSTART_DIR}"/progeo-kiosk.desktop "${AUTOSTART_DIR}"/progeo-kiosk-gesture.desktop \
     "${AUTOSTART_DIR}"/progeo-kiosk-keyboard.desktop \
-    "${SESSION}" "${GESTURE}" "${KEYBOARD}" "${CONFIG_FILE}" "${DCONF_DEFAULTS}"
+    "${SESSION}" "${GESTURE}" "${KEYBOARD}" "${SPLASH}" "${XSESSION_HOOK}" "${CONFIG_FILE}" "${DCONF_DEFAULTS}"
+  rm -rf "${SHARE_DIR}"
   if command -v dconf >/dev/null 2>&1; then
     dconf update
   fi
@@ -87,6 +112,27 @@ Comment=Installed by scripts/setup_kiosk.sh
 Exec=$3
 NoDisplay=true
 EOF
+}
+
+# The start-up screen: the autostart entries only run once the desktop is
+# there, so it is also started from the X session's start scripts - those are
+# read by sh under "set -e", before the window manager and the desktop start.
+install_splash() {
+  install -m 755 "${SCRIPT_DIR}/kiosk_splash.py" "${SPLASH}"
+  mkdir -p "${SHARE_DIR}"
+  if [[ -f "${LOGO_SOURCE}" ]]; then
+    install -m 644 "${LOGO_SOURCE}" "${SHARE_DIR}/logo.png"
+  else
+    log_info "No logo at ${LOGO_SOURCE}: the start-up screen stays plain."
+  fi
+  if [[ -d "$(dirname "${XSESSION_HOOK}")" ]]; then
+    cat > "${XSESSION_HOOK}" <<EOF
+# Installed by detection-docker-setup/scripts/setup_kiosk.sh
+if [ -x "${SESSION}" ]; then
+  "${SESSION}" --splash || true
+fi
+EOF
+  fi
 }
 
 # System-wide defaults (dconf), so they hold for whoever logs in.
@@ -148,17 +194,25 @@ main() {
     esac
   done
 
+  local own_portal=false
   if [[ -z "${url}" ]]; then
     url="$(default_url)"
+    own_portal=true
   fi
   [[ "${url}" =~ ^https?://[^[:space:]\"\']+$ ]] || fatal "no usable address '${url}'. Pass one with --url."
 
   install_packages
+  if "${own_portal}"; then
+    install_local_names
+  else
+    sed -i "/ ${HOSTS_MARK}\$/d" /etc/hosts
+  fi
 
   printf 'KIOSK_URL=%q\n' "${url}" > "${CONFIG_FILE}"
   install -m 755 "${SCRIPT_DIR}/kiosk_session.sh" "${SESSION}"
   install -m 755 "${SCRIPT_DIR}/kiosk_gesture.py" "${GESTURE}"
   install -m 755 "${SCRIPT_DIR}/kiosk_keyboard.py" "${KEYBOARD}"
+  install_splash
   install_keyboard_settings
   install_autostart progeo-kiosk "ProGeo kiosk browser" "${SESSION}"
   install_autostart progeo-kiosk-gesture "ProGeo kiosk gesture" "${SESSION} --gesture"

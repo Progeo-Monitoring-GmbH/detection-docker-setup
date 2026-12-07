@@ -243,7 +243,6 @@ services:
       - CERT_PATH=${CERT_PATH}
       - CERT_FILE=${CERT_FILE}
       - CERT_KEY=${CERT_KEY}
-      - CERT_PASS=${CERT_PASS}
     restart: always
     ports:
       - 80:80

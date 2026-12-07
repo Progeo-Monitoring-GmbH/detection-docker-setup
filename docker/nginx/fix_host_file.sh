@@ -16,19 +16,28 @@ echo "Added: ${line}"
 
 # ######################################################################
 
-CERT_MODE="${CERT_MODE:-local}"
-ENABLE_SSL="${ENABLE_SSL:-true}"
-CERT_PATH="${CERT_PATH:-/etc/nginx/ssl}"
-CERT_KEY="${CERT_KEY:-localhost-key.pem}"
+# TLS (docker/nginx/ssl/README.md): every 443 block loads
+# ${CERT_PATH}/${CERT_FILE} and ${CERT_PATH}/${CERT_KEY}. ENABLE_SSL off or
+# CERT_MODE=none: HTTP only (below). The file names default to Let's Encrypt's.
 
-if [ "${CERT_MODE}" = "existing" ]; then
-  : "${CERT_PATH:=/etc/nginx/ssl}"
-  : "${CERT_FILE:=localhost-bundle.pem}"
-  : "${CERT_KEY:=${CERT_FILE}}"
-else
-  : "${CERT_PATH:=/etc/letsencrypt/live/api.progeo.com}"
-  : "${CERT_FILE:=fullchain.pem}"
-  : "${CERT_KEY:=privkey.pem}"
+CERT_MODE="${CERT_MODE:-existing}"
+case "$(echo "${ENABLE_SSL:-false}" | tr 'A-Z' 'a-z')" in
+  false|0|no|off|"") ENABLE_SSL=false ;;
+  *) ENABLE_SSL=true ;;
+esac
+CERT_PATH="${CERT_PATH:-/etc/nginx/ssl}"
+CERT_FILE="${CERT_FILE:-fullchain.pem}"
+CERT_KEY="${CERT_KEY:-privkey.pem}"
+
+# nginx would not start without the files anyway - say which setting is wrong.
+if [ "${ENABLE_SSL}" = "true" ] && [ "${CERT_MODE}" != "none" ]; then
+  for cert in "${CERT_PATH}/${CERT_FILE}" "${CERT_PATH}/${CERT_KEY}"; do
+    if [ ! -f "${cert}" ]; then
+      echo "ENABLE_SSL is on, but '${cert}' does not exist." >&2
+      echo "Set CERT_PATH, CERT_FILE and CERT_KEY in .env to an existing certificate, or ENABLE_SSL=false for HTTP only (docker/nginx/ssl/README.md)." >&2
+      exit 1
+    fi
+  done
 fi
 
 export CERT_MODE CERT_PATH CERT_FILE CERT_KEY ENABLE_SSL
