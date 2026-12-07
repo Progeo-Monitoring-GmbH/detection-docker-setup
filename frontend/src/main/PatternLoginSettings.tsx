@@ -27,6 +27,7 @@ const ERROR_KEYS: Record<string, string> = {
   pattern_taken: 'pattern_taken',
   invalid_pattern: 'pattern_too_short',
   too_many_changes: 'pattern_too_many_changes',
+  try_later: 'pattern_try_later',
   pattern_unavailable: 'pattern_unavailable',
 };
 

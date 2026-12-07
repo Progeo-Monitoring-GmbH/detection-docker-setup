@@ -103,6 +103,9 @@ ensure_progeo_user
 # ASCII only: awk (mawk) cuts strings by bytes, so a "§" in the alphabet ended
 # up as half a UTF-8 sequence in a secret - and the backend could not read
 # django.env (UnicodeDecodeError in read_env).
+# URL-safe characters only: the Redis password is part of redis:// URLs
+# (settings, Flower's broker URL) - a "?" or "#" in it cut the URL's host
+# part off, and cache and channel layer failed on a freshly installed system.
 replace_tildes_with_random_chars() {
   local target_file="$1"
 
@@ -119,7 +122,7 @@ replace_tildes_with_random_chars() {
   count="$(tr -cd '~' <"${target_file}" | wc -c)"
   # tr keeps about a third of the random bytes, so read until there are enough.
   while (( ${#random} < count )); do
-    random+="$(head -c $(( count * 4 + 64 )) /dev/urandom | LC_ALL=C tr -dc 'a-zA-Z0-9!%&()=?_.:,;#+*-')"
+    random+="$(head -c $(( count * 4 + 64 )) /dev/urandom | LC_ALL=C tr -dc 'a-zA-Z0-9_.-')"
   done
 
   local tmp_file

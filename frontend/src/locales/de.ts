@@ -947,6 +947,8 @@ const de: Record<keyof typeof en, string> = {
     'Dieses Muster kann nicht verwendet werden. Bitte wählen Sie ein anderes.',
   pattern_too_many_changes:
     'Das Muster wurde zu oft geändert. Bitte versuchen Sie es später erneut.',
+  pattern_try_later:
+    'Das Muster kann gerade nicht gespeichert werden. Bitte versuchen Sie es später erneut.',
   pattern_save: 'Speichern',
   pattern_saved: 'Das Muster ist gespeichert.',
   pattern_removed: 'Das Muster ist entfernt.',

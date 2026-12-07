@@ -699,7 +699,7 @@ class UserProfileViewSet(viewsets.ViewSet):
             login_throttle.record_failure(user.username, request)
             return _failed("wrong_password", "Current password is incorrect")
         error = pattern_login.set_pattern(user, data.get("pattern"))
-        if error in ("invalid_pattern", "pattern_taken", "too_many_changes"):
+        if error in PATTERN_ERRORS:
             return _failed(error, PATTERN_ERRORS[error])
         if error:
             return _failed("pattern_unavailable", "Pattern login is not available for this account")
@@ -717,6 +717,7 @@ PATTERN_ERRORS = {
     "invalid_pattern": f"A pattern connects at least {pattern_login.MIN_POINTS} points",
     "pattern_taken": "This pattern cannot be used - choose another one",
     "too_many_changes": "The pattern was changed too often - try again later",
+    "try_later": "The pattern cannot be saved right now - try again later",
 }
 
 

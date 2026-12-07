@@ -290,6 +290,23 @@ def test_nobody_can_try_out_which_patterns_are_taken():
         patterns[pattern_login.SET_LIMIT - 1])
 
 
+def test_without_the_cache_no_pattern_is_set_and_the_answer_says_so(monkeypatch):
+    """Not "changed too often": on a system whose Redis URL was broken that
+    answer sent the user looking for a limit nobody had reached."""
+    from django.core.cache import cache
+
+    def unavailable(*args, **kwargs):
+        raise ValueError("Port could not be cast to integer value as 'x'")
+
+    monkeypatch.setattr(cache, "add", unavailable)
+    user = _user()
+
+    response = _as(user).post(SET_URL, {"password": PASSWORD, "pattern": SNAKE}, format="json")
+
+    assert response.status_code == 400 and response.data["code"] == "try_later"
+    assert not pattern_login.has_pattern(user)
+
+
 def test_a_deleted_user_frees_the_pattern():
     first = _user()
     assert pattern_login.set_pattern(first, SNAKE) is None

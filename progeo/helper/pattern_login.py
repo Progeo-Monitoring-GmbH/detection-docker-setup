@@ -33,7 +33,7 @@ from django.utils import timezone
 from django.utils.crypto import salted_hmac
 
 from progeo.helper import login_throttle
-from progeo.helper.basics import ilog, wlog
+from progeo.helper.basics import elog, ilog, wlog
 
 DB = "default"
 GRID = 3
@@ -107,25 +107,28 @@ def has_pattern(user) -> bool:
     return LoginPattern.objects.using(DB).filter(user_id=getattr(user, "pk", user)).exists()
 
 
-def _set_allowed(user) -> bool:
-    """Counts this attempt to set a pattern; False past SET_LIMIT. Without the
-    cache nothing is set - unlike a login, this can wait."""
+def _set_refused(user) -> str | None:
+    """Counts this attempt to set a pattern: "too_many_changes" past
+    SET_LIMIT, else None. Without the cache nothing is set ("try_later") -
+    unlike a login, this can wait, and uncounted attempts would tell which
+    patterns are taken."""
     from django.core.cache import cache
 
     key = f"progeo:pattern-set:{user.pk}"
     try:
         if cache.add(key, 1, SET_WINDOW_SECONDS):
-            return True
-        return cache.incr(key) <= SET_LIMIT
+            return None
+        return None if cache.incr(key) <= SET_LIMIT else "too_many_changes"
     except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable: see docstring
-        wlog(f"[pattern_login] attempts not counted, pattern not set: {exc!r}")
-        return False
+        elog(f"[pattern_login] attempts not counted (cache unavailable), pattern not set: {exc!r}")
+        return "try_later"
 
 
 def set_pattern(user, points) -> str | None:
     """Stores `points` as the pattern of `user` (replacing an older one).
     None when stored, else why not: "disabled", an eligible() reason,
-    "invalid_pattern", "too_many_changes" or "pattern_taken"."""
+    "invalid_pattern", "too_many_changes", "try_later" (the attempts cannot
+    be counted right now) or "pattern_taken"."""
     from progeo.v1.models import LoginPattern
 
     if not enabled():
@@ -136,8 +139,9 @@ def set_pattern(user, points) -> str | None:
     pattern = normalize(points)
     if pattern is None:
         return "invalid_pattern"
-    if not _set_allowed(user):
-        return "too_many_changes"
+    refused = _set_refused(user)
+    if refused:
+        return refused
     pattern_hash = hash_pattern(pattern)
     try:
         with transaction.atomic(using=DB):

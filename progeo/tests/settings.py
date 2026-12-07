@@ -3,6 +3,7 @@ Django settings for testing project.
 """
 import os
 from pathlib import Path
+from urllib.parse import quote
 
 from progeo import drf_config, oauth2_bcp
 from progeo.helper.basics import read_env, save_check_dir
@@ -332,7 +333,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.AutoField"
 REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
 REDIS_PORT = os.getenv("REDIS_PORT", "6379")
 REDIS_PASSWORD = os.getenv("REDIS_PASSWORD", "")
-REDIS_AUTH = f":{REDIS_PASSWORD}@" if REDIS_PASSWORD else ""
+REDIS_AUTH = f":{quote(REDIS_PASSWORD, safe='')}@" if REDIS_PASSWORD else ""
 REDIS_URL = f"redis://{REDIS_AUTH}{REDIS_HOST}:{REDIS_PORT}/1"
 # Like progeo/settings.py: the channel layer in its own Redis database.
 CHANNEL_LAYER_REDIS_URL = f"redis://{REDIS_AUTH}{REDIS_HOST}:{REDIS_PORT}/2"

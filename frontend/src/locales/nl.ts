@@ -582,6 +582,7 @@ const nl: Partial<Record<keyof typeof en, string>> = {
   pattern_mismatch: 'De twee patronen komen niet overeen. Teken het patroon opnieuw.',
   pattern_taken: 'Dit patroon kan niet worden gebruikt. Kies een ander patroon.',
   pattern_too_many_changes: 'Het patroon is te vaak gewijzigd. Probeer het later opnieuw.',
+  pattern_try_later: 'Het patroon kan nu niet worden opgeslagen. Probeer het later opnieuw.',
   pattern_save: 'Opslaan',
   pattern_saved: 'Het patroon is opgeslagen.',
   pattern_removed: 'Het patroon is verwijderd.',

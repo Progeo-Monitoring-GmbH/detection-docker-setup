@@ -4,6 +4,7 @@ Django settings for progeo project.
 import os
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 from progeo import drf_config, oauth2_bcp
 from progeo.helper.basics import flog, read_env
@@ -580,7 +581,10 @@ DEFAULT_AUTO_FIELD = "django.db.models.AutoField"
 REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
 REDIS_PORT = os.getenv("REDIS_PORT", "6379")
 REDIS_PASSWORD = os.getenv("REDIS_PASSWORD", "")
-REDIS_AUTH = f":{REDIS_PASSWORD}@" if REDIS_PASSWORD else ""
+# Percent-encoded (as in progeo/celery.py): a "?", "#", "/" or "@" in the
+# password otherwise ends the URL's host part early - cache and channel layer
+# then fail with "Port could not be cast to integer value".
+REDIS_AUTH = f":{quote(REDIS_PASSWORD, safe='')}@" if REDIS_PASSWORD else ""
 # Redis databases: 0 Celery broker, 1 the Django cache, 2 the channel layer,
 # 3 Celery results (progeo/celery.py). cache.clear() (manage.py clear_cache)
 # is FLUSHDB of database 1 and must drop nothing but cached answers.

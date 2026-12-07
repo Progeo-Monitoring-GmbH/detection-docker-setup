@@ -903,6 +903,7 @@ const en = {
   pattern_mismatch: 'The two patterns do not match. Please draw the pattern again.',
   pattern_taken: 'This pattern cannot be used. Please choose another one.',
   pattern_too_many_changes: 'The pattern was changed too often. Please try again later.',
+  pattern_try_later: 'The pattern cannot be saved right now. Please try again later.',
   pattern_save: 'Save',
   pattern_saved: 'The pattern is saved.',
   pattern_removed: 'The pattern is removed.',

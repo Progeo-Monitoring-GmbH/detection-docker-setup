@@ -11,6 +11,7 @@ import subprocess
 import sys
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 import pytest
 from django.conf import settings as active_settings
@@ -33,7 +34,8 @@ def _production_settings(**env):
         "'apps': s.INSTALLED_APPS, 'middleware': s.MIDDLEWARE,"
         "'cors_regexes': s.CORS_ALLOWED_ORIGIN_REGEXES, 'csrf': s.CSRF_TRUSTED_ORIGINS,"
         "'signing_is_secret': s.SIMPLE_JWT['SIGNING_KEY'] == s.SECRET_KEY,"
-        "'hosts': s.ALLOWED_HOSTS, 'staging_keys': s.STAGING_IMPORT_GPG_KEY_FILES}))"
+        "'hosts': s.ALLOWED_HOSTS, 'staging_keys': s.STAGING_IMPORT_GPG_KEY_FILES,"
+        "'redis_urls': [s.CACHES['default']['LOCATION'], s.CHANNEL_LAYERS['default']['CONFIG']['hosts'][0]['address']]}))"
     )
     result = subprocess.run(
         [sys.executable, "-c", script], cwd=ROOT, capture_output=True, text=True, timeout=120, check=True,
@@ -53,6 +55,21 @@ def test_the_debug_toolbar_is_only_loaded_with_debug():
     assert "debug_toolbar.middleware.DebugToolbarMiddleware" not in off["middleware"]
     assert "debug_toolbar" in on["apps"]
     assert "debug_toolbar.middleware.DebugToolbarMiddleware" in on["middleware"]
+
+
+def test_a_redis_password_with_url_characters_keeps_host_and_port():
+    """Generated passwords hold "?", "#", ":" ... - unencoded, a "?" ended the
+    URL's host part: cache and channel layer failed with "Port could not be
+    cast to integer value"."""
+    password = "a?b#c/d@e:f%g+h"
+
+    loaded = _production_settings(REDIS_PASSWORD=password, REDIS_HOST="progeo-redis", REDIS_PORT="6379")
+
+    assert len(loaded["redis_urls"]) == 2
+    for url in loaded["redis_urls"]:
+        parts = urlsplit(url)
+        assert (parts.hostname, parts.port) == ("progeo-redis", 6379)
+        assert unquote(parts.password) == password
 
 
 @pytest.mark.parametrize("server_env", ["", "staging", "live"])
