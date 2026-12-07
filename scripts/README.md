@@ -71,6 +71,19 @@ sudo bash scripts/setup_reverse_ssh_shell.sh \
   --server ubuntu@example.com --remote-port 22022 --install-key
 ```
 
+## Touch display (Raspberry Pi controller)
+
+| Script | Purpose |
+| --- | --- |
+| `setup_kiosk.sh` | Kiosk mode for a controller with a touchscreen: at login Chromium opens the portal in fullscreen mode, without the browser bar. Holding one finger in each of the four screen corners for 2 seconds leaves fullscreen (browser bar and desktop are reachable again); the same gesture switches it back on. The address defaults to `FRONTEND_URL` from `.env` and is stored in `/etc/progeo-kiosk.conf`. Needs a desktop session on X11 with autologin; installs `wmctrl` and `xdotool`. `--uninstall` removes it. **root** |
+| `kiosk_gesture.py` | The four-corner gesture, installed by `setup_kiosk.sh` as `/usr/local/bin/progeo-kiosk-gesture`. Reads the touch events from the kernel and runs a command; `--hold` and `--corner` change the hold time and the corner size. |
+
+```bash
+sudo bash scripts/setup_kiosk.sh                                    # portal of this machine
+sudo bash scripts/setup_kiosk.sh --url https://dashboard.progeo.com
+sudo bash scripts/setup_kiosk.sh --uninstall
+```
+
 ## TLS / domains
 
 | Script | Purpose |
