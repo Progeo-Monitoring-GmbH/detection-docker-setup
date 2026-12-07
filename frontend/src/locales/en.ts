@@ -1067,6 +1067,8 @@ const en = {
   staff_notifications_col_stage: 'Stage',
   staff_notifications_col_opened: 'Detected',
   staff_notifications_col_next: 'Next contact / closed',
+  staff_notifications_col_time: 'Time',
+  staff_notifications_col_entry: 'Entry',
   staff_notifications_phase_open: 'Open',
   staff_notifications_phase_detected: 'Detected',
   staff_notifications_phase_notified: 'Notified',

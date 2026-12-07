@@ -32,10 +32,11 @@ class ProgeoMeasurementSerializer(ProgeoBaseSerializer):
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
-        # The sample values once (interleaving the potentials and cleaning
-        # them by the noise profile) - every field below derives from them.
-        samples = instance.get_sample_values()
-        pairs = instance.get_pairs(samples)
+        # The potentials once (cleaned by the noise profile) - every field
+        # below derives from them.
+        eigen, wirk = instance.potentials()
+        samples = instance.interleaved(eigen, wirk)
+        pairs = instance.pair_values(eigen, wirk)
         data["samples"] = samples
         data["pair_abs_values"] = pairs
         data["pair_count"] = len(pairs)

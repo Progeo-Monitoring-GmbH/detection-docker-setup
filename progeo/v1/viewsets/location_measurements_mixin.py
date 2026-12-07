@@ -666,54 +666,29 @@ class LocationMeasurementsMixin:
             if all(point.device_id for point in points):
                 queryset = queryset.filter(device_id__in={point.device_id for point in points})
         starts = device_starts(location, db_name, kind)
+
+        # One of three modes - each gives (timestamps, {sensor: values aligned
+        # with them}, number of measurements); sensors are keyed by
+        # ProgeoMeasurePoint.sensor_order, so sensor_points[].pos finds its series.
+        measured = None
         if latest:
-            return self._latest_heatmap_response(location, account, db_name, queryset, starts, profile,
-                                                 sensor_points=_sensor_points_data(points, location, db_name),
-                                                 plan_sensors=plan_sensors, lageplan=lageplan, limit=limit,
-                                                 kind=kind)
-        stepped = None
-        if step:
+            timestamps, data, total, measured = self._latest_frames(queryset, starts, profile, location, db_name, kind)
+        elif step:
             # The unchanged days of the window from the cache (blocks of a
             # day) - the view checked the access to the location before.
-            stepped = heatmap_cache.step_frames(
+            timestamps, data, total = heatmap_cache.step_frames(
                 queryset, time_from, time_to, step, starts, profile,
                 db_name=db_name, location_id=location.pk, kind=(kind, lageplan.pk if lageplan else None),
             )
-            queryset = []
-        elif time_from:
-            queryset = queryset.filter(last_fetched__gte=time_from)
-        if time_to and not step:
-            queryset = queryset.filter(last_fetched__lte=time_to)
-        if step:
-            total = stepped[2]
-        elif days:
-            queryset, total = _spread_over_window(queryset, limit)
         else:
-            # Newest `limit` measurements (pk order is chronological), then
-            # reversed so the frames (slider and video export) run oldest -> newest.
-            queryset = lean(queryset.order_by("-pk")[:limit])
-            queryset.reverse()
-            total = len(queryset)
+            timestamps, data, total = self._window_frames(queryset, starts, profile, time_from, time_to, days, limit)
 
-        timestamps = []
-        frames = []
+        def on_plan(by_sensor):
+            if plan_sensors is None:
+                return by_sensor
+            return {sensor: value for sensor, value in by_sensor.items() if sensor in plan_sensors}
 
-        sensor_points = _sensor_points_data(points, location, db_name)
-
-        for measurement in queryset:
-            ts = measurement.last_fetched.timestamp() if measurement.last_fetched else None
-            timestamps.append(ts)
-            # Keyed by ProgeoMeasurePoint.sensor_order (the device's pair 1 is
-            # its first_sensor_order), so sensor_points[].pos looks up its own series.
-            frames.append(sensor_values(measurement, starts, profile))
-        _map = aligned_series(frames)
-
-        if stepped:
-            timestamps, _map = stepped[0], stepped[1]
-        if plan_sensors is not None:
-            _map = {sensor: values for sensor, values in _map.items() if sensor in plan_sensors}
-
-        return RequestSuccess({
+        answer = {
             "location": location_data(location, account, request),
             "limit": limit,
             "from": time_from.isoformat() if time_from else None,
@@ -724,24 +699,49 @@ class LocationMeasurementsMixin:
             "profile": profile,
             # Measurements in the window, of which len(timestamps) are frames.
             "total": total,
-            "data": _map,
+            "data": on_plan(data),
             "timestamps": timestamps,
-            "sensor_points": sensor_points,
+            "sensor_points": _sensor_points_data(points, location, db_name),
             # The plan ?lageplan= picked (None: all of the location's sensors).
             "lageplan": lageplan.pk if lageplan else None,
-        })
+        }
+        if latest:
+            answer["latest"] = True
+            # Per sensor: when its newest value was measured (seconds).
+            answer["measured"] = on_plan(measured)
+        return RequestSuccess(answer)
 
     @staticmethod
-    def _latest_heatmap_response(location, account, db_name, queryset, starts, profile, sensor_points,
-                                 plan_sensors, lageplan, limit, kind=None):
+    def _window_frames(queryset, starts, profile, time_from, time_to, days, limit):
+        """One frame per measurement: of ?days= at most `limit`, spread over
+        the window (_spread_over_window) - else the newest `limit` (of
+        ?from=/?to=, if given)."""
+        if time_from:
+            queryset = queryset.filter(last_fetched__gte=time_from)
+        if time_to:
+            queryset = queryset.filter(last_fetched__lte=time_to)
+        if days:
+            rows, total = _spread_over_window(queryset, limit)
+        else:
+            # Newest `limit` measurements (pk order is chronological), then
+            # reversed so the frames (slider and video export) run oldest -> newest.
+            rows = lean(queryset.order_by("-pk")[:limit])
+            rows.reverse()
+            total = len(rows)
+        timestamps = [row.last_fetched.timestamp() if row.last_fetched else None for row in rows]
+        return timestamps, aligned_series([sensor_values(row, starts, profile) for row in rows]), total
+
+    @staticmethod
+    def _latest_frames(queryset, starts, profile, location, db_name, kind=None):
         """?latest=1: the location's newest LATEST_MEASUREMENTS measurements
         (pk is chronological), one frame each, oldest -> newest - the plan
         shows the newest, the Zeitreihe and the sensor table all of them.
         A location's sensors can be split over devices (dm 1-300 / 301-558),
         each sends its own samples: every frame is the state at its
         measurement - a sensor keeps its device's previous value, from before
-        the window too (so the first frames are complete). `measured` names
-        when each sensor's newest value was measured."""
+        the window too (so the first frames are complete). Returns the three
+        of every mode and `measured`: when each sensor's newest value was
+        measured (seconds)."""
         newest = lean(queryset.order_by("-pk")[:LATEST_MEASUREMENTS])
         newest.reverse()
         rows = []
@@ -770,27 +770,7 @@ class LocationMeasurementsMixin:
             if index >= len(rows) - len(newest):
                 timestamps.append(ts)
                 frames.append(dict(state))
-        if plan_sensors is not None:
-            frames = [{sensor: value for sensor, value in frame.items() if sensor in plan_sensors} for frame in frames]
-            measured = {sensor: ts for sensor, ts in measured.items() if sensor in plan_sensors}
-        data = aligned_series(frames)
-        return RequestSuccess({
-            "location": location_data(location, account),
-            "limit": limit,
-            "from": None,
-            "to": None,
-            "days": None,
-            "step": None,
-            "profile": profile,
-            "latest": True,
-            "total": len(newest),
-            "data": data,
-            "timestamps": timestamps,
-            # Per sensor: when its newest value was measured (seconds).
-            "measured": measured,
-            "sensor_points": sensor_points,
-            "lageplan": lageplan.pk if lageplan else None,
-        })
+        return timestamps, aligned_series(frames), len(newest), measured
 
     @require_module_permissions("module_locations_enabled", "module_measurements_enabled")
     @action(detail=True, url_path="climate", methods=["GET"])

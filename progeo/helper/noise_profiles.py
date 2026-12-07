@@ -41,9 +41,11 @@ MAX_VALUE = 2**31 - 1
 
 
 class NoiseMask:
-    """A profile's masks, ready to apply to interleaved samples [EP, WP, ...]."""
+    """A profile's masks, ready to clean a measurement's potentials
+    (ProgeoMeasurement.potentials): per sensor a floor for EP (mask_e) and
+    for WP (mask_w), both of the same length."""
 
-    __slots__ = ("interleaved", "profile_id")
+    __slots__ = ("_arrays", "interleaved", "mask_e", "mask_w", "profile_id")
 
     def __init__(self, mask_e, mask_w, profile_id=None):
         mask_e = list(mask_e or [])
@@ -52,20 +54,34 @@ class NoiseMask:
         mask_e += [0] * (sensors - len(mask_e))
         mask_w += [0] * (sensors - len(mask_w))
         self.profile_id = profile_id
+        self.mask_e = tuple(mask_e)
+        self.mask_w = tuple(mask_w)
+        # [EP, WP, EP, WP, ...] - what identifies the mask (heatmap_cache's key).
         self.interleaved = tuple(value for pair in zip(mask_e, mask_w, strict=True) for value in pair)
+        self._arrays = None
 
     @classmethod
     def of(cls, profile):
         return cls(profile.mask_e, profile.mask_w, profile_id=profile.pk)
 
-    def apply(self, values):
-        """`values` (interleaved [EP, WP, ...]) minus the mask, never below 0.
-        Sensors past the mask stay as they are."""
-        mask = self.interleaved
-        cleaned = [value - floor if value > floor else 0 for value, floor in zip(values, mask, strict=False)]
-        if len(values) > len(mask):
-            cleaned.extend(values[len(mask):])
+    @staticmethod
+    def _cleaned(values, floors):
+        cleaned = [value - floor if value > floor else 0 for value, floor in zip(values, floors, strict=False)]
+        if len(values) > len(floors):
+            cleaned.extend(values[len(floors):])
         return cleaned
+
+    def clean(self, eigen, wirk):
+        """(eigen, wirk) minus the mask, never below 0 - new lists. Sensors
+        past the mask stay as they are."""
+        return self._cleaned(eigen, self.mask_e), self._cleaned(wirk, self.mask_w)
+
+    def arrays(self):
+        """(mask_e, mask_w) as int64 arrays - for reads that clean on arrays
+        (helper/heatmap_frames.py). Built once per mask."""
+        if self._arrays is None:
+            self._arrays = (np.asarray(self.mask_e, dtype=np.int64), np.asarray(self.mask_w, dtype=np.int64))
+        return self._arrays
 
 
 # ---------------------------------------------------------------------------- active masks

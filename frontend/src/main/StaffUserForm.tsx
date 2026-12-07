@@ -1,4 +1,4 @@
-import { type ComponentProps, useEffect, useState } from 'react';
+import { type ComponentProps, useState } from 'react';
 import { Button, Form, Modal } from 'react-bootstrap';
 import { Key } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
@@ -77,27 +77,41 @@ type Ask =
   | { kind: 'deactivate'; payload: Record<string, unknown> }
   | null;
 
-/** The form's fields, reset on every opening from the user (or a new user's defaults). */
+/**
+ * The form's fields - from the user (or a new user's defaults) when the form
+ * mounts: UserFormModal mounts a new form with every opening (useFormKey).
+ */
 const useUserFormState = ({
-  show,
   user,
   grantableCodes,
   accountChoices,
   customerAdmin,
 }: {
-  show: boolean;
   user: StaffUser | null;
   grantableCodes: string[];
   accountChoices: UserAccount[];
   customerAdmin: boolean;
 }) => {
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(user?.email || '');
   const [password, setPassword] = useState('');
-  const [isStaff, setIsStaff] = useState(false);
-  const [isActive, setIsActive] = useState(true);
+  const [isStaff, setIsStaff] = useState(Boolean(user?.is_staff));
+  const [isActive, setIsActive] = useState(
+    user ? Boolean(user.is_active) : true,
+  );
   const [sendInvite, setSendInvite] = useState(false);
-  const [selectedPerms, setSelectedPerms] = useState<string[]>([]);
-  const [selectedAccounts, setSelectedAccounts] = useState<number[]>([]);
+  const [selectedPerms, setSelectedPerms] = useState<string[]>(() =>
+    user
+      ? rowPermissions(user)
+      : DEFAULT_NEW_USER_PERMISSIONS.filter((code) =>
+          grantableCodes.includes(code),
+        ),
+  );
+  // A customer admin's new user: their accounts without a location (their only one).
+  const [selectedAccounts, setSelectedAccounts] = useState<number[]>(() =>
+    user
+      ? (user.accounts ?? []).map((account) => account.id)
+      : initialNewUserAccounts(accountChoices, customerAdmin),
+  );
   // The user whose permissions were copied in - told until saved.
   const [copied, setCopied] = useState<{
     username: string;
@@ -106,34 +120,6 @@ const useUserFormState = ({
   // Asked first (a ConfirmDialog inside this modal): a new password, or
   // saving with "active" switched off - the payload waits meanwhile.
   const [ask, setAsk] = useState<Ask>(null);
-
-  useEffect(() => {
-    if (!show) {
-      return;
-    }
-    setAsk(null);
-    setCopied(null);
-    setEmail(user?.email || '');
-    setPassword('');
-    setIsStaff(Boolean(user?.is_staff));
-    setIsActive(user ? Boolean(user.is_active) : true);
-    setSendInvite(false);
-    // A customer admin's new user: their accounts without a location (their only one).
-    setSelectedAccounts(
-      user
-        ? (user.accounts ?? []).map((account) => account.id)
-        : initialNewUserAccounts(accountChoices, customerAdmin),
-    );
-    setSelectedPerms(
-      user
-        ? rowPermissions(user)
-        : DEFAULT_NEW_USER_PERMISSIONS.filter((code) =>
-            grantableCodes.includes(code),
-          ),
-    );
-    // Per opening - `accountChoices` is a new array with every load.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [show, user, grantableCodes]);
 
   return {
     email,
@@ -821,16 +807,14 @@ const PermissionsSection = ({
  * misses) and saving - asking first when the user would be deactivated.
  */
 const useUserFormSubmit = ({
-  show,
   user,
   isNew,
   onSave,
   choices,
   rights,
-}: Pick<UserFormModalProps, 'show' | 'user' | 'isNew' | 'onSave' | 'choices' | 'rights'>) => {
+}: Pick<UserFormModalProps, 'user' | 'isNew' | 'onSave' | 'choices' | 'rights'>) => {
   const { t } = useTranslation();
   const form = useUserFormState({
-    show,
     user,
     grantableCodes: choices.grantableCodes,
     accountChoices: choices.accountChoices,
@@ -854,10 +838,9 @@ const useUserFormSubmit = ({
   return { form, handleSubmit, accounts, accountsWarning };
 };
 
-const UserFormModal = ({
-  show,
+/** The form of one opening: its fields, the buttons and what it asks first. */
+const UserForm = ({
   onHide,
-  title,
   user,
   isNew,
   onSave,
@@ -865,9 +848,8 @@ const UserFormModal = ({
   choices,
   rights,
   testId,
-}: UserFormModalProps) => {
+}: Omit<UserFormModalProps, 'show' | 'title'>) => {
   const { form, handleSubmit, accounts, accountsWarning } = useUserFormSubmit({
-    show,
     user,
     isNew,
     onSave,
@@ -876,10 +858,7 @@ const UserFormModal = ({
   });
 
   return (
-    <Modal show={show} onHide={onHide} centered size="xl" data-testid={testId}>
-      <Modal.Header closeButton>
-        <Modal.Title>{title}</Modal.Title>
-      </Modal.Header>
+    <>
       <Modal.Body>
         <UserFormFields
           form={form}
@@ -906,6 +885,46 @@ const UserFormModal = ({
         onGeneratePassword={onGeneratePassword}
         onClose={() => form.setAsk(null)}
       />
+    </>
+  );
+};
+
+/**
+ * A key that changes with every opening of the dialog, and when what it edits
+ * changes while it is open - not on closing: the form stays as it is while
+ * the dialog fades out.
+ */
+const useFormKey = (show: boolean, edited: string) => {
+  const [seen, setSeen] = useState({ show, edited, key: 0 });
+  if (seen.show !== show || (show && seen.edited !== edited)) {
+    setSeen({
+      show,
+      edited: show ? edited : seen.edited,
+      key: show ? seen.key + 1 : seen.key,
+    });
+  }
+  return seen.key;
+};
+
+const UserFormModal = ({ show, title, ...form }: UserFormModalProps) => {
+  // Fresh fields with every opening: the form is mounted anew (its state
+  // starts from the user), never reset.
+  const key = useFormKey(
+    show,
+    `${form.user?.id ?? 'new'}:${form.choices.grantableCodes.join(',')}`,
+  );
+  return (
+    <Modal
+      show={show}
+      onHide={form.onHide}
+      centered
+      size="xl"
+      data-testid={form.testId}
+    >
+      <Modal.Header closeButton>
+        <Modal.Title>{title}</Modal.Title>
+      </Modal.Header>
+      <UserForm key={key} {...form} />
     </Modal>
   );
 };

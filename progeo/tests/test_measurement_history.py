@@ -140,6 +140,24 @@ def test_rows_without_lists_read_the_samples_in_raw_data():
     }
 
 
+def test_potentials_are_the_base_of_every_read():
+    stored = ProgeoMeasurement(eigenpotenzial=[100, 200], wirkpotenzial=[160, 150])
+    assert stored.potentials() == ([100, 200], [160, 150])
+
+    # A payload with an unpaired last sample: it stays in the sample list
+    # only - no pair, no potential.
+    payload = ProgeoMeasurement(raw_data={"samples": [100, 160, 200, 150, 50]})
+    assert payload.potentials() == ([100, 200, 50], [160, 150])
+    assert payload.get_sample_values() == [100, 160, 200, 150, 50]
+    assert payload.get_pairs() == [60, 50]
+    assert payload.get_potentials()["eigenpotenzial"] == [100, 200]
+
+    # Lists of different length (never stored that way): the pairs they share.
+    uneven = ProgeoMeasurement(eigenpotenzial=[1, 2, 3], wirkpotenzial=[5, 7])
+    assert uneven.potentials() == ([1, 2], [5, 7])
+    assert ProgeoMeasurement().potentials() == ([], [])
+
+
 def test_samples_are_not_kept_twice_in_raw_data():
     raw = {"measure": {"samples": [1, 2], "voltage": 12}, "samples": [1, 2], "hostname": "x"}
     assert ProgeoMeasurement.without_samples(raw) == {"measure": {"voltage": 12}, "hostname": "x"}

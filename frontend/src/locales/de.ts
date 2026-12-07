@@ -1116,6 +1116,8 @@ const de: Record<keyof typeof en, string> = {
   staff_notifications_col_stage: 'Stufe',
   staff_notifications_col_opened: 'Erkannt',
   staff_notifications_col_next: 'Nächster Kontakt / erledigt',
+  staff_notifications_col_time: 'Zeit',
+  staff_notifications_col_entry: 'Eintrag',
   staff_notifications_phase_open: 'Offen',
   staff_notifications_phase_detected: 'Erkannt',
   staff_notifications_phase_notified: 'Benachrichtigt',

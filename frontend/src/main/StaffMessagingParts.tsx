@@ -1,12 +1,11 @@
 import { useMemo } from 'react';
 import { Alert, Badge, Button, Card, Spinner, Table } from 'react-bootstrap';
 import { ArrowRepeat, Envelope, Trash } from 'react-bootstrap-icons';
-import DataTable from 'react-data-table-component';
-import type { TableColumn } from 'react-data-table-component';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
 import ConfirmDialog from '../components/ui/kit/ConfirmDialog';
+import SearchableDataTable, { type SearchableColumn } from '../components/ui/kit/SearchableDataTable';
 import { repeatedTestId } from '../testIds';
 import {
   CHANNEL_BADGES,
@@ -18,10 +17,13 @@ import {
   type Suppression,
 } from './staffMessagingTypes';
 
-type Column = TableColumn<OutboundMessage>;
+type Column = SearchableColumn<OutboundMessage>;
 
 const channelColumn = (t: TFunction): Column => ({
+  id: 'channel',
   name: t('staff_messaging_col_channel'),
+  selector: (row) => CHANNEL_BADGES[row.channel]?.label || row.channel,
+  sortable: true,
   width: '100px',
   cell: (row) => (
     <Badge bg={CHANNEL_BADGES[row.channel]?.bg || 'secondary'} {...repeatedTestId('staff-messaging-message-channel', row.id)}>
@@ -31,7 +33,10 @@ const channelColumn = (t: TFunction): Column => ({
 });
 
 const statusColumn = (t: TFunction): Column => ({
+  id: 'status',
   name: t('staff_messaging_col_status'),
+  selector: (row) => t(`staff_messaging_status_${row.status}`),
+  sortable: true,
   width: '130px',
   cell: (row) => (
     <Badge bg={STATUS_VARIANT[row.status] || 'secondary'} {...repeatedTestId('staff-messaging-message-status', row.id)}>
@@ -41,7 +46,11 @@ const statusColumn = (t: TFunction): Column => ({
 });
 
 const recipientColumn = (t: TFunction): Column => ({
+  id: 'recipient',
   name: t('staff_messaging_col_recipient'),
+  selector: (row) => row.recipient,
+  searchText: (row) => `${row.recipient} ${row.actual_recipient || ''}`,
+  sortable: true,
   cell: (row) => (
     <span className="small">
       {row.recipient}
@@ -56,7 +65,11 @@ const recipientColumn = (t: TFunction): Column => ({
 });
 
 const subjectColumn = (t: TFunction): Column => ({
+  id: 'subject',
   name: t('staff_messaging_col_subject'),
+  selector: (row) => row.subject || '',
+  searchText: (row) => `${row.subject || ''} ${row.bounce_reason || row.error || ''}`,
+  sortable: true,
   cell: (row) => {
     const problem = row.bounce_reason || row.error;
     return (
@@ -79,6 +92,7 @@ const useMessageColumns = () => {
   return useMemo<Column[]>(
     () => [
       {
+        id: 'created',
         name: t('staff_messaging_col_created'),
         selector: (row) => row.created || '',
         sortable: true,
@@ -87,6 +101,7 @@ const useMessageColumns = () => {
       channelColumn(t),
       statusColumn(t),
       {
+        id: 'category',
         name: t('staff_messaging_col_category'),
         selector: (row) => row.category,
         sortable: true,
@@ -136,9 +151,10 @@ export const RecentMessages = ({ messages }: { messages: OutboundMessage[] }) =>
   return (
     <>
       <h6>{t('staff_messaging_recent')}</h6>
-      <DataTable
+      <SearchableDataTable
         columns={columns}
         data={messages}
+        keyField="id"
         pagination
         paginationPerPage={15}
         noDataComponent={
@@ -148,6 +164,8 @@ export const RecentMessages = ({ messages }: { messages: OutboundMessage[] }) =>
         }
         dense
         highlightOnHover
+        mobileColumns={['created', 'status', 'recipient']}
+        testId="staff-messaging-messages"
       />
     </>
   );
@@ -245,36 +263,65 @@ export const MessagingCountsTable = ({ state }: { state: MessagingState }) => {
   );
 };
 
-const SuppressionRow = ({
-  suppression,
-  busy,
-  onDelete,
-}: {
-  suppression: Suppression;
-  busy: boolean;
-  onDelete: (suppression: Suppression) => void;
-}) => {
+/** Columns of the suppressions: the address in bold, the delete button last. */
+const useSuppressionColumns = (busy: boolean, onDelete: (suppression: Suppression) => void) => {
   const { t } = useTranslation();
-  return (
-    <tr {...repeatedTestId('staff-messaging-suppression', suppression.id)}>
-      <td>{suppression.address}</td>
-      <td>{suppression.reason}</td>
-      <td>{suppression.bounce_count}</td>
-      <td>{suppression.last_bounce_at || '-'}</td>
-      <td className="text-end">
-        <Button
-          size="sm"
-          variant="outline-danger"
-          title={t('staff_messaging_suppression_delete')}
-          aria-label={t('staff_messaging_suppression_delete')}
-          disabled={busy}
-          onClick={() => onDelete(suppression)}
-          {...repeatedTestId('staff-messaging-suppression-delete', suppression.id)}
-        >
-          <Trash size={14} />
-        </Button>
-      </td>
-    </tr>
+  return useMemo<SearchableColumn<Suppression>[]>(
+    () => [
+      {
+        id: 'address',
+        name: t('staff_messaging_col_address'),
+        selector: (row) => row.address,
+        sortable: true,
+        grow: 2,
+        cell: (row) => (
+          <strong {...repeatedTestId('staff-messaging-suppression', row.id)}>{row.address}</strong>
+        ),
+      },
+      {
+        id: 'reason',
+        name: t('staff_messaging_col_reason'),
+        selector: (row) => row.reason || '',
+        sortable: true,
+        grow: 2,
+        wrap: true,
+      },
+      {
+        id: 'bounces',
+        name: t('staff_messaging_col_bounces'),
+        selector: (row) => row.bounce_count,
+        sortable: true,
+        width: '110px',
+      },
+      {
+        id: 'last_bounce',
+        name: t('staff_messaging_col_last_bounce'),
+        selector: (row) => row.last_bounce_at || '',
+        format: (row) => row.last_bounce_at || '-',
+        sortable: true,
+        width: '170px',
+      },
+      {
+        id: 'actions',
+        name: '',
+        width: '64px',
+        right: true,
+        cell: (row) => (
+          <Button
+            size="sm"
+            variant="outline-danger"
+            title={t('staff_messaging_suppression_delete')}
+            aria-label={t('staff_messaging_suppression_delete')}
+            disabled={busy}
+            onClick={() => onDelete(row)}
+            {...repeatedTestId('staff-messaging-suppression-delete', row.id)}
+          >
+            <Trash size={14} />
+          </Button>
+        ),
+      },
+    ],
+    [t, busy, onDelete],
   );
 };
 
@@ -289,6 +336,7 @@ const SuppressionsTable = ({
   onDelete: (suppression: Suppression) => void;
 }) => {
   const { t } = useTranslation();
+  const columns = useSuppressionColumns(busy, onDelete);
   if (suppressions.length === 0) {
     return (
       <p className="text-muted small" data-testid="staff-messaging-suppressions-empty">
@@ -297,22 +345,16 @@ const SuppressionsTable = ({
     );
   }
   return (
-    <Table size="sm" hover responsive className="small" data-testid="staff-messaging-suppressions">
-      <thead>
-        <tr>
-          <th>{t('staff_messaging_col_address')}</th>
-          <th>{t('staff_messaging_col_reason')}</th>
-          <th>{t('staff_messaging_col_bounces')}</th>
-          <th>{t('staff_messaging_col_last_bounce')}</th>
-          <th />
-        </tr>
-      </thead>
-      <tbody>
-        {suppressions.map((suppression) => (
-          <SuppressionRow key={suppression.id} suppression={suppression} busy={busy} onDelete={onDelete} />
-        ))}
-      </tbody>
-    </Table>
+    <SearchableDataTable
+      columns={columns}
+      data={suppressions}
+      keyField="id"
+      hideSearch
+      dense
+      highlightOnHover
+      mobileColumns={['address', 'actions']}
+      testId="staff-messaging-suppressions"
+    />
   );
 };
 

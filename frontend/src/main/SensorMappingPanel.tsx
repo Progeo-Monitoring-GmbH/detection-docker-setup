@@ -3,10 +3,10 @@ import { Badge, Form, Spinner } from 'react-bootstrap';
 import { ArrowCounterclockwise, Diagram3, Save } from 'react-bootstrap-icons';
 import { useSnackbar } from 'notistack';
 import type { useAuth } from '../../hooks/CoreAuthProvider.tsx';
-import axiosConfig from '../axiosConfig';
 import PillButton from '../components/ui/kit/PillButton';
 import SearchableDataTable, { type SearchableColumn } from '../components/ui/kit/SearchableDataTable';
-import { showRequestError, showSuccessBar } from '../components/ui/Snackbar.jsx';
+import { showRequestError } from '../components/ui/Snackbar.jsx';
+import { useMutation } from '../hooks/useMutation';
 import { useRequest } from '../hooks/useRequest';
 import { formatDate } from './dateFormat';
 import './SensorMappingPanel.css';
@@ -113,7 +113,7 @@ const SensorMappingPanel = ({
 }) => {
   const { enqueueSnackbar } = useSnackbar();
   const [deviceId, setDeviceId] = useState<number | null>(devices[0]?.id ?? null);
-  const [saving, setSaving] = useState(false);
+  const { busy: saving, run } = useMutation();
   // Edited inputs: their new number as typed ('' = no sensor).
   const [draft, setDraft] = useState<Record<number, string>>({});
 
@@ -133,24 +133,19 @@ const SensorMappingPanel = ({
     },
   );
 
-  const post = (body: Record<string, unknown>, message: string) => {
-    setSaving(true);
-    void axiosConfig.perform_post(
-      auth,
+  const post = (body: Record<string, unknown>, message: string) =>
+    void run(
       URL,
       { location_id: locationId, device_id: deviceId, ...body },
-      (response) => {
-        setSaving(false);
-        setAnswer(asAnswer(response?.data));
-        setDraft({});
-        showSuccessBar(enqueueSnackbar, message);
-      },
-      (error) => {
-        setSaving(false);
-        showRequestError(enqueueSnackbar, 'The sensor mapping could not be saved', error);
+      {
+        success: message,
+        failure: 'The sensor mapping could not be saved',
+        onSuccess: (response) => {
+          setAnswer(asAnswer(response?.data));
+          setDraft({});
+        },
       },
     );
-  };
 
   const changes = useMemo(() => {
     const result: Record<string, number | null> = {};

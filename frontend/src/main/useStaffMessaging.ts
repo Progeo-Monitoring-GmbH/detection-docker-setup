@@ -4,10 +4,8 @@ import { useTranslation } from 'react-i18next';
 
 import { useAuth } from '../../hooks/CoreAuthProvider';
 import axiosConfig from '../axiosConfig';
-import {
-  showRequestError,
-  showSuccessBar,
-} from '../components/ui/Snackbar.jsx';
+import { showRequestError } from '../components/ui/Snackbar.jsx';
+import { useMutation } from '../hooks/useMutation';
 import type { MessagingState, Suppression } from './staffMessagingTypes';
 
 /** The messaging state of this server, loaded on mount and by `fetchState`. */
@@ -48,31 +46,18 @@ const useMessagingState = () => {
 /** The staff actions: release the emergency brake, lift a suppression - then reload. */
 const useMessagingActions = (fetchState: () => void) => {
   const { t } = useTranslation();
-  const auth = useAuth();
-  const { enqueueSnackbar } = useSnackbar();
-  const [busy, setBusy] = useState(false);
+  const { busy, run } = useMutation();
 
-  const post = (url: string, successMessage: string) => {
-    setBusy(true);
-    void axiosConfig.perform_post(
-      auth,
+  const post = (url: string, successMessage: string) =>
+    void run(
       url,
       {},
-      () => {
-        showSuccessBar(enqueueSnackbar, successMessage);
-        setBusy(false);
-        fetchState();
-      },
-      (error) => {
-        showRequestError(
-          enqueueSnackbar,
-          t('staff_messaging_action_error'),
-          error,
-        );
-        setBusy(false);
+      {
+        success: successMessage,
+        failure: t('staff_messaging_action_error'),
+        onSuccess: () => fetchState(),
       },
     );
-  };
 
   const resetBreaker = () =>
     post(

@@ -4,12 +4,12 @@ import { CheckCircleFill, DashCircle, XCircleFill } from 'react-bootstrap-icons'
 import { useSnackbar } from 'notistack';
 import { useAuth } from '../../hooks/CoreAuthProvider.tsx';
 import usePermissions from '../../hooks/usePermissions';
-import axiosConfig from '../axiosConfig';
-import { errorReason, showRequestError, showSuccessBar } from '../components/ui/Snackbar.jsx';
+import { errorReason, showRequestError } from '../components/ui/Snackbar.jsx';
 import ConfirmDialog from '../components/ui/kit/ConfirmDialog';
 import DeleteIconButton from '../components/ui/kit/DeleteIconButton';
 import FoldPanel from '../components/ui/kit/FoldPanel';
 import SearchableDataTable, { type SearchableColumn } from '../components/ui/kit/SearchableDataTable';
+import { useMutation } from '../hooks/useMutation';
 import { useRequest } from '../hooks/useRequest';
 import { childTestId, repeatedTestId, testId } from '../testIds';
 import './SmtpServersPanel.css';
@@ -109,27 +109,8 @@ const TestFeedback = ({ result, testId: id }: { result: TestResult | null; testI
     </div>
   ) : null;
 
-/** POST with the snackbar on failure - the panels' shared write path. */
-const usePost = () => {
-  const auth = useAuth();
-  const { enqueueSnackbar } = useSnackbar();
-  return (url: string, data: object, success: string | null, onDone: (response) => void, onFail?: () => void) =>
-    void axiosConfig.perform_post(
-      auth,
-      url,
-      data,
-      (response) => {
-        if (success) {
-          showSuccessBar(enqueueSnackbar, success);
-        }
-        onDone(response);
-      },
-      (error) => {
-        showRequestError(enqueueSnackbar, 'Request failed', error);
-        onFail?.();
-      },
-    );
-};
+/** The snackbar of a failed write: "Request failed: <reason>". */
+const FAILURE = 'Request failed';
 
 const OWNER_FIELDS: { key: keyof SmtpServer; label: string; md: number; type?: string; placeholder?: string }[] = [
   { key: 'sender_name', label: 'Sender name', md: 4, placeholder: 'Your monitoring portal' },
@@ -156,7 +137,7 @@ const SmtpServerCard = ({
   canEdit: boolean;
   onChanged: () => void;
 }) => {
-  const post = usePost();
+  const { run } = useMutation();
   const [form, setForm] = useState<SmtpServer>({ ...server, password: '' });
   const [busy, setBusy] = useState<'save' | 'test' | 'delete' | null>(null);
   const [result, setResult] = useState<TestResult | null>(null);
@@ -169,31 +150,39 @@ const SmtpServerCard = ({
     setBusy('test');
     setResult(null);
     const url = server.main ? '/v1/interface/smtp/test/' : `${base}test/`;
-    post(
-      url,
-      server.main ? {} : { ...form },
-      null,
-      (response) => {
+    void run(url, server.main ? {} : { ...form }, {
+      failure: FAILURE,
+      onSuccess: (response) => {
         setResult((response?.data?.test || {}) as TestResult);
         setBusy(null);
       },
-      () => setBusy(null),
-    );
+      onError: () => setBusy(null),
+    });
   };
   const save = () => {
     setBusy('save');
-    post(base, { ...server, ...form }, `SMTP server ${server.label} saved.`, () => {
-      setBusy(null);
-      onChanged();
-    }, () => setBusy(null));
+    void run(base, { ...server, ...form }, {
+      success: `SMTP server ${server.label} saved.`,
+      failure: FAILURE,
+      onSuccess: () => {
+        setBusy(null);
+        onChanged();
+      },
+      onError: () => setBusy(null),
+    });
   };
   const remove = () => {
     setBusy('delete');
-    post(`${base}delete/`, {}, `SMTP server ${server.label} deleted.`, () => {
-      setBusy(null);
-      setConfirmDelete(false);
-      onChanged();
-    }, () => setBusy(null));
+    void run(`${base}delete/`, {}, {
+      success: `SMTP server ${server.label} deleted.`,
+      failure: FAILURE,
+      onSuccess: () => {
+        setBusy(null);
+        setConfirmDelete(false);
+        onChanged();
+      },
+      onError: () => setBusy(null),
+    });
   };
 
   const title = (
@@ -313,7 +302,7 @@ const AssignmentsTable = ({
   canEdit: boolean;
   onChanged: () => void;
 }) => {
-  const post = usePost();
+  const { run } = useMutation();
   const [kind, setKind] = useState<'project' | 'user'>('project');
   const [target, setTarget] = useState('');
   const owners = servers.filter((server) => !server.main);
@@ -321,11 +310,10 @@ const AssignmentsTable = ({
   const chosen = server || owners[0]?.key || '';
 
   const assign = (rowKind: 'project' | 'user', key: string, owner: string, message: string) =>
-    post(
+    void run(
       '/v1/interface/smtp/routing/',
       { [rowKind === 'project' ? 'projects' : 'users']: { [key]: owner } },
-      message,
-      () => onChanged(),
+      { success: message, failure: FAILURE, onSuccess: () => onChanged() },
     );
 
   const rows = useMemo<AssignmentRow[]>(
@@ -464,7 +452,7 @@ const AssignmentsTable = ({
 
 /** A new owner server: its key - the fields are filled in its card. */
 const AddServer = ({ onAdded, existing }: { onAdded: () => void; existing: string[] }) => {
-  const post = usePost();
+  const { run } = useMutation();
   const [key, setKey] = useState('');
   const valid = KEY_PATTERN.test(key) && !existing.includes(key);
   return (
@@ -472,9 +460,13 @@ const AddServer = ({ onAdded, existing }: { onAdded: () => void; existing: strin
       <Form.Control size="sm" className="smtp-assign-target" value={key} placeholder="new-server-key"
         onChange={(event) => setKey(event.target.value.toLowerCase())} data-testid="smtp-server-add-key" />
       <Button size="sm" variant="outline-primary" disabled={!valid}
-        onClick={() => post(`/v1/interface/smtp/servers/${key}/`, {}, `SMTP server ${key} added.`, () => {
-          setKey('');
-          onAdded();
+        onClick={() => void run(`/v1/interface/smtp/servers/${key}/`, {}, {
+          success: `SMTP server ${key} added.`,
+          failure: FAILURE,
+          onSuccess: () => {
+            setKey('');
+            onAdded();
+          },
         })}
         data-testid="smtp-server-add-button">
         Add SMTP server
@@ -493,7 +485,7 @@ const SmtpServersPanel = () => {
   const { enqueueSnackbar } = useSnackbar();
   const { hasPermission } = usePermissions();
   const canEdit = hasPermission('module_interface_smtp_edit');
-  const post = usePost();
+  const { run } = useMutation();
   const [revision, setRevision] = useState(0);
   const [pingRevision, setPingRevision] = useState(0);
 
@@ -537,9 +529,11 @@ const SmtpServersPanel = () => {
               value={routing.default}
               disabled={!canEdit}
               onChange={(event) =>
-                post('/v1/interface/smtp/routing/', { default: event.target.value }, 'Default SMTP server changed.', () =>
-                  setRevision((value) => value + 1),
-                )
+                void run('/v1/interface/smtp/routing/', { default: event.target.value }, {
+                  success: 'Default SMTP server changed.',
+                  failure: FAILURE,
+                  onSuccess: () => setRevision((value) => value + 1),
+                })
               }
               data-testid="smtp-default-server"
             >

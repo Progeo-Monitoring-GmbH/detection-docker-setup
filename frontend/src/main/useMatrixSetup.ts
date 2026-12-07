@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../hooks/CoreAuthProvider.tsx';
 import axiosConfig from '../axiosConfig';
 import { showErrorBar, showSuccessBar } from '../components/ui/Snackbar.jsx';
+import { useMutation } from '../hooks/useMutation';
 
 export type SetupStep = 1 | 2 | 3;
 
@@ -119,40 +120,14 @@ const useQrLogin = ({
   return { qr, fetchQr, remaining, expired: qr !== null && remaining === 0 };
 };
 
-/** A POST without body that marks the dialog busy until the answer arrives. */
-const useBusyPost = () => {
-  const auth = useAuth();
-  const [busy, setBusy] = React.useState(false);
-  const post = (
-    url: string,
-    ok: (response: { data: { subscriptions?: number } }) => void,
-    fail: (error: { response?: { data?: { code?: string } } }) => void,
-  ) => {
-    setBusy(true);
-    void axiosConfig.perform_post(
-      auth,
-      url,
-      {},
-      (response) => {
-        setBusy(false);
-        ok(response);
-      },
-      (error) => {
-        setBusy(false);
-        fail(error);
-      },
-    );
-  };
-  return { busy, post };
-};
-
 /** Step 3: the test message and Matrix as the primary channel. */
 const useMatrixActions = (account: MatrixAccount, onPrimary?: () => void) => {
   const { enqueueSnackbar } = useSnackbar();
   const { t } = useTranslation();
   const [testSent, setTestSent] = React.useState(false);
   const [primary, setPrimary] = React.useState(Boolean(account.primary));
-  const { busy, post } = useBusyPost();
+  // Marks the dialog busy until the answer arrives; the messages are the callbacks'.
+  const { busy, run } = useMutation();
 
   const reset = () => {
     setTestSent(false);
@@ -160,24 +135,30 @@ const useMatrixActions = (account: MatrixAccount, onPrimary?: () => void) => {
   };
 
   const sendTest = () =>
-    post(
+    void run(
       '/v1/user/matrix/test/',
-      () => setTestSent(true),
-      (error) => {
-        const code = error?.response?.data?.code as string | undefined;
-        showErrorBar(enqueueSnackbar, code ? t(`matrix_setup_error_${code}`) : t('matrix_setup_test_failed'));
+      {},
+      {
+        onSuccess: () => setTestSent(true),
+        onError: (error) => {
+          const code = (error?.response?.data as { code?: string } | undefined)?.code;
+          showErrorBar(enqueueSnackbar, code ? t(`matrix_setup_error_${code}`) : t('matrix_setup_test_failed'));
+        },
       },
     );
 
   const makePrimary = () =>
-    post(
+    void run<{ subscriptions?: number }>(
       '/v1/user/matrix/primary/',
-      (response) => {
-        setPrimary(true);
-        onPrimary?.();
-        showSuccessBar(enqueueSnackbar, t('matrix_setup_primary_done', { count: response.data.subscriptions ?? 0 }));
+      {},
+      {
+        onSuccess: (response) => {
+          setPrimary(true);
+          onPrimary?.();
+          showSuccessBar(enqueueSnackbar, t('matrix_setup_primary_done', { count: response.data.subscriptions ?? 0 }));
+        },
+        onError: () => showErrorBar(enqueueSnackbar, t('matrix_setup_primary_failed')),
       },
-      () => showErrorBar(enqueueSnackbar, t('matrix_setup_primary_failed')),
     );
 
   return { testSent, primary, busy, sendTest, makePrimary, reset };

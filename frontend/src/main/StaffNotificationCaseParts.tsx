@@ -1,9 +1,11 @@
+import { useMemo } from 'react';
 import { Badge, Button, ButtonGroup, Modal, Table } from 'react-bootstrap';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import ConfirmDialog from '../components/ui/kit/ConfirmDialog';
 import ScrollShadow from '../components/ui/kit/ScrollShadow';
+import SearchableDataTable, { type SearchableColumn } from '../components/ui/kit/SearchableDataTable';
 import useIsMobile from '../components/ui/useIsMobile';
 import { repeatedTestId } from '../testIds';
 
@@ -340,6 +342,54 @@ const CaseActions = ({
   );
 };
 
+/** The case's protocol: what happened when, in the order the server gives. */
+const CaseEvents = ({ events }: { events: CaseEvent[] }) => {
+  const { t } = useTranslation();
+  const columns = useMemo<SearchableColumn<CaseEvent>[]>(
+    () => [
+      {
+        id: 'time',
+        name: t('staff_notifications_col_time'),
+        selector: (row) => row.created || '',
+        sortable: true,
+        width: '160px',
+        cell: (row) => (
+          <span className="text-muted" {...repeatedTestId('staff-notifications-event', row.id)}>
+            {row.created}
+          </span>
+        ),
+      },
+      {
+        id: 'kind',
+        name: t('staff_notifications_col_kind'),
+        selector: (row) => t(`staff_notifications_event_${row.kind}`),
+        sortable: true,
+        width: '180px',
+      },
+      {
+        id: 'entry',
+        name: t('staff_notifications_col_entry'),
+        selector: (row) => row.text,
+        sortable: true,
+        wrap: true,
+        grow: 3,
+      },
+    ],
+    [t],
+  );
+  return (
+    <SearchableDataTable
+      columns={columns}
+      data={events}
+      keyField="id"
+      hideSearch
+      dense
+      mobileColumns={['time', 'kind']}
+      testId="staff-notifications-events"
+    />
+  );
+};
+
 /** The content of the case dialog: facts, protocol, the actions ("close" asks first). */
 export const CaseDetail = ({
   selected,
@@ -365,17 +415,7 @@ export const CaseDetail = ({
       <Modal.Body>
         <CaseFacts selected={selected} />
         <h6>{t('staff_notifications_protocol')}</h6>
-        <Table size="sm" className="small" data-testid="staff-notifications-events">
-          <tbody>
-            {(selected.events || []).map((entry) => (
-              <tr key={entry.id} {...repeatedTestId('staff-notifications-event', entry.id)}>
-                <td className="text-nowrap text-muted">{entry.created}</td>
-                <td className="text-nowrap">{t(`staff_notifications_event_${entry.kind}`)}</td>
-                <td>{entry.text}</td>
-              </tr>
-            ))}
-          </tbody>
-        </Table>
+        <CaseEvents events={selected.events || []} />
       </Modal.Body>
       {selected.state === 'open' && (
         <CaseActions selected={selected} busy={busy} act={act} onAskClose={() => onAskClose(true)} />

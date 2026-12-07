@@ -1,6 +1,8 @@
-import { Badge, Form, Spinner, Table } from 'react-bootstrap';
+import { useMemo } from 'react';
+import { Badge, Form, Spinner } from 'react-bootstrap';
 import { ListCheck } from 'react-bootstrap-icons';
 import PillButton from '../components/ui/kit/PillButton';
+import SearchableDataTable, { type SearchableColumn } from '../components/ui/kit/SearchableDataTable';
 import { repeatedTestId } from '../testIds';
 import {
   type Device,
@@ -186,8 +188,8 @@ const UnitCount = ({ unit }: { unit: UnitSummary }) => {
   );
 };
 
-/** A measuring unit: its device (changeable), its rows and the sensor numbers it gets. */
-const UnitRow = ({
+/** The device of a measuring unit - changeable. */
+const UnitDevice = ({
   unit,
   devices,
   onPick,
@@ -196,40 +198,92 @@ const UnitRow = ({
   devices: Device[];
   onPick: (unit: string, device: number | null) => void;
 }) => (
-  <tr
-    className={
-      unit.device_id == null || unit.count_matches === false
-        ? 'lageplan-klemmliste-unit lageplan-klemmliste-unit--warning'
-        : 'lageplan-klemmliste-unit'
-    }
-    {...repeatedTestId('lageplan-wizard-klemmliste-unit', unit.unit)}
+  <Form.Select
+    size="sm"
+    value={unit.device_id ?? ''}
+    onChange={(event) => onPick(unit.unit, event.target.value === '' ? null : Number(event.target.value))}
+    aria-label={`Device of ${unit.unit}`}
+    {...repeatedTestId('lageplan-wizard-klemmliste-unit-device', unit.unit)}
   >
-    <td>{unit.unit}</td>
-    <td>
-      <Form.Select
-        size="sm"
-        value={unit.device_id ?? ''}
-        onChange={(event) => onPick(unit.unit, event.target.value === '' ? null : Number(event.target.value))}
-        aria-label={`Device of ${unit.unit}`}
-        {...repeatedTestId('lageplan-wizard-klemmliste-unit-device', unit.unit)}
-      >
-        <option value="">– none (left out) –</option>
-        {devices.map((device) => (
-          // The id too: the controllers of a location are often all "smartex dm".
-          <option key={device.id} value={device.id}>
-            {device.label} #{device.id} (now from sensor {device.first_sensor_order ?? 1})
-          </option>
-        ))}
-      </Form.Select>
-    </td>
-    <td>{unit.rows}</td>
-    <td>
-      <UnitCount unit={unit} />
-    </td>
-    <td>
-      {unit.device_id == null ? '–' : `${unit.first_sensor_order}–${unit.last_sensor_order ?? unit.first_sensor_order}`}
-    </td>
-  </tr>
+    <option value="">– none (left out) –</option>
+    {devices.map((device) => (
+      // The id too: the controllers of a location are often all "smartex dm".
+      <option key={device.id} value={device.id}>
+        {device.label} #{device.id} (now from sensor {device.first_sensor_order ?? 1})
+      </option>
+    ))}
+  </Form.Select>
+);
+
+const unitSensorNumbers = (unit: UnitSummary) =>
+  unit.device_id == null ? '–' : `${unit.first_sensor_order}–${unit.last_sensor_order ?? unit.first_sensor_order}`;
+
+/** A unit without a device, or whose device measures another number of sensors, stands out. */
+const UNIT_ROW_STYLES = [
+  {
+    when: (unit: UnitSummary) => unit.device_id == null || unit.count_matches === false,
+    classNames: ['lageplan-klemmliste-unit--warning'],
+  },
+];
+
+/** The measuring units' columns: the device (changeable), the rows and the sensor numbers they get. */
+const useUnitColumns = (devices: Device[], onPick: (unit: string, device: number | null) => void) =>
+  useMemo<SearchableColumn<UnitSummary>[]>(
+    () => [
+      {
+        id: 'unit',
+        name: 'Measuring unit',
+        selector: (unit) => unit.unit,
+        sortable: true,
+        cell: (unit) => <strong {...repeatedTestId('lageplan-wizard-klemmliste-unit', unit.unit)}>{unit.unit}</strong>,
+      },
+      {
+        id: 'device',
+        name: 'Device',
+        selector: (unit) => unit.device_label ?? '',
+        sortable: true,
+        grow: 2,
+        minWidth: '13rem',
+        cell: (unit) => <UnitDevice unit={unit} devices={devices} onPick={onPick} />,
+      },
+      { id: 'rows', name: 'Sensors in the list', selector: (unit) => unit.rows, sortable: true },
+      {
+        id: 'count',
+        name: 'Device measures',
+        selector: (unit) => unit.sensor_count ?? -1,
+        sortable: true,
+        cell: (unit) => <UnitCount unit={unit} />,
+      },
+      {
+        id: 'numbers',
+        name: 'Sensor numbers',
+        selector: (unit) => unit.first_sensor_order ?? -1,
+        sortable: true,
+        format: unitSensorNumbers,
+      },
+    ],
+    [devices, onPick],
+  );
+
+/** The measuring units of the lists, one row each. */
+const UnitsTable = ({
+  units,
+  devices,
+  onPick,
+}: {
+  units: UnitSummary[];
+  devices: Device[];
+  onPick: (unit: string, device: number | null) => void;
+}) => (
+  <SearchableDataTable
+    columns={useUnitColumns(devices, onPick)}
+    data={units}
+    keyField="unit"
+    hideSearch
+    dense
+    conditionalRowStyles={UNIT_ROW_STYLES}
+    mobileColumns={['unit', 'device']}
+  />
 );
 
 /** The list's sensors against the location's measure points. */
@@ -263,22 +317,7 @@ const UnitsSection = ({
     <div className="lageplan-klemmliste-note" data-testid="lageplan-wizard-klemmliste-units-note">
       {unitsNote(preview)}
     </div>
-    <Table size="sm" className="mb-0">
-      <thead>
-        <tr>
-          <th>Measuring unit</th>
-          <th>Device</th>
-          <th>Sensors in the list</th>
-          <th>Device measures</th>
-          <th>Sensor numbers</th>
-        </tr>
-      </thead>
-      <tbody>
-        {preview.units?.map((unit) => (
-          <UnitRow key={unit.unit} unit={unit} devices={devices} onPick={onPick} />
-        ))}
-      </tbody>
-    </Table>
+    <UnitsTable units={preview.units ?? []} devices={devices} onPick={onPick} />
     <TotalNote preview={preview} />
     {hasAny(preview.device_updates) && (
       <ul className="lageplan-klemmliste-device-updates" data-testid="lageplan-wizard-klemmliste-device-updates">
@@ -388,22 +427,51 @@ const LineChange = ({ line }: { line: PreviewLine }) => {
   }
 };
 
-/** One position of the list and what happens to its measure point. */
-const LineRow = ({ line, hasUnits }: { line: PreviewLine; hasUnits: boolean }) => (
-  <tr
-    className={`lageplan-klemmliste-line lageplan-klemmliste-line--${line.state}`}
-    {...repeatedTestId('lageplan-wizard-klemmliste-line', lineKey(line))}
-  >
-    {hasUnits && <td>{line.unit ?? '–'}</td>}
-    <td>{line.position}</td>
-    <td>{line.mux != null ? `${line.mux} / ${line.pin}` : '–'}</td>
-    <td>{line.new}</td>
-    <td>{lineMeasurePoint(line)}</td>
-    <td>
-      <LineChange line={line} />
-    </td>
-  </tr>
-);
+/** A line's row is coloured by what happens to its measure point. */
+const LINE_ROW_STYLES = (['move', 'change', 'same', 'missing', 'conflict'] as const).map((state) => ({
+  when: (line: PreviewLine) => line.state === state,
+  classNames: [`lageplan-klemmliste-line--${state}`],
+}));
+
+const LINE_COLUMNS: SearchableColumn<PreviewLine>[] = [
+  { id: 'unit', name: 'Unit', selector: (line) => line.unit ?? '–', sortable: true },
+  {
+    id: 'position',
+    name: 'Position',
+    selector: (line) => line.position,
+    sortable: true,
+    cell: (line) => <span {...repeatedTestId('lageplan-wizard-klemmliste-line', lineKey(line))}>{line.position}</span>,
+  },
+  {
+    id: 'input',
+    name: 'MUX / PIN',
+    selector: (line) => (line.mux ?? -1) * 1000 + (line.pin ?? 0),
+    sortable: true,
+    format: (line) => (line.mux != null ? `${line.mux} / ${line.pin}` : '–'),
+  },
+  { id: 'sensor', name: 'Sensor', selector: (line) => line.new, sortable: true },
+  {
+    id: 'point',
+    name: 'Measure point',
+    selector: (line) => line.sensor_order ?? -1,
+    sortable: true,
+    format: lineMeasurePoint,
+    searchText: lineMeasurePoint,
+  },
+  {
+    id: 'now',
+    name: 'Now',
+    selector: (line) => line.state,
+    sortable: true,
+    grow: 2,
+    wrap: true,
+    cell: (line) => <LineChange line={line} />,
+    searchText: (line) => `${line.old ?? ''} ${line.state}`,
+  },
+];
+
+/** Without measuring units (one list, one device) their column is left out. */
+const LINE_COLUMNS_WITHOUT_UNIT = LINE_COLUMNS.filter((column) => column.id !== 'unit');
 
 /** The preview's lines - a spinner while the first preview loads. */
 const PreviewTable = ({ state }: { state: KlemmlisteApplyState }) => {
@@ -417,23 +485,15 @@ const PreviewTable = ({ state }: { state: KlemmlisteApplyState }) => {
   }
   return (
     <div className="lageplan-klemmliste-table">
-      <Table size="sm" className="mb-0">
-        <thead>
-          <tr>
-            {state.hasUnits && <th>Unit</th>}
-            <th>Position</th>
-            <th>MUX / PIN</th>
-            <th>Sensor</th>
-            <th>Measure point</th>
-            <th>Now</th>
-          </tr>
-        </thead>
-        <tbody>
-          {state.lines.map((line) => (
-            <LineRow key={lineKey(line)} line={line} hasUnits={state.hasUnits} />
-          ))}
-        </tbody>
-      </Table>
+      <SearchableDataTable
+        columns={state.hasUnits ? LINE_COLUMNS : LINE_COLUMNS_WITHOUT_UNIT}
+        data={state.lines}
+        keyField="key"
+        dense
+        conditionalRowStyles={LINE_ROW_STYLES}
+        mobileColumns={['position', 'sensor', 'now']}
+        testId="lageplan-wizard-klemmliste-lines"
+      />
     </div>
   );
 };

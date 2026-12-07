@@ -38,10 +38,9 @@ HEAT_PROFILES = ("diff", "wp", "ep", "sum")
 
 def profile_values(measurement, profile):
     """The values of a measurement's pairs for a heat profile (HEAT_PROFILES)."""
+    eigen, wirk = measurement.potentials()
     if profile == "diff":
-        return measurement.get_pairs()
-    values = measurement.get_sample_values()
-    eigen, wirk = values[0::2], values[1::2]
+        return measurement.pair_values(eigen, wirk)
     if profile == "wp":
         return wirk
     if profile == "ep":
@@ -63,17 +62,16 @@ def _is_wide(measurement):
 def _profile_array(measurement, profile):
     """profile_values of a wide measurement (_is_wide) as an int64 array,
     computed on arrays - the cleaning by the noise profile included, as
-    get_sample_values / NoiseMask.apply: the same values."""
+    ProgeoMeasurement.potentials / NoiseMask.clean: the same values."""
     eigen, wirk = measurement.eigenpotenzial, measurement.wirkpotenzial
     pairs = min(len(eigen), len(wirk))
     eigen = np.asarray(eigen[:pairs], dtype=np.int64)
     wirk = np.asarray(wirk[:pairs], dtype=np.int64)
     mask = mask_for(measurement._state.db, measurement.device_id)
     if mask is not None:
-        floors = np.asarray(mask.interleaved, dtype=np.int64)
-        covered = min(pairs, len(floors) // 2)  # sensors past the mask stay as they are
-        for values, floor in ((eigen, floors[0::2][:covered]), (wirk, floors[1::2][:covered])):
-            part = values[:covered]
+        for values, floors in zip((eigen, wirk), mask.arrays(), strict=True):
+            covered = min(pairs, len(floors))  # sensors past the mask stay as they are
+            part, floor = values[:covered], floors[:covered]
             values[:covered] = np.where(part > floor, part - floor, 0)
     if profile == "diff":
         return np.abs(wirk - eigen)

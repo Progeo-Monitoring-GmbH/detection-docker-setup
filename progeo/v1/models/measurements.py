@@ -176,13 +176,29 @@ class ProgeoMeasurement(ProgeoModel, auto_prefetch.Model):
             result = sorted(strongest)
         return result
 
-    def get_pairs(self, samples=None, raw=False):
-        if samples is None:
-            samples = self.get_sample_values(raw=raw)
-        result = []
-        for i in range(0, len(samples) - 1, 2):
-            result.append(abs(samples[i + 1] - samples[i]))
-        return result
+    def potentials(self, raw=False):
+        """(eigenpotenzial, wirkpotenzial) per sensor - what every read of a
+        measurement's values builds on: the stored lists, else split from the
+        samples its payload carried (raw_data, [eigen, wirk, ...] - an
+        unpaired last sample leaves eigen one value longer). Cleaned by the
+        device's active Störungsprofil (or the one the request views,
+        helper/noise_profiles.noise_view) unless `raw`. The lists can be the
+        stored ones: read them, don't change them."""
+        eigen, wirk = self._stored_potentials()
+        if raw or not eigen:
+            return eigen, wirk
+        from progeo.helper.noise_profiles import mask_for
+
+        mask = mask_for(self._state.db, self.device_id)
+        return mask.clean(eigen, wirk) if mask is not None else (eigen, wirk)
+
+    @staticmethod
+    def pair_values(eigen, wirk):
+        """|wirk - eigen| per sensor - the value alarms and heatmaps go by."""
+        return [abs(w - e) for e, w in zip(eigen, wirk, strict=False)]
+
+    def get_pairs(self, raw=False):
+        return self.pair_values(*self.potentials(raw=raw))
 
     def set_potentials(self, values):
         """Store interleaved pair values [eigen, wirk, eigen, wirk, ...] (already
@@ -194,43 +210,42 @@ class ProgeoMeasurement(ProgeoModel, auto_prefetch.Model):
         self.wirkpotenzial = paired[1::2]
 
     def get_potentials(self, raw=False):
-        """Per sensor: "eigenpotenzial", "wirkpotenzial" (the stored lists, or
-        split from the samples in raw_data; cleaned unless `raw`, see
-        get_sample_values) and "pairs" = |wirk - eigen| (the alarm values,
-        get_pairs)."""
-        values = self.get_sample_values(raw=raw)
-        paired = values[: len(values) - len(values) % 2]
+        """Per sensor: "eigenpotenzial", "wirkpotenzial" (potentials(), cleaned
+        unless `raw`) and "pairs" = |wirk - eigen| (the alarm values, get_pairs)."""
+        eigen, wirk = self.potentials(raw=raw)
         return {
-            "eigenpotenzial": paired[0::2],
-            "wirkpotenzial": paired[1::2],
-            "pairs": self.get_pairs(values),
+            "eigenpotenzial": eigen[: len(wirk)],
+            "wirkpotenzial": wirk,
+            "pairs": self.pair_values(eigen, wirk),
         }
 
+    @staticmethod
+    def interleaved(eigen, wirk):
+        """potentials() as the one list [eigen, wirk, eigen, wirk, ...] the
+        API and the device payloads use (an unpaired last eigen stays)."""
+        values = [value for pair in zip(eigen, wirk, strict=False) for value in pair]
+        values.extend(eigen[len(wirk):])
+        return values
+
     def get_sample_values(self, raw=False):
-        """The interleaved pair values [eigen, wirk, ...]: from eigenpotenzial /
-        wirkpotenzial, else the samples the payload carried (raw_data) -
-        cleaned by the device's active Störungsprofil (or the one the request
-        views, helper/noise_profiles.noise_view) unless `raw`."""
-        values = self._stored_sample_values()
-        if raw or not values:
-            return values
-        from progeo.helper.noise_profiles import mask_for
+        """potentials() as the interleaved list [eigen, wirk, ...] - for the
+        callers that work on it."""
+        return self.interleaved(*self.potentials(raw=raw))
 
-        mask = mask_for(self._state.db, self.device_id)
-        return mask.apply(values) if mask is not None else values
-
-    def _stored_sample_values(self):
-        if self.eigenpotenzial is not None and self.wirkpotenzial is not None:
-            return [value for pair in zip(self.eigenpotenzial, self.wirkpotenzial, strict=False) for value in pair]
+    def _stored_potentials(self):
+        eigen, wirk = self.eigenpotenzial, self.wirkpotenzial
+        if eigen is not None and wirk is not None:
+            if len(eigen) == len(wirk):
+                return eigen, wirk
+            pairs = min(len(eigen), len(wirk))
+            return eigen[:pairs], wirk[:pairs]
 
         raw_data = self.raw_data if isinstance(self.raw_data, dict) else {}
         measure_data = raw_data.get("measure")
-        if isinstance(measure_data, dict):
-            samples = self._coerce_numeric_samples(measure_data.get("samples"))
-            if samples:
-                return samples
-
-        return self._coerce_numeric_samples(raw_data.get("samples"))
+        samples = self._coerce_numeric_samples(measure_data.get("samples")) if isinstance(measure_data, dict) else []
+        if not samples:
+            samples = self._coerce_numeric_samples(raw_data.get("samples"))
+        return samples[0::2], samples[1::2]
 
     def get_resistance_vdc(self):
         """VDC resistance (Ohm) of an IMEI measurement - its first sample

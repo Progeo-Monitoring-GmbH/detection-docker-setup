@@ -59,14 +59,22 @@ def _url(world, path=""):
 def test_mask_subtracts_per_value_and_clamps_at_zero():
     mask = NoiseMask([3, 10], [5, 2])
 
-    # [EP1, WP1, EP2, WP2]
-    assert mask.apply([10, 4, 12, 9]) == [7, 0, 2, 7]
+    # (EP1, EP2), (WP1, WP2)
+    assert mask.clean([10, 12], [4, 9]) == ([7, 2], [0, 7])
 
 
 def test_sensors_past_the_mask_stay_as_they_are():
     mask = NoiseMask([1], [1])
 
-    assert mask.apply([5, 6, 7, 8]) == [4, 5, 7, 8]
+    assert mask.clean([5, 7], [6, 8]) == ([4, 7], [5, 8])
+
+
+def test_cleaning_leaves_the_given_lists_alone():
+    eigen, wirk = [10, 12], [4, 9]
+
+    NoiseMask([3, 10], [5, 2]).clean(eigen, wirk)
+
+    assert (eigen, wirk) == ([10, 12], [4, 9])
 
 
 def test_masks_of_different_length_are_padded_with_zero():
