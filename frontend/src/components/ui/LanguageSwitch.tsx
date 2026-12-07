@@ -12,6 +12,10 @@ export const LANGUAGES = [
 
 export type LanguageCode = (typeof LANGUAGES)[number]['code'];
 
+/** What the switch of the public pages offers: German and English only.
+ * Dutch stays a language of the portal (browser language, profile, menu). */
+const SWITCH_LANGUAGES = LANGUAGES.filter((language) => language.code !== 'nl');
+
 /** sessionStorage key: the language was chosen explicitly on a public page
  * (login, ...) - TopBar stores it in the profile after the sign-in. */
 export const CHOSEN_LANGUAGE_KEY = 'progeo.languageChosen';
@@ -38,7 +42,7 @@ export const takeChosenLanguage = (): LanguageCode | null => {
 };
 
 /**
- * DE | EN | NL switch of the public pages (login, access request, privacy
+ * DE | EN switch of the public pages (login, access request, privacy
  * policy). The chosen language is the language of the mails these pages
  * trigger (they send it along), and it is remembered for the profile once
  * the user signs in.
@@ -58,7 +62,7 @@ const LanguageSwitch = ({ testId = 'language-switch' }: { testId?: string }) => 
 
   return (
     <div className="language-switch" role="group" aria-label="Sprache / Language" data-testid={testId}>
-      {LANGUAGES.map((language) => (
+      {SWITCH_LANGUAGES.map((language) => (
         <button
           key={language.code}
           type="button"

@@ -9,7 +9,8 @@
 #   switches it on again.
 # - While no keyboard is plugged in, an on-screen keyboard (Onboard) appears
 #   when a text field gets the focus. It uses the system's keyboard layout
-#   (/etc/default/keyboard).
+#   (/etc/default/keyboard). The "X" at the right end of its bottom row
+#   closes it; it comes back with the next text field.
 #
 #   sudo bash scripts/setup_kiosk.sh                                   # this machine's portal: FRONTEND_URL from
 #                                                                      # .env, its names are added to /etc/hosts
@@ -30,6 +31,7 @@ GESTURE="/usr/local/bin/progeo-kiosk-gesture"
 KEYBOARD="/usr/local/bin/progeo-kiosk-keyboard"
 SPLASH="/usr/local/bin/progeo-kiosk-splash"
 SHARE_DIR="/usr/local/share/progeo-kiosk" # the logo is expected there by kiosk_session.sh
+KEYBOARD_LAYOUT_DIR="${SHARE_DIR}/onboard"
 LOGO_SOURCE="${SCRIPT_DIR}/../frontend/public/assets/progeo-logo.png"
 XSESSION_HOOK="/etc/X11/Xsession.d/95progeo-kiosk-splash"
 AUTOSTART_DIR="/etc/xdg/autostart"
@@ -144,6 +146,16 @@ install_keyboard_settings() {
     echo 'system-db:local' >> "${DCONF_PROFILE}"
   fi
 
+  # The keyboard's layout: Onboard's "Phone" with a close key ("X") in the
+  # bottom row (kiosk_keyboard_layout.py) - hiding by itself when the text
+  # field loses the focus is not reliable, and the keyboard covers the page.
+  local layout="/usr/share/onboard/layouts/Phone.onboard" built
+  if built="$(python3 "${SCRIPT_DIR}/kiosk_keyboard_layout.py" "${KEYBOARD_LAYOUT_DIR}")"; then
+    layout="${built}"
+  else
+    log_info "The on-screen keyboard keeps Onboard's Phone layout - without the close key."
+  fi
+
   # toolkit-accessibility: Chromium tells the keyboard through the
   # accessibility interface that a text field got the focus.
   # force-to-top instead of docking: a docked keyboard stays behind the
@@ -151,13 +163,13 @@ install_keyboard_settings() {
   # The three detections stay off: they only work with Onboard's XInput event
   # source, and together they crash Onboard when a keyboard is unplugged -
   # kiosk_session.sh stops Onboard itself while a keyboard is plugged in.
-  cat > "${DCONF_DEFAULTS}" <<'EOF'
+  cat > "${DCONF_DEFAULTS}" <<EOF
 # Installed by detection-docker-setup/scripts/setup_kiosk.sh
 [org/gnome/desktop/interface]
 toolkit-accessibility=true
 
 [org/onboard]
-layout='/usr/share/onboard/layouts/Phone.onboard'
+layout='${layout}'
 theme='/usr/share/onboard/themes/Nightshade.theme'
 system-theme-tracking-enabled=false
 show-status-icon=false

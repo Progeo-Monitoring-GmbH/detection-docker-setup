@@ -43,13 +43,17 @@ describe('LanguageSwitch', () => {
     expect(takeChosenLanguage()).toBeNull();
   });
 
-  it('offers Dutch as well', () => {
+  it('offers German and English only', () => {
     act(() => root.render(<LanguageSwitch />));
-    expect([...container.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['DE', 'EN', 'NL']);
+    expect([...container.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['DE', 'EN']);
+  });
 
-    act(() => container.querySelector<HTMLButtonElement>('[data-test-key="nl"]')!.click());
+  it('marks no option on a Dutch page and still takes a stored Dutch choice', () => {
+    lang.current = 'nl';
+    act(() => root.render(<LanguageSwitch />));
+    expect(container.querySelector('[aria-pressed="true"]')).toBeNull();
 
-    expect(lang.changeLanguage).toHaveBeenCalledWith('nl');
+    sessionStorage.setItem(CHOSEN_LANGUAGE_KEY, 'nl');
     expect(takeChosenLanguage()).toBe('nl');
   });
 
