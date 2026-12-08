@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { useAuth } from '../../../hooks/CoreAuthProvider';
+import { deviceId } from './device';
 import { storedPins } from './pins';
 import { vaultEnvironment } from './vaultHttp';
 import { vaultSessionOf, VaultSession } from './vaultSession';
@@ -24,6 +25,8 @@ export const useVaultSession = () => {
             vaultEnvironment.transport,
             storedPins(userId),
             vaultEnvironment.kdfLeast,
+            // Known again at the next unlock - one from any other browser is mailed.
+            { device: deviceId(), client: 'portal' },
           ),
       ),
     [userId],

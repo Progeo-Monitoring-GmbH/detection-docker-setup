@@ -58,12 +58,12 @@ const useScrollToCursor = (
   currentImage: ScreenImage | null,
   cursorPart: number,
 ) => {
-  const scrollToCursor = useRef(false);
+  const scrollToCursorRef = useRef(false);
   useEffect(() => {
-    if (!scrollToCursor.current || !currentImage) {
+    if (!scrollToCursorRef.current || !currentImage) {
       return;
     }
-    scrollToCursor.current = false;
+    scrollToCursorRef.current = false;
     const selector = `[data-testid="screen-card"][data-test-key="${CSS.escape(currentImage.file)}"] [data-part-index="${cursorPart}"]`;
     galleryRef.current?.querySelector(selector)?.scrollIntoView({
       behavior: 'smooth',
@@ -71,7 +71,7 @@ const useScrollToCursor = (
       inline: 'nearest',
     });
   });
-  return scrollToCursor;
+  return scrollToCursorRef;
 };
 
 /**
@@ -82,7 +82,7 @@ const useOpenedScreenshot = (
   images: ScreenImage[],
   cursor: Cursor,
   setCursor: SetCursor,
-  scrollToCursor: RefObject<boolean>,
+  scrollToCursorRef: RefObject<boolean>,
 ) => {
   const [openFile, setOpenFile] = useState<string | null>(null);
 
@@ -108,7 +108,7 @@ const useOpenedScreenshot = (
     return step > 0 ? cursor.index : cursor.index - 1;
   };
   const stepOpen = (step: -1 | 1) => {
-    scrollToCursor.current = true;
+    scrollToCursorRef.current = true;
     openAt(stepTarget(step));
   };
   const canStep = (step: -1 | 1) => images[stepTarget(step)] != null;
@@ -187,15 +187,15 @@ export const useGalleryCursor = (images: ScreenImage[], swipeActive: boolean) =>
   const place = placeOfCursor(images, cursor);
   const { index: cursorIndex, part: cursorPart } = place;
   const currentImage = images[cursorIndex] ?? null;
-  const scrollToCursor = useScrollToCursor(
+  const scrollToCursorRef = useScrollToCursor(
     galleryRef,
     currentImage,
     cursorPart,
   );
-  const opened = useOpenedScreenshot(images, cursor, setCursor, scrollToCursor);
+  const opened = useOpenedScreenshot(images, cursor, setCursor, scrollToCursorRef);
 
   const moveTo = (next: CursorPlace) => {
-    scrollToCursor.current = true;
+    scrollToCursorRef.current = true;
     setCursor({
       file: images[next.index].file,
       part: next.part,

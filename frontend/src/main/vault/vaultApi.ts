@@ -99,6 +99,34 @@ export type StatusAnswer = {
   policy: Policy;
 };
 
+/** The kinds of client that unlock a vault: the portal's pages, the browser extension. */
+export type ClientKind = 'portal' | 'extension';
+
+/**
+ * What a client says about itself when it enrolls and unlocks (device.ts):
+ * a random id it keeps, so that the server knows this browser again - an
+ * unlock from any other is mailed to the user.
+ */
+export type Browser = { device?: string; client?: ClientKind };
+
+/** Where an unlock or an audit entry came from, as the user recognizes it. */
+export type Origin = {
+  client: ClientKind | null;
+  /** "Firefox 133 · Windows" - null if the server does not know the browser. */
+  browser: string | null;
+  /** From the browser that asks. */
+  this_device: boolean;
+};
+
+/** What an unlock tells about the ones before it. */
+export type UnlockActivity = {
+  /** This browser never unlocked this vault before - the user got a mail. */
+  new_device: boolean;
+  /** Wrong master passwords since the last unlock. */
+  failed_unlocks: number;
+  last_unlock: (Origin & { time: number; ip: string }) | null;
+};
+
 export type UnlockAnswer = PublicKeys & {
   session: string;
   idle_seconds: number;
@@ -106,6 +134,7 @@ export type UnlockAnswer = PublicKeys & {
   user_id: number;
   kdf: KdfParams;
   protected_private_keys: string;
+  activity?: UnlockActivity;
 };
 
 export type VaultKeyAnswer = {
@@ -182,6 +211,28 @@ export type AuditEntry = {
 };
 
 export type AuditPage = { entries: AuditEntry[]; next_before: number | null };
+
+/** An unlocked session of the user - here or in another browser. */
+export type SessionAnswer = {
+  id: number;
+  created_at: number;
+  last_used_at: number;
+  expires_at: number;
+  ip: string;
+  client: ClientKind | null;
+  browser: string | null;
+  /** The session that asks. */
+  current: boolean;
+};
+
+export type ActivityEntry = AuditEntry & Origin;
+
+/** GET activity/: the user's unlocked sessions and the audit entries about them. */
+export type ActivityPage = {
+  sessions: SessionAnswer[];
+  entries: ActivityEntry[];
+  next_before: number | null;
+};
 
 export type AdminMember = Omit<MemberAnswer, 'keys'>;
 

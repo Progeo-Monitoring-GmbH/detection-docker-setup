@@ -1,6 +1,9 @@
 import type { PinStore } from '../../../src/main/vault/pins';
 import type { PublicKeys } from '../../../src/main/vault/protocol';
-import type { Transport } from '../../../src/main/vault/vaultApi';
+import type {
+  Transport,
+  UnlockActivity,
+} from '../../../src/main/vault/vaultApi';
 import { KeysChanged } from '../../../src/main/vault/vaultClient';
 import { KDF_DEFAULT } from '../../../src/main/vault/vaultCrypto';
 import { codeOf } from '../../../src/main/vault/vaultMessages';
@@ -32,6 +35,8 @@ export type Env = {
   logout: () => Promise<void>;
   transport: Transport;
   loadPins: (userId: number) => Promise<PinStore>;
+  /** The id this extension is known again by at an unlock (store.ts). */
+  deviceId: () => Promise<string>;
   readSnapshot: () => Promise<Snapshot | null>;
   saveSnapshot: (snapshot: Snapshot) => Promise<void>;
   clearSnapshot: () => Promise<void>;
@@ -82,6 +87,8 @@ export type State =
       page: Page | null;
       offers: Offer[];
       changes: KeyChange[];
+      /** The unlock before this one and the wrong master passwords since. */
+      notice: UnlockActivity | null;
     };
 
 const FALLBACK_IDLE_SECONDS = 300;
@@ -137,6 +144,8 @@ export class PopupController {
       userId,
       await env.loadPins(userId),
       env.kdfLeast ?? KDF_DEFAULT,
+      // An unlock from a browser the server has not seen is mailed to the user.
+      { device: await env.deviceId(), client: 'extension' },
     );
     this.client = client;
 
@@ -275,6 +284,7 @@ export class PopupController {
       page,
       offers,
       changes: [...changes.values()],
+      notice: client.lastUnlock,
     });
   }
 

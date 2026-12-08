@@ -1,0 +1,32 @@
+{% extends "emails/nl/base.html" %}
+{# Security notices of the password manager (Dutch): one template, `event` decides the text. #}
+{% block subject %}{% if event == "new_device" %}Wachtwoordmanager ontgrendeld vanaf een nieuw apparaat{% elif event == "unlock_locked" %}Wachtwoordmanager vergrendeld na onjuiste hoofdwachtwoorden{% elif event == "password_changed" %}Uw hoofdwachtwoord is gewijzigd{% elif event == "keys_reset" %}Uw wachtwoordmanager is gereset{% elif event == "bulk_read" %}Alarm: veel wachtwoorden in korte tijd opgehaald{% elif event == "decoy_read" %}Alarm: lokvermelding opgehaald{% else %}Beveiligingsmelding over de wachtwoordmanager{% endif %} - ProGeo-portaal{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 12px; font-size:20px;">{% if event == "new_device" %}Ontgrendeld vanaf een nieuw apparaat{% elif event == "unlock_locked" %}Vergrendeld na onjuiste hoofdwachtwoorden{% elif event == "password_changed" %}Hoofdwachtwoord gewijzigd{% elif event == "keys_reset" %}Wachtwoordmanager gereset{% elif event == "bulk_read" %}Veel wachtwoorden in korte tijd opgehaald{% elif event == "decoy_read" %}Lokvermelding opgehaald{% else %}Beveiligingsmelding{% endif %}</h1>
+<p style="margin:0 0 12px;">Goedendag,</p>
+{% if event == "new_device" %}
+<p style="margin:0 0 12px;">De wachtwoordmanager van het account <strong>{{ account }}</strong> is met het juiste hoofdwachtwoord ontgrendeld vanaf een apparaat dat hem nog niet eerder heeft ontgrendeld{% if extension %} (browserextensie){% endif %}.</p>
+{% elif event == "unlock_locked" %}
+<p style="margin:0 0 12px;">Voor de wachtwoordmanager van het account <strong>{{ account }}</strong> is het hoofdwachtwoord meerdere keren onjuist ingevoerd. Hij is daarom <strong>{{ minutes }} minuten</strong> vergrendeld. Wie het hoofdwachtwoord kan invoeren, is al met uw login bij het portaal aangemeld.</p>
+{% elif event == "password_changed" %}
+<p style="margin:0 0 12px;">Het hoofdwachtwoord van de wachtwoordmanager van het account <strong>{{ account }}</strong> is gewijzigd. Alle andere ontgrendelde sessies zijn beëindigd.</p>
+{% elif event == "keys_reset" %}
+<p style="margin:0 0 12px;">De wachtwoordmanager van het account <strong>{{ account }}</strong> is gereset{% if by_admin %} (door een beheerder){% endif %}. De vorige sleutels en de persoonlijke kluis zijn daarbij verwijderd.</p>
+{% elif event == "bulk_read" %}
+<p style="margin:0 0 12px;">Met het account <strong>{{ account }}</strong> zijn binnen {{ minutes }} minuten de wachtwoorden van <strong>{{ items }} vermeldingen</strong> opgehaald. Dat is ongewoon veel{% if locked %} - de ontgrendelde sessies van het account zijn daarom beëindigd{% endif %}.</p>
+{% elif event == "decoy_read" %}
+<p style="margin:0 0 12px;">Met het account <strong>{{ account }}</strong> is het wachtwoord van een <strong>lokvermelding</strong> opgehaald. Zo'n vermelding haalt bij normaal gebruik niemand op{% if locked %} - de ontgrendelde sessies van het account zijn daarom beëindigd{% endif %}.</p>
+{% else %}
+<p style="margin:0 0 12px;">Er is een beveiligingsmelding over de wachtwoordmanager van het account <strong>{{ account }}</strong>.</p>
+{% endif %}
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 12px;">
+  <tr><td style="padding:2px 16px 2px 0; color:#6E6868;">Tijd</td><td style="padding:2px 0;"><strong>{{ when|default:"-" }}</strong></td></tr>
+  {% if ip %}<tr><td style="padding:2px 16px 2px 0; color:#6E6868;">IP-adres</td><td style="padding:2px 0;"><strong>{{ ip }}</strong></td></tr>{% endif %}
+  {% if browser %}<tr><td style="padding:2px 16px 2px 0; color:#6E6868;">Browser</td><td style="padding:2px 0;"><strong>{{ browser }}</strong></td></tr>{% endif %}
+</table>
+{% if event == "bulk_read" or event == "decoy_read" %}
+<p style="margin:0 0 12px;">Dit bericht gaat naar het betrokken account en naar de beheerders van de wachtwoordmanager.</p>
+{% endif %}
+<p style="margin:0 0 12px;">Was u dit niet? Wijzig dan onmiddellijk - vanaf een apparaat dat u vertrouwt - uw inlogwachtwoord en uw hoofdwachtwoord en neem contact op met ProGeo-support. Onder "Activiteit" in de wachtwoordmanager ziet u vanwaar hij is ontgrendeld en welke wachtwoorden zijn opgehaald.</p>
+{% include "emails/_button.html" with url=vault_url label="Wachtwoordmanager openen" %}
+{% endblock %}

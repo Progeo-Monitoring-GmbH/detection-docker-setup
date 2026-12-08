@@ -131,6 +131,14 @@ def auth_key(value, field="auth_key") -> bytes:
     return _sized(value, field, KEY_BYTES)
 
 
+def device(value, field="device") -> bytes | None:
+    """The random id a browser keeps to be known again at its next unlock
+    (activity.py) - 32 bytes; None when the client names none."""
+    if value is None:
+        return None
+    return _sized(value, field, KEY_BYTES)
+
+
 def lookup_tags(value, limit, field="lookup_tags") -> list:
     """Tags a client derived from hosts (HMAC with a key of the vault key) -
     unique, in the order sent."""

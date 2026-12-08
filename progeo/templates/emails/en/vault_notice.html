@@ -1,0 +1,32 @@
+{% extends "emails/en/base.html" %}
+{# Security notices of the password manager (English): one template, `event` decides the text. #}
+{% block subject %}{% if event == "new_device" %}Password manager unlocked from a new device{% elif event == "unlock_locked" %}Password manager locked after wrong master passwords{% elif event == "password_changed" %}Your master password has been changed{% elif event == "keys_reset" %}Your password manager has been reset{% elif event == "bulk_read" %}Alarm: many passwords fetched in a short time{% elif event == "decoy_read" %}Alarm: decoy entry fetched{% else %}Security notice about the password manager{% endif %} - ProGeo portal{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 12px; font-size:20px;">{% if event == "new_device" %}Unlocked from a new device{% elif event == "unlock_locked" %}Locked after wrong master passwords{% elif event == "password_changed" %}Master password changed{% elif event == "keys_reset" %}Password manager reset{% elif event == "bulk_read" %}Many passwords fetched in a short time{% elif event == "decoy_read" %}Decoy entry fetched{% else %}Security notice{% endif %}</h1>
+<p style="margin:0 0 12px;">Hello,</p>
+{% if event == "new_device" %}
+<p style="margin:0 0 12px;">the password manager of the account <strong>{{ account }}</strong> has been unlocked with the correct master password from a device that has not unlocked it before{% if extension %} (browser extension){% endif %}.</p>
+{% elif event == "unlock_locked" %}
+<p style="margin:0 0 12px;">the master password of the password manager of the account <strong>{{ account }}</strong> has been entered incorrectly several times. It is therefore locked for <strong>{{ minutes }} minutes</strong>. Whoever can enter the master password is already signed in to the portal with your login.</p>
+{% elif event == "password_changed" %}
+<p style="margin:0 0 12px;">the master password of the password manager of the account <strong>{{ account }}</strong> has been changed. All other unlocked sessions have been ended.</p>
+{% elif event == "keys_reset" %}
+<p style="margin:0 0 12px;">the password manager of the account <strong>{{ account }}</strong> has been reset{% if by_admin %} (by an administrator){% endif %}. The previous keys and the personal vault have been discarded.</p>
+{% elif event == "bulk_read" %}
+<p style="margin:0 0 12px;">the passwords of <strong>{{ items }} entries</strong> have been fetched with the account <strong>{{ account }}</strong> within {{ minutes }} minutes. That is unusually many{% if locked %} - the unlocked sessions of the account have therefore been ended{% endif %}.</p>
+{% elif event == "decoy_read" %}
+<p style="margin:0 0 12px;">the password of a <strong>decoy entry</strong> has been fetched with the account <strong>{{ account }}</strong>. Nobody fetches such an entry in normal use{% if locked %} - the unlocked sessions of the account have therefore been ended{% endif %}.</p>
+{% else %}
+<p style="margin:0 0 12px;">there is a security notice about the password manager of the account <strong>{{ account }}</strong>.</p>
+{% endif %}
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 12px;">
+  <tr><td style="padding:2px 16px 2px 0; color:#6E6868;">Time</td><td style="padding:2px 0;"><strong>{{ when|default:"-" }}</strong></td></tr>
+  {% if ip %}<tr><td style="padding:2px 16px 2px 0; color:#6E6868;">IP address</td><td style="padding:2px 0;"><strong>{{ ip }}</strong></td></tr>{% endif %}
+  {% if browser %}<tr><td style="padding:2px 16px 2px 0; color:#6E6868;">Browser</td><td style="padding:2px 0;"><strong>{{ browser }}</strong></td></tr>{% endif %}
+</table>
+{% if event == "bulk_read" or event == "decoy_read" %}
+<p style="margin:0 0 12px;">This message goes to the account concerned and to the administrators of the password manager.</p>
+{% endif %}
+<p style="margin:0 0 12px;">That was not you? Then please change your login password and your master password immediately - from a device you trust - and contact ProGeo support. Under "Activity" in the password manager you can see where it was unlocked from and which passwords were fetched.</p>
+{% include "emails/_button.html" with url=vault_url label="Open password manager" %}
+{% endblock %}

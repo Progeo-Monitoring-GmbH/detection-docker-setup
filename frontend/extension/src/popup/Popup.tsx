@@ -13,6 +13,7 @@ import Form from 'react-bootstrap/Form';
 import ListGroup from 'react-bootstrap/ListGroup';
 import ProgressBar from 'react-bootstrap/ProgressBar';
 import Spinner from 'react-bootstrap/Spinner';
+import type { UnlockActivity } from '../../../src/main/vault/vaultApi';
 import { groupedFingerprint } from '../../../src/main/vault/vaultMessages';
 import type { KeyChange, PopupController, State } from './controller';
 import {
@@ -271,9 +272,52 @@ const KeyChangeAlert = ({
   </Alert>
 );
 
+/**
+ * The unlock before this one - and, loud, the wrong master passwords since:
+ * whoever can try one is logged in with the user's login already.
+ */
+const UnlockNotice = ({
+  language,
+  notice,
+  t,
+}: {
+  language: Language;
+  notice: UnlockActivity | null;
+  t: Translate;
+}) => {
+  if (!notice) {
+    return null;
+  }
+  const last = notice.last_unlock;
+  return (
+    <>
+      {notice.failed_unlocks > 0 && (
+        <Alert variant="warning" data-testid="vault-popup-notice-failed">
+          {t('notice_failed', { count: notice.failed_unlocks })}
+        </Alert>
+      )}
+      {notice.new_device && (
+        <Alert variant="info" data-testid="vault-popup-notice-new">
+          {t('notice_new_device')}
+        </Alert>
+      )}
+      {last && (
+        <p className="vault-popup-notice" data-testid="vault-popup-notice-last">
+          {t('notice_last_unlock')}{' '}
+          <strong>{new Date(last.time * 1000).toLocaleString(language)}</strong>{' '}
+          · {last.browser ?? t('notice_unknown_browser')} (
+          {t(last.this_device ? 'notice_this_device' : 'notice_other_device')})
+          {last.ip && ` · IP ${last.ip}`}
+        </p>
+      )}
+    </>
+  );
+};
+
 const UnlockedView = ({
   close,
   controller,
+  language,
   openPortal,
   state,
   t,
@@ -302,6 +346,7 @@ const UnlockedView = ({
 
   return (
     <div data-testid="vault-popup-unlocked">
+      <UnlockNotice language={language} notice={state.notice} t={t} />
       {state.changes.map((change) => (
         <KeyChangeAlert
           key={change.userId}

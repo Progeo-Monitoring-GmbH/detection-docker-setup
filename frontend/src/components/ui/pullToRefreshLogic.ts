@@ -2,7 +2,7 @@
  * distance means for the indicator. */
 
 /** A pull starts in the upper third of the window. */
-export const START_ZONE = 1 / 3;
+const START_ZONE = 1 / 3;
 /** Finger travel (px) from which letting go reloads the page. */
 export const TRIGGER_DISTANCE = 140;
 /** Travel (px) before the direction of a touch is judged. */

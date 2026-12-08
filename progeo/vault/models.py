@@ -9,6 +9,8 @@ Nothing here can be read without a key that only exists in a user's client:
   check an unlock - never the password, never a key that decrypts.
 - VaultSession: an unlocked vault - the hash of the token a client got for
   the right master password. Short-lived (policy.py).
+- VaultDevice: a browser that unlocked a user's vault before - an unlock
+  from any other is mailed to the user (activity.py).
 - Vault: a personal vault (one per user) or a shared one. Its name is
   encrypted with the vault key.
 - VaultMember: who may use a vault, in which role, and the vault key sealed
@@ -66,8 +68,36 @@ class VaultKeyset(models.Model):
         return f"keys of user {self.user_id} ({self.fingerprint[:16]})"
 
 
+class VaultDevice(models.Model):
+    """A browser - the portal in it, or the extension - that unlocked a
+    user's vault with the right master password (activity.py)."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="vault_devices")
+    # SHA-256 of the random id the client keeps, hex - the id itself is only ever in the client.
+    device_hash = models.CharField(max_length=64)
+    # "portal" or "extension" (activity.CLIENTS).
+    client = models.CharField(max_length=16, blank=True, default="")
+    user_agent = models.CharField(max_length=255, blank=True, default="")
+    # Seconds since the epoch (common.now).
+    first_seen_at = models.BigIntegerField()
+    last_seen_at = models.BigIntegerField()
+    first_ip = models.CharField(max_length=64, blank=True, default="")
+    last_ip = models.CharField(max_length=64, blank=True, default="")
+
+    class Meta:
+        verbose_name = "known device"
+        constraints = [
+            models.UniqueConstraint(fields=["user", "device_hash"], name="vault_device_unique"),
+        ]
+
+    def __str__(self):
+        return f"device {self.device_hash[:16]} of user {self.user_id}"
+
+
 class VaultSession(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="vault_sessions")
+    # The browser it was unlocked in - null: the client named none.
+    device = models.ForeignKey(VaultDevice, on_delete=models.SET_NULL, null=True, blank=True, related_name="sessions")
     # SHA-256 of the token, hex - the token itself is only ever in the client.
     token_hash = models.CharField(max_length=64, unique=True)
     # Seconds since the epoch (common.now).
@@ -166,6 +196,9 @@ class VaultItem(models.Model):
     secret = models.TextField()
     # Counts the changes: the ciphertexts are bound to it, a change names the next one.
     version = models.PositiveIntegerField(default=1)
+    # A decoy: nobody has a reason to fetch its secret - whoever does raises
+    # an alarm (activity.py). Set when the item is made, told to no client.
+    decoy = models.BooleanField(default=False)
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     updated_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -229,6 +262,8 @@ class VaultAudit(models.Model):
         ITEM_UPDATED = "item_updated", "item changed"
         ITEM_DELETED = "item_deleted", "item deleted"
         ITEM_SECRET_READ = "item_secret_read", "secret fetched"
+        ALERT_BULK_READ = "alert_bulk_read", "alarm: many secrets fetched"
+        ALERT_DECOY_READ = "alert_decoy_read", "alarm: secret of a decoy fetched"
         DENIED = "denied", "refused"
 
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)

@@ -204,6 +204,7 @@ const VaultItemModal = ({
   const [error, setError] = useState<unknown>(null);
   const [generating, setGenerating] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [decoy, setDecoy] = useState(false);
   const canEdit = vault.role !== 'reader';
   const set = (name: keyof Fields) => (value: string) =>
     setFields((now) => ({ ...now, [name]: value }));
@@ -255,7 +256,9 @@ const VaultItemModal = ({
       await session.run((client) =>
         item
           ? client.updateItem(item, meta, secret)
-          : client.createItem(vault.id, meta, secret).then(() => undefined),
+          : client
+              .createItem(vault.id, meta, secret, decoy)
+              .then(() => undefined),
       );
       onChanged();
       onHide();
@@ -451,6 +454,28 @@ const VaultItemModal = ({
                       data-testid="vault-item-notes"
                     />
                   </div>
+                  {canEdit && itemId === null && (
+                    // Only when the item is made: afterwards no client is told.
+                    <div className="vault-decoy">
+                      <Form.Check
+                        type="checkbox"
+                        id="vault-item-decoy"
+                        className="vault-check"
+                        label={t('vault_item_decoy')}
+                        checked={decoy}
+                        onChange={(event) => setDecoy(event.target.checked)}
+                        data-testid="vault-item-decoy"
+                      />
+                      {decoy && (
+                        <span
+                          className="vault-hint vault-hint--warn"
+                          data-testid="vault-item-decoy-hint"
+                        >
+                          {t('vault_item_decoy_hint')}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   {!canEdit && (
                     <span
                       className="vault-hint"

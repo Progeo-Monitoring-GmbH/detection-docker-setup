@@ -58,7 +58,7 @@ export type KdfParams = {
  */
 export const KDF_FLOOR = { memory_kib: 19456, iterations: 2, parallelism: 1 };
 /** The most it may cost - parameters come from the server, a tab must survive them. */
-export const KDF_CEILING = {
+const KDF_CEILING = {
   memory_kib: 1024 * 1024,
   iterations: 20,
   parallelism: 16,

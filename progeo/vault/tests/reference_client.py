@@ -187,6 +187,11 @@ class Client:
             self.api.force_authenticate(user=user)
         self.session = None
         self.keys = None
+        #: The random id this client - a browser - is known again by (activity.py); None: it names none.
+        self.device = b64u(os.urandom(32))
+        self.kind = "portal"
+        #: What the last unlock told about the ones before it.
+        self.activity = None
         #: user id -> fingerprint of the keys this client has seen for them.
         self.pinned = {}
 
@@ -232,8 +237,13 @@ class Client:
             "key_signature": self.keys.sign(protocol.key_binding_message(self.user.pk, self.suite, self.keys.enc_public)),
             "protected_private_keys": self._protect(kek),
             "personal_vault": self.new_vault_body("Persönlich"),
+            **self._browser(),
             **changes,
         }
+
+    def _browser(self) -> dict:
+        """What an enrollment and an unlock say about where they come from."""
+        return {"device": self.device, "client": self.kind} if self.device else {}
 
     def enroll(self, **changes):
         return self.call("post", "keys/enroll/", self.enroll_body(**changes))
@@ -247,7 +257,7 @@ class Client:
         password = password or self.password
         kdf = self.ok("get", "keys/kdf/")["kdf"]
         auth_key, kek = self._from_password(password, kdf)
-        response = self.call("post", "keys/unlock/", {"auth_key": b64u(auth_key)}, session=False)
+        response = self.call("post", "keys/unlock/", {"auth_key": b64u(auth_key), **self._browser()}, session=False)
         if response.status_code != 200:
             return response
         answer = response.json()
@@ -259,7 +269,7 @@ class Client:
         if (keys.suite, keys.enc_public, keys.sig_public) != (
                 answer["suite"], answer["enc_public_key"], answer["sig_public_key"]):
             raise Refused("the server shows other public keys than mine")
-        self.keys, self.session = keys, answer["session"]
+        self.keys, self.session, self.activity = keys, answer["session"], answer["activity"]
         self.pinned[self.user.pk] = keys.fingerprint
         return response
 
@@ -427,8 +437,11 @@ class Client:
             "lookup_tags": self._tags(vault_key, meta),
         }
 
-    def create_item(self, vault_id, meta, secret) -> str:
-        return self.ok("post", f"vaults/{vault_id}/items/", self.item_body(vault_id, meta, secret))["id"]
+    def create_item(self, vault_id, meta, secret, decoy=False) -> str:
+        body = self.item_body(vault_id, meta, secret)
+        if decoy:
+            body["decoy"] = True
+        return self.ok("post", f"vaults/{vault_id}/items/", body)["id"]
 
     def _open_item(self, item, vault_key=None) -> dict:
         vault_key = vault_key or self.vault_key(item["vault_id"])

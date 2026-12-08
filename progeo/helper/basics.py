@@ -142,12 +142,30 @@ def breaklog(show_time=False):
 def read_env(file_path: str):
     """
     read given '.env'-file with enviroment variables
+
+    A line that isn't valid UTF-8 (2026-12-07: half a UTF-8 sequence in a
+    generated SIGNING_KEY) stops the start with the variable's name - not a
+    bare UnicodeDecodeError with a byte position - and nothing of the file is
+    taken over.
     """
     try:
-        with open(file_path, encoding='utf-8') as f:
-            content = f.read()
+        with open(file_path, 'rb') as f:
+            raw = f.read()
     except OSError:
-        content = ''
+        raw = b''
+    try:
+        content = raw.decode('utf-8')
+    except UnicodeDecodeError:
+        broken = []
+        for number, line in enumerate(raw.splitlines(), start=1):
+            try:
+                line.decode('utf-8')
+            except UnicodeDecodeError:
+                name = line.split(b'=', 1)[0].decode('ascii', 'replace').strip()
+                broken.append(f"{name or '?'} (line {number})")
+        raise SystemExit(
+            f"{file_path}: not valid UTF-8 in {', '.join(broken)} - generate or enter the value again"
+        ) from None
 
     for line in content.splitlines():
         m1 = re.match(r'\A([A-Za-z_0-9]+)=(.*)\Z', line)

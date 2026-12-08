@@ -29,7 +29,7 @@ from progeo.decorator import holds_permission
 from progeo.helper import two_factor
 from progeo.helper.basics import wlog
 from progeo.middlewares import ImpersonationMiddleware
-from progeo.vault import audit, items, keys, policy, vaults
+from progeo.vault import activity, audit, items, keys, policy, vaults
 from progeo.vault.common import ADMIN, DB, SHARE, USE, VaultError, bad_request, forbidden, not_found
 from progeo.vault.models import VaultAudit
 
@@ -179,6 +179,16 @@ class ResetView(_VaultView):
         return Response(keys.reset_own(request, request.data))
 
 
+class ActivityView(_VaultView):
+    """GET activity/?before=&limit=: the user's unlocked sessions and the
+    audit entries about them, newest first - who unlocked from where, wrong
+    master passwords, fetched secrets (activity.py)."""
+
+    def get(self, request):
+        page = _audit_page(request, activity.own_entries(request.user.pk), activity.entry_shaper(request))
+        return Response({"sessions": activity.sessions(request), **page})
+
+
 class UsersView(_VaultView):
     """GET users/."""
 
@@ -278,7 +288,7 @@ class LookupView(_VaultView):
 
 # ---------------------------------------------------------------------------- administration
 
-def _audit_page(request, entries):
+def _audit_page(request, entries, shape=audit.as_json):
     """Entries newest first: ?before=<id> pages back, ?limit= (100, at most 500)."""
     params = request.query_params
     try:
@@ -289,7 +299,7 @@ def _audit_page(request, entries):
     if before is not None:
         entries = entries.filter(pk__lt=before)
     page = list(entries.order_by("-id")[:limit + 1])
-    return {"entries": [audit.as_json(entry) for entry in page[:limit]],
+    return {"entries": [shape(entry) for entry in page[:limit]],
             "next_before": page[limit - 1].pk if len(page) > limit else None}
 
 

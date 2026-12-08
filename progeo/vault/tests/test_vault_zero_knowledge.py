@@ -183,9 +183,9 @@ def test_no_admin_page_shows_key_material():
     from django.contrib import admin
 
     sensitive = {"protected_private_keys", "auth_verifier", "auth_salt", "kdf_salt", "wrapped_key", "grant_signature",
-                 "wrapped_item_key", "meta", "secret", "token_hash", "name", "enc_public_key"}
+                 "wrapped_item_key", "meta", "secret", "token_hash", "name", "enc_public_key", "device_hash", "decoy"}
     registered = [model_admin for model, model_admin in admin.site._registry.items() if model._meta.app_label == "vault"]
-    assert len(registered) == 3
+    assert len(registered) == 4
     request = type("Request", (), {"user": f.make_user(is_superuser=True, staff=True)})()
     for model_admin in registered:
         shown = set(model_admin.list_display) | set(model_admin.fields or ()) | set(model_admin.search_fields)
@@ -378,7 +378,7 @@ def routes():
 
 def test_every_route_is_a_vault_view():
     found = routes()
-    assert len(found) == 32
+    assert len(found) == 33
     for _method, path, view in found:
         assert issubclass(view, views._VaultView), path
         # No session cookie, no form posts: header logins and JSON only.

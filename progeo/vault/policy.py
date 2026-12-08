@@ -111,6 +111,26 @@ def unlock_backoff_seconds(failures):
     return min(300, 2 * 2 ** min(failures - free, 30))
 
 
+# ---------------------------------------------------------------------------- alarms
+
+
+def bulk_read_items():
+    """This many different secrets fetched by one user within
+    bulk_read_seconds() raise an alarm (activity.py) - a person fills in one
+    login at a time, a thief takes the vault. 0: no such alarm."""
+    return max(0, int(getattr(settings, "VAULT_BULK_READ_ITEMS", 20)))
+
+
+def bulk_read_seconds():
+    return max(1, int(getattr(settings, "VAULT_BULK_READ_SECONDS", 10 * 60)))
+
+
+def alarm_locks():
+    """An alarm ends the user's unlocked sessions: whoever goes on needs the
+    master password - a stolen session is worth nothing from then on."""
+    return bool(getattr(settings, "VAULT_ALARM_LOCKS", True))
+
+
 # ---------------------------------------------------------------------------- sizes
 
 #: Plaintext bytes an encrypted field may hold (the ciphertext adds a 16-byte tag).

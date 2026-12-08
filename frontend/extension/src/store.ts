@@ -1,3 +1,4 @@
+import { deviceIdOf, newDeviceId } from '../../src/main/vault/device';
 import { type PinStore, storedPins } from '../../src/main/vault/pins';
 import type { Transport } from '../../src/main/vault/vaultApi';
 import { ext } from './browserApi';
@@ -10,8 +11,9 @@ import type { Unlocked } from './extensionClient';
  * extension's own pages, empty after a browser restart:
  *   the unlocked vault (session token, private keys) with the time it locks.
  * storage.local - on disk, like a page's localStorage:
- *   the fingerprints of other users' keys (public, trust on first use) and
- *   the login tokens (portal.ts).
+ *   the fingerprints of other users' keys (public, trust on first use), the
+ *   login tokens (portal.ts) and the id this extension is known again by
+ *   at an unlock (device.ts).
  */
 
 export type Snapshot = Unlocked & {
@@ -67,6 +69,30 @@ export const clearSnapshot = async () => {
 export const endSnapshot = async (snapshot: Snapshot, send: Transport) => {
   await clearSnapshot();
   await send('post', 'keys/lock/', {}, snapshot.session).catch(() => undefined);
+};
+
+const DEVICE_KEY = 'vaultDevice';
+
+/**
+ * The id this extension names at every unlock (device.ts) - made once, kept
+ * with the login. Its own, not the portal page's: the extension is another
+ * client, and its first unlock is mailed to the user like any new browser.
+ * A storage that does not keep it gives a new one every time.
+ */
+export const deviceId = async (): Promise<string> => {
+  try {
+    const known = deviceIdOf(
+      (await ext().storage.local.get(DEVICE_KEY))[DEVICE_KEY],
+    );
+    if (known) {
+      return known;
+    }
+    const made = newDeviceId();
+    await ext().storage.local.set({ [DEVICE_KEY]: made });
+    return made;
+  } catch {
+    return newDeviceId();
+  }
 };
 
 /**

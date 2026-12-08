@@ -23,9 +23,11 @@ import {
   type PublicKeys,
 } from './protocol';
 import {
+  type ActivityPage,
   auditQuery,
   type AuditFilter,
   type AuditPage,
+  type Browser,
   type DirectoryUser,
   type ItemAnswer,
   type MemberAnswer,
@@ -35,6 +37,7 @@ import {
   type Role,
   type StatusAnswer,
   type Transport,
+  type UnlockActivity,
   type UnlockAnswer,
   type VaultAnswer,
   VaultApiError,
@@ -189,6 +192,11 @@ const cleanSecret = (secret: ItemSecret): ItemSecret => ({
 export class VaultClient {
   /** The policy of the last status() - null before. */
   policy: Policy | null = null;
+  /**
+   * What the unlock of this session told about the ones before it (the last
+   * unlock, wrong master passwords since) - null while locked.
+   */
+  lastUnlock: UnlockActivity | null = null;
 
   // protected, not private: the browser extension keeps an unlocked vault
   // across its popup's short life (extension/src/extensionClient.ts). The
@@ -207,6 +215,8 @@ export class VaultClient {
     private readonly pins: PinStore,
     /** The least a new master password's key derivation costs (vaultCrypto.KDF_DEFAULT). */
     private readonly kdfLeast = KDF_DEFAULT,
+    /** What this client names itself as when it enrolls and unlocks (device.ts). */
+    private readonly browser: Browser = {},
   ) {}
 
   get unlocked(): boolean {
@@ -246,6 +256,7 @@ export class VaultClient {
     this.keys?.wipe();
     this.keys = null;
     this.session = null;
+    this.lastUnlock = null;
     wipe(...this.vaultKeys.values());
     this.vaultKeys.clear();
     this.known.clear();
@@ -349,6 +360,7 @@ export class VaultClient {
     this.forget();
     this.keys = keys;
     this.session = answer.session;
+    this.lastUnlock = answer.activity ?? null;
     this.pins.set(this.userId, keys.fingerprint);
   }
 
@@ -356,7 +368,7 @@ export class VaultClient {
     const answer = (await this.transport(
       'post',
       'keys/unlock/',
-      { auth_key: b64u(authKey) },
+      { auth_key: b64u(authKey), ...this.browser },
       null,
     )) as UnlockAnswer;
     try {
@@ -407,6 +419,7 @@ export class VaultClient {
             aad.privateKeys(this.userId),
           ),
           personal_vault: this.newVaultBody(keys, PERSONAL_NAME),
+          ...this.browser,
         },
         null,
       );
@@ -506,6 +519,18 @@ export class VaultClient {
     )) as ResetAnswer;
     this.forget();
     return answer;
+  }
+
+  /**
+   * The user's own activity: their unlocked sessions - here and elsewhere -
+   * and the audit entries about them, newest first (`before` pages back).
+   * What tells them that someone else unlocked their vault.
+   */
+  async activity(before?: number, limit = 50): Promise<ActivityPage> {
+    return this.call<ActivityPage>(
+      'get',
+      `activity/${auditQuery({ before, limit })}`,
+    );
   }
 
   // -- others' keys ----------------------------------------------------------
@@ -987,18 +1012,24 @@ export class VaultClient {
     );
   }
 
+  /**
+   * A new item. `decoy`: an item nobody has a reason to open - whoever
+   * fetches its secret raises an alarm on the server. The server tells no
+   * client which items are decoys, this one included: from here on it looks
+   * like any other.
+   */
   async createItem(
     vaultId: string,
     meta: ItemMeta,
     secret: ItemSecret,
+    decoy = false,
   ): Promise<string> {
     const id = randomUuid();
     await this.writing(vaultId, (vault) =>
-      this.call<ItemAnswer>(
-        'post',
-        `vaults/${vaultId}/items/`,
-        this.itemBody(vault, id, 1, meta, secret),
-      ),
+      this.call<ItemAnswer>('post', `vaults/${vaultId}/items/`, {
+        ...this.itemBody(vault, id, 1, meta, secret),
+        ...(decoy ? { decoy: true } : {}),
+      }),
     );
     return id;
   }

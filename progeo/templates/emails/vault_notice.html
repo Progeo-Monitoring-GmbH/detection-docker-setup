@@ -1,0 +1,32 @@
+{% extends "emails/base.html" %}
+{# Security notices of the password manager (progeo/vault/activity.py): one template, `event` decides the text. Never a value of a vault. #}
+{% block subject %}{% if event == "new_device" %}Passwort-Manager von einem neuen Gerät entsperrt{% elif event == "unlock_locked" %}Passwort-Manager nach falschen Hauptpasswörtern gesperrt{% elif event == "password_changed" %}Ihr Hauptpasswort wurde geändert{% elif event == "keys_reset" %}Ihr Passwort-Manager wurde zurückgesetzt{% elif event == "bulk_read" %}Alarm: viele Passwörter in kurzer Zeit abgerufen{% elif event == "decoy_read" %}Alarm: Köder-Eintrag abgerufen{% else %}Sicherheitshinweis zum Passwort-Manager{% endif %} - ProGeo-Portal{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 12px; font-size:20px;">{% if event == "new_device" %}Von einem neuen Gerät entsperrt{% elif event == "unlock_locked" %}Nach falschen Hauptpasswörtern gesperrt{% elif event == "password_changed" %}Hauptpasswort geändert{% elif event == "keys_reset" %}Passwort-Manager zurückgesetzt{% elif event == "bulk_read" %}Viele Passwörter in kurzer Zeit abgerufen{% elif event == "decoy_read" %}Köder-Eintrag abgerufen{% else %}Sicherheitshinweis{% endif %}</h1>
+<p style="margin:0 0 12px;">Guten Tag,</p>
+{% if event == "new_device" %}
+<p style="margin:0 0 12px;">der Passwort-Manager des Kontos <strong>{{ account }}</strong> wurde mit dem richtigen Hauptpasswort von einem Gerät entsperrt, das ihn bisher nicht entsperrt hat{% if extension %} (Browser-Erweiterung){% endif %}.</p>
+{% elif event == "unlock_locked" %}
+<p style="margin:0 0 12px;">für den Passwort-Manager des Kontos <strong>{{ account }}</strong> wurde das Hauptpasswort mehrfach falsch eingegeben. Er ist deshalb für <strong>{{ minutes }} Minuten</strong> gesperrt. Wer das Hauptpasswort eingeben kann, ist bereits mit Ihrem Login am Portal angemeldet.</p>
+{% elif event == "password_changed" %}
+<p style="margin:0 0 12px;">das Hauptpasswort des Passwort-Managers für das Konto <strong>{{ account }}</strong> wurde geändert. Alle anderen entsperrten Sitzungen wurden beendet.</p>
+{% elif event == "keys_reset" %}
+<p style="margin:0 0 12px;">der Passwort-Manager des Kontos <strong>{{ account }}</strong> wurde zurückgesetzt{% if by_admin %} (durch einen Administrator){% endif %}. Die bisherigen Schlüssel und der persönliche Tresor wurden dabei verworfen.</p>
+{% elif event == "bulk_read" %}
+<p style="margin:0 0 12px;">mit dem Konto <strong>{{ account }}</strong> wurden innerhalb von {{ minutes }} Minuten die Passwörter von <strong>{{ items }} Einträgen</strong> abgerufen. Das ist ungewöhnlich viel{% if locked %} - die entsperrten Sitzungen des Kontos wurden deshalb beendet{% endif %}.</p>
+{% elif event == "decoy_read" %}
+<p style="margin:0 0 12px;">mit dem Konto <strong>{{ account }}</strong> wurde das Passwort eines <strong>Köder-Eintrags</strong> abgerufen. Einen solchen Eintrag ruft im normalen Betrieb niemand ab{% if locked %} - die entsperrten Sitzungen des Kontos wurden deshalb beendet{% endif %}.</p>
+{% else %}
+<p style="margin:0 0 12px;">es gibt einen Sicherheitshinweis zum Passwort-Manager des Kontos <strong>{{ account }}</strong>.</p>
+{% endif %}
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 12px;">
+  <tr><td style="padding:2px 16px 2px 0; color:#6E6868;">Zeit</td><td style="padding:2px 0;"><strong>{{ when|default:"-" }}</strong></td></tr>
+  {% if ip %}<tr><td style="padding:2px 16px 2px 0; color:#6E6868;">IP-Adresse</td><td style="padding:2px 0;"><strong>{{ ip }}</strong></td></tr>{% endif %}
+  {% if browser %}<tr><td style="padding:2px 16px 2px 0; color:#6E6868;">Browser</td><td style="padding:2px 0;"><strong>{{ browser }}</strong></td></tr>{% endif %}
+</table>
+{% if event == "bulk_read" or event == "decoy_read" %}
+<p style="margin:0 0 12px;">Diese Nachricht geht an das betroffene Konto und an die Verwalter des Passwort-Managers.</p>
+{% endif %}
+<p style="margin:0 0 12px;">Das waren nicht Sie? Dann ändern Sie bitte umgehend - von einem Gerät, dem Sie vertrauen - Ihr Login-Passwort und Ihr Hauptpasswort und wenden Sie sich an den ProGeo-Support. Unter „Aktivität“ im Passwort-Manager sehen Sie, von wo er entsperrt wurde und welche Passwörter abgerufen wurden.</p>
+{% include "emails/_button.html" with url=vault_url label="Passwort-Manager öffnen" %}
+{% endblock %}

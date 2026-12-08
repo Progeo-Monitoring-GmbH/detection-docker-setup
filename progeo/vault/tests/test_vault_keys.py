@@ -418,6 +418,7 @@ def test_one_users_auth_key_does_not_unlock_another():
 
 LOCKED_ENDPOINTS = [
     ("get", "vaults/"), ("post", "vaults/"), ("get", "users/"), ("post", "lookup/"), ("post", "keys/password/"),
+    ("get", "activity/"),
     ("get", "vaults/{vault}/"), ("patch", "vaults/{vault}/"), ("delete", "vaults/{vault}/"),
     ("post", "vaults/{vault}/members/"), ("patch", "vaults/{vault}/members/1/"), ("delete", "vaults/{vault}/members/1/"),
     ("post", "vaults/{vault}/rotate/"), ("get", "vaults/{vault}/audit/"),

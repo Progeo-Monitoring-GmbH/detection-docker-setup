@@ -137,8 +137,10 @@ class Command(BaseCommand):
                 elog(f"[find_shared_device_hashes] db={db_name} failed: {exc}")
                 failed.append(db_name)
             finally:
-                # Hundreds of project databases: never keep them all open.
-                if db_name in connections:
+                # Hundreds of project databases: never keep them all open -
+                # but never close one inside an open transaction (a caller's
+                # atomic block, the tests' rollback) either: it would be lost.
+                if db_name in connections and not connections[db_name].in_atomic_block:
                     connections[db_name].close()
 
         if options["json"]:

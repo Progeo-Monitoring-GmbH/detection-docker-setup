@@ -20,6 +20,8 @@ urlpatterns = [
     re_path(r'^keys/lock/$', views.LockView.as_view()),
     re_path(r'^keys/password/$', views.PasswordView.as_view()),
     re_path(r'^keys/reset/$', views.ResetView.as_view()),
+    # The user's own sessions and audit entries.
+    re_path(r'^activity/$', views.ActivityView.as_view()),
     # Who a vault can be shared with.
     re_path(r'^users/$', views.UsersView.as_view()),
     # Vaults, members, the vault key.

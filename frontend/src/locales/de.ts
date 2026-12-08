@@ -4306,7 +4306,7 @@ const de: Record<keyof typeof en, string> = {
   vault_forgot: 'Hauptpasswort vergessen?',
   vault_locked_by_idle: 'Nach längerer Inaktivität gesperrt.',
   vault_locked_by_server:
-    'Die Sitzung ist beendet (Zeitlimit oder von einem anderen Gerät gesperrt).',
+    'Die Sitzung ist beendet (Zeitlimit, von einem anderen Gerät gesperrt oder nach einem Alarm – dann haben Sie eine E-Mail erhalten).',
   vault_reset_title: 'Mit neuen Schlüsseln neu beginnen',
   vault_reset_text:
     'Ohne das Hauptpasswort lassen sich Ihre Schlüssel nicht öffnen. Sie können sie verwerfen und einen neuen Tresor einrichten: Ihr persönlicher Tresor wird mit allem darin endgültig gelöscht. Geteilte Tresore bleiben; ein Verwalter muss Ihnen deren Schlüssel erneut übergeben.',
@@ -4362,6 +4362,9 @@ const de: Record<keyof typeof en, string> = {
   vault_item_folder: 'Ordner',
   vault_item_totp: 'Geheimnis für Einmalcodes (TOTP)',
   vault_item_notes: 'Notizen',
+  vault_item_decoy: 'Köder-Eintrag: Alarm, sobald jemand sein Passwort abruft',
+  vault_item_decoy_hint:
+    'Ein Eintrag, den im normalen Betrieb niemand öffnet. Wer sein Passwort abruft – auch durch Öffnen oder Kopieren –, löst sofort einen Alarm aus: E-Mail an das Konto und die Verwalter des Passwort-Managers, die entsperrten Sitzungen des Kontos enden. Nach dem Speichern ist der Eintrag nirgends mehr als Köder gekennzeichnet, auch für Sie nicht – ein Eindringling soll ihn nicht umgehen können. Merken Sie sich ihn. Zum Löschen: öffnen (Alarm), erneut entsperren und innerhalb von 10 Minuten löschen.',
   vault_item_updated: 'Geändert',
   vault_item_unreadable: 'nicht lesbar',
   vault_item_read_only: 'Sie können diesen Tresor lesen, nicht ändern.',
@@ -4521,6 +4524,32 @@ const de: Record<keyof typeof en, string> = {
   vault_audit_action_item_updated: 'Eintrag geändert',
   vault_audit_action_item_deleted: 'Eintrag gelöscht',
   vault_audit_action_item_secret_read: 'Passwort abgerufen',
+  vault_audit_action_alert_bulk_read: 'Alarm: viele Passwörter abgerufen',
+  vault_audit_action_alert_decoy_read: 'Alarm: Köder-Eintrag abgerufen',
+  vault_activity: 'Aktivität',
+  vault_activity_open: 'Aktivität ansehen',
+  vault_activity_text:
+    'Wo Ihr Tresor gerade entsperrt ist und was mit Ihrem Konto im Passwort-Manager geschah. Stammt etwas davon nicht von Ihnen, kennt jemand Ihr Login und Ihr Hauptpasswort: Sperren Sie auf allen Geräten und ändern Sie beide von einem Gerät, dem Sie vertrauen.',
+  vault_activity_sessions: 'Entsperrte Sitzungen',
+  vault_activity_entries: 'Verlauf',
+  vault_activity_browser: 'Browser',
+  vault_activity_unlocked_at: 'Entsperrt',
+  vault_activity_last_used: 'Zuletzt benutzt',
+  vault_activity_this_session: 'Diese Sitzung',
+  vault_activity_this_device: 'Dieser Browser',
+  vault_activity_other_device: 'Anderer Browser',
+  vault_activity_extension: 'Browser-Erweiterung',
+  vault_activity_unknown_browser: 'Unbekannter Browser',
+  vault_activity_by: 'durch {{name}}',
+  vault_activity_items_one: '{{count}} Eintrag',
+  vault_activity_items_other: '{{count}} Einträge',
+  vault_notice_last_unlock: 'Zuletzt entsperrt:',
+  vault_notice_failed_one:
+    'Seit Ihrer letzten Entsperrung wurde das Hauptpasswort {{count}}-mal falsch eingegeben. Waren Sie das nicht, ist jemand mit Ihrem Login angemeldet – ändern Sie Ihr Login-Passwort.',
+  vault_notice_failed_other:
+    'Seit Ihrer letzten Entsperrung wurde das Hauptpasswort {{count}}-mal falsch eingegeben. Waren Sie das nicht, ist jemand mit Ihrem Login angemeldet – ändern Sie Ihr Login-Passwort.',
+  vault_notice_new_device:
+    'Dieser Browser hat Ihren Tresor zum ersten Mal entsperrt. Darüber wurde eine E-Mail an Ihre Adresse geschickt.',
   vault_audit_action_denied: 'Zugriff verweigert',
   vault_audit_action_refused: 'Anfrage abgelehnt',
   vault_admin_title: 'Passwort-Manager – Verwaltung',

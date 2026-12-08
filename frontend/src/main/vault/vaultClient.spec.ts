@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { b64u, randomBytes, randomUuid, utf8 } from './bytes';
+import { deviceId, deviceIdOf, newDeviceId } from './device';
 import { memoryPins, type PinStore, storedPins } from './pins';
 import {
   aad,
@@ -8,7 +9,7 @@ import {
   keyBindingMessage,
   SUITE_X25519,
 } from './protocol';
-import { type Transport, VaultApiError } from './vaultApi';
+import { type ClientKind, type Transport, VaultApiError } from './vaultApi';
 import { KeysChanged, VaultClient } from './vaultClient';
 import {
   encrypt,
@@ -847,5 +848,206 @@ describe('what the browser keeps', () => {
     expect(pins.get(2)).toBeNull();
     pins.set(2, 'abc');
     expect(pins.get(2)).toBe('abc');
+  });
+});
+
+describe('noticing someone else at the vault', () => {
+  const browser = (kind: 'portal' | 'extension' = 'portal') => ({
+    device: newDeviceId(),
+    client: kind,
+  });
+  const at = (id: number, known: { device: string; client: ClientKind }) =>
+    new VaultClient(
+      server.transportFor(id),
+      id,
+      memoryPins(),
+      KDF_FLOOR,
+      known,
+    );
+  const sent = (path: string) =>
+    server.requests
+      .filter((request) => request.path === path)
+      .map((request) => request.body as Record<string, unknown>);
+
+  it('names its browser when it enrolls and unlocks - and nowhere else', async () => {
+    server.addUser(1, 'alice');
+    const here = browser();
+    const alice = at(1, here);
+    await alice.enroll(MASTER);
+    await alice.lock();
+    await alice.unlock(MASTER);
+    await alice.createItem((await personal(alice)).id, META, SECRET);
+
+    expect(sent('keys/enroll/')).toEqual([expect.objectContaining(here)]);
+    expect(sent('keys/unlock/')).toEqual([
+      expect.objectContaining(here),
+      expect.objectContaining(here),
+    ]);
+    const others = server.requests.filter(
+      (request) => !/^keys\/(enroll|unlock)\/$/.test(request.path),
+    );
+    expect(JSON.stringify(others)).not.toContain(here.device);
+    expect([...server.devices.get(1)!]).toEqual([here.device]);
+  });
+
+  it('names no browser when it has none: the server takes it as new every time', async () => {
+    const alice = await member(1, 'alice');
+    expect(sent('keys/unlock/')[0]).not.toHaveProperty('device');
+    await alice.lock();
+    await alice.unlock(MASTER);
+    expect(alice.lastUnlock?.new_device).toBe(true);
+  });
+
+  it('keeps what the server said at the unlock: the one before, wrong tries, a new browser', async () => {
+    server.addUser(1, 'alice');
+    const here = browser();
+    const alice = at(1, here);
+    expect(alice.lastUnlock).toBeNull();
+    await alice.enroll(MASTER);
+    // The browser the vault was set up in is known; there was no unlock before.
+    expect(alice.lastUnlock).toEqual({
+      new_device: false,
+      failed_unlocks: 0,
+      last_unlock: null,
+    });
+
+    await alice.lock();
+    // Locked: nothing of the last visit stays.
+    expect(alice.lastUnlock).toBeNull();
+    const stranger = at(1, browser('extension'));
+    expect(await failure(stranger.unlock('geraten-und-falsch-0001'))).toBe(
+      'unlock_failed',
+    );
+    await stranger.unlock(MASTER);
+    expect(stranger.lastUnlock).toMatchObject({
+      new_device: true,
+      failed_unlocks: 1,
+      last_unlock: { client: 'portal', this_device: false },
+    });
+
+    await alice.unlock(MASTER);
+    expect(alice.lastUnlock).toEqual({
+      new_device: false,
+      failed_unlocks: 0,
+      last_unlock: {
+        time: server.now,
+        ip: '192.0.2.7',
+        client: 'extension',
+        browser: 'Firefox 133 · Windows',
+        this_device: false,
+      },
+    });
+  });
+
+  it('reads the own activity: the sessions open and what happened - only with the vault unlocked', async () => {
+    const alice = await member(1, 'alice');
+    const bob = await member(2, 'bob');
+    const id = await alice.createItem((await personal(alice)).id, META, SECRET);
+    await alice.item(id);
+    await at(1, browser()).unlock(MASTER);
+
+    const page = await alice.activity();
+    expect(page.sessions.map((session) => session.current).sort()).toEqual([
+      false,
+      true,
+    ]);
+    expect(page.entries.map((entry) => entry.action).sort()).toEqual([
+      'item_created',
+      'item_secret_read',
+      'unlocked',
+      'unlocked',
+      'vault_created',
+    ]);
+    expect(page.entries.every((entry) => entry.user_id === 1)).toBe(true);
+    expect((await bob.activity()).sessions).toHaveLength(1);
+
+    await alice.lock();
+    expect(await failure(alice.activity())).toBe('vault_locked');
+  });
+
+  it('marks a decoy only when it is made - and is told of none', async () => {
+    const alice = await member(1, 'alice');
+    const vault = (await personal(alice)).id;
+    const plain = await alice.createItem(vault, META, SECRET);
+    const decoy = await alice.createItem(vault, META, SECRET, true);
+
+    const bodies = sent(`vaults/${vault}/items/`);
+    expect(bodies[0]).not.toHaveProperty('decoy');
+    expect(bodies[1]).toHaveProperty('decoy', true);
+    expect([...server.decoys]).toEqual([decoy]);
+    // The list and the items look alike.
+    const listed = await alice.items(vault);
+    expect(listed.map((item) => Object.keys(item).sort())).toEqual([
+      Object.keys(listed[0]).sort(),
+      Object.keys(listed[0]).sort(),
+    ]);
+    expect(JSON.stringify(listed)).not.toContain('decoy');
+    expect((await alice.item(plain)).secret).toEqual(SECRET);
+    expect(server.sessions.size).toBe(1);
+
+    // Opened: answered like any item, the alarm raised, every session ended.
+    const { session } = server.requests[server.requests.length - 1];
+    const answer = (await server.transportFor(1)(
+      'get',
+      `items/${decoy}/`,
+      undefined,
+      session,
+    )) as Record<string, unknown>;
+    expect(answer).not.toHaveProperty('decoy');
+    expect(answer).toHaveProperty('secret');
+    expect(server.audit[server.audit.length - 1]).toEqual([
+      'alert_decoy_read',
+      1,
+      decoy,
+    ]);
+    expect(server.sessions.size).toBe(0);
+    expect(await failure(alice.items(vault))).toBe('vault_locked');
+  });
+});
+
+describe('the id a browser is known again by', () => {
+  const storage = () => {
+    const kept = new Map<string, string>();
+    return {
+      kept,
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => void kept.set(key, value),
+    };
+  };
+
+  it('is made once - 32 random bytes - and kept', () => {
+    const store = storage();
+    const id = deviceId(store);
+    expect(id).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(deviceId(store)).toBe(id);
+    expect([...store.kept]).toEqual([['vaultDevice', id]]);
+    expect(deviceId(storage())).not.toBe(id);
+    expect(newDeviceId()).not.toBe(newDeviceId());
+  });
+
+  it('replaces what is no id', () => {
+    const store = storage();
+    for (const junk of ['', 'abc', 'x'.repeat(44), `${'x'.repeat(42)}=`]) {
+      store.kept.set('vaultDevice', junk);
+      expect(deviceIdOf(junk)).toBeNull();
+      const id = deviceId(store);
+      expect(id).not.toBe(junk);
+      expect(store.kept.get('vaultDevice')).toBe(id);
+    }
+    expect(deviceIdOf(7)).toBeNull();
+  });
+
+  it('gives a new id every time where nothing can be kept: new at every unlock, the safe side', () => {
+    const blocked = {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('full');
+      },
+    };
+    const first = deviceId(blocked);
+    expect(first).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(deviceId(blocked)).not.toBe(first);
   });
 });

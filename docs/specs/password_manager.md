@@ -8,7 +8,8 @@ Seiten `/vault/` und `/vault/admin/` im Portal.
 > (`progeo/vault/tests/reference_client.py`), der Client im Browser: die Seiten des Portals,
 > in denen alles ver- und entschlüsselt wird (Abschnitt 8), und eine Browser-Erweiterung für
 > Chrome, Edge und Firefox, die Zugangsdaten in das Anmeldeformular einer fremden Seite einfügt
-> (Abschnitt 11).
+> (Abschnitt 11). Dazu, was einen Nutzer merken lässt, dass jemand anderes seinen Tresor benutzt:
+> bekannte Geräte, die eigene Aktivität, Alarme und Köder-Einträge (Abschnitt 12).
 
 ## 1. Sicherheitsmodell
 
@@ -56,6 +57,9 @@ Der Client prüft deshalb selbst (und der Referenz-Client tut es in den Tests):
   den Kopf-Hash regelmäßig außerhalb des Servers zu notieren (Abschnitt 6).
 - Schadcode im Client (XSS im Frontend, manipulierte Erweiterung) liest alles, was der Nutzer
   entsperrt hat. Das begrenzt kein Server.
+- Ein mitgelesenes Hauptpasswort (Keylogger, Blick über die Schulter) hinterlässt keine Spur. Erst
+  seine **Benutzung** fällt auf – wenn sie von einem anderen Browser kommt oder auffällig viel
+  abruft (Abschnitt 12). Wer im Browser des Nutzers selbst sitzt, sieht aus wie der Nutzer.
 
 ## 2. Kryptographie
 
@@ -130,6 +134,9 @@ Der Server prüft die Schlüsselbindung beim Anlegen und jede Freigabe-Signatur 
 prüft den `auth_key` und liefert die verschlüsselten privaten Schlüssel, die öffentlichen Schlüssel
 und ein Sitzungs-Token (`session`). Das Token wird einmal gezeigt und nur als SHA-256-Hash
 gespeichert. Der Client sendet es in jedem weiteren Aufruf im Header **`X-Vault-Session`**.
+
+Beim Einrichten und Entsperren nennt der Client außerdem sein Gerät (`device`, `client`), und die
+Antwort auf das Entsperren sagt, was seit dem letzten Mal war (`activity`) – Abschnitt 12.
 
 Eine entsperrte Sitzung endet nach 15 Minuten ohne Aufruf (`VAULT_SESSION_IDLE_SECONDS`), spätestens
 nach 8 Stunden (`VAULT_SESSION_MAX_SECONDS`), bei `POST keys/lock/` (`{"all": true}` beendet alle
@@ -217,6 +224,8 @@ Ein Eintrag hat zwei verschlüsselte Teile:
 
 Listen (`GET vaults/<id>/items/`) und die Formular-Suche liefern **nie** das `secret`. Es kommt nur
 einzeln über `GET items/<id>/`, und jeder dieser Abrufe steht im Audit-Log (`item_secret_read`).
+Viele Abrufe in kurzer Zeit und der Abruf eines Köder-Eintrags (`"decoy": true` beim Anlegen) lösen
+einen Alarm aus – Abschnitt 12.
 
 **Ändern** – `PUT items/<id>/` mit `version` = aktuelle Version + 1 und allen Feldern neu
 verschlüsselt (die Version steckt in der AAD). Hat inzwischen jemand anderes gespeichert:
@@ -245,7 +254,10 @@ Grenzen: `MAX_TAGS_PER_ITEM` 24, `MAX_TAGS_PER_LOOKUP` 256, 5000 Einträge je Tr
 `VaultAudit` hält fest, wer was getan hat: Schlüssel angelegt/zurückgesetzt, entsperrt, falsches
 Hauptpasswort, gesperrt, Tresor angelegt/umbenannt/gelöscht/rotiert, Mitglied
 hinzugefügt/Rolle geändert/entfernt, Eintrag angelegt/geändert/gelöscht, **Geheimnis abgerufen**,
-und abgelehnte Versuche (`denied`: fehlendes Recht, fehlende Rolle, „Anmelden als“).
+abgelehnte Versuche (`denied`: fehlendes Recht, fehlende Rolle, „Anmelden als“) und die Alarme
+(`alert_bulk_read`, `alert_decoy_read`, Abschnitt 12). Einrichten, Entsperren und falsche
+Hauptpasswörter tragen in `detail` das Gerät, von dem sie kamen (`device`: die ersten 16 Hex-Zeichen
+seines Hashes, `client`).
 
 - Der Eintrag wird in derselben Transaktion geschrieben wie die Änderung: keine Änderung ohne
   Eintrag, kein Eintrag ohne Änderung.
@@ -264,7 +276,8 @@ außerhalb des Servers ablegen** (z. B. per Cron in ein anderes System) – nur 
 abgeschnittenes Ende auf.
 
 Lesen: `GET admin/audit/?vault=&user=&action=&before=&limit=` (Administrator),
-`GET vaults/<id>/audit/` (Verwalter des Tresors). Neueste zuerst, `next_before` blättert weiter.
+`GET vaults/<id>/audit/` (Verwalter des Tresors), `GET activity/` (jeder Nutzer: die Einträge über
+ihn selbst, Abschnitt 12). Neueste zuerst, `next_before` blättert weiter.
 
 ## 7. Endpunkte
 
@@ -280,6 +293,7 @@ Alle unter `/v1/vault/`, JSON, `Cache-Control: no-store`. Fehler:
 | POST | `keys/lock/` | sperren (`all`: überall) | Recht, 2FA |
 | POST | `keys/password/` | Hauptpasswort ändern | entsperrt |
 | POST | `keys/reset/` | Schlüssel verwerfen (Login-Passwort) | Recht, 2FA |
+| GET | `activity/` | eigene Aktivität: entsperrte Sitzungen und die Audit-Einträge über den Nutzer | entsperrt |
 | GET | `users/` | Verzeichnis mit öffentlichen Schlüsseln | entsperrt; `module_vault_share` oder Verwalter eines Tresors |
 | GET | `vaults/` | eigene Tresore mit versiegeltem Schlüssel | entsperrt |
 | POST | `vaults/` | geteilten Tresor anlegen | entsperrt, `module_vault_share` |
@@ -328,6 +342,8 @@ beide unter „Betrieb“ (`sidebarHubs.ts`), die Zugriffsregeln in `access.ts`.
 | `vaultClient.ts` | der Client – Gegenstück zum Referenz-Client: Schlüssel, Tresore, Freigaben, Rotation, Einträge, Formular-Suche |
 | `vaultApi.ts`, `vaultHttp.ts` | Endpunkte und Antworttypen; Transport über die axios-Instanz des Portals |
 | `pins.ts` | bekannte Fingerabdrücke je Nutzer (`localStorage`, Schlüssel `vaultKeyPins:<eigene Nutzer-ID>`) |
+| `device.ts` | die Kennung, an der der Server diesen Browser wiedererkennt (`localStorage`, Schlüssel `vaultDevice`; Abschnitt 12) |
+| `VaultActivityModal.tsx` | „Aktivität“: wo der Tresor entsperrt ist und was mit dem eigenen Konto geschah; der Hinweis nach dem Entsperren |
 | `hosts.ts`, `passwords.ts`, `totp.ts`, `clipboard.ts` | Adressabgleich, Passwortgenerator und Stärke des Hauptpassworts, Einmalcodes (RFC 6238), Zwischenablage |
 | `vaultSession.ts`, `vaultExit.ts`, `useVaultSession.ts` | der entsperrte Tresor im Tab und wann er sich sperrt |
 | `browserImport.ts`, `VaultImportModal.tsx` | Import der im Browser gespeicherten Passwörter aus dessen Exportdatei |
@@ -355,7 +371,8 @@ Geheimnis `SHA3-256(ss_M ‖ ss_X ‖ ct_X ‖ pk_X ‖ Label)`); `hpke.ts` setz
 **Schlüssel und Sitzung.** Hauptschlüssel, private Schlüssel, Tresorschlüssel und das Sitzungstoken
 liegen nur im Arbeitsspeicher des Tabs, als gewöhnliche Byte-Felder (WebCrypto kennt weder Argon2id
 noch ML-KEM oder HPKE; „nicht exportierbar“ ist deshalb nicht möglich). Nichts davon steht in
-`localStorage`, `sessionStorage` oder Cookies. Der Tresor sperrt sich und verwirft die Schlüssel
+`localStorage`, `sessionStorage` oder Cookies – dort liegen nur die Fingerabdrücke anderer und die
+Gerätekennung, beides kein Geheimnis. Der Tresor sperrt sich und verwirft die Schlüssel
 - nach der Leerlaufzeit der Richtlinie ohne Eingabe im Passwort-Manager,
 - wenn der Server die Sitzung beendet hat (403 `vault_locked`),
 - beim Abmelden (`vaultExit.leaveVault` in `CoreAuthProvider`), bei einem anderen Nutzer im selben
@@ -366,8 +383,12 @@ Grenze: Ein getipptes Passwort ist in JavaScript eine Zeichenkette und lässt si
 überschreiben; Byte-Felder werden beim Sperren genullt.
 
 **Hauptpasswort.** Mindestens 12 Zeichen und eine grobe Schätzung gegen Wiederholungen und Folgen
-(`passwords.masterPasswordProblem`) – keine Wörterbuchprüfung. Die Felder sind vom Passwortspeicher
-des Browsers ausgenommen (`autocomplete="off"`).
+(`passwords.masterPasswordProblem`) – keine Wörterbuchprüfung. Die Felder bitten den Browser, sie
+nicht in seinen Passwortspeicher zu nehmen (`autocomplete="off"`). Das ist eine Bitte: Firefox und
+Chrome bieten das Speichern bei Passwortfeldern trotzdem an. Wer annimmt, legt das Hauptpasswort in
+den Passwortspeicher des Browsers – ohne dessen eigenes Hauptpasswort (Firefox: „Hauptpasswort
+verwenden“) für jeden lesbar, der an das Profil kommt. Auf verwalteten Rechnern das Angebot per
+Richtlinie abschalten (siehe „Import aus dem Browser“).
 
 **Einträge.** Das Passwort eines Eintrags wird erst geholt, wenn der Nutzer ihn öffnet oder
 „Passwort kopieren“ wählt, und bleibt verdeckt, bis er es anzeigt. Kopiertes wird nach 30 Sekunden
@@ -437,10 +458,16 @@ fest installiertem Code hebt diese Grenze auf.
    die drei Modulrechte).
 3. Rechte auf der Staff-Seite vergeben. Nutzer brauchen einen bestätigten zweiten Faktor.
 
+**Nach dem Update auf bekannte Geräte und Alarme** (Migration `vault.0003`, Abschnitt 12): Der
+Server kennt noch kein Gerät. Jeder Nutzer bekommt deshalb beim ersten Entsperren je Browser – und
+einmal für die Erweiterung – eine Mail „neues Gerät“. Die Erweiterung muss neu gebaut und verteilt
+werden (Abschnitt 11); eine ältere nennt kein Gerät und gilt bei **jedem** Entsperren als neu.
+
 **Einstellungen** (`django.env.template`): `VAULT_REQUIRE_2FA`, `VAULT_SESSION_IDLE_SECONDS`,
 `VAULT_SESSION_MAX_SECONDS`, `VAULT_UNLOCK_FREE_FAILURES`, `VAULT_UNLOCK_MAX_FAILURES`,
 `VAULT_UNLOCK_LOCK_SECONDS`, `VAULT_KDF_MIN_MEMORY_KIB`, `VAULT_KDF_MIN_ITERATIONS`,
-`VAULT_MAX_ITEMS_PER_VAULT`, `VAULT_AUDIT_KEY`.
+`VAULT_MAX_ITEMS_PER_VAULT`, `VAULT_BULK_READ_ITEMS`, `VAULT_BULK_READ_SECONDS`,
+`VAULT_ALARM_LOCKS` (Abschnitt 12), `VAULT_AUDIT_KEY`.
 
 **Schlüsselwechsel:** `scripts/rotate_secrets.sh` wechselt `SECRET_KEY`. Ohne eigenen
 `VAULT_AUDIT_KEY` hängt die Kette des Audit-Logs daran: Ältere Einträge prüfen danach nur noch mit
@@ -455,7 +482,8 @@ extern notierten vergleichen.
 **Sentry und Logs:** Anfragekörper unter `/v1/vault/` werden nicht an Sentry gesendet
 (`sentry.SECRET_BODY_PATHS`); das Modul loggt keine Werte.
 
-**Django-Admin:** Schlüsselsätze, Tresore und Audit-Log nur lesend, ohne Chiffrat-Felder.
+**Django-Admin:** Schlüsselsätze, Tresore, bekannte Geräte und Audit-Log nur lesend, ohne
+Chiffrat-Felder, ohne den Hash einer Gerätekennung und ohne die Markierung der Köder.
 
 ## 10. Tests
 
@@ -469,6 +497,7 @@ extern notierten vergleichen.
 | `test_vault_items.py` | Einträge je Rolle, Versionskonflikte, Grenzen, Formular-Suche ohne `secret`, keine Auskunft über fremde Tresore |
 | `test_vault_zero_knowledge.py` | kein Klartext in Datenbank, Antworten und Logs; ein manipulierter Server (untergeschobener Schlüssel, getauschte öffentliche Schlüssel, schwache Ableitung, vertauschte oder zurückgesetzte Chiffrate) scheitert am Client |
 | `test_vault_audit.py` | Vollständigkeit, Nur-Anhängen in Modell und Datenbank, Hash-Kette erkennt Ändern/Entfernen/Einfügen, Schlüsselwechsel, Prüfkommando, Lesezugriff |
+| `test_vault_activity.py` | bekannte Geräte (neu, wiedererkannt, ohne Kennung, vergessen nach neuem Hauptpasswort und Zurücksetzen), die Mails und ihre Empfänger in drei Sprachen, die eigene Aktivität ohne fremde Einträge, Alarm bei Massenabruf (Schwelle, Fenster, einmal je Fenster, abschaltbar), Köder (nirgends erkennbar, Alarm, Sperre, Löschen) |
 | `test_vault_browser_client.py` | der Browser-Client gegen dieses Backend: startet `liveBackend.spec.ts` des Frontends gegen die echten Views (Einrichten, Teilen, Einträge, Suche, Rotation, neues Hauptpasswort), liest das Ergebnis mit dem Referenz-Client und lässt umgekehrt den Browser-Client lesen, was der Referenz-Client geteilt hat; kein Klartext in der Datenbank. Braucht Node und `frontend/node_modules`, sonst übersprungen |
 
 Aufruf: `pytest progeo/vault/tests`.
@@ -486,10 +515,10 @@ sich in den Tests auch falsch verhalten darf:
 | Datei | prüft |
 |---|---|
 | `vaultCrypto.spec.ts`, `browserVectors.spec.ts` | Formate, Schlüsselableitung und ihre Untergrenze, Signaturen, HPKE beider Suiten, AAD-Bindung, Lookup-Tags; die Testvektoren beider Seiten |
-| `vaultClient.spec.ts` | Einrichten, Entsperren, Vergessen der Schlüssel, Teilen, Rotation – und ein Server, der lügt: schwache Ableitung, getauschte oder untergeschobene Schlüssel, gefälschte Freigabe, vertauschte, verschobene oder zurückgesetzte Chiffrate, erfundene Suchtreffer |
+| `vaultClient.spec.ts` | Einrichten, Entsperren, Vergessen der Schlüssel, Teilen, Rotation, Gerätekennung (nur beim Einrichten und Entsperren gesendet, einmal erzeugt, neu ohne Speicher), Hinweis des Entsperrens, eigene Aktivität, Köder – und ein Server, der lügt: schwache Ableitung, getauschte oder untergeschobene Schlüssel, gefälschte Freigabe, vertauschte, verschobene oder zurückgesetzte Chiffrate, erfundene Suchtreffer |
 | `vaultSession.spec.ts` | wann der Tresor sich sperrt: Leerlauf, vom Server beendet, Abmelden, anderer Nutzer |
 | `vaultTools.spec.ts` | Adressabgleich (keine Geschwister, keine Endungen, kein `javascript:`), Zufall ohne Verzerrung und ohne `Math.random`, Hauptpasswort-Regeln, TOTP nach RFC 6238, Leeren der Zwischenablage |
-| `VaultView.spec.tsx` | die Seite: kein Passwort ungefragt sichtbar oder nach dem Sperren im Dokument, nichts Geheimes in Anfragen und Browser-Speichern, kein Schlüssel an ungeprüfte Schlüssel, Rollen in der Oberfläche |
+| `VaultView.spec.tsx` | die Seite: kein Passwort ungefragt sichtbar oder nach dem Sperren im Dokument, nichts Geheimes in Anfragen und Browser-Speichern, kein Schlüssel an ungeprüfte Schlüssel, Rollen in der Oberfläche; die Gerätekennung, der Hinweis nach dem Entsperren (falsche Versuche, anderer Browser, neues Gerät), die Aktivität, ein Köder, der wie jeder Eintrag aussieht und beim Öffnen sperrt |
 | `VaultAdminView.spec.tsx` | die Verwaltung: was ohne Schlüssel möglich ist, Rückfragen vor Unumkehrbarem, Protokoll und Kettenprüfung |
 | `browserImport.spec.ts` | der Import: CSV mit Anführungszeichen und Zeilenumbrüchen, die Exportformate von Chrome/Edge, Firefox und Safari, ausgelassene Zeilen, fremde Dateien, was schon im Tresor steht, Weitermachen und Abbrechen bei Ablehnungen. In der Seite (`VaultView.spec.tsx`): kein Passwort in der Liste, nichts aus der Datei im Klartext am Server, kein Import für Leser |
 
@@ -596,6 +625,11 @@ Content-Security-Policy lässt nur eigenen Code zu und Verbindungen nur zum Port
 | entsperrter Tresor: Sitzungs-Token, private Schlüssel | `storage.session` | das Fenster lebt nur, solange es offen ist, und der Browser beendet den Hintergrundprozess nach Sekunden – sonst wäre das Hauptpasswort bei jedem Klick nötig. `storage.session` bleibt im Arbeitsspeicher des Browsers, wird nie auf die Platte geschrieben, ist nur für die eigenen Seiten der Erweiterung lesbar und nach dem Schließen des Browsers leer |
 | Login-Tokens des Portals | `storage.local` | wie `localStorage` im Portal; mit ihnen allein liest niemand einen Tresor |
 | bekannte Fingerabdrücke | `storage.local` | öffentlich; getrennt von denen des Portals – die Erweiterung lernt sie beim ersten Sehen neu |
+| Gerätekennung (`vaultDevice`) | `storage.local` | kein Geheimnis; eine eigene, nicht die des Portals im selben Browser – das erste Entsperren in der Erweiterung wird dem Nutzer wie jeder neue Browser gemailt (Abschnitt 12) |
+| Hinweis des letzten Entsperrens (`notice`) | `storage.session`, beim entsperrten Tresor | damit das nächste Fenster ihn noch zeigt; Zeit, IP und Browser des Entsperrens davor, die Zahl falscher Versuche |
+
+Nach dem Entsperren zeigt das Fenster über den Einträgen, wann und von wo der Tresor davor entsperrt
+wurde, und – als Warnung – falsche Hauptpasswörter seither. Die ganze Aktivität steht im Portal.
 
 Der Tresor sperrt sich wie im Portal nach der Leerlaufzeit der Richtlinie (gerechnet ab der letzten
 Handlung im Fenster), spätestens nach der Sitzungsdauer, wenn der Server die Sitzung beendet hat,
@@ -631,5 +665,118 @@ Browser gespeicherten Passwörter.
 | `site.spec.ts` | nur https; übergeordnete Domains bis zur registrierbaren und nicht weiter; keine Geschwister, keine Endungen; ein Eintrag für eine öffentliche Endung wird nicht angeboten, obwohl die Suche des Portals ihn findet |
 | `fill.spec.ts` | die eingefügte Funktion, aus ihrem Quelltext ausgeführt wie im Browser: füllt und meldet es der Seite, schickt nichts ab, nichts auf einer anderen Origin, keine unsichtbaren oder gesperrten Felder, kein Formular für ein neues Passwort, Anmeldung in zwei Schritten, Shadow-DOM |
 | `portal.spec.ts` | Anmeldung mit zweitem Faktor und ihre Ablehnungen; Anfragen nur an das Portal, ohne Cookies, ohne Weiterleitung; Erneuern der Tokens, auch wenn Fenster und Hintergrundprozess es gleichzeitig tun; ein abgelehntes Login wird vergessen |
-| `popup/controller.spec.ts` | das Fenster gegen den Stellvertreter-Server mit echter Kryptographie: kein `secret` vor dem Klick, kein Einfügen nach einem Wechsel der Seite (auch während des Abrufs), kein Eintrag für eine andere Seite; der entsperrte Tresor nur in `storage.session`, Sperren nach Leerlauf, durch den Server, für einen anderen Nutzer; geänderte Schlüssel eines Kollegen |
+| `popup/controller.spec.ts` | das Fenster gegen den Stellvertreter-Server mit echter Kryptographie: kein `secret` vor dem Klick, kein Einfügen nach einem Wechsel der Seite (auch während des Abrufs), kein Eintrag für eine andere Seite; der entsperrte Tresor nur in `storage.session`, Sperren nach Leerlauf, durch den Server, für einen anderen Nutzer; geänderte Schlüssel eines Kollegen; die eigene Gerätekennung und der Hinweis nach dem Entsperren, auch im nächsten Fenster |
 | `realBrowser.spec.ts` | die gebaute Erweiterung in einem echten Chromium (Playwright): Manifest, Content-Security-Policy, Speicher, Einfügen in eine Seite. Nur mit `VAULT_EXTENSION_E2E=1` und vorhandenem Build |
+
+## 12. Aktivität und Alarme
+
+`progeo/vault/activity.py`. Ein mitgelesenes Hauptpasswort hinterlässt keine Spur, seine Benutzung
+schon. Drei Dinge machen sie sichtbar: bekannte Geräte, die eigene Aktivität und Alarme. Keines
+davon verhindert den Zugriff – sie verkürzen die Zeit, bis er auffällt.
+
+**Bekannte Geräte**
+
+Ein Client erzeugt einmal 32 Zufallsbytes und behält sie (`device.ts`: Portal in `localStorage`,
+Erweiterung in `storage.local`, Schlüssel jeweils `vaultDevice`). Er sendet sie bei
+`POST keys/enroll/` und `POST keys/unlock/` im Körper mit:
+
+| Feld | Inhalt |
+|---|---|
+| `device` | die Kennung, base64url, 32 Bytes (400 `invalid_format` bei anderem) – optional |
+| `client` | `portal` oder `extension` – alles andere wird nicht übernommen |
+
+Der Server speichert nur den SHA-256-Hash (`VaultDevice`: je Nutzer und Hash eine Zeile mit
+Client, User-Agent, erster und letzter IP und Zeit). Audit-Einträge tragen die ersten 16
+Hex-Zeichen davon.
+
+- Der Browser, in dem der Tresor eingerichtet wird, ist von Anfang an bekannt.
+- Entsperrt ein Browser, den der Server für diesen Nutzer noch nicht kennt: Mail an den Nutzer
+  (`new_device`), und die Antwort trägt `new_device: true`.
+- **Ohne `device` gilt jedes Entsperren als neu.** Die Kennung wegzulassen ist kein leiser Weg.
+  Dasselbe gilt für einen Browser, der nichts behält (privates Fenster, gelöschte Website-Daten):
+  eine Mail je Entsperren.
+- Ein neues Hauptpasswort vergisst alle Geräte außer dem, das es gesetzt hat; ein Zurücksetzen
+  vergisst alle. Das nächste Entsperren von jedem wird wieder gemeldet.
+- Portal und Erweiterung im selben Browser sind zwei Geräte.
+
+Grenze: Die Kennung liegt neben dem Login im Speicher des Browsers. Wer das Profil kopiert, hat
+beides und gilt als der bekannte Browser. Erkannt wird das Hauptpasswort, das von **woanders**
+benutzt wird.
+
+**Antwort auf das Entsperren** – `POST keys/unlock/` liefert zusätzlich
+
+```
+"activity": {
+  "new_device": false,
+  "failed_unlocks": 2,
+  "last_unlock": {"time": 1800000000, "ip": "…", "client": "portal",
+                  "browser": "Firefox 133 · Windows", "this_device": true}
+}
+```
+
+`last_unlock` ist das Entsperren **davor** (`null` beim ersten), `failed_unlocks` zählt falsche
+Hauptpasswörter seither. Das Portal zeigt beides unter der Überschrift, die Erweiterung über den
+Einträgen; falsche Versuche als Warnung. Wer ein Hauptpasswort probieren kann, ist mit dem Login
+des Nutzers schon angemeldet – ein Fehlversuch, den der Nutzer nicht selbst gemacht hat, heißt:
+Login-Passwort **und** zweiten Faktor prüfen.
+
+**Eigene Aktivität** – `GET activity/?before=&limit=` (entsperrt), im Portal der Knopf „Aktivität“:
+
+- `sessions`: die entsperrten Sitzungen des Nutzers, die noch gelten – Browser, Client, IP,
+  entsperrt um, zuletzt benutzt, `current` für die eigene. „Überall sperren“ beendet alle.
+- `entries`: die Audit-Einträge über den Nutzer (was er tat und was mit ihm getan wurde, etwa ein
+  Zurücksetzen durch den Administrator), neueste zuerst, wie in Abschnitt 6, dazu `client`,
+  `browser`, `this_device`. Kein Eintrag eines anderen Nutzers, kein Wert aus einem Tresor.
+
+**Mails** – eine Vorlage `emails/vault_notice.html` (Deutsch, `en/`, `nl/`), je Empfänger in
+seiner Sprache, mit Zeit, IP und Browser, nie mit einem Wert aus dem Tresor:
+
+| Anlass | an |
+|---|---|
+| `new_device` – entsperrt von einem neuen Gerät | Nutzer |
+| `unlock_locked` – nach zu vielen falschen Hauptpasswörtern gesperrt | Nutzer |
+| `password_changed` – neues Hauptpasswort | Nutzer |
+| `keys_reset` – Schlüssel zurückgesetzt (durch den Administrator: ohne dessen IP und Browser) | Nutzer |
+| `bulk_read`, `decoy_read` – Alarm | Nutzer, Administratoren, bei einem Köder im geteilten Tresor dessen Verwalter |
+
+Administratoren sind hier, wer `module_vault_admin` selbst hält (direkt oder über eine Gruppe) –
+nicht jeder Superuser. Eine Mail, die nicht gebaut oder versendet werden kann, bricht den Aufruf
+nie ab (Logzeile `[VAULT]`).
+
+**Alarme**
+
+| Alarm | wann | Audit |
+|---|---|---|
+| Massenabruf | ein Nutzer ruft in `VAULT_BULK_READ_SECONDS` (600) das `secret` von mindestens `VAULT_BULK_READ_ITEMS` (20, 0 = aus) **verschiedenen** Einträgen ab | `alert_bulk_read` mit `items`, `seconds`, `sessions_ended` |
+| Köder | das `secret` eines Köder-Eintrags wird abgerufen | `alert_decoy_read` mit Tresor, Eintrag, `sessions_ended` |
+
+Ein Alarm schreibt den Audit-Eintrag, mailt und **beendet alle entsperrten Sitzungen des Nutzers**
+(`VAULT_ALARM_LOCKS=0`: nur Eintrag und Mail). Der auslösende Abruf wird noch beantwortet – eine
+Ablehnung würde den Köder verraten; jeder weitere Aufruf bekommt 403 `vault_locked`. Je Zeitfenster
+gibt es einen Alarm, nicht einen je Abruf.
+
+Die Schwelle zählt Abrufe, nicht Listen: Wer einen Tresor durchblättert, löst nichts aus; wer in
+zehn Minuten zwanzig Passwörter öffnet oder kopiert, schon. Ist das im Betrieb üblich (Aufräumen,
+Passwortwechsel in Serie), die Schwelle anheben.
+
+**Köder-Einträge.** Ein Eintrag, den niemand braucht und dessen Name lockt („Bank Zugang alt“).
+Im Dialog eines neuen Eintrags der Haken „Köder-Eintrag“; im Protokoll `"decoy": true` bei
+`POST vaults/<id>/items/` (nur dort, nur `true`/`false`).
+
+- Die Markierung steht in **keiner** Antwort, keinem Audit-Eintrag, nicht im Django-Admin. Auch
+  der Client, der ihn angelegt hat, erfährt sie nicht wieder: Ein Eindringling mit entsperrtem
+  Tresor soll den Köder nicht umgehen können. Der Nutzer muss sich merken, welcher es ist.
+- Sie lässt sich nachträglich weder setzen noch entfernen.
+- Löschen: den Köder öffnen (Alarm, Sperre), wieder entsperren und innerhalb des Zeitfensters
+  löschen – der Alarm fällt je Köder nur einmal je Fenster.
+- In einem geteilten Tresor trifft der Alarm den, der ihn öffnet: seine Sitzungen enden, die Mail
+  geht an ihn, die Administratoren und die Verwalter des Tresors.
+
+**Was das nicht leistet**
+
+- Schadcode im Browser des Nutzers (bösartige Erweiterung mit Zugriff auf das Portal, XSS,
+  Schadsoftware) arbeitet im bekannten Gerät und in dessen Sitzung. Auffallen kann er nur über
+  die Abrufe – Massenabruf oder Köder.
+- Wer langsam abruft und den Köder kennt oder meidet, bleibt unter der Schwelle.
+- Ein Angreifer mit dem Postfach des Nutzers kann die Mails löschen; die Aktivität im Portal und
+  das Audit-Log bleiben.

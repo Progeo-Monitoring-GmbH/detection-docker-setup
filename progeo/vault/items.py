@@ -7,7 +7,8 @@ vault's key: a pending member gets no ciphertext.
 
 `meta` comes with the lists, `secret` only for one item at a time (GET
 items/<id>/) - each of those is an audit entry: who fetched which password
-when. A change names the item's next version (the client bound the new
+when - and may be an alarm: too many of them in a short time, or the secret
+of a decoy (activity.py). A change names the item's next version (the client bound the new
 ciphertexts to it); another change in between is a 409, never a silent
 overwrite.
 
@@ -17,7 +18,7 @@ without learning the host."""
 
 from django.db import IntegrityError, transaction
 
-from progeo.vault import audit, keys, policy, protocol
+from progeo.vault import activity, audit, keys, policy, protocol
 from progeo.vault.common import DB, bad_request, conflict, json_object, not_found
 from progeo.vault.models import VaultAudit, VaultItem, VaultItemTag, VaultMember
 from progeo.vault.vaults import Role, has_key, membership, require_key, require_role
@@ -81,6 +82,16 @@ def _content(data, vault):
     }, protocol.lookup_tags(data.get("lookup_tags"), policy.MAX_TAGS_PER_ITEM)
 
 
+def _decoy(data) -> bool:
+    """"decoy": true makes the new item a decoy - fetching its secret raises
+    an alarm. No answer ever tells which items are: whoever got into a vault
+    must not be able to step around them."""
+    decoy = data.get("decoy", False)
+    if not isinstance(decoy, bool):
+        raise bad_request("invalid_format", "decoy: true or false expected.")
+    return decoy
+
+
 def _set_tags(item, tags):
     VaultItemTag.objects.using(DB).filter(item_id=item.pk).delete()
     VaultItemTag.objects.using(DB).bulk_create([VaultItemTag(item=item, tag=tag) for tag in tags])
@@ -94,17 +105,19 @@ def list_items(request, vault_id):
 
 
 def create(request, vault_id, data):
-    """POST vaults/<id>/items/ - editor."""
+    """POST vaults/<id>/items/ - editor. With "decoy": true the item is a decoy."""
     try:
         with transaction.atomic(using=DB):
             vault = _open(request, vault_id, Role.EDITOR, lock=True)
             data = json_object(data)
             item_id = protocol.uuid_of(data.get("id"), "id")
             content, tags = _content(data, vault)
+            decoy = _decoy(data)
             if VaultItem.objects.using(DB).filter(vault_id=vault.pk).count() >= policy.max_items_per_vault():
                 raise bad_request("vault_full", "This vault holds the maximum number of items.")
             item = VaultItem.objects.using(DB).create(
-                pk=item_id, vault=vault, created_by_id=request.user.pk, updated_by_id=request.user.pk, **content)
+                pk=item_id, vault=vault, created_by_id=request.user.pk, updated_by_id=request.user.pk,
+                decoy=decoy, **content)
             _set_tags(item, tags)
             audit.record(Action.ITEM_CREATED, request, vault_id=vault.pk, item_id=item.pk)
     except IntegrityError:
@@ -113,10 +126,14 @@ def create(request, vault_id, data):
 
 
 def read(request, item_id):
-    """GET items/<id>/: the item with its secret - written to the audit log."""
+    """GET items/<id>/: the item with its secret - written to the audit log.
+    An alarm (activity.secret_fetched) still answers: a refusal would tell
+    the one who raised it."""
     with transaction.atomic(using=DB):
         vault, item = _item(request, item_id, Role.READER)
         audit.record(Action.ITEM_SECRET_READ, request, vault_id=vault.pk, item_id=item.pk, version=item.version)
+        alarm = activity.secret_fetched(request, vault, item)
+    activity.raise_alarm(request, alarm)
     return _json(item, secret=True)
 
 

@@ -5,7 +5,7 @@ sealed key or a verifier - only who, what, when."""
 
 from django.contrib import admin
 
-from progeo.vault.models import Vault, VaultAudit, VaultKeyset, VaultMember
+from progeo.vault.models import Vault, VaultAudit, VaultDevice, VaultKeyset, VaultMember
 
 
 class _ReadOnly(admin.ModelAdmin):
@@ -26,6 +26,13 @@ class VaultKeysetAdmin(_ReadOnly):
     fields = ("user", "suite", "fingerprint", "kdf", "kdf_memory_kib", "kdf_iterations", "kdf_parallelism",
               "failed_unlocks", "created_at", "updated_at", "password_changed_at")
     search_fields = ("user__username", "user__email", "fingerprint")
+
+
+@admin.register(VaultDevice)
+class VaultDeviceAdmin(_ReadOnly):
+    list_display = ("user", "client", "user_agent", "first_ip", "last_ip")
+    fields = ("user", "client", "user_agent", "first_seen_at", "last_seen_at", "first_ip", "last_ip")
+    search_fields = ("user__username", "user__email", "last_ip")
 
 
 class _MemberInline(admin.TabularInline):

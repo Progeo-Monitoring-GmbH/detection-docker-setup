@@ -254,7 +254,7 @@ def _plan_entry(node, uid):
 
 def plan_file(node, uid):
     """(path, ext) of a shared Lageplan's file."""
-    _space_, entry = _plan_entry(node, uid)
+    _space, entry = _plan_entry(node, uid)
     path = plan_file_path(entry.obj)
     if not path or not entry.payload.get("file"):
         raise NodeError("not_found", "The Lageplan has no file.", status=404)

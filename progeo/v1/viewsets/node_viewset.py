@@ -130,7 +130,7 @@ class NodeViewSet(viewsets.ViewSet):
                 node_root.store_file(request.auth, uid, request.FILES.get("file"), request.data.get("ext"))
             )
         path, ext = node_root.plan_file(request.auth, uid)
-        return FileResponse(open(path, "rb"), as_attachment=True, filename=f"{uid}{ext}")  # noqa: SIM115 - FileResponse closes it
+        return FileResponse(open(path, "rb"), as_attachment=True, filename=f"{uid}{ext}")
 
     # ------------------------------------------------------------------ root: staff
 

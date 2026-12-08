@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { duplicateTestIds } from '../../testIds';
+import { newDeviceId } from './device';
 import { memoryPins } from './pins';
 import { VaultClient } from './vaultClient';
 import { KDF_FLOOR } from './vaultCrypto';
@@ -1006,8 +1007,12 @@ describe('closing by itself', () => {
     }
     const session = [...world.server.sessions.keys()][0];
     expect(stored).not.toContain(session);
-    // Only the fingerprints of keys seen.
-    expect(Object.keys(window.localStorage)).toEqual(['vaultKeyPins:1']);
+    // Only the id this browser is known again by (no secret: device.ts)
+    // and the fingerprints of keys seen.
+    expect(Object.keys(window.localStorage).sort()).toEqual([
+      'vaultDevice',
+      'vaultKeyPins:1',
+    ]);
   });
 
   it('locks every device from the settings', async () => {
@@ -1056,5 +1061,213 @@ describe('closing by itself', () => {
     await type('vault-unlock-password', next);
     await click('vault-unlock-submit');
     await until(() => phase() === 'unlocked', 'the open vault');
+  });
+});
+
+describe('noticing someone else at the vault', () => {
+  /** The same user at another browser - a stranger with the login, as far as the page knows. */
+  const elsewhere = (client: 'portal' | 'extension' = 'portal') =>
+    new VaultClient(world.server.transportFor(1), 1, memoryPins(), KDF_FLOOR, {
+      device: newDeviceId(),
+      client,
+    });
+  const unlockHere = async () => {
+    await type('vault-unlock-password', MASTER);
+    await click('vault-unlock-submit');
+    await until(() => phase() === 'unlocked', 'the open vault');
+  };
+  const actions = () =>
+    [
+      ...document.body.querySelectorAll<HTMLElement>(
+        '[data-testid="vault-activity-entry"]',
+      ),
+    ].map((element) => element.dataset.action);
+
+  it('names this browser to the server - by an id that is kept, and known again', async () => {
+    await setUp();
+    const device = window.localStorage.getItem('vaultDevice')!;
+    expect(device).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect([...world.server.devices.get(1)!]).toEqual([device]);
+    const sent = world.server.requests.filter((request) =>
+      ['keys/enroll/', 'keys/unlock/'].includes(request.path),
+    );
+    expect(sent.map((request) => request.body)).toEqual([
+      expect.objectContaining({ device, client: 'portal' }),
+      expect.objectContaining({ device, client: 'portal' }),
+    ]);
+    // The first unlock has nothing to tell.
+    expect(byTestId('vault-notice-last')).toBeNull();
+    expect(byTestId('vault-notice-new-device')).toBeNull();
+
+    await click('vault-lock');
+    await unlockHere();
+    expect(window.localStorage.getItem('vaultDevice')).toBe(device);
+    expect(byTestId('vault-notice-new-device')).toBeNull();
+    expect(byTestId('vault-notice-failed')).toBeNull();
+    const last = byTestId('vault-notice-last')!.textContent!;
+    expect(last).toContain('vault_notice_last_unlock');
+    expect(last).toContain('Firefox 133 · Windows');
+    expect(last).toContain('192.0.2.7');
+    expect(last).toContain('vault_activity_this_device');
+    expect(duplicateTestIds(document.body)).toEqual([]);
+  });
+
+  it('says after unlocking that the master password was tried wrongly meanwhile', async () => {
+    await setUp();
+    await click('vault-lock');
+    const stranger = elsewhere();
+    for (const guess of [
+      'geraten-und-falsch-0001',
+      'geraten-und-falsch-0002',
+    ]) {
+      await expect(stranger.unlock(guess)).rejects.toThrow();
+    }
+
+    await unlockHere();
+    expect(byTestId('vault-notice-failed')?.textContent).toContain(
+      'vault_notice_failed {"count":2}',
+    );
+    // Told once: the next unlock starts counting anew.
+    await click('vault-lock');
+    await unlockHere();
+    expect(byTestId('vault-notice-failed')).toBeNull();
+  });
+
+  it('says after unlocking that the vault was last opened from another browser', async () => {
+    await setUp();
+    await click('vault-lock');
+    await elsewhere('extension').unlock(MASTER);
+
+    await unlockHere();
+    const last = byTestId('vault-notice-last')!.textContent!;
+    expect(last).toContain('vault_activity_other_device');
+    expect(last).toContain('vault_activity_extension');
+    expect(last).not.toContain('vault_activity_this_device');
+    // This browser itself is known.
+    expect(byTestId('vault-notice-new-device')).toBeNull();
+  });
+
+  it('says so when the server did not know this browser - a mail went out', async () => {
+    await setUp();
+    await click('vault-lock');
+    // As after a new master password set elsewhere: every other browser is forgotten.
+    world.server.devices.set(1, new Set());
+
+    await unlockHere();
+    expect(byTestId('vault-notice-new-device')?.textContent).toBe(
+      'vault_notice_new_device',
+    );
+    await click('vault-lock');
+    await unlockHere();
+    expect(byTestId('vault-notice-new-device')).toBeNull();
+  });
+
+  it('lists where the vault is open and what happened with the account - and locks everywhere', async () => {
+    await setUp();
+    const id = await addItem({ name: 'Kundenportal', password: PASSWORD });
+    await click('vault-copy-password', id);
+    await until(() => clipboard.length === 1, 'the copy');
+    await elsewhere().unlock(MASTER);
+    // Somebody else's doings are not the user's activity.
+    await colleague(2, 'bob');
+
+    await click('vault-activity-open');
+    await until(() => byTestId('vault-activity-entries'), 'the activity');
+    expect(keysOf('vault-session')).toHaveLength(2);
+    expect(
+      byTestId('vault-sessions')!.textContent!.split(
+        'vault_activity_this_session',
+      ),
+    ).toHaveLength(2);
+    expect(actions().sort()).toEqual([
+      'item_created',
+      'item_secret_read',
+      'unlocked',
+      'unlocked',
+      'vault_created',
+    ]);
+    const shown = byTestId('vault-activity')!.textContent!;
+    expect(shown).toContain('Firefox 133 · Windows');
+    expect(shown).toContain(`vault_audit_item {"id":"${id.slice(0, 8)}"}`);
+    // No secret on the way.
+    expect(shown).not.toContain(PASSWORD);
+    expect(duplicateTestIds(document.body)).toEqual([]);
+
+    await click('vault-activity-lock-everywhere');
+    await until(() => phase() === 'locked', 'the lock');
+    // Bob's session is none of this user's.
+    await until(
+      () => ![...world.server.sessions.values()].includes(1),
+      'the sessions to end',
+    );
+    expect(world.server.sessions.size).toBe(1);
+    expect(byTestId('vault-activity')).toBeNull();
+  });
+
+  it('opens the activity from the note after an unlock', async () => {
+    await setUp();
+    await click('vault-lock');
+    await unlockHere();
+    await click('vault-notice-open');
+    await until(() => byTestId('vault-activity-entries'), 'the activity');
+    expect(actions()).toContain('unlocked');
+  });
+
+  it('lays a decoy: an item like any other - until someone opens it', async () => {
+    await setUp();
+    await click('vault-item-new');
+    await type('vault-item-name', 'Bank Zugang alt');
+    await type('vault-item-password', PASSWORD);
+    expect(byTestId('vault-item-decoy-hint')).toBeNull();
+    await click('vault-item-decoy');
+    expect(byTestId('vault-item-decoy-hint')?.textContent).toBe(
+      'vault_item_decoy_hint',
+    );
+    await click('vault-item-save');
+    await until(() => !byTestId('vault-item-modal'), 'the dialog to close');
+    const id = [...world.server.items.keys()][0];
+    await until(() => byTestId('vault-item', id), 'the item in the list');
+    expect([...world.server.decoys]).toEqual([id]);
+
+    // Nothing tells it apart: not the list, not what the server answers.
+    const plain = await addItem({ name: 'Kundenportal', password: PASSWORD });
+    const rows = [id, plain].map((item) =>
+      byTestId('vault-item', item)!
+        .closest('[role="row"]')!
+        .innerHTML.split(item)
+        .join('')
+        .replace('Bank Zugang alt', '')
+        .replace('Kundenportal', ''),
+    );
+    expect(rows[0]).toBe(rows[1]);
+    expect(document.body.innerHTML).not.toContain('decoy');
+
+    await click('vault-item', id);
+    await until(() => byTestId('vault-item-password'), 'the item');
+    // Answered like any item - and never to be marked or unmarked afterwards.
+    expect(valueOf('vault-item-password')).toBe(PASSWORD);
+    expect(byTestId('vault-item-decoy')).toBeNull();
+    expect(world.server.audit.map(([action]) => action)).toContain(
+      'alert_decoy_read',
+    );
+    // The alarm ended every unlocked session: the next step meets the lock.
+    expect(world.server.sessions.size).toBe(0);
+    await click('vault-item-save');
+    await until(() => phase() === 'locked', 'the lock');
+    expect(byTestId('vault-locked-by')?.textContent).toBe(
+      'vault_locked_by_server',
+    );
+    expect(document.body.innerHTML).not.toContain(PASSWORD);
+  });
+
+  it('makes no decoy unasked: the box starts unticked and nothing is sent', async () => {
+    await setUp();
+    await click('vault-item-new');
+    expect(byTestId<HTMLInputElement>('vault-item-decoy')!.checked).toBe(false);
+    await type('vault-item-name', 'Kundenportal');
+    await click('vault-item-save');
+    await until(() => !byTestId('vault-item-modal'), 'the dialog to close');
+    expect(world.server.decoys.size).toBe(0);
+    expect(world.server.everything()).not.toContain('decoy');
   });
 });

@@ -1,7 +1,13 @@
 import { ext } from '../browserApi';
 import { fillLogin } from '../fill';
 import { login, logout, readLogin, transport } from '../portal';
-import { clearSnapshot, loadPins, readSnapshot, saveSnapshot } from '../store';
+import {
+  clearSnapshot,
+  deviceId,
+  loadPins,
+  readSnapshot,
+  saveSnapshot,
+} from '../store';
 import type { Env } from './controller';
 
 /** The controller's surroundings in a real browser. */
@@ -11,6 +17,7 @@ export const browserEnv: Env = {
   logout,
   transport,
   loadPins,
+  deviceId,
   readSnapshot,
   saveSnapshot,
   clearSnapshot,

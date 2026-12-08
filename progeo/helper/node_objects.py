@@ -20,7 +20,7 @@ import os
 import threading
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 
 from django.conf import settings
@@ -136,10 +136,8 @@ def _values(obj, names):
     for name in names:
         value = getattr(obj, name)
         if value is not None:
-            try:
+            with suppress(ValidationError, TypeError, ValueError):
                 value = obj._meta.get_field(name).to_python(value)
-            except (ValidationError, TypeError, ValueError):
-                pass
         values[name] = _plain(value)
     return values
 

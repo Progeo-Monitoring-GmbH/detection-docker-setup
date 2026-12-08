@@ -31,7 +31,7 @@ export const holderCount = (users: StaffUser[], code: string) =>
   users.filter((user) => Boolean(user.permissions?.[code])).length;
 
 /** Does `user` hold `code` once the moves are saved? */
-export const holdsAfter = (
+const holdsAfter = (
   user: StaffUser,
   code: string,
   moves: PendingMoves,

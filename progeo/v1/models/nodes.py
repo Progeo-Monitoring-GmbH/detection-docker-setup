@@ -32,13 +32,13 @@ class ProgeoNode(models.Model):
     class Meta:
         ordering = ["-created", "-id"]
 
-    @property
-    def is_registered(self):
-        return bool(self.uid and self.secret_hash)
-
     def __str__(self):
         state = "disabled" if self.disabled else ("registered" if self.is_registered else "pending")
         return f"🖧 {self.label} ({state})"
+
+    @property
+    def is_registered(self):
+        return bool(self.uid and self.secret_hash)
 
 
 class ProgeoSyncObject(models.Model):

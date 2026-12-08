@@ -27,6 +27,24 @@
   color: #b4551f;
 }
 
+/* The unlock before this one, under the page's header (VaultActivityModal.tsx). */
+.vault-notice {
+  font-size: 13px;
+  color: #4f4949;
+}
+
+.vault-page .btn.vault-notice-open {
+  padding: 0 4px;
+  font-size: 13px;
+  vertical-align: baseline;
+}
+
+.vault-decoy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .vault-page .alert.vault-note,
 .modal .alert.vault-note {
   margin: 0;

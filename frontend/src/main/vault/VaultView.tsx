@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Alert, Spinner } from 'react-bootstrap';
-import { Gear, Lock } from 'react-bootstrap-icons';
+import { ClockHistory, Gear, Lock } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
 import PanelCard from '../../components/ui/kit/PanelCard';
 import PillButton from '../../components/ui/kit/PillButton';
 import { useVaultSession } from './useVaultSession';
+import VaultActivityModal, { UnlockNotice } from './VaultActivityModal';
 import { SetupForm, TwoFactorNeeded, UnlockForm } from './VaultGate';
 import { messageOf } from './vaultMessages';
 import VaultSettingsModal from './VaultSettingsModal';
@@ -24,6 +25,7 @@ const VaultView = () => {
   const { t } = useTranslation();
   const { session, state } = useVaultSession();
   const [settings, setSettings] = useState(false);
+  const [activity, setActivity] = useState(false);
   const unlocked = state.phase === 'unlocked';
 
   return (
@@ -43,6 +45,12 @@ const VaultView = () => {
           unlocked && (
             <>
               <PillButton
+                label={t('vault_activity')}
+                icon={<ClockHistory size={12} />}
+                onClick={() => setActivity(true)}
+                testId="vault-activity-open"
+              />
+              <PillButton
                 label={t('vault_settings')}
                 icon={<Gear size={12} />}
                 onClick={() => setSettings(true)}
@@ -61,6 +69,12 @@ const VaultView = () => {
       >
         <div className="staff-insights-subtitle">{t('vault_subtitle')}</div>
       </PanelCard>
+      {unlocked && (
+        <UnlockNotice
+          activity={session.client.lastUnlock}
+          onOpen={() => setActivity(true)}
+        />
+      )}
 
       {state.phase === 'loading' && <Spinner size="sm" />}
       {state.phase === 'unavailable' && (
@@ -84,6 +98,12 @@ const VaultView = () => {
       )}
       {unlocked && state.status && (
         <VaultWorkspace session={session} status={state.status} />
+      )}
+      {unlocked && activity && (
+        <VaultActivityModal
+          session={session}
+          onHide={() => setActivity(false)}
+        />
       )}
       {unlocked && settings && (
         <VaultSettingsModal

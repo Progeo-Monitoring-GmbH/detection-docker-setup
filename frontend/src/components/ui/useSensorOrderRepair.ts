@@ -311,13 +311,14 @@ export const useSensorOrderRepair = (input: RepairInput) => {
     input.onStored?.(answer);
   });
 
-  const reset = () => {
+  // A declaration (hoisted): the store's callback above calls it after a save.
+  function reset() {
     state.setActions([]);
     state.clearPending();
     area.setAreaDrag(null);
     state.setTool('area');
     setError('');
-  };
+  }
   const cancelPending = () => {
     state.clearPending();
     area.setAreaDrag(null);

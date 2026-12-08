@@ -106,6 +106,18 @@ export class FakeVaultServer {
   items = new Map<string, FakeItem>();
   /** [action, user id, vault or item id] in the order written. */
   audit: [string, number, string][] = [];
+  /** Per user: the device ids that unlocked their vault (activity.py). */
+  devices = new Map<number, Set<string>>();
+  /** Per user: the last unlock, and the wrong master passwords since. */
+  lastUnlock = new Map<
+    number,
+    { time: number; device: string | null; client: string | null }
+  >();
+  failedUnlocks = new Map<number, number>();
+  /** The items that are decoys - told to no client. */
+  decoys = new Set<string>();
+  /** Seconds since the epoch for what the server writes down. */
+  now = 1_800_000_000;
   /** Every request as sent: method, path, session header, body. */
   requests: {
     user: number;
@@ -211,6 +223,27 @@ export class FakeVaultServer {
       throw refuse(400, 'weak_kdf');
     }
     return value;
+  }
+
+  /** The device a client names: 32 bytes, or none. */
+  private device(value: unknown): string | null {
+    if (value === undefined || value === null) {
+      return null;
+    }
+    if (typeof value !== 'string' || b64uBytes(value).length !== 32) {
+      throw refuse(400, 'invalid_format');
+    }
+    return value;
+  }
+
+  /** An alarm: the user's unlocked sessions end. */
+  private alarm(user: FakeUser, action: string, about: string) {
+    this.audit.push([action, user.id, about]);
+    for (const [token, owner] of [...this.sessions]) {
+      if (owner === user.id) {
+        this.sessions.delete(token);
+      }
+    }
   }
 
   private unlocked(user: FakeUser, session: string | null) {
@@ -417,6 +450,7 @@ export class FakeVaultServer {
         throw refuse(409, 'already_enrolled');
       }
       const kdf = this.kdf(data.kdf);
+      const device = this.device(data.device);
       if (!isSuite(data.suite) || !this.policy.suites.includes(data.suite)) {
         throw refuse(400, 'unsupported_suite');
       }
@@ -448,6 +482,8 @@ export class FakeVaultServer {
         user.keyset = null;
         throw error;
       }
+      // The browser the vault was set up in is known from the start.
+      this.devices.set(user.id, new Set(device ? [device] : []));
       return { enrolled: true, ...this.publicKeys(user.keyset) };
     }
     if (at === 'get keys/kdf/') {
@@ -460,14 +496,46 @@ export class FakeVaultServer {
       if (!user.keyset) {
         throw refuse(404, 'not_enrolled');
       }
+      const device = this.device(data.device);
       if (this.verifier(data.auth_key) !== user.keyset.authVerifier) {
         this.audit.push(['unlock_failed', user.id, '']);
+        this.failedUnlocks.set(
+          user.id,
+          (this.failedUnlocks.get(user.id) ?? 0) + 1,
+        );
         throw refuse(403, 'unlock_failed');
       }
+      const known = this.devices.get(user.id) ?? new Set<string>();
+      // No device named: new every time.
+      const newDevice = device === null || !known.has(device);
+      if (device) {
+        this.devices.set(user.id, known.add(device));
+      }
+      const last = this.lastUnlock.get(user.id);
+      const activity = {
+        new_device: newDevice,
+        failed_unlocks: this.failedUnlocks.get(user.id) ?? 0,
+        last_unlock: last
+          ? {
+              time: last.time,
+              ip: '192.0.2.7',
+              client: last.client,
+              browser: 'Firefox 133 · Windows',
+              this_device: last.device !== null && last.device === device,
+            }
+          : null,
+      };
+      this.failedUnlocks.set(user.id, 0);
+      this.lastUnlock.set(user.id, {
+        time: this.now,
+        device,
+        client: data.client ?? null,
+      });
       const token = b64u(randomBytes(32));
       this.sessions.set(token, user.id);
       this.audit.push(['unlocked', user.id, '']);
       return {
+        activity,
         session: token,
         idle_seconds: 900,
         expires_in: 28800,
@@ -475,6 +543,43 @@ export class FakeVaultServer {
         kdf: user.keyset.kdf,
         protected_private_keys: user.keyset.protected_private_keys,
         ...this.publicKeys(user.keyset),
+      };
+    }
+    if (method === 'get' && /^activity\/(\?.*)?$/.test(path)) {
+      this.unlocked(user, session);
+      const origin = {
+        ip: '192.0.2.7',
+        client: 'portal',
+        browser: 'Firefox 133 · Windows',
+      };
+      return {
+        sessions: [...this.sessions]
+          .filter(([, owner]) => owner === user.id)
+          .map(([token], index) => ({
+            id: index + 1,
+            created_at: this.now,
+            last_used_at: this.now,
+            expires_at: this.now + 28800,
+            ...origin,
+            current: token === session,
+          })),
+        entries: this.audit
+          .map(([action, by, about], index) => ({
+            id: index + 1,
+            time: this.now,
+            user_id: by,
+            username: this.users.get(by)?.username ?? '',
+            action,
+            vault_id: null,
+            item_id: UUID.test(about) && this.items.has(about) ? about : null,
+            target_user_id: null,
+            detail: action.startsWith('unlock') ? { device: 'known' } : {},
+            ...origin,
+            this_device: true,
+          }))
+          .filter((entry) => entry.user_id === user.id)
+          .reverse(),
+        next_before: null,
       };
     }
     if (at === 'post keys/lock/') {
@@ -837,7 +942,13 @@ export class FakeVaultServer {
           updated_by: user.id,
           ...this.itemContent(vault, data),
         };
+        if (data.decoy !== undefined && typeof data.decoy !== 'boolean') {
+          throw refuse(400, 'invalid_format');
+        }
         this.items.set(item.id, item);
+        if (data.decoy === true) {
+          this.decoys.add(item.id);
+        }
         this.audit.push(['item_created', user.id, item.id]);
         return this.itemJson(item, false);
       }
@@ -852,6 +963,10 @@ export class FakeVaultServer {
       this.requireKey(user, vault, member);
       if (method === 'get') {
         this.audit.push(['item_secret_read', user.id, item.id]);
+        if (this.decoys.has(item.id)) {
+          // Answered all the same: a refusal would tell.
+          this.alarm(user, 'alert_decoy_read', item.id);
+        }
         return this.itemJson(item, true);
       }
       if (method === 'put') {

@@ -50,6 +50,14 @@
     {
       "file": "src/main/staff/chartTheme.ts",
       "exports": ["*"]
+    },
+    {
+      "file": "extension/src/store.ts",
+      "exports": ["*"]
+    },
+    {
+      "file": "src/main/vault/device.ts",
+      "exports": ["*"]
     }
   ]
 }

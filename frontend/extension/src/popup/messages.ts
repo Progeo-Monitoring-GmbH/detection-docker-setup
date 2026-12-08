@@ -38,7 +38,15 @@ const en = {
   unlock_progress: 'Deriving the key…',
   locked_by_idle: 'Locked after a time without activity.',
   locked_by_server:
-    'The vault was locked – it ran out or was locked elsewhere.',
+    'The vault was locked – it ran out, was locked elsewhere or after an alarm (then you received an e-mail).',
+  notice_failed:
+    'Since your last unlock the master password was entered incorrectly {count} time(s). If that was not you, someone is signed in with your login – change your login password.',
+  notice_new_device:
+    'This extension unlocked your vault for the first time. An e-mail about it was sent to your address.',
+  notice_last_unlock: 'Last unlocked:',
+  notice_this_device: 'this extension',
+  notice_other_device: 'another browser',
+  notice_unknown_browser: 'unknown browser',
 
   page_none:
     'Logins can only be filled into https pages. Open the login page and click the extension again.',
@@ -117,7 +125,15 @@ const de: Record<Key, string> = {
   unlock_progress: 'Schlüssel wird abgeleitet…',
   locked_by_idle: 'Nach längerer Inaktivität gesperrt.',
   locked_by_server:
-    'Der Tresor wurde gesperrt – abgelaufen oder an anderer Stelle gesperrt.',
+    'Der Tresor wurde gesperrt – abgelaufen, an anderer Stelle gesperrt oder nach einem Alarm (dann haben Sie eine E-Mail erhalten).',
+  notice_failed:
+    'Seit Ihrer letzten Entsperrung wurde das Hauptpasswort {count}-mal falsch eingegeben. Waren Sie das nicht, ist jemand mit Ihrem Login angemeldet – ändern Sie Ihr Login-Passwort.',
+  notice_new_device:
+    'Diese Erweiterung hat Ihren Tresor zum ersten Mal entsperrt. Darüber wurde eine E-Mail an Ihre Adresse geschickt.',
+  notice_last_unlock: 'Zuletzt entsperrt:',
+  notice_this_device: 'diese Erweiterung',
+  notice_other_device: 'anderer Browser',
+  notice_unknown_browser: 'unbekannter Browser',
 
   page_none:
     'Zugangsdaten lassen sich nur in https-Seiten einfügen. Öffnen Sie die Anmeldeseite und klicken Sie die Erweiterung erneut an.',

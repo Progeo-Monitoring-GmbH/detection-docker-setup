@@ -13,6 +13,10 @@ endpoint that hands out or changes vault data wants that token (header
 X-Vault-Session) on top of the login: a stolen login alone opens nothing.
 Wrong master passwords are counted on the keyset in the database - not in
 the cache, a lost cache must not reset the count - and slow down, then lock.
+
+An unlock names the browser it comes from (activity.py): one that never
+unlocked this vault before is mailed to the user, and the answer tells the
+client about the unlock before this one.
 """
 
 import hashlib
@@ -23,7 +27,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from progeo.helper.basics import wlog
-from progeo.vault import audit, policy, protocol
+from progeo.vault import activity, audit, policy, protocol
 from progeo.vault.common import DB, VaultError, bad_request, conflict, forbidden, json_object, now
 from progeo.vault.models import Vault, VaultAudit, VaultKeyset, VaultMember, VaultSession
 
@@ -89,6 +93,7 @@ def enroll(request, data):
         raise bad_request("invalid_signature", "key_signature: does not verify.")
     protected = protocol.encrypted(data.get("protected_private_keys"), "protected_private_keys",
                                    policy.MAX_PRIVATE_KEYS_BYTES)
+    claimed = activity.claim(data)
     auth_salt = secrets.token_hex(16)
     try:
         with transaction.atomic(using=DB):
@@ -104,8 +109,10 @@ def enroll(request, data):
                 protected_private_keys=protected,
             )
             audit.record(Action.KEYS_ENROLLED, request, suite=suite, kdf_memory_kib=kdf["memory_kib"],
-                         kdf_iterations=kdf["iterations"])
+                         kdf_iterations=kdf["iterations"], **claimed.detail())
             vaults.create(request, keyset, data.get("personal_vault"), Vault.Kind.PERSONAL)
+            # The browser the master password was chosen in is known from the start.
+            activity.seen(request, claimed)
     except IntegrityError:
         # Two enrollments at once: the second finds the first one's row.
         raise conflict("already_enrolled", "This user has keys already.") from None
@@ -114,13 +121,14 @@ def enroll(request, data):
 
 # ---------------------------------------------------------------------------- the master password
 
-def _check_auth_key(request, auth_key: bytes):
+def _check_auth_key(request, auth_key: bytes, claimed=None):
     """The user's keyset if `auth_key` is the right one. A wrong one is
     counted and written to the audit log - committed before the refusal is
     raised - and too many of them wait, then lock: then even the right key
-    is refused, unchecked and uncounted."""
+    is refused, unchecked and uncounted. The lock is mailed to the user."""
     user = request.user
     refusal = None
+    lock = False
     with transaction.atomic(using=DB):
         keyset = VaultKeyset.objects.using(DB).select_for_update().filter(user_id=user.pk).first()
         if keyset is None:
@@ -146,30 +154,40 @@ def _check_auth_key(request, auth_key: bytes):
                 wlog(f"user {user.pk}: locked for {policy.unlock_lock_seconds()}s after wrong master passwords",
                      tag="[VAULT]")
             keyset.save(using=DB, update_fields=["failed_unlocks", "last_failed_at", "locked_until"])
-            audit.record(Action.UNLOCK_LOCKED if lock else Action.UNLOCK_FAILED, request)
+            audit.record(Action.UNLOCK_LOCKED if lock else Action.UNLOCK_FAILED, request,
+                         **(claimed.detail() if claimed else {}))
             refusal = forbidden("unlock_failed", "Wrong master password.")
+    if lock:
+        activity.notify(user, "unlock_locked", request, minutes=max(1, round(policy.unlock_lock_seconds() / 60)))
     if refusal is not None:
         raise refusal
     return keyset
 
 
 def unlock(request, data):
-    """POST keys/unlock/ {"auth_key"}: the encrypted private keys and a
-    session token - shown once, stored as its hash."""
+    """POST keys/unlock/ {"auth_key", "device", "client"}: the encrypted
+    private keys and a session token - shown once, stored as its hash - and
+    what the user should know about the unlocks before this one (`activity`)."""
     from progeo.helper.login_throttle import client_ip
 
-    auth_key = protocol.auth_key(json_object(data).get("auth_key"))
-    keyset = _check_auth_key(request, auth_key)
+    data = json_object(data)
+    auth_key = protocol.auth_key(data.get("auth_key"))
+    claimed = activity.claim(data)
+    keyset = _check_auth_key(request, auth_key, claimed)
     token = secrets.token_urlsafe(32)
     current = now()
     with transaction.atomic(using=DB):
+        before = activity.before_unlock(request.user.pk, claimed)
+        device, new_device = activity.seen(request, claimed)
         VaultSession.objects.using(DB).filter(user_id=request.user.pk, expires_at__lte=current).delete()
         VaultSession.objects.using(DB).create(
             user_id=request.user.pk, token_hash=_token_hash(token), created_at=current, last_used_at=current,
             expires_at=current + policy.session_max_seconds(), ip=client_ip(request)[:64],
-            user_agent=(request.headers.get("User-Agent") or "")[:255],
+            user_agent=(request.headers.get("User-Agent") or "")[:255], device=device,
         )
-        audit.record(Action.UNLOCKED, request)
+        audit.record(Action.UNLOCKED, request, new_device=new_device, **claimed.detail())
+    if new_device:
+        activity.notify(request.user, "new_device", request, extension=claimed.client == "extension")
     return {
         "session": token,
         "idle_seconds": policy.session_idle_seconds(),
@@ -177,6 +195,7 @@ def unlock(request, data):
         "user_id": request.user.pk,
         "kdf": kdf_of(keyset),
         "protected_private_keys": keyset.protected_private_keys,
+        "activity": {"new_device": new_device, **before},
         **public_keys(keyset),
     }
 
@@ -233,7 +252,8 @@ def lock(request, data):
 def change_password(request, data):
     """POST keys/password/: a new master password - new derivation, new auth
     key, the same private keys encrypted anew by the client. Needs the
-    current auth key again; every other session ends."""
+    current auth key again; every other session ends, and no other browser
+    counts as known any more."""
     data = json_object(data)
     current_key = protocol.auth_key(data.get("auth_key"))
     kdf = protocol.kdf(data.get("kdf"))
@@ -252,8 +272,10 @@ def change_password(request, data):
             protected_private_keys=protected, password_changed_at=timezone.now(), updated_at=timezone.now(),
         )
         ended = revoke_sessions(request.user.pk, keep=request.vault_session)
+        activity.forget_devices(request.user.pk, keep_id=request.vault_session.device_id)
         audit.record(Action.PASSWORD_CHANGED, request, sessions_ended=ended, kdf_memory_kib=kdf["memory_kib"],
                      kdf_iterations=kdf["iterations"])
+    activity.notify(request.user, "password_changed", request)
     return {"changed": True, "sessions_ended": ended}
 
 
@@ -292,9 +314,13 @@ def reset(request, target, confirm_lost=False):
         Vault.objects.using(DB).filter(pk__in=kept).update(rotation_required=True)
         VaultMember.objects.using(DB).filter(user_id=target.pk).update(**vaults.NO_KEY)
         sessions = revoke_sessions(target.pk)
+        activity.forget_devices(target.pk)
         keyset.delete(using=DB)
         audit.record(Action.KEYS_RESET, request, target_user_id=target.pk, by_admin=target.pk != request.user.pk,
                      vaults_lost=len(lost), vaults_pending=len(kept), sessions_ended=sessions)
+    own = target.pk == request.user.pk
+    # An administrator's browser is not where the user's vault was used from.
+    activity.notify(target, "keys_reset", request if own else None, by_admin=not own)
     return {"reset": True, "vaults_lost": [str(pk) for pk in lost_ids], "vaults_pending": [str(pk) for pk in kept]}
 
 

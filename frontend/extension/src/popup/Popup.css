@@ -49,6 +49,14 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* The unlock before this one: small print, a line of its own above the logins. */
+.vault-popup-notice {
+  margin-bottom: 8px;
+  color: var(--bs-secondary-color);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
 .vault-popup-loading {
   padding: 16px 0;
   color: var(--bs-secondary-color);

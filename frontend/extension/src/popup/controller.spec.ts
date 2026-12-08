@@ -10,6 +10,7 @@ import type { Login, LoginOutcome } from '../portal';
 import {
   clearSnapshot,
   deadlineOf,
+  deviceId,
   IDLE_ALARM,
   readSnapshot,
   saveSnapshot,
@@ -151,6 +152,7 @@ beforeEach(async () => {
     }),
     transport: server.transportFor(1),
     loadPins: async () => pins,
+    deviceId,
     readSnapshot,
     saveSnapshot,
     clearSnapshot,
@@ -364,6 +366,8 @@ describe('the unlocked vault between two popups', () => {
       'expiresAt',
       'idleMs',
       'keys',
+      // What the server said at the unlock (no secret).
+      'notice',
       'session',
       'userId',
     ]);
@@ -498,5 +502,85 @@ describe('keys of others', () => {
       ['Kundenportal', null],
       ['Neues Portal', 'Technik neu'],
     ]);
+  });
+});
+
+describe('noticing someone else at the vault', () => {
+  const unlockBodies = () =>
+    server.requests
+      .filter((request) => request.path === 'keys/unlock/')
+      .map((request) => request.body as Record<string, unknown>);
+
+  it('names itself to the server: as the extension, by an id kept in its storage', async () => {
+    const controller = await unlocked();
+    const device = browser.storage.local.values.get('vaultDevice') as string;
+    expect(device).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    // The portal's client of the specs names no browser; the extension does.
+    expect(unlockBodies().pop()).toMatchObject({
+      device,
+      client: 'extension',
+    });
+    expect([...server.devices.get(1)!]).toEqual([device]);
+    // Its first unlock: new to the server, which mails the user.
+    expect(stateOf(controller, 'unlocked').notice).toMatchObject({
+      new_device: true,
+      failed_unlocks: 0,
+      last_unlock: { this_device: false },
+    });
+
+    await controller.lock();
+    await controller.unlock(MASTER);
+    expect(browser.storage.local.values.get('vaultDevice')).toBe(device);
+    expect(unlockBodies().pop()).toMatchObject({ device });
+    expect(stateOf(controller, 'unlocked').notice).toEqual({
+      new_device: false,
+      failed_unlocks: 0,
+      last_unlock: {
+        time: server.now,
+        ip: '192.0.2.7',
+        client: 'extension',
+        browser: 'Firefox 133 · Windows',
+        this_device: true,
+      },
+    });
+  });
+
+  it('says what happened since the last unlock - wrong master passwords first', async () => {
+    const controller = await opened();
+    expect(await failure(controller.unlock('nicht-das-Hauptpasswort'))).toBe(
+      'unlock_failed',
+    );
+    expect(await failure(inPortal.unlock('auch-nicht-das-richtige'))).toBe(
+      'unlock_failed',
+    );
+    await controller.unlock(MASTER);
+    expect(stateOf(controller, 'unlocked').notice?.failed_unlocks).toBe(2);
+
+    await controller.lock();
+    await controller.unlock(MASTER);
+    expect(stateOf(controller, 'unlocked').notice?.failed_unlocks).toBe(0);
+  });
+
+  it('still says it in the next popup: the note is kept with the unlocked vault, and gone with it', async () => {
+    const controller = await unlocked();
+    const notice = stateOf(controller, 'unlocked').notice;
+    expect(notice).not.toBeNull();
+    expect(storedSnapshot()!.notice).toEqual(notice);
+
+    const next = await opened();
+    expect(stateOf(next, 'unlocked').notice).toEqual(notice);
+    await next.lock();
+    expect(storedSnapshot()).toBeUndefined();
+  });
+
+  it('counts as new in every popup where the storage keeps nothing', async () => {
+    browser.storage.local.set = async () => {
+      throw new Error('full');
+    };
+    await (await unlocked()).lock();
+    const controller = await unlocked();
+    const [first, second] = unlockBodies().slice(-2);
+    expect(first.device).not.toBe(second.device);
+    expect(stateOf(controller, 'unlocked').notice?.new_device).toBe(true);
   });
 });

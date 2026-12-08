@@ -12,7 +12,7 @@ AREA_MODULES = {
         module_permissions_as_user monitoring_auth oidc permission_version rechte_api
         staff_admin_api staff_bulk_permissions staff_impersonation staff_user_qr_codes user_management_security user_profile
         user_profile_actions login_throttle password_change_link pattern_login
-        vault_protocol vault_keys vault_sharing vault_items vault_zero_knowledge vault_audit vault_browser_client
+        vault_protocol vault_keys vault_sharing vault_items vault_zero_knowledge vault_audit vault_activity vault_browser_client
     """,
     "alarms": """
         admin_overview_and_test_notification alarm_archive_split alarm_episodes alarm_evaluation_and_check alarm_thresholds_unit
@@ -35,12 +35,14 @@ AREA_MODULES = {
     "devices": """
         controller_qrcodes controller_wifi device_commands device_thresholds device_legacy_query legacy_query_token
         device_lorawan device_overview device_provisioning device_statistics_api device_sms device_status_job m5_device
+        find_shared_device_hashes
         firmware_update firmware_upload router_firmware manusensor dm_orders production production_overview server_time werk_app
         flasher_routers flasher_profiles flasher_admin flasher_assignments flasher_language flasher_provisioned flasher_reports
     """,
     "exports": "exports lageplan_export",
     "integrations": """
-        airtable_dm_sensors airtable_device_configs airtable_locations airtable_fill_missing cad_import data_transfer_api interface_api
+        airtable_dm_sensors airtable_device_configs airtable_locations airtable_fill_missing airtable_flag
+        cad_import data_transfer_api interface_api
         legacy_gprs legacy_climate_null legacy_gprs_port gprs_state sensor_count_from_samples legacy_gprs_config dragino
         geobase_endpoints geobase_import
         hardware_from_project_type
@@ -48,7 +50,7 @@ AREA_MODULES = {
         matrix_account_sync modbus_tcp node_sync
     """,
     "locations": """
-        auto_lageplans customer_project_nr drop_is_plans favorites_api login_warmup koords_to_points lageplan_edit
+        auto_lageplans customer_project_nr location_change_account drop_is_plans favorites_api login_warmup koords_to_points lageplan_edit
         location_admin location_geo_and_admin_api
         location_timeline_and_measurepoints measurepoints_api plan_detect plan_detect_api dm_transfer plan_meters plan_ocr
         location_language_abroad location_readiness plan_cables auto_repair readiness_qa screen_review screen_review_elements

@@ -1,4 +1,5 @@
 import { b64u, b64uBytes, wipe } from '../../src/main/vault/bytes';
+import type { UnlockActivity } from '../../src/main/vault/vaultApi';
 import { VaultClient } from '../../src/main/vault/vaultClient';
 import { Keys } from '../../src/main/vault/vaultCrypto';
 
@@ -21,6 +22,8 @@ export type Unlocked = {
   session: string;
   /** The private keys as Keys.serialize() writes them, base64url. */
   keys: string;
+  /** What the unlock told about the ones before it - shown until the vault locks. */
+  notice?: UnlockActivity | null;
 };
 
 export class ExtensionVaultClient extends VaultClient {
@@ -31,7 +34,11 @@ export class ExtensionVaultClient extends VaultClient {
     }
     const serialized = this.keys.serialize();
     try {
-      return { session: this.session, keys: b64u(serialized) };
+      return {
+        session: this.session,
+        keys: b64u(serialized),
+        notice: this.lastUnlock,
+      };
     } finally {
       wipe(serialized);
     }
@@ -49,6 +56,7 @@ export class ExtensionVaultClient extends VaultClient {
       this.forget();
       this.keys = keys;
       this.session = state.session;
+      this.lastUnlock = state.notice ?? null;
     } finally {
       wipe(serialized);
     }

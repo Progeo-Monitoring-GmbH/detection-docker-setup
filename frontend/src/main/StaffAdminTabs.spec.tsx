@@ -68,12 +68,9 @@ describe('staffTabOf', () => {
 
 let container: HTMLDivElement;
 let root: Root;
-let search = '';
-
-const Search = () => {
-  search = useLocation().search;
-  return null;
-};
+// The router's query, shown in the page (a render must not write outer variables).
+const Search = () => <output data-testid="router-search">{useLocation().search}</output>;
+const search = () => document.querySelector('[data-testid="router-search"]')?.textContent;
 
 beforeEach(() => {
   api.answers = {};
@@ -126,7 +123,7 @@ describe('StaffAdminTabs', () => {
     );
     expect(shown('staff-notifications')).toBe(true);
     expect(shown('staff-messaging')).toBe(true);
-    expect(search).toBe('?tab=notifications');
+    expect(search()).toBe('?tab=notifications');
     // The users tab stays mounted (its filters and selection are kept).
     expect(shown('staff-users')).toBe(true);
   });
@@ -143,7 +140,7 @@ describe('StaffAdminTabs', () => {
         ) as HTMLElement
       ).click(),
     );
-    expect(search).toBe('?case=7&tab=users');
+    expect(search()).toBe('?case=7&tab=users');
     expect(shown('staff-users')).toBe(true);
   });
 

@@ -2,6 +2,7 @@ import { clearCopied } from './clipboard';
 import type { PinStore } from './pins';
 import {
   apiErrorOf,
+  type Browser,
   type ResetAnswer,
   type StatusAnswer,
   type Transport,
@@ -62,8 +63,10 @@ export class VaultSession {
     transport: Transport,
     pins: PinStore,
     kdfLeast = KDF_DEFAULT,
+    /** What this browser names itself as at an unlock (device.ts). */
+    browser: Browser = {},
   ) {
-    this.client = new VaultClient(transport, userId, pins, kdfLeast);
+    this.client = new VaultClient(transport, userId, pins, kdfLeast, browser);
   }
 
   // Arrow functions: handed to useSyncExternalStore and event handlers as they are.

@@ -158,7 +158,13 @@ const GanttRow = ({
 }) => {
   const { t } = useTranslation();
   const segments = caseSegments(flow, now, muteStartOf(flow.id, activity.events));
-  let sentIndex = 0;
+  // The number of each sent point (1, 2, ...) - shown when it has no stage.
+  const sentNumbers = new Map<number, number>();
+  flow.points.forEach((point, index) => {
+    if (point.type === 'sent') {
+      sentNumbers.set(index, sentNumbers.size + 1);
+    }
+  });
   return (
     <div
       role="button"
@@ -201,7 +207,7 @@ const GanttRow = ({
         })}
         {flow.points.map((point, index) => {
           if (point.type === 'sent') {
-            sentIndex += 1;
+            const sentIndex = sentNumbers.get(index) ?? 0;
             const left = placeAt(Date.parse(point.at), start, end);
             return (
               left != null && (

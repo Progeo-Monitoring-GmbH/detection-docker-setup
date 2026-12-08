@@ -861,7 +861,8 @@ class ScriptedRoot:
     def push(self, objects):
         results = []
         for item in _wire(objects):
-            stored = {"kind": item["kind"], "uid": item["uid"], "hash": f"root-{node_objects.payload_hash(item['data'])}", "data": item["data"]}
+            stored = {"kind": item["kind"], "uid": item["uid"],
+                      "hash": f"root-{node_objects.payload_hash(item['data'])}", "data": item["data"]}
             self.objects[(item["kind"], item["uid"])] = stored
             results.append({"kind": item["kind"], "uid": item["uid"], "status": "applied", "hash": stored["hash"]})
         return {"version": 1, "results": results}
@@ -916,8 +917,10 @@ def test_measurements_wait_while_the_root_does_not_know_the_device(scripted):
 def test_a_device_the_root_has_is_taken_with_its_location(scripted):
     location_uid, raw_hash = _uid(), f.unique("device")
     scripted.root.objects = {
-        ("location", location_uid): {"kind": "location", "uid": location_uid, "hash": "h1", "data": {"name": "Halle Nord", "project_id": 880220}},
-        ("device", raw_hash): {"kind": "device", "uid": raw_hash, "hash": "h2", "data": {"location": location_uid, "hardware": "smartex mx"}},
+        ("location", location_uid): {"kind": "location", "uid": location_uid, "hash": "h1",
+                                     "data": {"name": "Halle Nord", "project_id": 880220}},
+        ("device", raw_hash): {"kind": "device", "uid": raw_hash, "hash": "h2",
+                               "data": {"location": location_uid, "hardware": "smartex mx"}},
     }
     # Known here already (it reported in before the project arrived).
     known = ProgeoDevice.objects.using(DB).create(raw_hash=raw_hash, hardware="unbekannt")

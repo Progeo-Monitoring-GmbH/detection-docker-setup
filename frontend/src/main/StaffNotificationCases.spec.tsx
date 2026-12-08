@@ -194,11 +194,9 @@ describe('StaffNotificationCases', () => {
   });
 
   it('switches to the Zeitstrahl in the URL and opens its cases in the same modal', async () => {
-    let search = '';
-    const Search = () => {
-      search = useLocation().search;
-      return null;
-    };
+    // The router's query, shown in the page (a render must not write outer variables).
+    const Search = () => <output data-testid="router-search">{useLocation().search}</output>;
+    const search = () => document.querySelector('[data-testid="router-search"]')?.textContent;
     await act(async () => {
       root.render(
         <MemoryRouter initialEntries={['/staff/?tab=notifications']}>
@@ -211,14 +209,14 @@ describe('StaffNotificationCases', () => {
     expect(byTestId('timeline-stub')).toBeNull();
 
     await act(async () => document.querySelector<HTMLElement>('[data-testid="staff-notifications-view"][data-test-key="timeline"]')!.click());
-    expect(search).toBe('?tab=notifications&view=timeline');
+    expect(search()).toBe('?tab=notifications&view=timeline');
     expect(container.querySelector('.rdt_Table')).toBeNull();
 
     await act(async () => byTestId('timeline-stub')!.click());
     expect(byTestId('staff-notifications-detail')).not.toBeNull();
 
     await act(async () => document.querySelector<HTMLElement>('[data-testid="staff-notifications-view"][data-test-key="list"]')!.click());
-    expect(search).toBe('?tab=notifications');
+    expect(search()).toBe('?tab=notifications');
     expect(byTestId('timeline-stub')).toBeNull();
   });
 });

@@ -4175,7 +4175,7 @@ const en = {
   vault_forgot: 'Forgot the master password?',
   vault_locked_by_idle: 'Locked after a time without activity.',
   vault_locked_by_server:
-    'The session ended (time limit, or locked from another device).',
+    'The session ended (time limit, locked from another device, or after an alarm – then you received an e-mail).',
   vault_reset_title: 'Start over with new keys',
   vault_reset_text:
     'Without the master password your keys cannot be opened. You can throw them away and set up a new vault: your personal vault and everything in it is deleted for good. Shared vaults stay; a manager has to hand you their keys again.',
@@ -4231,6 +4231,9 @@ const en = {
   vault_item_folder: 'Folder',
   vault_item_totp: 'One-time code secret (TOTP)',
   vault_item_notes: 'Notes',
+  vault_item_decoy: 'Decoy item: alarm as soon as someone fetches its password',
+  vault_item_decoy_hint:
+    'An item nobody opens in normal use. Whoever fetches its password – also by opening or copying it – raises an alarm at once: an e-mail to the account and to the administrators of the password manager, and the unlocked sessions of the account end. Once saved, the item is marked as a decoy nowhere, not even for you – an intruder must not be able to step around it. Remember which one it is. To delete it: open it (alarm), unlock again and delete it within 10 minutes.',
   vault_item_updated: 'Changed',
   vault_item_unreadable: 'not readable',
   vault_item_read_only: 'You can read this vault, not change it.',
@@ -4388,6 +4391,32 @@ const en = {
   vault_audit_action_item_updated: 'Item changed',
   vault_audit_action_item_deleted: 'Item deleted',
   vault_audit_action_item_secret_read: 'Password fetched',
+  vault_audit_action_alert_bulk_read: 'Alarm: many passwords fetched',
+  vault_audit_action_alert_decoy_read: 'Alarm: decoy item fetched',
+  vault_activity: 'Activity',
+  vault_activity_open: 'See activity',
+  vault_activity_text:
+    'Where your vault is unlocked right now and what happened with your account in the password manager. If any of it was not you, someone knows your login and your master password: lock on all devices and change both from a device you trust.',
+  vault_activity_sessions: 'Unlocked sessions',
+  vault_activity_entries: 'History',
+  vault_activity_browser: 'Browser',
+  vault_activity_unlocked_at: 'Unlocked',
+  vault_activity_last_used: 'Last used',
+  vault_activity_this_session: 'This session',
+  vault_activity_this_device: 'This browser',
+  vault_activity_other_device: 'Another browser',
+  vault_activity_extension: 'Browser extension',
+  vault_activity_unknown_browser: 'Unknown browser',
+  vault_activity_by: 'by {{name}}',
+  vault_activity_items_one: '{{count}} item',
+  vault_activity_items_other: '{{count}} items',
+  vault_notice_last_unlock: 'Last unlocked:',
+  vault_notice_failed_one:
+    'Since your last unlock the master password was entered incorrectly {{count}} time. If that was not you, someone is signed in with your login – change your login password.',
+  vault_notice_failed_other:
+    'Since your last unlock the master password was entered incorrectly {{count}} times. If that was not you, someone is signed in with your login – change your login password.',
+  vault_notice_new_device:
+    'This browser unlocked your vault for the first time. An e-mail about it was sent to your address.',
   vault_audit_action_denied: 'Access denied',
   vault_audit_action_refused: 'Request refused',
   vault_admin_title: 'Password manager – administration',

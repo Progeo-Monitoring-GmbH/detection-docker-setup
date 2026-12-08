@@ -383,6 +383,13 @@ VAULT_UNLOCK_LOCK_SECONDS = parse_int(os.getenv("VAULT_UNLOCK_LOCK_SECONDS"), 15
 VAULT_KDF_MIN_MEMORY_KIB = parse_int(os.getenv("VAULT_KDF_MIN_MEMORY_KIB"), 19456)
 VAULT_KDF_MIN_ITERATIONS = parse_int(os.getenv("VAULT_KDF_MIN_ITERATIONS"), 2)
 VAULT_MAX_ITEMS_PER_VAULT = parse_int(os.getenv("VAULT_MAX_ITEMS_PER_VAULT"), 5000)
+# Alarm (progeo/vault/activity.py): one user fetches the secrets of ITEMS
+# different items within SECONDS - 0 items = no such alarm. An alarm (this
+# one, or a fetched decoy item) ends the user's unlocked sessions unless
+# VAULT_ALARM_LOCKS=0.
+VAULT_BULK_READ_ITEMS = parse_int(os.getenv("VAULT_BULK_READ_ITEMS"), 20)
+VAULT_BULK_READ_SECONDS = parse_int(os.getenv("VAULT_BULK_READ_SECONDS"), 10 * 60)
+VAULT_ALARM_LOCKS = parse_boolean(os.getenv("VAULT_ALARM_LOCKS", "1"))
 # The HMAC key of the audit log's hash chain (progeo/vault/audit.py); empty =
 # derived from SECRET_KEY. Set it once and keep it: after a change the older
 # entries verify only with the old value (manage.py vault_audit_verify
