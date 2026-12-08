@@ -4,7 +4,7 @@ Django settings for progeo project.
 import os
 import sys
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from progeo import drf_config, oauth2_bcp
 from progeo.helper.basics import flog, read_env
@@ -297,8 +297,19 @@ READINESS_AUTO_RECHECK = parse_boolean(os.getenv("READINESS_AUTO_RECHECK", "1"))
 
 # Origin the provisioned controllers send their samples to (control.url of the
 # config, helper/device_provisioning.py) - on a local dev system e.g. the LAN
-# address of the backend.
-DEVICE_SAMPLE_BASE_URL = (os.getenv("DEVICE_SAMPLE_BASE_URL") or "").strip().rstrip("/") or "https://api.progeo.com"
+# address of the backend. A node server's devices send to the node (which
+# relays to the root) over its own controller hotspot (scripts/setup_wifi.sh):
+# its fixed address CONTROLLER_IP, whatever address the node has upstream.
+CONTROLLER_IP = (os.getenv("CONTROLLER_IP") or "").strip() or "192.168.161.1"
+_node_sample_url = f"{(os.getenv('PROTOCOL') or '').strip() or 'https'}://{CONTROLLER_IP}"
+DEVICE_SAMPLE_BASE_URL = (os.getenv("DEVICE_SAMPLE_BASE_URL") or "").strip().rstrip("/") or (
+    _node_sample_url if PROGEO_CONFIG_IS_NODE_SERVER else "https://api.progeo.com"
+)
+# The devices post to that host - a bare address (https://192.168.161.1) that
+# DJANGO_ALLOWED_HOSTS does not list.
+_sample_host = urlsplit(DEVICE_SAMPLE_BASE_URL).hostname if DEVICE_SAMPLE_BASE_URL else None
+if _sample_host and ALLOWED_HOSTS and "*" not in ALLOWED_HOSTS and _sample_host not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(_sample_host)
 
 PRETTY_DATE_FORMAT = "%d.%m.%Y, %H:%M"
 DATETIME_FORMAT = PRETTY_DATE_FORMAT

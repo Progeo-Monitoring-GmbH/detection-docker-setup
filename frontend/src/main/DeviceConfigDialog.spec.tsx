@@ -62,6 +62,7 @@ const render = (node: React.ReactNode) => {
   act(() => root.render(<MemoryRouter>{node}</MemoryRouter>));
 };
 
+const lastPanel = () => hooks.panels[hooks.panels.length - 1];
 const byTestId = (id: string) => document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 
 afterEach(() => {
@@ -87,7 +88,7 @@ describe('the config dialog of the device overview', () => {
     openDialog(DEVICE);
 
     expect(byTestId('lua-panel')).not.toBeNull();
-    const { props } = hooks.panels.at(-1)!;
+    const { props } = lastPanel();
     expect(props.device).toBe(DEVICE);
     expect([props.locationId, props.peSwitched, props.canEdit]).toEqual([7, true, true]);
     expect(byTestId('device-config-dialog-offline')).toBeNull();
@@ -97,7 +98,7 @@ describe('the config dialog of the device overview', () => {
     const onSaved = vi.fn();
     openDialog(DEVICE, { onSaved });
 
-    const { props } = hooks.panels.at(-1)!;
+    const { props } = lastPanel();
     (props.onPullResistanceSaved as (value: number) => void)(40);
     (props.onPeSwitchedSaved as (value: boolean) => void)(false);
 
@@ -109,7 +110,7 @@ describe('the config dialog of the device overview', () => {
 
     expect(byTestId('legacy-panel')).not.toBeNull();
     expect(byTestId('lua-panel')).toBeNull();
-    expect(hooks.panels.at(-1)!.props).toMatchObject({ deviceId: 31, locationId: 7, canEdit: true });
+    expect(lastPanel().props).toMatchObject({ deviceId: 31, locationId: 7, canEdit: true });
   });
 
   it('warns that an offline device will probably not answer', () => {

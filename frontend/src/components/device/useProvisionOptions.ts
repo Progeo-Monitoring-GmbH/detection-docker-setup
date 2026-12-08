@@ -40,6 +40,9 @@ type ServerDefaults = {
   pulldown_resistance?: number | null;
   firmware?: string | null;
   m5?: M5Defaults | null;
+  /** A node server: the WiFi of its controller hotspot, which its devices join. */
+  wifi_ssid?: string;
+  wifi_pwd?: string;
 };
 
 type LocationsResponse = {
@@ -74,6 +77,8 @@ const withServerDefaults =
     pulldown_resistance: String(
       defaults.pulldown_resistance ?? current.pulldown_resistance,
     ),
+    wifi_ssid: defaults.wifi_ssid ?? current.wifi_ssid,
+    wifi_pwd: defaults.wifi_pwd ?? current.wifi_pwd,
   });
 
 /** A list of the response - [] where it is missing. */

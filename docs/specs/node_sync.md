@@ -25,12 +25,20 @@ registers once with a token; the root then creates a new account for it.
 | `PROGEO_CONFIG_IS_ROOT_SERVER` | `1` | `0` |
 | `PROGEO_CONFIG_IS_NODE_SERVER` | `0` | `1` |
 | `PROGEO_CONFIG_HAS_ROOT_SERVER` | empty | the root's API address, e.g. `api.progeo.com` |
+| `DEVICE_SAMPLE_BASE_URL` | empty (= `https://api.progeo.com`) | empty (= `<PROTOCOL>://<CONTROLLER_IP>`, the node's hotspot) |
 
 - `PROGEO_CONFIG_HAS_ROOT_SERVER` without a scheme means `https://` – plain `http://` only for an IP address
   or `localhost` (a root in the own network). A full URL (`http://…`, `https://…`) is taken as it is. It is
   the address the root's `/v1/…` routes answer on.
 - The root's node endpoints answer 404 unless `PROGEO_CONFIG_IS_ROOT_SERVER=1`; the node's link endpoints
   answer 404 unless `PROGEO_CONFIG_IS_NODE_SERVER=1`.
+- Devices set up on a node send their samples to the node, which relays them to the root (section 4,
+  measurements). They join the node's own Wi-Fi (controller hotspot, `scripts/setup_wifi.sh`), a network
+  apart from the node's uplink to the router. Its address `CONTROLLER_IP` (default `192.168.161.1`) is fixed,
+  whether the uplink is cable or Wi-Fi, static or DHCP (`scripts/setup_uplink_network.sh`, `UPLINK_MODE`) –
+  so a node's devices default to `<PROTOCOL>://<CONTROLLER_IP>`, and device setup fills in the hotspot's SSID
+  and password. That host is added to `ALLOWED_HOSTS`; `scripts/setup_local_tls.sh` puts it into the
+  node's certificate.
 - The node needs celery (worker + beat) for the hourly run and the run after a change. Without it only
   "Sync now" synchronizes.
 

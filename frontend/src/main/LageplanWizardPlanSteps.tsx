@@ -5,6 +5,7 @@
  */
 import type { ComponentProps, ReactNode } from 'react';
 import type { AuthContextType } from '../../hooks/CoreAuthProvider';
+import { useAirtableEnabled } from '../../hooks/usePermissions';
 import ImageCanvasStage from '../components/ui/ImageCanvasStage.tsx';
 import HeatLimitationStage from '../components/device/HeatLimitationStage';
 import type { HeatLimitation } from '../components/device/sensorHeatmapTypes';
@@ -255,25 +256,30 @@ export const LageplanKlemmlisteStep = ({
   devices: WizardDevice[];
   staff: boolean;
   onNamesApplied: () => void;
-}) => (
-  <StepCard
-    number={7}
-    step="klemmliste"
-    title={staff ? 'MEA documents and Klemmliste' : 'Klemmliste'}
-  >
-    <LageplanKlemmliste
-      // A new location starts the step afresh: its documents, no Klemmliste of the last one.
-      key={locationId}
-      auth={auth}
-      locationId={locationId}
-      devices={devices.map((device) => ({
-        id: device.id,
-        label: deviceLabel(device),
-        first_sensor_order: device.first_sensor_order,
-      }))}
-      staff={staff}
-      // The new names show on the plan and in the sensor list.
-      onNamesApplied={onNamesApplied}
-    />
-  </StepCard>
-);
+}) => {
+  // The MEA documents come from Airtable - none without it configured.
+  const airtable = useAirtableEnabled();
+  return (
+    <StepCard
+      number={7}
+      step="klemmliste"
+      title={staff && airtable ? 'MEA documents and Klemmliste' : 'Klemmliste'}
+    >
+      <LageplanKlemmliste
+        // A new location starts the step afresh: its documents, no Klemmliste of the last one.
+        key={locationId}
+        auth={auth}
+        locationId={locationId}
+        devices={devices.map((device) => ({
+          id: device.id,
+          label: deviceLabel(device),
+          first_sensor_order: device.first_sensor_order,
+        }))}
+        staff={staff}
+        airtable={airtable}
+        // The new names show on the plan and in the sensor list.
+        onNamesApplied={onNamesApplied}
+      />
+    </StepCard>
+  );
+};

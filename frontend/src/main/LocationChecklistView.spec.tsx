@@ -19,6 +19,8 @@ import {
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 const hooks = vi.hoisted(() => ({
   auth: { user: { is_staff: true } },
+  // Airtable configured on the server (useAirtableEnabled).
+  airtable: true,
   snackbar: { enqueueSnackbar: vi.fn() },
   translation: {
     t: (key: string, options?: Record<string, unknown>) =>
@@ -68,6 +70,10 @@ vi.mock('../axiosConfig', () => ({
   },
 }));
 vi.mock('../../hooks/CoreAuthProvider', () => ({ useAuth: () => hooks.auth }));
+vi.mock('../../hooks/usePermissions', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useAirtableEnabled: () => hooks.airtable,
+}));
 vi.mock('notistack', () => ({ useSnackbar: () => hooks.snackbar }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -337,6 +343,17 @@ describe('fixPath', () => {
 describe('LocationChecklistView Airtable fix', () => {
   const inDialog = (selector: string) =>
     document.body.querySelector<HTMLElement>(selector);
+
+  it('offers no Airtable fix on a server without Airtable', () => {
+    hooks.airtable = false;
+    try {
+      render('/checklist/location/?location=5');
+      expect(byKey('checklist-detail', 'airtable')).not.toBeNull();
+      expect(byKey('checklist-fix', 'airtable')).toBeNull();
+    } finally {
+      hooks.airtable = true;
+    }
+  });
 
   it('shows what Airtable would change and saves only the confirmed changes', () => {
     render('/checklist/location/?location=5');

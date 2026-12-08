@@ -8,8 +8,10 @@
 #   that is mounted into nginx), created once and kept - so the trust stays
 #   when the certificate is renewed.
 # - Certificate: CERT_LOCAL (.env, docker/nginx/ssl) / progeo-local.crt + .key
-#   for DNS_FRONT_NAMES, DNS_BACK_NAMES, localhost, this machine's host name
-#   and the names or IP addresses given as arguments.
+#   for DNS_FRONT_NAMES, DNS_BACK_NAMES, localhost, this machine's host name,
+#   the controller hotspot's address (CONTROLLER_IP, default 192.168.161.1 -
+#   the controllers send to https://<it>) and the names or IP addresses given
+#   as arguments.
 # - Trust on this machine: the system's CA store (curl, python) and Chromium
 #   (policy "CACertificates", every user) - the kiosk display shows the portal
 #   without a certificate warning.
@@ -82,8 +84,14 @@ is_ip() {
 # The certificate's names as openssl wants them: DNS:a,DNS:b,IP:127.0.0.1 -
 # each once, in a fixed order (it is compared with the installed certificate).
 subject_alt_names() {
-  local name names=() ips=(127.0.0.1) host
+  local name names=() ips=(127.0.0.1) host hotspot
   host="$(hostname)"
+  # scripts/setup_wifi.sh: the controllers reach the portal there.
+  hotspot="$(env_value CONTROLLER_IP)"
+  hotspot="${hotspot:-192.168.161.1}"
+  if is_ip "${hotspot}"; then
+    ips+=("${hotspot}")
+  fi
   for name in $(env_value DNS_FRONT_NAMES) $(env_value DNS_BACK_NAMES) localhost "${host}" "${host}.local" "$@"; do
     if is_ip "${name}"; then
       ips+=("${name}")

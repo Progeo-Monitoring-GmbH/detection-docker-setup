@@ -4,6 +4,7 @@ import { ArrowRepeat } from 'react-bootstrap-icons';
 import { useSnackbar } from 'notistack';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../../hooks/CoreAuthProvider';
+import { useAirtableEnabled } from '../../../hooks/usePermissions';
 import axiosConfig from '../../axiosConfig';
 import { staffFlags } from '../../main/access';
 import { showRequestError } from '../ui/Snackbar.jsx';
@@ -50,7 +51,8 @@ const useAirtableSync = (onLocationsChanged?: () => void) => {
  * is_staff_admin): syncs the locations with Airtable
  * (/v1/device/provision/airtable/sync/) and shows the result - the projects
  * without a location, to create them - in a dialog (AirtableSyncPanel).
- * Renders nothing for anyone else. On the location overview and the
+ * Renders nothing for anyone else, nor without Airtable configured
+ * (useAirtableEnabled). On the location overview and the
  * Verwaltung page. `onLocationsChanged`: names changed or locations were
  * created - the page reloads its list.
  */
@@ -58,8 +60,9 @@ const AirtableSyncButton = ({ onLocationsChanged }: { onLocationsChanged?: () =>
   const auth = useAuth();
   const { t } = useTranslation();
   const { syncing, result, setResult, sync } = useAirtableSync(onLocationsChanged);
+  const airtable = useAirtableEnabled();
 
-  if (!staffFlags(auth?.user).isStaffOrSuperuser) {
+  if (!airtable || !staffFlags(auth?.user).isStaffOrSuperuser) {
     return null;
   }
 

@@ -95,6 +95,23 @@ def test_models_are_ascii_and_the_locations_type_is_the_default():
         provisioning.parse_settings({"model": "toaster"})
 
 
+@pytest.mark.parametrize("node", [True, False])
+def test_a_nodes_devices_join_its_hotspot_by_default(staff_client, location, settings, monkeypatch, node):
+    """On a node the WiFi of a new device defaults to the node's controller
+    hotspot (scripts/setup_wifi.sh) - elsewhere there is no WiFi default."""
+    settings.PROGEO_CONFIG_IS_NODE_SERVER = node
+    monkeypatch.setattr(
+        "progeo.v1.viewsets.device_provisioning_mixin.get_controller_wifi", lambda: ("Nordhalle-Box", "halle-pass-17"),
+    )
+
+    defaults = staff_client.get("/v1/device/provision/locations/").json()["defaults"]
+
+    if node:
+        assert (defaults["wifi_ssid"], defaults["wifi_pwd"]) == ("Nordhalle-Box", "halle-pass-17")
+    else:
+        assert "wifi_ssid" not in defaults and "wifi_pwd" not in defaults
+
+
 def test_the_chosen_model_goes_into_config_and_device(staff_client, location):
     preview = _preview(staff_client, location, model="smartex® vt")
     assert 'model = "smartex vt",' in preview["config"]
@@ -167,6 +184,20 @@ def test_the_router_section_is_optional(staff_client, location):
 def test_sample_url_follows_the_setting(settings):
     settings.DEVICE_SAMPLE_BASE_URL = "http://192.168.0.42:8383"
     assert provisioning.sample_url(1312) == "http://192.168.0.42:8383/v1/device/1312/sample/"
+
+
+def test_a_node_without_sample_address_refuses_instead_of_sending_to_the_root(staff_client, location, settings):
+    """A node server has no default (settings.py): its devices would otherwise
+    post to api.progeo.com instead of the node."""
+    settings.DEVICE_SAMPLE_BASE_URL = ""
+
+    with pytest.raises(provisioning.ProvisionError, match="DEVICE_SAMPLE_BASE_URL"):
+        provisioning.sample_url(1312)
+    response = staff_client.post("/v1/device/provision/preview/", {"location": location.pk}, format="json")
+
+    assert response.status_code == 400
+    assert "DEVICE_SAMPLE_BASE_URL" in response.content.decode()
+    assert not ProgeoDevice.objects.using(f.DB).filter(location=location).exists()
 
 
 def test_preview_saves_nothing_and_numbers_after_existing_devices(staff_client, location):

@@ -109,6 +109,7 @@ class Command(BaseCommand):
                 "interval_sec": device.data_interval,
                 "pulldown_resistance": device.pull_resistance,
             })
+            url = provisioning.sample_url(project_id)
         except provisioning.ProvisionError as exc:
             return f"its settings are not valid for a config ({exc})", None
         return None, {
@@ -117,5 +118,5 @@ class Command(BaseCommand):
             "project_id": project_id,
             "device_hash": device_hash,
             "token": token.raw_hash,
-            "url": provisioning.sample_url(project_id),
+            "url": url,
         }

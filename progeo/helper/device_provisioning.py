@@ -26,6 +26,12 @@ from progeo.v1.models import LimitedToken, ProgeoDevice, ProgeoLocation
 
 # Below settings.DEVICE_SAMPLE_BASE_URL (default DEFAULT_SAMPLE_BASE_URL).
 DEFAULT_SAMPLE_BASE_URL = "https://api.progeo.com"
+# settings.DEVICE_SAMPLE_BASE_URL is empty on a node server without one.
+NO_SAMPLE_URL = (
+    "DEVICE_SAMPLE_BASE_URL is not set - on a node server it must name the address "
+    "the devices reach this node under (e.g. https://192.168.0.16), "
+    "otherwise they would send to the root server"
+)
 SAMPLE_PATH = "/v1/device/{project_id}/sample/"
 RS485_PATH = "/v1/device/lorawan/{project_id}/"
 
@@ -258,8 +264,13 @@ def generate_token() -> str:
 
 
 def sample_url(project_id) -> str:
-    base_url = (getattr(settings, "DEVICE_SAMPLE_BASE_URL", "") or DEFAULT_SAMPLE_BASE_URL).rstrip("/")
-    return base_url + SAMPLE_PATH.format(project_id=project_id)
+    """Where a device of the project sends its samples (ProvisionError: none set, see NO_SAMPLE_URL)."""
+    base_url = getattr(settings, "DEVICE_SAMPLE_BASE_URL", None)
+    if base_url is None:
+        base_url = DEFAULT_SAMPLE_BASE_URL
+    if not base_url:
+        raise ProvisionError(NO_SAMPLE_URL)
+    return base_url.rstrip("/") + SAMPLE_PATH.format(project_id=project_id)
 
 
 def rs485_path(plan) -> str:

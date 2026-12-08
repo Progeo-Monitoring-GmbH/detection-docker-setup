@@ -31,7 +31,7 @@ const hooks = vi.hoisted(() => ({
   permissions: { hasPermission: () => true, isLoading: false },
 }));
 vi.mock('../../hooks/CoreAuthProvider', () => ({ useAuth: () => hooks.auth }));
-vi.mock('../../hooks/usePermissions', () => ({ default: () => hooks.permissions }));
+vi.mock('../../hooks/usePermissions', () => ({ default: () => hooks.permissions, useAirtableEnabled: () => true }));
 // The heavy parts of the steps - not what this is about.
 vi.mock('../components/ui/ImageCanvasStage.tsx', () => ({ default: () => null }));
 vi.mock('../components/device/HeatLimitationStage', () => ({ default: () => null }));

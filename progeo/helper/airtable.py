@@ -16,6 +16,18 @@ from django.conf import settings
 logger = logging.getLogger(__name__)
 
 
+def _placeholder(value: str) -> bool:
+    """Empty, or the "~~~~~~~~" of django.env.template."""
+    return not value.strip("~ ")
+
+
+def configured() -> bool:
+    """Airtable is set up on this server (AIRTABLE_API_KEY and AIRTABLE_BASE_ID):
+    the frontend shows its buttons and panels only then (module-permissions'
+    `airtable`)."""
+    return AirtableHelper().configured
+
+
 class AirtableHelper:
     """Small wrapper around ``pyairtable.Api`` for the progeo bases."""
 
@@ -32,8 +44,9 @@ class AirtableHelper:
 
     @property
     def configured(self) -> bool:
-        """Whether an API key and a base id are available."""
-        return bool(self._api_key and self._base_id)
+        """Whether an API key and a base id are available - the template's
+        "~~~~~~~~" placeholder counts as missing."""
+        return not _placeholder(self._api_key) and not _placeholder(self._base_id)
 
     @property
     def api(self):

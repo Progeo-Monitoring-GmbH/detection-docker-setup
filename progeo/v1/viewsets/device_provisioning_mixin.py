@@ -2,6 +2,7 @@
 
 
 from django.apps import apps
+from django.conf import settings as django_settings
 from django.db import transaction
 from django.db.models import DateTimeField, OuterRef, Subquery
 from django.utils import timezone
@@ -13,6 +14,7 @@ from progeo.helper import device_provisioning as provisioning
 from progeo.helper.account_db import default_account
 from progeo.helper.airtable import AirtableHelper
 from progeo.helper.basics import RequestFailed, RequestSuccess, ilog
+from progeo.helper.controller_wifi import get_controller_wifi
 from progeo.helper.firmware import list_bundles as list_firmware_bundles
 from progeo.helper.location_access import (
     configured_accounts,
@@ -88,6 +90,15 @@ class DeviceProvisioningMixin:
             raise provisioning.ProvisionError("Location not found or without project_id")
         return rows[0]
 
+    @staticmethod
+    def _hotspot_wifi():
+        """On a node server its devices join the node's controller hotspot
+        (scripts/setup_wifi.sh) - its credentials are the WiFi default."""
+        if not django_settings.PROGEO_CONFIG_IS_NODE_SERVER:
+            return {}
+        ssid, password = get_controller_wifi()
+        return {"wifi_ssid": ssid, "wifi_pwd": password} if ssid else {}
+
     @require_module_permissions("module_devices_provision")
     @action(detail=False, url_path="provision/locations", methods=["GET"])
     def provision_locations(self, request, *args, **kwargs):
@@ -114,6 +125,7 @@ class DeviceProvisioningMixin:
                 "protective_earth": 0,
                 "firmware": default_bundle["id"] if default_bundle else None,
                 "m5": {**provisioning.M5_DEFAULTS, "threshold_mv": provisioning.M5_THRESHOLD_DEFAULTS},
+                **self._hotspot_wifi(),
             },
             "m5_model": M5_MODEL,
             # The new device's profile for the LUA Flasher app (FLASHER_ENABLED):

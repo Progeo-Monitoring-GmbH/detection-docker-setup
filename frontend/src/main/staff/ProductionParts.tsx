@@ -3,6 +3,7 @@ import type { TFunction } from 'i18next';
 import { CheckLg, ExclamationTriangle, Wrench } from 'react-bootstrap-icons';
 import Plot from 'react-plotly.js';
 import { useTranslation } from 'react-i18next';
+import { useAirtableEnabled } from '../../../hooks/usePermissions';
 import {
   FullscreenButton,
   FullscreenFrame,
@@ -169,6 +170,8 @@ type OrderChoice = {
 /** The page's header: the order filter and Airtable's failure. */
 export const ProductionHeader = ({ data, order, setOrder }: OrderChoice) => {
   const { t } = useTranslation();
+  // Without Airtable configured its failure is no news.
+  const airtable = useAirtableEnabled();
   return (
     <PanelCard
       title={t('pr_title')}
@@ -194,7 +197,7 @@ export const ProductionHeader = ({ data, order, setOrder }: OrderChoice) => {
       }
     >
       <div className="staff-insights-subtitle">{t('pr_subtitle')}</div>
-      {data?.airtable_fehler && (
+      {airtable && data?.airtable_fehler && (
         <div
           className="pr-airtable-error"
           data-testid="production-airtable-error"

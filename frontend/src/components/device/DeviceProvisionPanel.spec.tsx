@@ -13,6 +13,8 @@ import { duplicateTestIds } from '../../testIds';
 const api = vi.hoisted(() => ({
   previews: [] as Record<string, unknown>[],
   confirms: [] as Record<string, unknown>[],
+  // More defaults of provision/locations (a node server sends its hotspot WiFi).
+  defaults: {} as Record<string, unknown>,
   // The LUA Flasher module of provision/locations (off unless a test turns it on).
   flasher: {
     profiles: false,
@@ -72,6 +74,7 @@ vi.mock('../../axiosConfig', () => ({
               rs485_enabled: false,
               threshold_mv: { '136': 891, '72': 450, '40': 76, '24': 8 },
             },
+            ...api.defaults,
           },
           m5_model: 'M5 AIN4',
           firmware_bundles: [],
@@ -224,6 +227,7 @@ beforeEach(() => {
   api.previews.length = 0;
   api.confirms.length = 0;
   api.flasher = { profiles: false, users: [] };
+  api.defaults = {};
   api.airtable = { first: null, answers: [], gets: 0, fail: false };
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -266,6 +270,29 @@ describe('the config sections of "Gerät hinzufügen"', () => {
     // Nothing to choose without a bundle on the server.
     expect(one('device-provision-sections-edit', 'firmware')).toBeNull();
     expect(duplicateTestIds(document.body)).toEqual([]);
+  });
+
+  it("takes a node server's hotspot WiFi as the default", () => {
+    api.defaults = { wifi_ssid: 'Nordhalle-Box', wifi_pwd: 'halle-pass-17' };
+    act(() => root.unmount());
+    root = createRoot(container);
+    act(() =>
+      root.render(
+        <DeviceProvisionPanel
+          locationId={7}
+          onCreated={() => undefined}
+          onClose={() => undefined}
+        />,
+      ),
+    );
+
+    expect(card('wifi')?.textContent).toContain('Nordhalle-Box');
+    click(one('device-provision-generate'));
+
+    expect(api.previews[0]).toMatchObject({
+      wifi_ssid: 'Nordhalle-Box',
+      wifi_pwd: 'halle-pass-17',
+    });
   });
 
   it('changes a section in its dialog; cancel keeps the values', () => {

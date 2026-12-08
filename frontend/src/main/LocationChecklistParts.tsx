@@ -46,6 +46,8 @@ const StatusIcon = ({ severity }: { severity: Severity }) =>
 
 /** "Beheben" of the Airtable check: loads the project right here. */
 type AirtableFixButton = {
+  /** Airtable is configured on the server - else no "Beheben". */
+  enabled: boolean;
   linking: boolean;
   preview: (id: number) => void;
 };
@@ -172,7 +174,7 @@ const FailedDetail = ({
       {...repeatedTestId('checklist-detail', check.key)}
     >
       {checkDetail(t, check)}
-      {check.key === AIRTABLE_FIX && (
+      {check.key === AIRTABLE_FIX && airtable.enabled && (
         <button
           type="button"
           className="btn btn-link btn-sm p-0 ms-2 align-baseline"

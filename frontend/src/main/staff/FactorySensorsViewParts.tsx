@@ -3,6 +3,7 @@ import type { TFunction } from 'i18next';
 import { Spinner } from 'react-bootstrap';
 import { CloudArrowDown, PlusLg } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
+import { useAirtableEnabled } from '../../../hooks/usePermissions';
 import KpiStrip from '../../components/ui/kit/KpiStrip';
 import PanelCard from '../../components/ui/kit/PanelCard';
 import PillButton from '../../components/ui/kit/PillButton';
@@ -60,6 +61,8 @@ export const FactorySensorsHeader = ({
   onCreate,
 }: HeaderProps) => {
   const { t } = useTranslation();
+  // The import reads Airtable - hidden without it configured.
+  const airtable = useAirtableEnabled();
   return (
     <PanelCard
       title={t('fs_title')}
@@ -79,13 +82,15 @@ export const FactorySensorsHeader = ({
             onChange={setProject}
             testId="factory-sensors-project"
           />
-          <PillButton
-            label={t('fs_import_title')}
-            icon={<CloudArrowDown size={12} />}
-            variant="ghost"
-            onClick={onImport}
-            testId="factory-sensors-import"
-          />
+          {airtable && (
+            <PillButton
+              label={t('fs_import_title')}
+              icon={<CloudArrowDown size={12} />}
+              variant="ghost"
+              onClick={onImport}
+              testId="factory-sensors-import"
+            />
+          )}
           <PillButton
             label={t('fs_create_title')}
             icon={<PlusLg size={12} />}

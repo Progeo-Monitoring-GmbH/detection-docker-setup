@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Spinner } from 'react-bootstrap';
 import { ArrowClockwise } from 'react-bootstrap-icons';
+import { useAirtableEnabled } from '../../hooks/usePermissions';
 import LocationPicker, {
   type PickableLocation,
 } from '../components/location/LocationPicker';
@@ -84,6 +85,7 @@ const LocationChecklistView = () => {
   );
   const readiness = useLocationReadiness(locationId, setLocations);
   const airtable = useAirtableFix(readiness.applyReadiness);
+  const airtableEnabled = useAirtableEnabled();
 
   return (
     <div className="location-checklist" data-testid="location-checklist">
@@ -118,6 +120,7 @@ const LocationChecklistView = () => {
         <ChecklistDetails
           data={readiness.readiness}
           airtable={{
+            enabled: airtableEnabled,
             linking: airtable.linkingAirtable,
             preview: airtable.previewAirtable,
           }}

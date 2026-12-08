@@ -248,12 +248,14 @@ class UserModulePermissionView(APIView):
         return plain
 
     def get(self, request, *args, **kwargs):
-        from progeo.helper import activity
+        from progeo.helper import activity, airtable
 
         user = request.user
         # Whether the frontend sends usage events (with the user's consent) -
-        # from the real user, also in the "show as normal user" view.
-        tracking = {"activity_tracking": activity.tracking_allowed(request)}
+        # from the real user, also in the "show as normal user" view. And
+        # whether Airtable is configured: without it the frontend hides its
+        # buttons and panels.
+        tracking = {"activity_tracking": activity.tracking_allowed(request), "airtable": airtable.configured()}
         if request.GET.get("as_user") and user.is_superuser:
             # A superuser rarely holds explicit grants - the defaults every
             # new user gets keep the portal usable in this view.

@@ -23,6 +23,8 @@ const cache = vi.hoisted(() => ({ entries: new Map<string, unknown>() }));
 const hooks = vi.hoisted(() => ({
   auth: { user: { is_staff: false, user_id: 5 } as Record<string, unknown>, viewAsUser: false },
   permissions: { hasPermission: (_code?: string): boolean => true, isLoading: false },
+  // Airtable configured on the server (useAirtableEnabled).
+  airtable: true,
   snackbar: { enqueueSnackbar: () => undefined },
   translation: { t: (key: string) => key },
 }));
@@ -86,7 +88,10 @@ vi.mock('./overviewCache', async (importOriginal) => ({
   },
 }));
 vi.mock('../../hooks/CoreAuthProvider', () => ({ useAuth: () => hooks.auth }));
-vi.mock('../../hooks/usePermissions', () => ({ default: () => hooks.permissions }));
+vi.mock('../../hooks/usePermissions', () => ({
+  default: () => hooks.permissions,
+  useAirtableEnabled: () => hooks.airtable,
+}));
 vi.mock('notistack', () => ({ useSnackbar: () => hooks.snackbar }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -236,6 +241,20 @@ describe('LocationsOverview filters and cache', () => {
     } finally {
       hooks.permissions = permissions;
       hooks.auth = auth;
+    }
+  });
+
+  it('hides "Mit Airtable abgleichen" on a server without Airtable', async () => {
+    const auth = hooks.auth;
+    hooks.auth = { ...auth, user: { is_staff: true, user_id: 5 } };
+    hooks.airtable = false;
+    try {
+      await render();
+      expect(onlyConnectedSwitch()).not.toBeNull();
+      expect(container.querySelector('[data-testid="airtable-sync-button"]')).toBeNull();
+    } finally {
+      hooks.auth = auth;
+      hooks.airtable = true;
     }
   });
 

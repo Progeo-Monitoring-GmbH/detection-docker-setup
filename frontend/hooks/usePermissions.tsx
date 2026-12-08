@@ -15,6 +15,8 @@ type ModulePermissionPayload = {
   enabled: string[];
   /** Usage analysis on for this user (normal user, ACTIVITY_TRACKING_ENABLED). */
   activity_tracking?: boolean;
+  /** Airtable is configured on the server (AIRTABLE_API_KEY): its buttons and panels show. */
+  airtable?: boolean;
 };
 
 type PermissionResponsePayload =
@@ -61,6 +63,7 @@ const normalizePermissionPayload = (
       payload?.enabled ||
       Object.keys(permissions).filter((key) => permissions[key]),
     activity_tracking: payload?.activity_tracking === true,
+    airtable: payload?.airtable === true,
   };
 };
 
@@ -209,12 +212,12 @@ const fetchPermissionPayload = async (auth: AuthContextType, token: string) => {
 type UserClaims = { user_id?: number | string } | null;
 
 /**
- * The backend's `activity_tracking` flag of the logged-in user (from the
- * cached module permissions) - without usePermissions' forwarding of
- * single-module users, so it can run on every page (useActivityTracking).
- * It belongs to one user: false until that user's payload has loaded.
+ * A flag of the logged-in user's module-permissions payload (cached) -
+ * without usePermissions' forwarding of single-module users, so it can run
+ * on every page. It belongs to one user: false until that user's payload
+ * has loaded.
  */
-export const useActivityTrackingFlag = () => {
+const usePayloadFlag = (flag: 'activity_tracking' | 'airtable') => {
   const auth = useAuth();
   const token = auth?.token || '';
   const userId = (auth?.user as UserClaims)?.user_id ?? null;
@@ -231,19 +234,28 @@ export const useActivityTrackingFlag = () => {
     fetchPermissionPayload(auth, token)
       .then(
         (payload) =>
-          isMounted &&
-          setState({ userId, on: Boolean(payload.activity_tracking) }),
+          isMounted && setState({ userId, on: Boolean(payload[flag]) }),
       )
       .catch(() => isMounted && setState({ userId, on: false }));
     return () => {
       isMounted = false;
     };
-  }, [auth, token, userId]);
+  }, [auth, token, userId, flag]);
 
   return (
     Boolean(token) && userId != null && state.userId === userId && state.on
   );
 };
+
+/** The backend's `activity_tracking` flag (useActivityTracking). */
+export const useActivityTrackingFlag = () =>
+  usePayloadFlag('activity_tracking');
+
+/**
+ * Airtable is configured on the server (the backend's `airtable` flag):
+ * without it the Airtable buttons and panels are hidden - false while loading.
+ */
+export const useAirtableEnabled = () => usePayloadFlag('airtable');
 
 /**
  * The state every usePermissions shares: a component that mounts later has

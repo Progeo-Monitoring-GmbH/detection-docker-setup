@@ -106,6 +106,7 @@ const render = async (props: Partial<React.ComponentProps<typeof LageplanKlemmli
         locationId={7078}
         devices={[]}
         staff
+        airtable
         onNamesApplied={onNamesApplied}
         {...props}
       />,
@@ -188,6 +189,14 @@ describe('LageplanKlemmliste', () => {
     await render({ staff: false });
 
     expect(api.get).not.toHaveBeenCalled();
+    expect(byTestId('lageplan-wizard-mea-documents')).toBeNull();
+    expect(byTestId('upload-stub')).not.toBeNull();
+  });
+
+  it('shows no Airtable documents without Airtable configured and asks nothing', async () => {
+    await render({ airtable: false });
+
+    expect(api.get).not.toHaveBeenCalledWith(expect.stringContaining('airtable_documents'));
     expect(byTestId('lageplan-wizard-mea-documents')).toBeNull();
     expect(byTestId('upload-stub')).not.toBeNull();
   });

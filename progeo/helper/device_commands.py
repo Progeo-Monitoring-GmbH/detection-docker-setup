@@ -1087,7 +1087,7 @@ def emulate_measurement(device, mux, sensors=None, location=None, user=None):
     `sensors` is the device's real sensor count (from its newest measurement),
     not the possibly stale provisioning token. A missing/expired token is
     created/renewed so emulation also works for older devices."""
-    from progeo.helper.device_provisioning import sample_url
+    from progeo.helper.device_provisioning import ProvisionError, sample_url
 
     existing = transfer_token(device)
     if sensors is None:
@@ -1108,8 +1108,12 @@ def emulate_measurement(device, mux, sensors=None, location=None, user=None):
         "project_id": str(device.project_id),
     }
     try:
+        url = sample_url(device.project_id)
+    except ProvisionError as exc:
+        raise EmulateError(str(exc)) from None
+    try:
         response = requests.post(
-            sample_url(device.project_id), json=payload,
+            url, json=payload,
             headers={"Authorization": f"Token {token.raw_hash}"}, timeout=EMULATE_TIMEOUT_SEC,
         )
     except requests.RequestException as exc:

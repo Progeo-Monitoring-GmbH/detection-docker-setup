@@ -60,6 +60,11 @@ vi.mock('../../axiosConfig', () => ({
 // Stable like the real context value - the page loads again when it changes.
 const auth = vi.hoisted(() => ({}));
 vi.mock('../../../hooks/CoreAuthProvider', () => ({ useAuth: () => auth }));
+// Airtable configured on the server (useAirtableEnabled).
+vi.mock('../../../hooks/usePermissions', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useAirtableEnabled: () => true,
+}));
 vi.mock('notistack', () => ({
   useSnackbar: () => ({ enqueueSnackbar: api.snackbar }),
 }));

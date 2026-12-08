@@ -35,6 +35,7 @@ def _production_settings(**env):
         "'cors_regexes': s.CORS_ALLOWED_ORIGIN_REGEXES, 'csrf': s.CSRF_TRUSTED_ORIGINS,"
         "'signing_is_secret': s.SIMPLE_JWT['SIGNING_KEY'] == s.SECRET_KEY,"
         "'hosts': s.ALLOWED_HOSTS, 'staging_keys': s.STAGING_IMPORT_GPG_KEY_FILES,"
+        "'sample_base_url': s.DEVICE_SAMPLE_BASE_URL,"
         "'redis_urls': [s.CACHES['default']['LOCATION'], s.CHANNEL_LAYERS['default']['CONFIG']['hosts'][0]['address']]}))"
     )
     result = subprocess.run(
@@ -70,6 +71,34 @@ def test_a_redis_password_with_url_characters_keeps_host_and_port():
         parts = urlsplit(url)
         assert (parts.hostname, parts.port) == ("progeo-redis", 6379)
         assert unquote(parts.password) == password
+
+
+def test_the_devices_address_is_an_allowed_host():
+    """Devices on a node post to its LAN address (https://192.168.0.16) - Django
+    refused that host with 400 as long as only the DNS names were allowed."""
+    loaded = _production_settings(
+        DJANGO_ALLOWED_HOSTS="api.progeo.local", DEVICE_SAMPLE_BASE_URL="https://192.168.0.16:8443/",
+    )
+
+    assert loaded["sample_base_url"] == "https://192.168.0.16:8443"
+    assert "192.168.0.16" in loaded["hosts"]
+
+
+@pytest.mark.parametrize(("env", "expected"), [
+    ({"PROGEO_CONFIG_IS_NODE_SERVER": "0"}, "https://api.progeo.com"),
+    # The hotspot's address, the same whatever address the node has upstream.
+    ({"PROGEO_CONFIG_IS_NODE_SERVER": "1"}, "https://192.168.161.1"),
+    ({"PROGEO_CONFIG_IS_NODE_SERVER": "1", "CONTROLLER_IP": "10.42.0.1", "PROTOCOL": "http"}, "http://10.42.0.1"),
+])
+def test_a_node_servers_devices_send_to_its_hotspot_not_to_the_root(env, expected):
+    loaded = _production_settings(**{
+        "DEVICE_SAMPLE_BASE_URL": "", "CONTROLLER_IP": "", "PROTOCOL": "https",
+        "DJANGO_ALLOWED_HOSTS": "api.progeo.local", **env,
+    })
+
+    assert loaded["sample_base_url"] == expected
+    if env["PROGEO_CONFIG_IS_NODE_SERVER"] == "1":
+        assert expected.split("://")[1] in loaded["hosts"]
 
 
 @pytest.mark.parametrize("server_env", ["", "staging", "live"])

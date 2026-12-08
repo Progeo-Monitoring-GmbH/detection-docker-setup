@@ -67,6 +67,12 @@ vi.mock('../../axiosConfig', () => ({
 }));
 const auth = vi.hoisted(() => ({}));
 vi.mock('../../../hooks/CoreAuthProvider', () => ({ useAuth: () => auth }));
+// Airtable configured on the server (useAirtableEnabled).
+const flags = vi.hoisted(() => ({ airtable: true }));
+vi.mock('../../../hooks/usePermissions', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useAirtableEnabled: () => flags.airtable,
+}));
 vi.mock('notistack', () => ({
   useSnackbar: () => ({ enqueueSnackbar: api.snackbar }),
 }));
@@ -512,6 +518,17 @@ describe('FactorySensorsView refused input', () => {
 });
 
 describe('FactorySensorsView Airtable import', () => {
+  it('offers no import on a server without Airtable', async () => {
+    flags.airtable = false;
+    try {
+      await render();
+      expect(byTestId('factory-sensors-add')).not.toBeNull();
+      expect(byTestId('factory-sensors-import')).toBeNull();
+    } finally {
+      flags.airtable = true;
+    }
+  });
+
   it('previews the Airtable import of a project and imports it', async () => {
     api.post.mockImplementation((_url: string, _body: unknown, ok: Ok) =>
       ok({

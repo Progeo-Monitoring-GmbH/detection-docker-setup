@@ -36,6 +36,7 @@ const LageplanKlemmliste = ({
   locationId,
   devices,
   staff,
+  airtable,
   onNamesApplied,
 }: {
   auth: Auth;
@@ -44,11 +45,14 @@ const LageplanKlemmliste = ({
   devices: Device[];
   /** Airtable is staff only. */
   staff: boolean;
+  /** Airtable is configured on the server (useAirtableEnabled) - else no MEA documents. */
+  airtable: boolean;
   /** Names were written: the wizard reloads its measure points. */
   onNamesApplied: () => void;
 }) => {
   const { enqueueSnackbar } = useSnackbar();
-  const meaDocuments = useMeaDocuments(auth, locationId, staff);
+  const withMea = staff && airtable;
+  const meaDocuments = useMeaDocuments(auth, locationId, withMea);
   const klemmliste = useKlemmlisteApply(auth, locationId, onNamesApplied);
   const { airtableJobs } = meaDocuments;
 
@@ -63,7 +67,7 @@ const LageplanKlemmliste = ({
 
   return (
     <div className="lageplan-klemmliste" data-testid="lageplan-wizard-klemmliste">
-      {staff && <KlemmlisteDocuments state={meaDocuments} locationId={locationId} />}
+      {withMea && <KlemmlisteDocuments state={meaDocuments} locationId={locationId} />}
 
       <div className="lageplan-klemmliste-section">
         <div className="lageplan-klemmliste-section-head">
