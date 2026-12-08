@@ -10,7 +10,8 @@ class Command(BaseCommand):
         "manuSensor: creates the dm sensors of the Airtable table \"dm Sensoren\"\n"
         "(without R_Werk - the factory app or import_factory_sensors add it) -\n"
         "the same as the import on /staff/sensors/. Existing sensors keep R_Werk,\n"
-        "tag and band; only their Airtable values (Nr., order, length) are refreshed.\n\n"
+        "tag and band; only their Airtable values (Nr., order, length) are refreshed.\n"
+        "A project without a location gets one from its Airtable project (default account).\n\n"
         "Examples:\n"
         "  python manage.py import_dm_sensors --projekt 7099\n"
         "  python manage.py import_dm_sensors            (every project, ~20 s)\n"
@@ -31,6 +32,8 @@ class Command(BaseCommand):
             result = airtable_dm_sensors.apply(rows)
         except ManuSensorError as error:
             raise CommandError(error.message) from None
+        for location in airtable_dm_sensors.create_locations(airtable_dm_sensors.imported_projects(rows)):
+            self.stdout.write(f"location {location.pk} created for {location.project_id}: {location.name}")
         self._report([row for row in rows if row["aktion"] == "uebersprungen"])
         self.stdout.write(
             f"{result['angelegt']} created, {result['verknuepft']} linked, {result['aktualisiert']} updated, "

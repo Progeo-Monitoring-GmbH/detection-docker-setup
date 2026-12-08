@@ -5,9 +5,11 @@ app reads it - not the {"success", "reason"} of the other views.
 - GET  /v1/werk/baustelle/<projekt>/sensor/<sensor>/   (or .../sensor/?tag_uid=)
 - GET  /v1/werk/baustelle/<projekt>/sensor/   every factory sensor of the project
 - POST /v1/werk/baustelle/<projekt>/messungen
-  module_manusensor_enabled and access to the location of the project number.
+  module_manusensor_enabled and access to the location of the project number;
+  staff/superusers also a project with factory sensors but no location yet.
 - GET  /v1/werk/projekte/   the projects with factory sensors whose location
-  the user may open - module_manusensor_enabled, the same location access.
+  the user may open - module_manusensor_enabled, the same location access
+  (staff/superusers: every project with factory sensors).
 - POST /v1/werk/sensoren/   the factory values (factory app) - factory accounts.
 - GET  /v1/werk/sensoren/   the staff page (/staff/sensors/) - factory accounts.
 - GET  /v1/werk/sensoren/airtable/             projects to import (staff)
@@ -26,6 +28,7 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from progeo.authentication import ExpiringTokenAuthentication
 from progeo.decorator import has_module_permissions
+from progeo.helper.location_access import is_staff_admin
 from progeo.werk import airtable_dm_sensors, dm_orders, manusensor, production
 from progeo.werk.common import ManuSensorError, invalid
 from progeo.werk.werk_users import is_factory_user
@@ -78,14 +81,20 @@ class _ManuSensorView(APIView):
 
     def location_of(self, request, projekt):
         """The user's location with project number `projekt` (as the portal
-        finds it - every account of the user, staff any), else 404."""
+        finds it - every account of the user, staff any), else 404. Staff
+        and superusers may also use a project that has factory sensors but no
+        location yet (bands are produced and laid before the project gets
+        one): then the location is None and measurements keep location_pk
+        empty."""
         from progeo.v1.viewsets.locations_viewset import LocationViewSet
 
-        self.check_app_user(request)
+        user = self.check_app_user(request)
         project_id = manusensor.parse_project(projekt)
         location = None
         if project_id is not None:
             location, _account = LocationViewSet._find_location(request, project_id=project_id)
+            if location is None and is_staff_admin(user) and manusensor.has_factory_sensors(project_id):
+                return project_id, None
         if location is None:
             raise ManuSensorError(404, "projekt_unbekannt", f"Projekt {projekt} nicht gefunden.")
         return project_id, location
@@ -134,18 +143,21 @@ class ManuSensorProjectsView(_ManuSensorView):
     """The app's project picker: every project with factory sensors whose
     location the user may open (found as location_of finds it) - its number,
     the location's name, its sensors and how many of them were measured on
-    site."""
+    site. Staff and superusers get every project with factory sensors, those
+    without a location yet without a name."""
 
     def get(self, request):
         from progeo.v1.viewsets.locations_viewset import LocationViewSet
 
-        self.check_app_user(request)
+        user = self.check_app_user(request)
         counts = manusensor.project_counts()
         locations = LocationViewSet._find_project_locations(request, counts)
+        every = is_staff_admin(user)
         return Response({"projekte": [
-            {"projekt": str(project_id), "name": locations[project_id].name or None,
+            {"projekt": str(project_id),
+             "name": (locations[project_id].name or None) if project_id in locations else None,
              "sensoren": sensors, "gemessen": measured}
-            for project_id, (sensors, measured) in counts.items() if project_id in locations
+            for project_id, (sensors, measured) in counts.items() if every or project_id in locations
         ]})
 
 

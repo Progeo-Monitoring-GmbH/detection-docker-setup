@@ -132,6 +132,8 @@ export type DmImportResult = {
   aktualisiert: number;
   unveraendert: number;
   uebersprungen: number;
+  /** Locations the import created for projects without one (from Airtable). */
+  standorte?: { projekt: string; id: number; name: string }[];
 };
 
 /** The rows the import takes (creates, links or refreshes) - 0 without a preview. */

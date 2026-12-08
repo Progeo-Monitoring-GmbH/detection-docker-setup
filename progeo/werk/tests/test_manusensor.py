@@ -219,6 +219,34 @@ def test_project_list_names_the_main_location_and_staff_see_every_located_projec
     assert rows["7100"] == {"projekt": "7100", "name": "Fremd", "sensoren": 1, "gemessen": 0}
 
 
+@pytest.mark.parametrize("role", ["staff", "superuser"])
+def test_staff_use_a_project_with_factory_sensors_but_no_location(api_client, site, role):
+    FactorySensor.objects.using(f.DB).create(project_id=7101, sensor="000007", r_werk_ohm=88000)
+    # The installer needs the location.
+    assert "7101" not in [row["projekt"] for row in api_client.get("/v1/werk/projekte/").json()["projekte"]]
+    assert api_client.get("/v1/werk/baustelle/7101/sensor/").status_code == 404
+
+    user = f.make_user(staff=True) if role == "staff" else f.make_user(is_superuser=True)
+    api_client.force_authenticate(user=user)
+    rows = {row["projekt"]: row for row in api_client.get("/v1/werk/projekte/").json()["projekte"]}
+    assert rows["7101"] == {"projekt": "7101", "name": None, "sensoren": 1, "gemessen": 0}
+
+    response = api_client.get("/v1/werk/baustelle/7101/sensor/")
+    assert response.status_code == 200
+    assert [row["sensor"] for row in response.json()["sensoren"]] == ["000007"]
+    assert api_client.get("/v1/werk/baustelle/7101/sensor/7/").json()["r_werk_ohm"] == 88000
+
+    response = post(api_client, body(projekt="7101", sensor="000007", tag_uid=None, tag_text=None,
+                                     r_ohm=88100), project="7101")
+    assert response.status_code == 201
+    stored = SiteMeasurement.objects.using(f.DB).get(project_id=7101)
+    assert (stored.sensor, stored.location_pk, stored.factory_sensor.r_werk_ohm) == ("000007", None, 88000)
+
+    # Without factory sensors a project without a location stays unknown.
+    response = api_client.get("/v1/werk/baustelle/99999/sensor/")
+    assert (response.status_code, response.json()["fehler"]) == (404, "projekt_unbekannt")
+
+
 def test_project_list_queries_do_not_grow_with_the_projects(api_client, site):
     from django.db import connections
     from django.test.utils import CaptureQueriesContext

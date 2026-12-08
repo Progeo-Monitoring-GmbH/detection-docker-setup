@@ -27,6 +27,10 @@ class FakeTable:
 
     def all(self, **options):
         self.helper.calls.append((self.name, options))
+        if self.name is None:  # the projects ("Aufträge") - placeholder locations
+            if self.helper.projects_fail:
+                raise RuntimeError("Airtable down")
+            return self.helper.projects
         if self.name == "PA: dm":
             return self.helper.orders
         return self.helper.records
@@ -35,12 +39,14 @@ class FakeTable:
 class FakeHelper:
     configured = True
 
-    def __init__(self, records=(), orders=()):
+    def __init__(self, records=(), orders=(), projects=()):
         self.records = list(records)
         self.orders = list(orders)
+        self.projects = list(projects)
+        self.projects_fail = False
         self.calls = []
 
-    def table(self, name):
+    def table(self, name=None):
         return FakeTable(self, name)
 
 
@@ -49,6 +55,14 @@ def airtable(monkeypatch):
     helper = FakeHelper()
     monkeypatch.setattr("progeo.helper.airtable.AirtableHelper", lambda: helper)
     return helper
+
+
+@pytest.fixture(autouse=True)
+def default_account(monkeypatch):
+    """The account placeholder locations are created under."""
+    account = f.make_account()
+    monkeypatch.setattr("progeo.helper.account_db.default_account", lambda: account)
+    return account
 
 
 @pytest.fixture
@@ -150,8 +164,12 @@ def test_import_creates_sensors_without_r_werk_and_keeps_factory_values(api_clie
     response = api_client.post(f"/v1/werk/sensoren/airtable/{PROJECT}/")
 
     assert response.status_code == 200
-    assert response.json() == {"angelegt": 1, "verknuepft": 1, "aktualisiert": 0, "unveraendert": 0,
-                               "uebersprungen": 0, "projekt": "7024"}
+    data = response.json()
+    created = data.pop("standorte")
+    assert data == {"angelegt": 1, "verknuepft": 1, "aktualisiert": 0, "unveraendert": 0,
+                    "uebersprungen": 0, "projekt": "7024"}
+    # No Airtable project with the number: a location with just the number.
+    assert [(row["projekt"], row["name"]) for row in created] == [("7024", "7024")]
     new = FactorySensor.objects.using(f.DB).get(sensor="000001")
     assert (new.r_werk_ohm, new.airtable_record_id, new.airtable_nr, new.length_m, new.production_order) == \
         (None, "recA", "D_1", 12.5, "PROD_dm-Schmalband_7024_37")
@@ -161,11 +179,61 @@ def test_import_creates_sensors_without_r_werk_and_keeps_factory_values(api_clie
         (88120, "4711", "04A1B2C3D4E5F6", "recB")
 
     # Again: nothing to do - then Airtable's length changes.
-    assert api_client.post(f"/v1/werk/sensoren/airtable/{PROJECT}/").json()["unveraendert"] == 2
+    again = api_client.post(f"/v1/werk/sensoren/airtable/{PROJECT}/").json()
+    assert (again["unveraendert"], again["standorte"]) == (2, [])
     airtable.records[0]["fields"]["Länge"] = 13.0
     assert api_client.post(f"/v1/werk/sensoren/airtable/{PROJECT}/").json()["aktualisiert"] == 1
     assert FactorySensor.objects.using(f.DB).get(sensor="000001").length_m == 13.0
     assert FactorySensor.objects.using(f.DB).count() == 2
+
+
+def test_import_creates_the_location_from_the_airtable_project(api_client, staff, airtable, default_account):
+    from progeo.v1.models import ProgeoLocation
+
+    airtable.records = [record("recA", "1")]
+    airtable.projects = [{"id": "recP1", "fields": {
+        "Projektnummer": str(PROJECT), "Objektname": "Lagerhalle Nord", "Projekttyp": "smartex",
+        "Status": "Angebot", "Link zum Projekt": "https://airtable.com/appX/tblY/recP1",
+    }}]
+
+    data = api_client.post(f"/v1/werk/sensoren/airtable/{PROJECT}/").json()
+
+    location = ProgeoLocation.objects.using(f.DB).get(project_id=PROJECT)
+    assert data["standorte"] == [{"projekt": "7024", "id": location.pk, "name": "Lagerhalle Nord"}]
+    assert (location.account_id, location.name, location.project_type, location.airtable_url) == (
+        default_account.pk, "Lagerhalle Nord", ProgeoLocation.PROJECT_TYPE_CHOICES.SMARTEX_DM,
+        "https://airtable.com/appX/tblY/recP1")
+    name, options = airtable.calls[-1]
+    assert name is None and options["formula"] == "OR({Projektnummer}&''='7024')"
+
+    # The app can open the project now: an installer with access to the location.
+    installer = f.make_user(perms=("module_manusensor_enabled",), accounts=[default_account])
+    api_client.force_authenticate(user=installer)
+    assert [row["projekt"] for row in api_client.get("/v1/werk/projekte/").json()["projekte"]] == ["7024"]
+
+
+def test_import_keeps_an_existing_location_anywhere(api_client, staff, airtable):
+    from progeo.v1.models import ProgeoLocation
+
+    f.make_location(f.make_account(), name="Bestand", project_id=PROJECT)
+    airtable.records = [record("recA", "1")]
+
+    assert api_client.post(f"/v1/werk/sensoren/airtable/{PROJECT}/").json()["standorte"] == []
+    assert ProgeoLocation.objects.using(f.DB).filter(project_id=PROJECT).count() == 1
+    assert all(name is not None for name, _options in airtable.calls)  # the projects aren't read
+
+
+def test_import_without_sensors_or_with_airtable_down_creates_no_location(api_client, staff, airtable):
+    from progeo.v1.models import ProgeoLocation
+
+    airtable.records = [record("recA", "")]  # skipped: no number
+    assert api_client.post(f"/v1/werk/sensoren/airtable/{PROJECT}/").json()["standorte"] == []
+
+    airtable.records = [record("recA", "1")]
+    airtable.projects_fail = True
+    data = api_client.post(f"/v1/werk/sensoren/airtable/{PROJECT}/").json()
+    assert (data["angelegt"], data["standorte"]) == (1, [])
+    assert not ProgeoLocation.objects.using(f.DB).filter(project_id=PROJECT).exists()
 
 
 def test_projects_come_from_the_production_orders(api_client, staff, airtable):
@@ -283,5 +351,7 @@ def test_import_command(airtable, capsys):
     call_command("import_dm_sensors")
 
     assert list(FactorySensor.objects.using(f.DB).values_list("project_id", "sensor")) == [(PROJECT, "000001")]
-    assert "skipped" in capsys.readouterr().out
-    assert "formula" not in airtable.calls[-1][1]
+    out = capsys.readouterr().out
+    assert "skipped" in out
+    assert f"created for {PROJECT}" in out
+    assert "formula" not in [options for name, options in airtable.calls if name == "dm Sensoren"][-1]

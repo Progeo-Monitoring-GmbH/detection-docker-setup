@@ -3016,7 +3016,7 @@ const de: Record<keyof typeof en, string> = {
   fs_col_aktion: 'Import',
   fs_col_hinweis: 'Hinweis',
   fs_import_title: 'Aus Airtable importieren',
-  fs_import_hint: 'Legt die Sensoren eines Projekts aus der Airtable-Tabelle "dm Sensoren" an. Airtable kennt kein R_Werk: die Sensoren werden ohne angelegt und bekommen es von der Werks-App. Vorhandene Sensoren behalten R_Werk, Tag und Band.',
+  fs_import_hint: 'Legt die Sensoren eines Projekts aus der Airtable-Tabelle "dm Sensoren" an. Airtable kennt kein R_Werk: die Sensoren werden ohne angelegt und bekommen es von der Werks-App. Vorhandene Sensoren behalten R_Werk, Tag und Band. Hat das Projekt noch kein Objekt im Portal, wird es aus dem Airtable-Projekt angelegt (für die manuSensor-App).',
   fs_import_pick_project: 'Projekt wählen…',
   fs_import_project_option: '{{projekt}} · {{objekt}} · {{airtable}} in Airtable, {{angelegt}} angelegt',
   fs_import_project_unknown: '{{projekt}} (kein Produktionsauftrag in Airtable)',
@@ -3037,6 +3037,7 @@ const de: Record<keyof typeof en, string> = {
   fs_import_submit: 'Importieren',
   fs_import_submit_new: '{{count}} Sensoren anlegen',
   fs_import_done: 'Airtable: {{angelegt}} angelegt, {{verknuepft}} verknüpft, {{aktualisiert}} aktualisiert, {{uebersprungen}} übersprungen',
+  fs_import_location_created: 'Objekt {{projekt}} — {{name}} aus Airtable angelegt (für die manuSensor-App).',
   ftt_title: 'Feinabstimmung der Alarmschwellen',
   ftt_intro:
     'Die Ergebnisse von manage.py fine_tune_thresholds - Schwellwert je Objekt wählen und übernehmen.',

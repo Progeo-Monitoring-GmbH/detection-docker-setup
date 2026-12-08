@@ -117,6 +117,11 @@ export const useAirtableImport = (
         enqueueSnackbar(t('fs_import_done', response.data), {
           variant: 'success',
         });
+        (response.data.standorte ?? []).forEach((location) =>
+          enqueueSnackbar(t('fs_import_location_created', location), {
+            variant: 'info',
+          }),
+        );
         onImported();
       },
       (failure: Failure) => {

@@ -85,6 +85,10 @@ def normalize_tag_uid(value):
 
 # ---------------------------------------------------------------------------- factory values
 
+def has_factory_sensors(project_id):
+    return FactorySensor.objects.using(DB).filter(project_id=project_id).exists()
+
+
 def find_factory_sensor(project_id, sensor=None, tag_uid=None):
     rows = FactorySensor.objects.using(DB).filter(project_id=project_id)
     if sensor is not None:

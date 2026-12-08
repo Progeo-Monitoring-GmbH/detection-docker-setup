@@ -8,6 +8,10 @@ the factory app, a CSV or the admin add later. A re-import only refreshes
 what came from Airtable (record id, Nr., production order, length) - never
 R_Werk, tag or band.
 
+A project without a location gets one, from its Airtable project, under
+the default account (create_locations): the manuSensor app opens a
+project through its location.
+
 Nr. -> sensor number: the first run of digits ("D_123" -> 000123,
 "51 H4" -> 000051). Rows that end up on the same number in a project are
 all skipped (listed with each other), so no sensor is guessed.
@@ -29,7 +33,7 @@ import re
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 
-from progeo.helper.basics import ilog
+from progeo.helper.basics import ilog, wlog
 from progeo.werk.common import (
     DB,
     ManuSensorError,
@@ -258,12 +262,48 @@ def preview(project_id, helper=None):
 
 
 def import_project(project_id, user=None, helper=None):
-    """POST /v1/werk/sensoren/airtable/<projekt>/ (and the command with None):
-    reads Airtable again and imports - the counts."""
+    """POST /v1/werk/sensoren/airtable/<projekt>/: reads Airtable again and
+    imports - the counts and the locations created for the project
+    (create_locations)."""
     rows = plan_project(project_id, helper)
     result = apply(rows, user)
     ilog(f"dm Sensoren import {project_id or 'all'}: {result}", tag="[MANUSENSOR]")
-    return {**result, "projekt": str(project_id) if project_id is not None else None}
+    created = create_locations(imported_projects(rows), helper)
+    return {**result, "projekt": str(project_id) if project_id is not None else None,
+            "standorte": [{"projekt": str(location.project_id), "id": location.pk, "name": location.name}
+                          for location in created]}
+
+
+def imported_projects(rows):
+    """The project numbers the plan `rows` has sensors of (not only skipped rows)."""
+    return sorted({int(row["projekt"]) for row in rows if row["aktion"] != "uebersprungen"})
+
+
+def create_locations(project_ids, helper=None):
+    """A location for each of `project_ids` without one, from its Airtable
+    project (helper/airtable_locations.placeholder_locations), under the
+    default account: the manuSensor app opens a project through its location,
+    and the sensors are laid before the project would get one otherwise.
+    Never fails the import - the sensors are stored already: a problem is
+    logged and nothing is created. Returns the created locations."""
+    from progeo.helper import airtable_locations
+    from progeo.helper.account_db import default_account
+    from progeo.helper.location_access import configured_accounts
+
+    if not project_ids:
+        return []
+    account = default_account()
+    if account is None or account.pk not in {configured.pk for configured in configured_accounts()}:
+        wlog(f"dm Sensoren import: no default account - no location for {project_ids}", tag="[MANUSENSOR]")
+        return []
+    helper = helper or airtable_helper()
+    if helper is None:
+        return []
+    try:
+        return airtable_locations.placeholder_locations(project_ids, account, helper)
+    except airtable_locations.AirtableSyncError as error:
+        wlog(f"dm Sensoren import: no location for {project_ids} - {error}", tag="[MANUSENSOR]")
+        return []
 
 
 def projects(helper=None):

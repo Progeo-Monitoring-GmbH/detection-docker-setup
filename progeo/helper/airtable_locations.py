@@ -442,6 +442,46 @@ def unsign_rows(signed) -> list:
         raise AirtableSyncError("Invalid Airtable list - sync again") from None
 
 
+def placeholder_locations(project_ids, account, helper, project_type=TYPES.SMARTEX_DM) -> list:
+    """A location under `account` for each of `project_ids` that has none in
+    any account's database yet - from its Airtable project (name, type,
+    address, link) in whatever status, else with just its number. The
+    manuSensor app needs one before the sensors are laid (werk/
+    airtable_dm_sensors.py); the sync later finds it and merge-updates it
+    like any other. A type Airtable doesn't give ("Unknown") becomes
+    `project_type`. Returns the created locations; raises AirtableSyncError
+    when Airtable can't be read (nothing created then)."""
+    missing = sorted(set(project_ids) - existing_locations(project_ids).keys())
+    if not missing:
+        return []
+    rows = {}
+    # A few numbers per request: the formula goes into the URL.
+    for start in range(0, len(missing), 50):
+        chunk = missing[start:start + 50]
+        formula = "OR(" + ",".join(f"{{Projektnummer}}&''='{int(number)}'" for number in chunk) + ")"
+        try:
+            records = helper.table().all(formula=formula, fields=FIELDS)
+        except Exception as exc:  # noqa: BLE001 - any Airtable client failure
+            raise AirtableSyncError(f"Could not fetch the Airtable projects: {exc}") from None
+        for record in records:
+            row = project_row(record)
+            if row and row["project_id"] in chunk:
+                rows.setdefault(row["project_id"], row)
+    placeholders = []
+    for project_id in missing:
+        row = rows.get(project_id) or {"project_id": project_id, "name": None, "project_type": TYPES.UNKNOWN,
+                                       "airtable_url": None, "address": None, "plz": None, "city": None}
+        if row["project_type"] == TYPES.UNKNOWN:
+            row = {**row, "project_type": int(project_type)}
+        placeholders.append(row)
+    created, _skipped = create_locations(placeholders, account)
+    for location in created:
+        ilog(f"[airtable] location {location.pk} ({location.project_id} {location.name}) created under account "
+             f"{account.pk} before the project's installation"
+             f"{'' if location.project_id in rows else ' - no Airtable project with its number'}")
+    return created
+
+
 def create_locations(rows, account):
     """A location per row under `account`; rows whose project_id got a
     location meanwhile are skipped. Returns (created, skipped project_ids)."""

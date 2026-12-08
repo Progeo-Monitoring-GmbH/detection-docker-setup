@@ -2919,7 +2919,7 @@ const en = {
   fs_col_aktion: 'Import',
   fs_col_hinweis: 'Note',
   fs_import_title: 'Import from Airtable',
-  fs_import_hint: 'Creates the sensors of a project from the Airtable table "dm Sensoren". Airtable has no R_Werk: the sensors are created without it and get it from the factory app. Existing sensors keep R_Werk, tag and band.',
+  fs_import_hint: 'Creates the sensors of a project from the Airtable table "dm Sensoren". Airtable has no R_Werk: the sensors are created without it and get it from the factory app. Existing sensors keep R_Werk, tag and band. A project without a location in the portal gets one from its Airtable project (for the manuSensor app).',
   fs_import_pick_project: 'Choose a project…',
   fs_import_project_option: '{{projekt}} · {{objekt}} · {{airtable}} in Airtable, {{angelegt}} created',
   fs_import_project_unknown: '{{projekt}} (no production order in Airtable)',
@@ -2940,6 +2940,7 @@ const en = {
   fs_import_submit: 'Import',
   fs_import_submit_new: 'Create {{count}} sensors',
   fs_import_done: 'Airtable: {{angelegt}} created, {{verknuepft}} linked, {{aktualisiert}} updated, {{uebersprungen}} skipped',
+  fs_import_location_created: 'Location {{projekt}} — {{name}} created from Airtable (for the manuSensor app).',
   ftt_title: 'Alarm threshold fine-tuning',
   ftt_intro:
     'The findings of manage.py fine_tune_thresholds - pick a threshold per location and apply it.',
