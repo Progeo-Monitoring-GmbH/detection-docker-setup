@@ -505,10 +505,22 @@ Tresore und Einträge werden weiter im Portal angelegt und bearbeitet.
 
 **Bauen**
 
+PowerShell (Windows):
+
+```
+cd frontend
+$env:VAULT_PORTAL_URL = 'https://<portal>'; npm run build:extension
+```
+
+bash (Linux, macOS, Git Bash):
+
 ```
 cd frontend
 VAULT_PORTAL_URL=https://<portal> npm run build:extension
 ```
+
+In PowerShell bleibt die Variable für das Fenster gesetzt (`Remove-Item Env:VAULT_PORTAL_URL` nimmt
+sie wieder weg).
 
 Ergebnis: `extension/dist/chromium/` (Chrome, Edge) und `extension/dist/firefox/` – gleicher Code,
 nur `manifest.json` unterscheidet sich. Ohne `VAULT_PORTAL_URL` gilt `homepage` aus
@@ -518,9 +530,24 @@ Manifest erlaubt Anfragen nur dorthin. `http` nimmt der Build nur für `localhos
 „ProGeo Vault (local)“). Der Code wird nicht minifiziert – er soll lesbar sein für den, der ihn
 prüft.
 
-Zum Ausprobieren: `chrome://extensions` bzw. `edge://extensions` → Entwicklermodus → „Entpackte
-Erweiterung laden“; Firefox: `about:debugging` → „Temporäres Add-on laden“ (dauerhaft installiert
-Firefox nur signierte Erweiterungen).
+Daneben liegt je Browser `extension/dist/progeo-vault-<Version>-<chromium|firefox>.zip` – derselbe
+Ordner gepackt, `manifest.json` zuoberst, ohne Datumsangaben (gleiche Dateien, gleiche Bytes). Das
+ist die Datei für die Stores.
+
+Zum Ausprobieren:
+
+- Chrome, Edge: `chrome://extensions` bzw. `edge://extensions` → Entwicklermodus → „Entpackte
+  Erweiterung laden“ → `extension/dist/chromium`.
+- Firefox: `about:debugging#/runtime/this-firefox` → „Temporäres Add-on laden“ →
+  `extension/dist/firefox/manifest.json`. Bis zum Beenden von Firefox. „Add-on aus Datei
+  installieren“ unter `about:addons` nimmt nur, was Mozilla signiert hat: dazu das Firefox-Zip bei
+  addons.mozilla.org als selbst verteiltes („unlisted“) Add-on hochladen, zurück kommt eine
+  signierte `.xpi`. Weil der Code gebündelt ist, will Mozilla auf Nachfrage auch die Quellen samt
+  Bauanleitung.
+
+Die Erweiterung bietet nichts in der Seite an (kein Content-Script): Der Nutzer klickt ihr Symbol
+in der Symbolleiste an, meldet sich am Portal an, entsperrt den Tresor und sieht dann die Einträge
+für die Seite des Tabs.
 
 **Am Server ist nichts zu ändern.** Die Erweiterung fragt mit ihrer Host-Berechtigung für das
 Portal an, nicht als Seite einer fremden Origin: `ALLOWED_ORIGINS` bleibt, wie es ist (dort
@@ -594,9 +621,8 @@ kann die Erweiterung etwas fragen.
 
 **Nicht umgesetzt:** Einrichten des Tresors und Bearbeiten von Einträgen in der Erweiterung (im
 Portal), Speichern neuer Zugangsdaten beim Anmelden, Einmalcodes (TOTP) einfügen, Kopieren in die
-Zwischenablage, Formulare in eingebetteten Rahmen, ein Symbol im Eingabefeld. Die im Browser
-gespeicherten Passwörter importiert das Portal (Abschnitt 8, „Import aus dem Browser“) – auch eine
-Erweiterung kann sie nicht direkt lesen.
+Zwischenablage, Formulare in eingebetteten Rahmen, ein Symbol im Eingabefeld, Import der im
+Browser gespeicherten Passwörter.
 
 **Tests** – `frontend/extension/src/*.spec.ts`, Aufruf `cd frontend && npx vitest run extension`:
 

@@ -94,7 +94,9 @@ const PRODUCT_STATUS_PROFILES: Record<number, ProductStatusProfile> = {
   3: { visualization: 'tiles', sensorTable: false, heatSpread: 'field' }, // smartex® is
   7: { visualization: 'heatmap', sensorTable: false, heatSpread: 'field' }, // smartex® mx-PEEL
   8: { visualization: 'segments', sensorTable: false, heatSpread: 'field' }, // smartex® mx-va
-  9: { visualization: 'segments', sensorTable: false, heatSpread: 'field' }, // smartex® mx-al
+  // smartex® mx-al: the heatmap as on /analyse - one field per heat
+  // limitation (one sensor each), none shining into the next (heatAreas.ts).
+  9: { visualization: 'heatmap', sensorTable: false, heatSpread: 'field' },
   11: { visualization: 'points', sensorTable: true, heatSpread: 'field' }, // smartex® vt
   // smartex® io has no samples - its status page shows climate charts
   // (LocationClimatePanels), no plan.

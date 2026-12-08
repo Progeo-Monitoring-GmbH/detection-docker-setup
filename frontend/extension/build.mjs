@@ -1,10 +1,14 @@
 // Builds the browser extension of the password manager
 // (docs/specs/password_manager.md, "Browser-Erweiterung"):
 //
-//   VAULT_PORTAL_URL=https://portal.progeo.com npm run build:extension
+//   bash:        VAULT_PORTAL_URL=https://portal.progeo.com npm run build:extension
+//   PowerShell:  $env:VAULT_PORTAL_URL = 'https://portal.progeo.com'; npm run build:extension
 //
-//   extension/dist/chromium/   Chrome and Edge (load unpacked, or zip it)
-//   extension/dist/firefox/    Firefox
+//   extension/dist/chromium/   Chrome and Edge (load unpacked)
+//   extension/dist/firefox/    Firefox (about:debugging, temporary add-on)
+//   extension/dist/progeo-vault-<version>-<browser>.zip
+//                              the same folders packed, for the stores
+//                              (Firefox installs for good only what Mozilla signed)
 //
 // The two differ only in manifest.json. The portal's origin is fixed here:
 // it is the only host the extension may send requests to.
@@ -13,6 +17,7 @@ import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import react from '@vitejs/plugin-react';
 import { build } from 'vite';
+import { zipFolder } from './zip.mjs';
 
 const VERSION = '0.1.0';
 /** Firefox identifies an extension by this - never change it once it is installed anywhere. */
@@ -149,11 +154,16 @@ await build({
 
 await cp(path.join(here, 'icons'), path.join(chromium, 'icons'), { recursive: true });
 await cp(chromium, firefox, { recursive: true });
+const built = [];
 for (const [browser, folder] of [['chromium', chromium], ['firefox', firefox]]) {
   await writeFile(
     path.join(folder, 'manifest.json'),
     `${JSON.stringify(manifest(portal, browser), null, 2)}\n`,
   );
+  // manifest.json is at the top of the zip, not in a folder: the stores insist on that.
+  const zip = path.join(dist, `progeo-vault-${VERSION}-${browser}.zip`);
+  await zipFolder(folder, zip);
+  built.push(folder, zip);
 }
 
-console.log(`Extension ${VERSION} for ${portal.origin}:\n  ${chromium}\n  ${firefox}`);
+console.log(`Extension ${VERSION} for ${portal.origin}:\n  ${built.join('\n  ')}`);

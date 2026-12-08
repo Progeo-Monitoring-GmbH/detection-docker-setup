@@ -63,8 +63,10 @@ describe('isSmartexIoProject', () => {
 describe('planVisualization', () => {
   it('draws each smartex® product its own way on the plan', () => {
     expect(planVisualization(7)).toBe('heatmap'); // mx-PEEL
+    // mx-al: the heatmap, one field per heat limitation (as on /analyse).
+    expect(planVisualization(9)).toBe('heatmap');
     expect(planVisualization(3)).toBe('tiles'); // is: the Sensoransicht
-    [8, 9].forEach((value) => expect(planVisualization(value)).toBe('segments')); // mx-va, mx-al
+    expect(planVisualization(8)).toBe('segments'); // mx-va
     expect(planVisualization(1)).toBe('lines'); // dm
     expect(planVisualization(11)).toBe('points'); // vt
   });

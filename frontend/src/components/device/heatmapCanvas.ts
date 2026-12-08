@@ -171,12 +171,14 @@ const edgeFade = (distance: number, edgeCells: number) => {
  * first row is the top - i.e. the highest gy. Low heat fades out (the
  * table's emphasis); `alpha` (same shape, 0..1) makes cells more transparent
  * still, e.g. a field heatmap away from its sensors; `edgeCells` softens the
- * grid's rim. */
+ * grid's rim; a cell `mask` (gy * columns + gx) leaves the cells it doesn't
+ * mark transparent - one heat limitation's field (heatAreas.ts). */
 export const heatPixels = (
   grid: ArrayLike<number>[],
   table: Uint8ClampedArray,
   alpha?: ArrayLike<number>[],
   edgeCells = 0,
+  mask?: ArrayLike<number>,
 ): Uint8ClampedArray => {
   const rows = grid.length;
   const columns = rows ? grid[0].length : 0;
@@ -186,8 +188,11 @@ export const heatPixels = (
     const offset = (rows - 1 - gy) * columns * 4;
     const rowEdge = Math.min(gy, rows - 1 - gy);
     for (let gx = 0; gx < columns; gx += 1) {
-      const color = tableIndex(Number(row[gx]) || 0);
       const pixel = offset + gx * 4;
+      if (mask && !mask[gy * columns + gx]) {
+        continue; // stays transparent
+      }
+      const color = tableIndex(Number(row[gx]) || 0);
       pixels[pixel] = table[color];
       pixels[pixel + 1] = table[color + 1];
       pixels[pixel + 2] = table[color + 2];

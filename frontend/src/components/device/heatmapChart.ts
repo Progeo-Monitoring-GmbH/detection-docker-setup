@@ -108,6 +108,19 @@ export type ChartFrame = {
   coverage: Float64Array[] | null;
   /** Per sensor (as layout.sensors) its value in the frame. */
   values: number[];
+  /** With heat limitations: each area's own field (on the common scale)
+   * and the cells showing it (heatAreas.ts) - in the order of the areas.
+   * Drawn each within its own outline (heatmapScene.ts), so no area's heat
+   * blurs into the one beside it. */
+  areaFields?: AreaField[] | null;
+};
+
+/** One heat limitation's field: its heat (field mode: with its coverage)
+ * and per grid cell (gy * columns + gx) whether it shows it. */
+export type AreaField = {
+  grid: Float64Array[];
+  coverage: Float64Array[] | null;
+  cells: Uint8Array;
 };
 
 export type FieldRange = { min: number; max: number };
@@ -686,21 +699,30 @@ export const chartFrame = (
  * every cell from the area(s) it shows - their highest heat; in field mode
  * the area covering it most. `relative`: each area's field came normalized
  * by its own maximum - back onto the common one, so the areas compare.
+ * Every area's field is kept as well (`areaFields`).
  */
 const combineAreas = (
   areas: HeatArea[],
   parts: Array<{ grid: Float64Array[]; coverage: Float64Array[] | null; max: number }>,
   relative: boolean,
-): Pick<ChartFrame, 'grid' | 'coverage'> => {
+): Pick<ChartFrame, 'grid' | 'coverage' | 'areaFields'> => {
   const size = parts[0].grid.length;
   const columns = size ? parts[0].grid[0].length : 0;
   const field = parts[0].coverage != null;
   const grid = Array.from({ length: size }, () => new Float64Array(columns));
   const coverage = field ? Array.from({ length: size }, () => new Float64Array(columns)) : null;
   const peak = Math.max(0, ...parts.map((part) => part.max));
-  areas.forEach((area, index) => {
+  const areaFields = areas.map((area, index): AreaField => {
     const part = parts[index];
     const factor = relative && peak > 0 ? part.max / peak : 1;
+    return {
+      grid: factor === 1 ? part.grid : part.grid.map((row) => row.map((value) => value * factor)),
+      coverage: part.coverage,
+      cells: area.cells,
+    };
+  });
+  areas.forEach((area, index) => {
+    const part = areaFields[index];
     for (let gy = 0; gy < size; gy += 1) {
       for (let gx = 0; gx < columns; gx += 1) {
         if (!area.cells[gy * columns + gx]) {
@@ -712,12 +734,12 @@ const combineAreas = (
             grid[gy][gx] = part.grid[gy][gx];
           }
         } else {
-          grid[gy][gx] = Math.max(grid[gy][gx], part.grid[gy][gx] * factor);
+          grid[gy][gx] = Math.max(grid[gy][gx], part.grid[gy][gx]);
         }
       }
     }
   });
-  return { grid, coverage };
+  return { grid, coverage, areaFields };
 };
 
 /**

@@ -45,8 +45,8 @@ export type PlanPointAlignment = {
 /**
  * - lines: the points of a group, in sensor order, joined by a line (one
  *   physical run of sensors) - smartex® dm.
- * - segments: one filled area per group around its sensors - smartex® mx-va,
- *   mx-al; a group whose points carry a `shape` (an mx-va measuring field
+ * - segments: one filled area per group around its sensors - smartex® mx-va;
+ *   a group whose points carry a `shape` (an mx-va measuring field
  *   read from the plan PDF) is drawn as that outline.
  * - points: every sensor a dot with its name - smartex® vt.
  */

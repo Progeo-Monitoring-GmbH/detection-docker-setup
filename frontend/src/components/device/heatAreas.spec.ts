@@ -67,6 +67,38 @@ describe('heatAreas', () => {
 
     expect(heatAtX(layout, frame.grid, 750)).toBeCloseTo(1, 1);
     expect(heatAtX(layout, frame.grid, 250)).toBeCloseTo(0.25, 1);
+    // Each area's own field is on the same common scale.
+    const [left, right] = frame.areaFields ?? [];
+    expect(heatAtX(layout, left.grid, 250)).toBeCloseTo(0.25, 1);
+    expect(heatAtX(layout, right.grid, 750)).toBeCloseTo(1, 1);
+  });
+
+  it('keeps every area its own field - drawn alone, a cold area shows no heat at all', () => {
+    const res = response([{ pos: 1, x: 0.45 }, { pos: 2, x: 0.8 }], { '1': [50], '2': [0] });
+    const { sensors, layout } = scene(res);
+    const areas = heatAreas(layout, [LEFT, RIGHT]);
+    const frame = chartFrame(layout, frameWeights(sensors, 0, false), {
+      sigma: 0.08, heatReference: 100, fieldRange: null, areas,
+    });
+
+    const fields = frame.areaFields ?? [];
+    expect(fields.map((field) => field.cells)).toEqual(areas.map((area) => area.cells));
+    const columns = layout.xAxis.length;
+    const heatOf = (index: number) =>
+      fields[index].grid.flatMap((row, gy) =>
+        Array.from(row).filter((_, gx) => fields[index].cells[gy * columns + gx]),
+      );
+    // Even the cells along the shared outline carry only the right area's cold sensor.
+    expect(Math.max(...heatOf(1))).toBe(0);
+    expect(Math.max(...heatOf(0))).toBeGreaterThan(0.3);
+  });
+
+  it('keeps no area fields without heat limitations', () => {
+    const { sensors, layout } = scene(response([{ pos: 1, x: 0.5 }], { '1': [10] }));
+    const frame = chartFrame(layout, frameWeights(sensors, 0, false), {
+      sigma: 0.08, heatReference: 100, fieldRange: null,
+    });
+    expect(frame.areaFields).toBeUndefined();
   });
 
   it('interpolates a field per area from its own sensors', () => {

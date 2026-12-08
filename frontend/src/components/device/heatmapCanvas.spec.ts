@@ -171,6 +171,17 @@ describe('heat colours', () => {
     expect(Array.from(pixels.slice(8, 12))).toEqual([...GREEN, LIMIT]);
   });
 
+  it('leaves the cells outside a mask transparent - one heat limitation only', () => {
+    const table = heatColorTable('ratio');
+    const grid = [Float64Array.from([1, 1]), Float64Array.from([1, 1])];
+    // Cells gy * columns + gx: only the lower left one (grid[0][0]) is shown.
+    const pixels = heatPixels(grid, table, undefined, 0, Uint8Array.from([1, 0, 0, 0]));
+    const alphaAt = (pixel: number) => pixels[pixel * 4 + 3];
+    // Image rows run top down: grid[0] is the bottom row (pixels 2, 3).
+    expect(alphaAt(2)).toBe(LIMIT);
+    expect([alphaAt(0), alphaAt(1), alphaAt(3)]).toEqual([0, 0, 0]);
+  });
+
   it('softens the rim of the grid - the green ends without a hard edge', () => {
     const table = heatColorTable('ratio');
     const grid = Array.from({ length: 9 }, () => new Float64Array(9));

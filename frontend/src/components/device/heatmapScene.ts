@@ -35,6 +35,10 @@ export type Scene = {
   image: HTMLImageElement | null;
   /** The heat field, one pixel per grid cell (heatFieldCanvas). */
   heatCanvas: HTMLCanvasElement | null;
+  /** With two or more heat limitations: each area's field as its own image
+   * (areaFieldCanvases), in the order of `limits` - drawn each within its
+   * own outline instead of heatCanvas. */
+  areaCanvases?: HTMLCanvasElement[] | null;
   /** The heat's colours and opacities (heatColorTable). */
   colorTable: Uint8ClampedArray;
   /** Text next to a sensor's marker (index into layout.sensors). */
@@ -86,13 +90,18 @@ export type SceneOverlay = {
 
 type SceneSize = { width: number; height: number; dpr: number };
 
-/** The heat field as an image (one pixel per grid cell), smoothed when drawn;
- * the calm green fades out over its outer `rimCells` (the layout's border). */
-export const heatFieldCanvas = (frame: ChartFrame, colorTable: Uint8ClampedArray, rimCells = 0) => {
+/** A field (one pixel per grid cell) as an image - only the cells of `mask`
+ * if given; the calm green fades out over its outer `rimCells`. */
+const fieldCanvas = (
+  { grid, coverage }: Pick<ChartFrame, 'grid' | 'coverage'>,
+  colorTable: Uint8ClampedArray,
+  rimCells: number,
+  mask?: Uint8Array,
+) => {
   if (typeof document === 'undefined') {
     return null;
   }
-  const size = frame.grid.length;
+  const size = grid.length;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -103,15 +112,94 @@ export const heatFieldCanvas = (frame: ChartFrame, colorTable: Uint8ClampedArray
   const image = ctx.createImageData(size, size);
   // The calm green ends in a soft rim within the border, where the heat has
   // faded anyway (field mode fades by its coverage).
-  const edgeCells = frame.coverage ? 0 : rimCells;
-  image.data.set(heatPixels(frame.grid, colorTable, frame.coverage ?? undefined, edgeCells));
+  const edgeCells = coverage ? 0 : rimCells;
+  image.data.set(heatPixels(grid, colorTable, coverage ?? undefined, edgeCells, mask));
   ctx.putImageData(image, 0, 0);
   return canvas;
 };
 
+/** The heat field as an image (one pixel per grid cell), smoothed when drawn;
+ * the calm green fades out over its outer `rimCells` (the layout's border). */
+export const heatFieldCanvas = (frame: ChartFrame, colorTable: Uint8ClampedArray, rimCells = 0) =>
+  fieldCanvas(frame, colorTable, rimCells);
+
+/**
+ * With two or more heat limitations: each area's field as an image of its
+ * own (its cells only), in the order of the areas - drawn each within its
+ * own outline, so the smoothing doesn't blur one area's heat into the next.
+ * Null otherwise (the one heat image is drawn).
+ */
+export const areaFieldCanvases = (frame: ChartFrame, colorTable: Uint8ClampedArray, rimCells = 0) => {
+  const fields = frame.areaFields ?? [];
+  if (fields.length < 2) {
+    return null;
+  }
+  const canvases = fields.map((field) => fieldCanvas(field, colorTable, rimCells, field.cells));
+  return canvases.every((canvas) => canvas != null) ? (canvases as HTMLCanvasElement[]) : null;
+};
+
+/** The closed polygons (world coordinates) as the current path. */
+const tracePolygons = (ctx: CanvasRenderingContext2D, polygons: Array<Array<[number, number]>>) => {
+  ctx.beginPath();
+  polygons.forEach((polygon) => {
+    polygon.forEach(([x, y], index) => (index === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+    ctx.closePath();
+  });
+};
+
+/** Cut-outs: each one cut from the field (clips intersect) - the plan's
+ * rectangle with the cut-out as a hole (even-odd). */
+const clipCutouts = (ctx: CanvasRenderingContext2D, scene: Scene) => {
+  const { world, heatRect } = scene.layout;
+  (scene.cutouts ?? []).forEach((polygon) => {
+    ctx.beginPath();
+    const { left, top, right, bottom } = heatRect;
+    ctx.rect(
+      Math.min(left, 0),
+      Math.min(top, 0),
+      Math.max(right, world.width) - Math.min(left, 0),
+      Math.max(bottom, world.height) - Math.min(top, 0),
+    );
+    polygon.forEach(([x, y], index) => (index === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+    ctx.closePath();
+    ctx.clip('evenodd');
+  });
+};
+
+/** A heat image over the grid's rectangle - its opacity is the colour
+ * table's (at most HEAT_MAX_OPACITY). */
+const drawHeatImage = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, scene: Scene) => {
+  const { heatRect } = scene.layout;
+  ctx.drawImage(canvas, heatRect.left, heatRect.top, heatRect.right - heatRect.left, heatRect.bottom - heatRect.top);
+};
+
+/** The heat: per heat limitation its own image within its own outline, else
+ * the one image within the areas' union - outside the cut-outs. */
+export const drawHeat = (ctx: CanvasRenderingContext2D, scene: Scene, heatCanvas: HTMLCanvasElement) => {
+  const areaCanvases = scene.areaCanvases?.length === scene.limits.length ? scene.areaCanvases : null;
+  if (areaCanvases) {
+    areaCanvases.forEach((canvas, index) => {
+      ctx.save();
+      tracePolygons(ctx, [scene.limits[index]]);
+      ctx.clip('nonzero');
+      clipCutouts(ctx, scene);
+      drawHeatImage(ctx, canvas, scene);
+      ctx.restore();
+    });
+    return;
+  }
+  if (scene.limits.length > 0) {
+    // Heat limitations: the field only inside their union.
+    tracePolygons(ctx, scene.limits);
+    ctx.clip('nonzero');
+  }
+  clipCutouts(ctx, scene);
+  drawHeatImage(ctx, heatCanvas, scene);
+};
+
 /** World layer: plan + heat field, zoomed and moved. */
 const drawWorld = (ctx: CanvasRenderingContext2D, scene: Scene, view: View, dpr: number) => {
-  const { world, heatRect } = scene.layout;
+  const { world } = scene.layout;
   ctx.save();
   ctx.setTransform(dpr * view.scale, 0, 0, dpr * view.scale, dpr * view.tx, dpr * view.ty);
   ctx.imageSmoothingEnabled = true;
@@ -120,38 +208,7 @@ const drawWorld = (ctx: CanvasRenderingContext2D, scene: Scene, view: View, dpr:
     ctx.drawImage(scene.image, 0, 0, world.width, world.height);
   }
   if (scene.heatCanvas) {
-    if (scene.limits.length > 0) {
-      // Heat limitations: the field only inside their union.
-      ctx.beginPath();
-      scene.limits.forEach((polygon) => {
-        polygon.forEach(([x, y], index) => (index === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-        ctx.closePath();
-      });
-      ctx.clip('nonzero');
-    }
-    // Cut-outs: each one cut from the field (clips intersect) - the plan's
-    // rectangle with the cut-out as a hole (even-odd).
-    (scene.cutouts ?? []).forEach((polygon) => {
-      ctx.beginPath();
-      const { left, top, right, bottom } = heatRect;
-      ctx.rect(
-        Math.min(left, 0),
-        Math.min(top, 0),
-        Math.max(right, world.width) - Math.min(left, 0),
-        Math.max(bottom, world.height) - Math.min(top, 0),
-      );
-      polygon.forEach(([x, y], index) => (index === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-      ctx.closePath();
-      ctx.clip('evenodd');
-    });
-    // The opacity is the colour table's (at most HEAT_MAX_OPACITY).
-    ctx.drawImage(
-      scene.heatCanvas,
-      heatRect.left,
-      heatRect.top,
-      heatRect.right - heatRect.left,
-      heatRect.bottom - heatRect.top,
-    );
+    drawHeat(ctx, scene, scene.heatCanvas);
   }
   ctx.restore();
 };

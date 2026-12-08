@@ -12,7 +12,7 @@ import {
   type ChartFrame,
   type ChartLayout,
 } from './heatmapChart';
-import { heatFieldCanvas, type Scene } from './heatmapScene';
+import { areaFieldCanvases, heatFieldCanvas, type Scene } from './heatmapScene';
 import {
   fieldScaleOf,
   heatNormalization,
@@ -308,11 +308,16 @@ const useHeatColors = (
     () => (frame && heat ? heatFieldCanvas(frame, colorTable, layout?.rimCells ?? 0) : null),
     [frame, heat, colorTable, layout],
   );
+  // Several heat limitations: each area drawn on its own, within its outline.
+  const areaCanvases = useMemo(
+    () => (frame && heat ? areaFieldCanvases(frame, colorTable, layout?.rimCells ?? 0) : null),
+    [frame, heat, colorTable, layout],
+  );
   const poweredMarks = useMemo(
     () => scaleMarks.map((mark) => poweredMark(mark, exponent)),
     [scaleMarks, exponent],
   );
-  return { colorTable, heatCanvas, poweredMarks };
+  return { colorTable, heatCanvas, areaCanvases, poweredMarks };
 };
 
 type HeatColors = ReturnType<typeof useHeatColors>;
@@ -346,7 +351,7 @@ const useSceneOf = (
   { image, display }: HeatmapSceneOptions,
   { layout, fieldMode, hasLines }: HeatmapGeometry,
   { frame, limits, cutouts }: HeatFrame,
-  { heatCanvas, colorTable, poweredMarks }: HeatColors,
+  { heatCanvas, areaCanvases, colorTable, poweredMarks }: HeatColors,
   legend: ReturnType<typeof useScaleLegend>,
   heat: boolean,
 ) => {
@@ -361,6 +366,7 @@ const useSceneOf = (
             frame,
             image,
             heatCanvas,
+            areaCanvases,
             colorTable,
             sensorText: sensorTexter(layout, fieldMode, showNames),
             ...legend,
@@ -378,6 +384,7 @@ const useSceneOf = (
       frame,
       image,
       heatCanvas,
+      areaCanvases,
       colorTable,
       fieldMode,
       legend,
