@@ -84,6 +84,23 @@ def test_the_devices_address_is_an_allowed_host():
     assert "192.168.0.16" in loaded["hosts"]
 
 
+@pytest.mark.parametrize(("address", "allowed"), [
+    ("192.168.14.85", True),
+    # The old template's placeholder, and no static address at all.
+    ("192.168.XX.XX", False),
+    ("", False),
+])
+def test_the_static_uplink_address_is_an_allowed_host(address, allowed):
+    """A node with a fixed uplink address (UPLINK_STATIC_IP, .env) is opened as
+    http://<address> - Django refused that host with 400."""
+    hosts = _production_settings(DJANGO_ALLOWED_HOSTS="api.progeo.local", UPLINK_STATIC_IP=address)["hosts"]
+
+    assert (address in hosts) is allowed
+    assert "" not in hosts
+    if allowed:
+        assert _production_settings(DJANGO_ALLOWED_HOSTS="*", UPLINK_STATIC_IP=address)["hosts"] == ["*"]
+
+
 @pytest.mark.parametrize(("env", "expected"), [
     ({"PROGEO_CONFIG_IS_NODE_SERVER": "0"}, "https://api.progeo.com"),
     # The hotspot's address, the same whatever address the node has upstream.

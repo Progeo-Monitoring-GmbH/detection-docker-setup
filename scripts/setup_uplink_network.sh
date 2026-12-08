@@ -6,12 +6,25 @@ set -euo pipefail
 # hotspot (scripts/setup_wifi.sh), whose address stays the same whatever the
 # uplink gets. UPLINK_MODE picks how the uplink gets its address:
 #
-#   auto    DHCP first; when no DHCP server answers, the static address from
-#           .env. A systemd timer keeps checking for a DHCP server while the
-#           static address is active and switches back to DHCP as soon as one
-#           answers (e.g. the router booted after the Pi). The default.
+#   auto    DHCP while it is VALID, otherwise the static address from .env.
+#           Valid = the lease gives internet access (the router with mobile
+#           data is there and online). A lease without internet - a DHCP
+#           server of the site's own network - is left for the static
+#           address, so the device is reachable there at its fixed address.
+#           A systemd timer checks every CHECK_INTERVAL: on DHCP whether the
+#           internet is still reachable, on the static address whether a DHCP
+#           server answers and its lease gives internet (then back to DHCP).
+#           Without UPLINK_STATIC_IP: DHCP only.
 #   dhcp    DHCP only.
-#   static  The static address only (a site that assigns the Pi a fixed IP).
+#   static  The static address only, DHCP is never used.
+#   (empty) auto when UPLINK_STATIC_IP is set, otherwise dhcp.
+#
+# Whether the interface really holds the static address is tested after the
+# setup and every CHECK_INTERVAL by the timer, which also brings a lost
+# address back. Every test writes a log file to logs/uplink/ (see --verify).
+#
+# dhcpcd knows no "lease without internet": there a lease is used as long as
+# a DHCP server answers (the validity check needs NetworkManager).
 #
 # Wi-Fi uplink: UPLINK_INTERFACE=wlan0 plus UPLINK_WIFI_SSID / _PASSWORD
 # (NetworkManager only). The hotspot then runs next to it on the same chip -
@@ -33,27 +46,87 @@ NM_STATIC_PROFILE="progeo-uplink-static"
 DHCPCD_CONF="/etc/dhcpcd.conf"
 DHCPCD_BEGIN="# BEGIN progeo-uplink-fallback"
 DHCPCD_END="# END progeo-uplink-fallback"
-# Seconds to wait for a DHCP lease before falling back to the static address.
-DHCP_TIMEOUT="30"
+# Seconds to wait for a DHCP lease, and how many attempts, before falling back
+# to the static address. A switch port without PortFast forwards nothing for
+# ~30 s after link-up (spanning tree): one attempt of 30 s ended in the
+# fallback at every boot there.
+DHCP_TIMEOUT="60"
+DHCP_ATTEMPTS="2"
+# NetworkManager probes the static address this long (ms) before using it and
+# refuses it when another device answers (duplicate address detection).
+DAD_TIMEOUT_MS="3000"
 CHECK_INTERVAL="5min"
+# DNS servers when UPLINK_STATIC_DNS is empty: the gateway, then these. With
+# none the Pi resolves no name on the static address (SSH tunnel, NTP).
+PUBLIC_DNS="1.1.1.1 8.8.8.8"
+# The name the test resolves (logged only - a site without internet has none).
+RESOLVE_TEST_NAME="one.one.one.one"
+# The profiles this script took the autoconnect from: --uninstall gives it
+# back to these only.
+STATE_DIR="/var/lib/progeo-uplink"
+DISABLED_PROFILES_FILE="${STATE_DIR}/disabled-profiles"
+# Test of the static address (logs/uplink/ of the checkout): one file per
+# test, the newest also as latest.log, one line per test in history.log.
+KEEP_CHECK_LOGS="50"
+HISTORY_LINES="5000"
+# Copy on the FAT boot partition: readable on any PC from the SD card.
+BOOT_COPY_NAME="uplink_check.txt"
+# Mode auto: a DHCP lease is valid only while the internet is reachable
+# through it. One of these answering a ping is enough (UPLINK_INTERNET_TARGETS
+# in .env replaces the list), else one HTTP request - ICMP may be filtered.
+INTERNET_TARGETS="1.1.1.1 8.8.8.8"
+INTERNET_HTTP_CHECK="http://connectivitycheck.gstatic.com/generate_204"
+# Checks in a row without internet before a lease is left for the static
+# address: a mobile router that just booted is not online yet.
+INTERNET_FAILS_BEFORE_STATIC="2"
+# A DHCP server whose lease gave no internet is tried again after 5, 10, 20,
+# 40 and then every DHCP_RETRY_MAX_MIN minutes - each try takes the static
+# address away for ~20 s. A server that had internet before (the mobile
+# router during an outage) is tried at every check and stays the first choice
+# at boot - until it failed TRUSTED_SERVER_TRIES times in a row (a day).
+DHCP_RETRY_MAX_MIN="60"
+TRUSTED_SERVER_TRIES="288"
+# What the checks learned about the DHCP server (load_state).
+DHCP_STATE_FILE="${STATE_DIR}/dhcp-state"
+# Autoconnect priorities: the DHCP profile's, and the static profile's below
+# it - or above it while the last DHCP lease was not valid, so a reboot
+# starts on the static address right away.
+PRIORITY_DHCP="100"
+PRIORITY_STATIC_FALLBACK="50"
+PRIORITY_STATIC_FIRST="150"
 
 usage() {
   cat <<'EOF'
 Usage:
   sudo bash scripts/setup_uplink_network.sh             Configure and apply
-  sudo bash scripts/setup_uplink_network.sh --check     Switch back to DHCP if a server answers
+  sudo bash scripts/setup_uplink_network.sh --check     Timer: test the static address and bring it back;
+                                                        mode auto: DHCP while its lease gives internet,
+                                                        else the static address
+  sudo bash scripts/setup_uplink_network.sh --verify    Test only: does the interface hold the static address?
   sudo bash scripts/setup_uplink_network.sh --uninstall Remove the configuration (plain DHCP again)
   sudo bash setup_uplink_network.sh --repo DIR ...      Run from outside the checkout (e.g. /tmp)
 
-Values are read from .env (missing keys are added with their defaults):
-  UPLINK_MODE             auto (DHCP, static fallback), dhcp or static
+Every test (setup, --check, --verify) writes logs/uplink/check_<time>.log
+(latest.log = newest) and one line to logs/uplink/history.log.
+Exit code of --verify: 0 = the static address is active, 1 = requested but
+not active, 2 = none requested, or a DHCP lease in mode auto.
+
+Values are read from .env (missing keys are added, empty):
+  UPLINK_MODE             auto (DHCP while its lease gives internet access,
+                          otherwise the static address), dhcp or static;
+                          empty = auto when UPLINK_STATIC_IP is set, else dhcp
+  UPLINK_INTERNET_TARGETS optional: the hosts whose ping answer means
+                          "internet" (default 1.1.1.1 8.8.8.8)
   UPLINK_INTERFACE        eth0 (cable) or wlan0 (Wi-Fi)
   UPLINK_WIFI_SSID        Wi-Fi uplink: the router's network
   UPLINK_WIFI_PASSWORD    Wi-Fi uplink: its WPA2 password (empty = open)
-  UPLINK_STATIC_IP        static address (mode static; auto: when no DHCP server answers)
+  UPLINK_STATIC_IP        static address (mode static; auto: without valid DHCP).
+                          Assigned by the site's admin, one per device; empty in
+                          mode auto = no fallback, DHCP only
   UPLINK_STATIC_NETMASK   e.g. 255.255.240.0
   UPLINK_STATIC_GATEWAY   must be inside the fallback subnet
-  UPLINK_STATIC_DNS       optional, space separated; empty = no DNS server
+  UPLINK_STATIC_DNS       space separated; empty = the gateway, then public
+                          resolvers; "none" = no DNS server
 EOF
 }
 
@@ -66,8 +139,10 @@ require_root() {
   [[ "${EUID}" -eq 0 ]] || fatal "run this script as root (use sudo)."
 }
 
+# No pipe into `grep -q`: it ends at the first match, the writer then dies of
+# SIGPIPE and pipefail turns the match into "not found".
 has_service() {
-  systemctl list-unit-files --type=service --no-legend 2>/dev/null | awk '{print $1}' | grep -qx "$1.service"
+  [[ -n "$(systemctl list-unit-files --type=service --no-legend "$1.service" 2>/dev/null)" ]]
 }
 
 network_stack() {
@@ -87,19 +162,21 @@ network_stack() {
 ensure_env_defaults() {
   [[ -f "${ENV_FILE}" ]] || fatal "${ENV_FILE} not found (run scripts/setup_system.sh first)."
   local added=0 entry key
+  # No address defaults: an invented one would be the same on every device
+  # (two of them on one network = duplicate address) and fits no real site.
   for entry in \
-    "UPLINK_MODE=auto" \
+    "UPLINK_MODE=" \
     "UPLINK_INTERFACE=eth0" \
-    "UPLINK_STATIC_IP=192.168.14.85" \
-    "UPLINK_STATIC_NETMASK=255.255.240.0" \
-    "UPLINK_STATIC_GATEWAY=192.168.0.1" \
+    "UPLINK_STATIC_IP=" \
+    "UPLINK_STATIC_NETMASK=" \
+    "UPLINK_STATIC_GATEWAY=" \
     "UPLINK_STATIC_DNS=" \
     "UPLINK_WIFI_SSID=" \
     "UPLINK_WIFI_PASSWORD="; do
     key="${entry%%=*}"
     if ! grep -q "^${key}=" "${ENV_FILE}"; then
       if (( added == 0 )); then
-        printf '\n# Uplink network: UPLINK_MODE auto (DHCP, static fallback), dhcp or static (scripts/setup_uplink_network.sh)\n' >>"${ENV_FILE}"
+        printf '\n# Uplink network: UPLINK_MODE auto (DHCP while it gives internet, else the static address), dhcp or static; empty = auto with UPLINK_STATIC_IP, else dhcp (scripts/setup_uplink_network.sh)\n' >>"${ENV_FILE}"
       fi
       echo "${entry}" >>"${ENV_FILE}"
       echo "Added ${entry} to ${ENV_FILE}"
@@ -108,21 +185,68 @@ ensure_env_defaults() {
   done
 }
 
+# env_value <key>: one value of .env, read as data. The file is docker
+# compose's, not a shell script: sourced, a password with a space or a "$"
+# ran as a command or stopped the script, and a file saved on Windows left a
+# carriage return at the end of every value. The last assignment wins.
+env_value() {
+  local key="$1" line value=""
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    line="${line%$'\r'}"
+    [[ "${line}" == "${key}="* ]] || continue
+    value="${line#*=}"
+  done <"${ENV_FILE}"
+  case "${value}" in
+    \"*) value="${value#\"}"; value="${value%%\"*}" ;;
+    \'*) value="${value#\'}"; value="${value%%\'*}" ;;
+    *)
+      # Unquoted: up to a " #" comment, without the blanks around it.
+      value="${value%%[[:space:]]#*}"
+      value="${value#"${value%%[![:space:]]*}"}"
+      value="${value%"${value##*[![:space:]]}"}"
+      ;;
+  esac
+  printf '%s' "${value}"
+}
+
 load_env() {
-  set -a
-  # shellcheck disable=SC1090
-  source "${ENV_FILE}"
-  set +a
-  IFACE="${UPLINK_INTERFACE:-eth0}"
-  NET_MODE="${UPLINK_MODE:-auto}"
-  WIFI_SSID="${UPLINK_WIFI_SSID:-}"
-  WIFI_PASSWORD="${UPLINK_WIFI_PASSWORD:-}"
+  [[ -f "${ENV_FILE}" ]] || fatal "${ENV_FILE} not found (run scripts/setup_system.sh first)."
+  IFACE="$(env_value UPLINK_INTERFACE)"
+  IFACE="${IFACE:-eth0}"
+  CONFIGURED_MODE="$(env_value UPLINK_MODE)"
+  WIFI_SSID="$(env_value UPLINK_WIFI_SSID)"
+  WIFI_PASSWORD="$(env_value UPLINK_WIFI_PASSWORD)"
   # The hotspot's address (scripts/setup_wifi.sh) - the uplink must stay out of its network.
-  HOTSPOT_IP="${CONTROLLER_IP:-192.168.161.1}"
-  STATIC_IP="${UPLINK_STATIC_IP:-}"
-  NETMASK="${UPLINK_STATIC_NETMASK:-}"
-  GATEWAY="${UPLINK_STATIC_GATEWAY:-}"
-  DNS="${UPLINK_STATIC_DNS:-}"
+  HOTSPOT_IP="$(env_value CONTROLLER_IP)"
+  HOTSPOT_IP="${HOTSPOT_IP:-192.168.161.1}"
+  STATIC_IP="$(env_value UPLINK_STATIC_IP)"
+  NETMASK="$(env_value UPLINK_STATIC_NETMASK)"
+  GATEWAY="$(env_value UPLINK_STATIC_GATEWAY)"
+  DNS="$(env_value UPLINK_STATIC_DNS)"
+  PREFIX=""
+
+  NET_MODE="${CONFIGURED_MODE}"
+  NO_FALLBACK=0
+  if [[ -z "${NET_MODE}" ]]; then
+    # No mode chosen: DHCP while it is valid, the static address otherwise.
+    if [[ -n "${STATIC_IP}" ]]; then NET_MODE="auto"; else NET_MODE="dhcp"; fi
+  elif [[ "${NET_MODE}" == "auto" && -z "${STATIC_IP}" ]]; then
+    # auto without a static address: nothing to fall back to, so plain DHCP.
+    NET_MODE="dhcp"
+    NO_FALLBACK=1
+  fi
+
+  local targets
+  targets="$(env_value UPLINK_INTERNET_TARGETS)"
+  INTERNET_TARGETS="${targets:-${INTERNET_TARGETS}}"
+
+  DNS_DEFAULTED=0
+  if [[ "${DNS}" == "none" ]]; then
+    DNS=""
+  elif [[ -z "${DNS}" && -n "${GATEWAY}" ]]; then
+    DNS="${GATEWAY} ${PUBLIC_DNS}"
+    DNS_DEFAULTED=1
+  fi
 }
 
 # ---------------------------------------------------------------------------
@@ -178,7 +302,8 @@ validate_config() {
   fi
   # DHCP only: the static values are not used.
   [[ "${NET_MODE}" != "dhcp" ]] || return 0
-  is_ipv4 "${STATIC_IP}" || fatal "UPLINK_STATIC_IP is not a valid IPv4 address: '${STATIC_IP}'."
+  [[ -n "${STATIC_IP}" ]] || fatal "UPLINK_MODE=static needs UPLINK_STATIC_IP, UPLINK_STATIC_NETMASK and UPLINK_STATIC_GATEWAY."
+  is_ipv4 "${STATIC_IP}" || fatal "UPLINK_STATIC_IP is not a valid IPv4 address: '${STATIC_IP}' (leave it empty for DHCP only)."
   is_ipv4 "${NETMASK}" || fatal "UPLINK_STATIC_NETMASK is not a valid IPv4 netmask: '${NETMASK}'."
   is_ipv4 "${GATEWAY}" || fatal "UPLINK_STATIC_GATEWAY is not a valid IPv4 address: '${GATEWAY}'."
   PREFIX="$(netmask_to_prefix "${NETMASK}")" || fatal "UPLINK_STATIC_NETMASK is not a contiguous netmask: '${NETMASK}'."
@@ -210,14 +335,35 @@ validate_config() {
   fi
 }
 
+# Prints the answer of another device that uses the static address, nothing
+# when none answers. The probe has the sender 0.0.0.0 (RFC 5227), so the Pi's
+# own address never answers. Exit 2: not checked - it needs arping of
+# iputils-arping; without it (or without a link) only NetworkManager's own
+# check is left (DAD_TIMEOUT_MS).
+address_conflict() {
+  local output
+  command -v arping >/dev/null 2>&1 || return 2
+  output="$(timeout 10 arping -D -I "${IFACE}" -c 2 -w 3 "${STATIC_IP}" 2>&1 || true)"
+  sed -n '/reply from/{s/^ *//;p;q;}' <<<"${output}"
+}
+
+# Stops before anything is changed when another device has the static address.
+check_address_free() {
+  local answer
+  [[ "${NET_MODE}" != "dhcp" ]] || return 0
+  answer="$(address_conflict)" || return 0
+  [[ -z "${answer}" ]] || fatal "UPLINK_STATIC_IP ${STATIC_IP} is already in use on ${IFACE} (${answer}) - every device needs its own address."
+}
+
 # ---------------------------------------------------------------------------
 # NetworkManager: two profiles on the interface. The DHCP profile has the
-# higher autoconnect priority and gives up after one failed attempt, so NM
-# then activates the static profile.
+# higher autoconnect priority and gives up after DHCP_ATTEMPTS failed
+# attempts, so NM then activates the static profile.
 # ---------------------------------------------------------------------------
 
+# grep reads to the end (no -q): see has_service.
 nm_profile_exists() {
-  nmcli -t -f NAME connection show | grep -qx "$1"
+  nmcli -t -f NAME connection show | grep -x "$1" >/dev/null
 }
 
 nm_profile_type() {
@@ -231,10 +377,15 @@ nm_disable_other_profiles() {
     name="$(nmcli -g connection.id connection show "${uuid}")"
     [[ "${name}" == "${NM_DHCP_PROFILE}" || "${name}" == "${NM_STATIC_PROFILE}" ]] && continue
     ifname="$(nmcli -g connection.interface-name connection show "${uuid}")"
-    if [[ -z "${ifname}" || "${ifname}" == "${IFACE}" ]]; then
-      nmcli connection modify "${uuid}" connection.autoconnect no
-      echo "Disabled autoconnect of existing profile '${name}' (replaced by ${NM_DHCP_PROFILE})"
+    [[ -z "${ifname}" || "${ifname}" == "${IFACE}" ]] || continue
+    # Already off: not this script's to switch back on (nm_uninstall).
+    [[ "$(nmcli -g connection.autoconnect connection show "${uuid}")" == "yes" ]] || continue
+    nmcli connection modify "${uuid}" connection.autoconnect no
+    mkdir -p "${STATE_DIR}"
+    if ! grep -qxF "${uuid}" "${DISABLED_PROFILES_FILE}" 2>/dev/null; then
+      echo "${uuid}" >>"${DISABLED_PROFILES_FILE}"
     fi
+    echo "Disabled autoconnect of existing profile '${name}' (replaced by the ${NM_DHCP_PROFILE%-dhcp} profiles)"
   done < <(nmcli -t -f UUID,TYPE connection show)
 }
 
@@ -267,16 +418,28 @@ nm_delete_profile() {
   fi
 }
 
+nm_try_static() {
+  nmcli --wait 45 connection up "${NM_STATIC_PROFILE}"
+}
+
+# Without the hint nmcli's own message ("IP configuration could not be
+# reserved") says nothing about the usual cause.
+nm_activate_static() {
+  nm_try_static \
+    || fatal "could not activate ${STATIC_IP}/${PREFIX} on ${IFACE}: no link, or another device already uses the address (journalctl -u NetworkManager)."
+}
+
 nm_configure() {
   if [[ "${NET_MODE}" == "static" ]]; then
     nm_delete_profile "${NM_DHCP_PROFILE}"
   else
-    # auto: gives up after one failed attempt, so NM then activates the static profile.
+    # auto: gives up after DHCP_ATTEMPTS failed attempts, so NM then activates
+    # the static profile. dhcp: 0 = keeps trying.
     nm_upsert "${NM_DHCP_PROFILE}" \
       connection.interface-name "${IFACE}" \
       connection.autoconnect yes \
-      connection.autoconnect-priority 100 \
-      connection.autoconnect-retries "$([[ "${NET_MODE}" == "auto" ]] && echo 1 || echo 0)" \
+      connection.autoconnect-priority "${PRIORITY_DHCP}" \
+      connection.autoconnect-retries "$([[ "${NET_MODE}" == "auto" ]] && echo "${DHCP_ATTEMPTS}" || echo 0)" \
       ipv4.method auto \
       ipv4.dhcp-timeout "${DHCP_TIMEOUT}" \
       ipv4.may-fail no
@@ -288,46 +451,91 @@ nm_configure() {
     nm_upsert "${NM_STATIC_PROFILE}" \
       connection.interface-name "${IFACE}" \
       connection.autoconnect yes \
-      connection.autoconnect-priority 50 \
+      connection.autoconnect-priority "${PRIORITY_STATIC_FALLBACK}" \
       ipv4.method manual \
       ipv4.addresses "${STATIC_IP}/${PREFIX}" \
       ipv4.gateway "${GATEWAY}" \
-      ipv4.dns "${DNS}"
+      ipv4.dns "${DNS}" \
+      ipv4.dad-timeout "${DAD_TIMEOUT_MS}"
   fi
 
   nm_disable_other_profiles
 
   if [[ "${NET_MODE}" == "static" ]]; then
     echo "Activating ${NM_STATIC_PROFILE} (${STATIC_IP}/${PREFIX})..."
-    nmcli --wait 45 connection up "${NM_STATIC_PROFILE}"
+    nm_activate_static
     return
   fi
+  # A new judgement: what earlier checks learned belongs to the old setup.
+  rm -f "${DHCP_STATE_FILE}"
+  load_state
   echo "Activating ${NM_DHCP_PROFILE} (waiting up to ${DHCP_TIMEOUT}s for DHCP)..."
-  if ! nmcli --wait $(( DHCP_TIMEOUT + 15 )) connection up "${NM_DHCP_PROFILE}"; then
-    [[ "${NET_MODE}" == "auto" ]] || fatal "no DHCP lease on ${IFACE} (UPLINK_MODE=dhcp)."
-    echo "No DHCP lease, activating static fallback ${STATIC_IP}/${PREFIX}..."
-    nmcli connection up "${NM_STATIC_PROFILE}"
+  if ! nm_try_dhcp; then
+    [[ "${NET_MODE}" == "auto" ]] || fatal "no DHCP lease on ${IFACE} and no static fallback (UPLINK_MODE=${CONFIGURED_MODE:-empty}); NetworkManager keeps trying."
+    echo "No DHCP lease, activating the static address ${STATIC_IP}/${PREFIX}..."
+    nm_activate_static
+    return
   fi
+  [[ "${NET_MODE}" == "auto" ]] || return 0
+
+  # The lease counts only with internet (valid DHCP).
+  ST_SERVER="$(lease_server)"
+  if internet_within 4; then
+    INTERNET_STATE="yes"
+    ST_GOOD_SERVER="${ST_SERVER}"
+    DHCP_NOTE="valid: lease from ${ST_SERVER:-an unknown server}, internet reachable (${INTERNET_VIA})"
+    echo "Valid DHCP: the internet is reachable through the lease (${INTERNET_VIA}) - ${IFACE} stays on DHCP."
+  else
+    echo "The DHCP lease gives no internet access (${INTERNET_TARGETS}): not a valid DHCP - activating the static address ${STATIC_IP}/${PREFIX}..."
+    ST_INVALID=1
+    ST_LAST_TRIAL="$(date +%s)"
+    DHCP_NOTE="not valid: the lease from ${ST_SERVER:-an unknown server} gave no internet; next try in $(retry_minutes "${ST_SERVER}") min"
+    nm_activate_static
+    nm_prefer static
+  fi
+  save_state
 }
 
-nm_switch_to_dhcp() {
-  if ! nmcli --wait $(( DHCP_TIMEOUT + 15 )) connection up "${NM_DHCP_PROFILE}"; then
-    echo "DHCP activation failed, staying on the static fallback."
-    nmcli connection up "${NM_STATIC_PROFILE}"
-    return 1
+nm_try_dhcp() {
+  nmcli --wait $(( DHCP_TIMEOUT + 15 )) connection up "${NM_DHCP_PROFILE}"
+}
+
+# nm_prefer <dhcp|static>: the profile NetworkManager takes first at boot and
+# at link-up. static while the last lease was not valid - a reboot then starts
+# on the static address instead of waiting for the next check.
+nm_prefer() {
+  local priority="${PRIORITY_STATIC_FALLBACK}"
+  if [[ "${ST_PREFER}" == "$1" ]]; then return 0; fi
+  if [[ "$1" == "static" ]]; then priority="${PRIORITY_STATIC_FIRST}"; fi
+  if nmcli connection modify "${NM_STATIC_PROFILE}" connection.autoconnect-priority "${priority}"; then
+    ST_PREFER="$1"
   fi
 }
 
 nm_uninstall() {
-  local profile uuid type
+  local profile uuid type ifname
   for profile in "${NM_DHCP_PROFILE}" "${NM_STATIC_PROFILE}"; do
     if nm_profile_exists "${profile}"; then
       nmcli connection delete "${profile}"
     fi
   done
-  while IFS=: read -r uuid type; do
-    [[ "${type}" == "$(nm_profile_type)" ]] && nmcli connection modify "${uuid}" connection.autoconnect yes
-  done < <(nmcli -t -f UUID,TYPE connection show)
+  if [[ -f "${DISABLED_PROFILES_FILE}" ]]; then
+    # Only the profiles this script switched off - one that was off before stays off.
+    while IFS= read -r uuid; do
+      [[ -n "${uuid}" ]] || continue
+      nmcli connection modify "${uuid}" connection.autoconnect yes 2>/dev/null || true
+    done <"${DISABLED_PROFILES_FILE}"
+    rm -f "${DISABLED_PROFILES_FILE}"
+  else
+    # Set up by an older version, nothing remembered: this interface's profiles.
+    while IFS=: read -r uuid type; do
+      [[ "${type}" == "$(nm_profile_type)" ]] || continue
+      ifname="$(nmcli -g connection.interface-name connection show "${uuid}")"
+      if [[ -z "${ifname}" || "${ifname}" == "${IFACE}" ]]; then
+        nmcli connection modify "${uuid}" connection.autoconnect yes
+      fi
+    done < <(nmcli -t -f UUID,TYPE connection show)
+  fi
   if ! nmcli -t -f DEVICE,STATE device status | grep -qx "${IFACE}:connected"; then
     nmcli device connect "${IFACE}" || true
   fi
@@ -400,7 +608,7 @@ install_timer() {
   install_scripts
   cat >"/etc/systemd/system/${SERVICE_NAME}.service" <<EOF
 [Unit]
-Description=ProGeo uplink: switch from static fallback back to DHCP when available
+Description=ProGeo uplink: DHCP while it gives internet, else the static address - test and log
 After=network.target
 
 [Service]
@@ -408,9 +616,12 @@ Type=oneshot
 ExecStart=/usr/bin/env bash ${INSTALLED_SCRIPT} --repo ${PROJECT_ROOT} --check
 EOF
 
+  # First check 2 min after boot: a lease is there by then and can be judged
+  # (internet or not). Where no DHCP server answers, the attempts still run -
+  # that check finds nothing to do, the next one the static address.
   cat >"/etc/systemd/system/${SERVICE_NAME}.timer" <<EOF
 [Unit]
-Description=Periodically look for a DHCP server while the static fallback is active
+Description=ProGeo uplink: test the static address every ${CHECK_INTERVAL}
 
 [Timer]
 OnBootSec=2min
@@ -433,50 +644,522 @@ uninstall_timer() {
 }
 
 # ---------------------------------------------------------------------------
+# Valid DHCP (mode auto): a lease counts only while the internet is reachable
+# through it.
+# ---------------------------------------------------------------------------
+
+# Sets INTERNET_VIA. Bound to the uplink: the hotspot must not answer for it.
+internet_reachable() {
+  local target
+  INTERNET_VIA=""
+  for target in ${INTERNET_TARGETS}; do
+    if ping -c 2 -W 2 -I "${IFACE}" "${target}" >/dev/null 2>&1; then
+      INTERNET_VIA="ping ${target}"
+      return 0
+    fi
+  done
+  if command -v curl >/dev/null 2>&1 \
+    && [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --interface "${IFACE}" "${INTERNET_HTTP_CHECK}" 2>/dev/null || true)" == "204" ]]; then
+    INTERNET_VIA="HTTP"
+    return 0
+  fi
+  return 1
+}
+
+# internet_within <tries>: 5 s apart - a lease that is seconds old, or a
+# router that is just getting its mobile connection.
+internet_within() {
+  local i
+  for (( i = 0; i < $1; i++ )); do
+    if internet_reachable; then return 0; fi
+    sleep 5
+  done
+  return 1
+}
+
+# The DHCP server of the current lease (its server identifier), else the gateway.
+lease_server() {
+  local server=""
+  case "${STACK}" in
+    networkmanager)
+      server="$(nmcli -t -f DHCP4.OPTION device show "${IFACE}" 2>/dev/null | sed -n 's/.*dhcp_server_identifier = //p' || true)"
+      ;;
+    dhcpcd)
+      server="$(dhcpcd -U "${IFACE}" 2>/dev/null | sed -n "s/^dhcp_server_identifier='\{0,1\}\([0-9.]*\).*/\1/p" || true)"
+      ;;
+  esac
+  server="${server%%$'\n'*}"
+  if [[ -z "${server}" ]]; then
+    server="$(ip -4 route show default dev "${IFACE}" 2>/dev/null | awk 'NR == 1 {print $3}' || true)"
+  fi
+  printf '%s' "${server}"
+}
+
+# What the checks learned (DHCP_STATE_FILE, read as data):
+#   ST_SERVER       the DHCP server the counters below belong to
+#   ST_INVALID      how often in a row its lease gave no internet
+#   ST_LAST_TRIAL   when it was last tried (epoch seconds)
+#   ST_LEASE_FAILS  checks in a row on its lease without internet
+#   ST_GOOD_SERVER  the last server whose lease had internet
+#   ST_PREFER       the profile NetworkManager takes first (nm_prefer)
+load_state() {
+  local key value
+  ST_SERVER=""
+  ST_INVALID=0
+  ST_LAST_TRIAL=0
+  ST_LEASE_FAILS=0
+  ST_GOOD_SERVER=""
+  ST_PREFER="dhcp"
+  [[ -f "${DHCP_STATE_FILE}" ]] || return 0
+  while IFS='=' read -r key value; do
+    case "${key}" in
+      server) ST_SERVER="${value}" ;;
+      good_server) ST_GOOD_SERVER="${value}" ;;
+      prefer) if [[ "${value}" == "static" ]]; then ST_PREFER="static"; fi ;;
+      invalid) if [[ "${value}" =~ ^[0-9]+$ ]]; then ST_INVALID="${value}"; fi ;;
+      last_trial) if [[ "${value}" =~ ^[0-9]+$ ]]; then ST_LAST_TRIAL="${value}"; fi ;;
+      lease_fails) if [[ "${value}" =~ ^[0-9]+$ ]]; then ST_LEASE_FAILS="${value}"; fi ;;
+    esac
+  done <"${DHCP_STATE_FILE}"
+  return 0
+}
+
+save_state() {
+  mkdir -p "${STATE_DIR}"
+  printf '%s=%s\n' \
+    server "${ST_SERVER}" invalid "${ST_INVALID}" last_trial "${ST_LAST_TRIAL}" \
+    lease_fails "${ST_LEASE_FAILS}" good_server "${ST_GOOD_SERVER}" prefer "${ST_PREFER}" >"${DHCP_STATE_FILE}"
+}
+
+# Another server than the one the counters belong to: start counting again.
+track_server() {
+  if [[ "$1" != "${ST_SERVER}" ]]; then
+    ST_SERVER="$1"
+    ST_INVALID=0
+    ST_LAST_TRIAL=0
+    ST_LEASE_FAILS=0
+  fi
+}
+
+# trusted_server <server>: its lease had internet before - an outage of the
+# mobile connection, not a DHCP server of another network.
+trusted_server() {
+  [[ -n "$1" && "$1" == "${ST_GOOD_SERVER}" ]] && (( ST_INVALID < TRUSTED_SERVER_TRIES ))
+}
+
+# After a lease without internet: what NetworkManager takes first at boot.
+prefer_after_invalid() {
+  if trusted_server "$1"; then nm_prefer dhcp; else nm_prefer static; fi
+}
+
+# retry_minutes <server>: how long a server that gave no internet rests.
+retry_minutes() {
+  local steps minutes
+  if trusted_server "$1"; then
+    echo 0
+    return 0
+  fi
+  steps=$(( ST_INVALID > 5 ? 5 : ST_INVALID ))
+  if (( steps < 1 )); then steps=1; fi
+  minutes=$(( 5 << (steps - 1) ))
+  if (( minutes > DHCP_RETRY_MAX_MIN )); then minutes="${DHCP_RETRY_MAX_MIN}"; fi
+  echo "${minutes}"
+}
+
+# ---------------------------------------------------------------------------
+# Test: does the interface hold the requested static address? Every test
+# writes a log file, so the answer is on the device afterwards - also when
+# nobody could reach it at the time.
+# ---------------------------------------------------------------------------
+
+link_up() {
+  [[ "$(cat "/sys/class/net/${IFACE}/carrier" 2>/dev/null || true)" == "1" ]]
+}
+
+# "<address>/<prefix> (static|DHCP lease), ..." of the interface.
+uplink_addresses() {
+  ip -4 -o addr show dev "${IFACE}" scope global 2>/dev/null \
+    | awk '{printf "%s%s (%s)", sep, $4, ($0 ~ / dynamic /) ? "DHCP lease" : "static"; sep = ", "}'
+}
+
+# The static address is on the interface, as a static one or as a DHCP lease.
+static_address_present() {
+  [[ -n "${STATIC_IP}" ]] || return 1
+  ip -4 -o addr show dev "${IFACE}" 2>/dev/null \
+    | awk -v ip="${STATIC_IP}" '{split($4, a, "/"); if (a[1] == ip) found = 1} END {exit !found}'
+}
 
 # The static address is on the interface - and not as a DHCP lease: the static
 # address may be the very one the DHCP server hands out ("dynamic" = it has a
 # lease time), and switching "back" to DHCP every check would bounce the link.
 static_fallback_active() {
-  ip -4 -o addr show dev "${IFACE}" | grep " inet ${STATIC_IP}/" | grep -qv " dynamic "
+  [[ -n "${STATIC_IP}" ]] || return 1
+  ip -4 -o addr show dev "${IFACE}" 2>/dev/null \
+    | awk -v ip="${STATIC_IP}" '{split($4, a, "/"); if (a[1] == ip && $0 !~ / dynamic /) found = 1} END {exit !found}'
 }
 
-run_check() {
-  if [[ "${NET_MODE}" != "auto" ]]; then
-    echo "UPLINK_MODE=${NET_MODE}: no fallback to leave."
+# "<gateway> <ping|arp|none>": the interface's default gateway and how it
+# answers; nothing without a default route.
+gateway_state() {
+  local gw
+  gw="$(ip -4 route show default dev "${IFACE}" 2>/dev/null | awk 'NR == 1 {print $3}' || true)"
+  [[ -n "${gw}" ]] || return 0
+  if ping -c 2 -W 2 -I "${IFACE}" "${gw}" >/dev/null 2>&1; then
+    echo "${gw} ping"
+  elif [[ "$(ip neigh show "${gw}" dev "${IFACE}" 2>/dev/null || true)" == *lladdr* ]]; then
+    echo "${gw} arp"
+  else
+    echo "${gw} none"
+  fi
+}
+
+# verify_uplink <trigger> [action taken before]: the test. Writes
+# logs/uplink/check_<time>.log, latest.log and a line in history.log, and
+# sets VERIFY_RESULT:
+#   OK    the interface holds the requested static address
+#   WARN  it holds it, but the gateway does not answer
+#   FAIL  requested and not there (no link, another device has it, ...)
+#   DHCP  mode auto with a DHCP lease: the static address is not in use
+#   NONE  no static address requested
+verify_uplink() {
+  local trigger="$1" action="${2:-none}"
+  local now link="down" mac addresses profile="" requested="none" mode_text
+  local conflict="" conflict_text="-" gateway="" gateway_answer="" gateway_text="no default route on ${IFACE}"
+  local dns_servers dns_state dns_text result reason file state boot_dir made_logs=0
+  local internet_text dhcp_text="-"
+
+  VERIFY_STATIC_ACTIVE=0
+  now="$(date '+%Y-%m-%d %H:%M:%S %z')"
+  mac="$(cat "/sys/class/net/${IFACE}/address" 2>/dev/null || echo "unknown")"
+  if link_up; then link="up"; fi
+  addresses="$(uplink_addresses || true)"
+  if [[ "${STACK}" == "networkmanager" ]]; then
+    profile="$(nmcli -g GENERAL.CONNECTION device show "${IFACE}" 2>/dev/null || true)"
+  fi
+  mode_text="UPLINK_MODE=${CONFIGURED_MODE:-empty}"
+  if [[ "${CONFIGURED_MODE}" != "${NET_MODE}" ]]; then mode_text+=", used as ${NET_MODE}"; fi
+  if [[ -n "${STATIC_IP}" ]]; then
+    requested="${STATIC_IP}${PREFIX:+/${PREFIX}}, gateway ${GATEWAY:-none}, DNS ${DNS:-none}"
+  fi
+
+  if [[ -n "${STATIC_IP}" && -z "${CONFIG_ERROR}" && "${NET_MODE}" != "dhcp" ]]; then
+    if [[ "${link}" == "down" ]]; then
+      conflict_text="not checked (no link)"
+    elif conflict="$(address_conflict)"; then
+      if [[ -n "${conflict}" ]]; then
+        conflict_text="ANOTHER DEVICE ANSWERS for ${STATIC_IP}: ${conflict}"
+      else
+        conflict_text="no (no other device answers for ${STATIC_IP})"
+      fi
+    else
+      conflict_text="not checked (arping of the package iputils-arping is missing)"
+    fi
+  fi
+
+  read -r gateway gateway_answer <<<"$(gateway_state || true)"
+  case "${gateway_answer}" in
+    ping) gateway_text="${gateway} answers ping" ;;
+    arp) gateway_text="${gateway} answers ARP but no ping (ICMP filtered?)" ;;
+    none) gateway_text="${gateway} does NOT answer" ;;
+  esac
+
+  dns_servers="$(awk '$1 == "nameserver" {printf "%s%s", sep, $2; sep = " "}' /etc/resolv.conf 2>/dev/null || true)"
+  if timeout 5 getent hosts "${RESOLVE_TEST_NAME}" >/dev/null 2>&1; then
+    dns_state="ok"
+  else
+    dns_state="FAILED"
+  fi
+  dns_text="${dns_state} (${RESOLVE_TEST_NAME}; servers: ${dns_servers:-none})"
+
+  # Measured by the check before (run_check) - else now.
+  if [[ -z "${INTERNET_STATE}" ]]; then
+    if [[ "${link}" == "up" && -n "${addresses}" ]] && internet_reachable; then
+      INTERNET_STATE="yes"
+    else
+      INTERNET_STATE="no"
+    fi
+  fi
+  if [[ "${INTERNET_STATE}" == "yes" ]]; then
+    internet_text="reachable (${INTERNET_VIA:-checked before})"
+  else
+    internet_text="NOT reachable (${INTERNET_TARGETS}, HTTP)"
+  fi
+  if [[ "${NET_MODE}" == "auto" && -z "${CONFIG_ERROR}" ]]; then
+    if [[ -n "${DHCP_NOTE}" ]]; then
+      dhcp_text="${DHCP_NOTE}"
+    elif static_fallback_active; then
+      dhcp_text="not in use, the static address is active"
+    elif [[ -z "${addresses}" ]]; then
+      dhcp_text="no lease"
+    elif [[ "${INTERNET_STATE}" == "yes" ]]; then
+      dhcp_text="valid: lease with internet access"
+    else
+      dhcp_text="not valid: lease without internet access"
+    fi
+  fi
+
+  if [[ -n "${CONFIG_ERROR}" ]]; then
+    result="FAIL"
+    reason="the uplink configuration in .env is invalid: ${CONFIG_ERROR}"
+  elif [[ "${NET_MODE}" == "dhcp" ]]; then
+    result="NONE"
+    reason="no static address requested (${mode_text}); ${IFACE} has ${addresses:-no IPv4 address}"
+  elif [[ "${link}" == "down" ]]; then
+    result="FAIL"
+    reason="no link on ${IFACE} (cable unplugged or switch port off) - ${STATIC_IP} cannot be reached"
+  elif [[ -n "${conflict}" ]]; then
+    result="FAIL"
+    reason="another device uses ${STATIC_IP} (${conflict}) - the address is not this device's alone"
+  elif static_address_present; then
+    VERIFY_STATIC_ACTIVE=1
+    if [[ "${gateway_answer}" == "ping" || "${gateway_answer}" == "arp" ]]; then
+      result="OK"
+      reason="${IFACE} holds the requested static address ${STATIC_IP}/${PREFIX}"
+    else
+      result="WARN"
+      reason="${IFACE} holds the requested ${STATIC_IP}/${PREFIX}, but: ${gateway_text} - address, netmask or gateway may not fit this network"
+    fi
+    if [[ "${NET_MODE}" == "auto" ]]; then
+      reason+=" (no valid DHCP)"
+    fi
+  elif [[ "${NET_MODE}" == "auto" && -n "${addresses}" ]]; then
+    if [[ "${INTERNET_STATE}" == "yes" ]]; then
+      result="DHCP"
+      reason="valid DHCP: ${IFACE} has ${addresses} and the internet is reachable - DHCP is used, the static address ${STATIC_IP} only without valid DHCP"
+    else
+      result="WARN"
+      reason="${IFACE} has ${addresses}, but the internet is NOT reachable through it: no valid DHCP - the timer changes to the static address ${STATIC_IP} if it stays so"
+    fi
+  else
+    result="FAIL"
+    reason="the requested ${STATIC_IP}/${PREFIX} is NOT on ${IFACE} (it has ${addresses:-no IPv4 address})"
+  fi
+  VERIFY_RESULT="${result}"
+
+  [[ -d "${PROJECT_ROOT}/logs" ]] || made_logs=1
+  mkdir -p "${LOG_DIR}"
+  file="${LOG_DIR}/check_$(date '+%Y%m%d_%H%M%S').log"
+  {
+    echo "UPLINK STATIC ADDRESS CHECK"
+    echo "Time:            ${now} (trigger: ${trigger}; $(uptime -p 2>/dev/null || true))"
+    echo "Result:          ${result} - ${reason}"
+    echo
+    echo "Requested:       ${requested} (${mode_text})"
+    echo "Interface:       ${IFACE}, link ${link}, MAC ${mac}, ${STACK}${profile:+, profile '${profile}'}"
+    echo "Addresses:       ${addresses:-none}"
+    echo "Address in use:  ${conflict_text}"
+    echo "Gateway:         ${gateway_text}"
+    echo "Name resolution: ${dns_text}"
+    echo "Internet:        ${internet_text}"
+    echo "DHCP:            ${dhcp_text}"
+    echo "Action before:   ${action}"
+    echo
+    echo "\$ ip -4 addr show dev ${IFACE}"
+    ip -4 addr show dev "${IFACE}" 2>&1 || true
+    echo "\$ ip -4 route"
+    ip -4 route 2>&1 || true
+  } >"${file}"
+  cp "${file}" "${LOG_DIR}/latest.log"
+  printf '%s %-4s %s | gateway: %s | dns: %s | internet: %s | dhcp: %s | action: %s | trigger: %s\n' \
+    "${now}" "${result}" "${reason}" "${gateway_text}" "${dns_state}" "${INTERNET_STATE}" "${dhcp_text}" \
+    "${action}" "${trigger}" >>"${LOG_DIR}/history.log"
+
+  ls -1t "${LOG_DIR}"/check_*.log 2>/dev/null | tail -n +$(( KEEP_CHECK_LOGS + 1 )) | xargs -r rm -f || true
+  if (( $(wc -l <"${LOG_DIR}/history.log") > HISTORY_LINES + 500 )); then
+    tail -n "${HISTORY_LINES}" "${LOG_DIR}/history.log" >"${LOG_DIR}/history.log.tmp" \
+      && mv "${LOG_DIR}/history.log.tmp" "${LOG_DIR}/history.log"
+  fi
+
+  # On the FAT boot partition too - only when the outcome changed, not every
+  # CHECK_INTERVAL: the SD card in any PC shows why the device is not reachable.
+  state="${result} ${addresses}"
+  if [[ "$(cat "${LOG_DIR}/.last_state" 2>/dev/null || true)" != "${state}" ]]; then
+    echo "${state}" >"${LOG_DIR}/.last_state"
+    for boot_dir in /boot/firmware /boot; do
+      if [[ "$(findmnt -no FSTYPE "${boot_dir}" 2>/dev/null || true)" == "vfat" ]]; then
+        cp "${file}" "${boot_dir}/${BOOT_COPY_NAME}" 2>/dev/null || true
+        break
+      fi
+    done
+  fi
+
+  # The timer runs as root: the logs belong to the checkout's owner all the same.
+  if (( made_logs )); then
+    chown --reference="${PROJECT_ROOT}" "${PROJECT_ROOT}/logs" 2>/dev/null || true
+  fi
+  chown -R --reference="${PROJECT_ROOT}" "${LOG_DIR}" 2>/dev/null || true
+
+  echo "Static address check: ${result} - ${reason}"
+  echo "Log: ${file}"
+}
+
+# restore_static <why>: the interface should hold the static address and does
+# not - activate it, unless another device answers for it. Sets CHECK_ACTION
+# and RESTORE_OK.
+restore_static() {
+  local why="$1" answer
+  RESTORE_OK=0
+  answer="$(address_conflict)" || answer=""
+  if [[ -n "${answer}" ]]; then
+    CHECK_ACTION="${why}: ${STATIC_IP} not activated, another device uses it"
     return 0
   fi
-  if ! static_fallback_active; then
-    echo "${IFACE} is not on the static fallback, nothing to do."
-    return 0
-  fi
-  if ! python3 "${PROBE_SCRIPT}" "${IFACE}" 5; then
-    echo "Staying on static fallback ${STATIC_IP}."
-    return 0
-  fi
-  echo "DHCP server found, switching ${IFACE} back to DHCP..."
-  case "$1" in
-    networkmanager) nm_switch_to_dhcp ;;
-    dhcpcd) dhcpcd_switch_to_dhcp ;;
+  echo "${why}: activating ${STATIC_IP} on ${IFACE}..."
+  case "${STACK}" in
+    networkmanager)
+      if nm_try_static; then
+        RESTORE_OK=1
+        CHECK_ACTION="${why}: activated ${NM_STATIC_PROFILE}"
+      else
+        CHECK_ACTION="${why}: activating ${NM_STATIC_PROFILE} FAILED (journalctl -u NetworkManager)"
+      fi
+      ;;
+    dhcpcd)
+      if dhcpcd -n "${IFACE}"; then
+        RESTORE_OK=1
+        CHECK_ACTION="${why}: dhcpcd told to configure ${IFACE} again"
+        # dhcpcd probes the address before it sets it.
+        sleep 8
+      else
+        CHECK_ACTION="${why}: dhcpcd -n ${IFACE} FAILED"
+      fi
+      ;;
   esac
 }
 
-print_state() {
-  echo ""
-  ip -4 -o addr show dev "${IFACE}" | awk '{print "Current address on " $2 ": " $4}' || true
-  if [[ "${NET_MODE}" == "static" ]]; then
-    echo "Mode: static"
-  elif static_fallback_active; then
-    echo "Mode: static fallback (no DHCP server answered)"
-  else
-    echo "Mode: DHCP"
+# Mode auto, a DHCP lease on the interface: is it (still) valid?
+check_lease() {
+  local server
+  server="$(lease_server)"
+  track_server "${server}"
+  if internet_within 2; then
+    INTERNET_STATE="yes"
+    ST_INVALID=0
+    ST_LEASE_FAILS=0
+    ST_GOOD_SERVER="${server}"
+    if [[ "${STACK}" == "networkmanager" ]]; then nm_prefer dhcp; fi
+    DHCP_NOTE="valid: lease from ${server:-an unknown server}, internet reachable (${INTERNET_VIA})"
+    return 0
   fi
+  INTERNET_STATE="no"
+  ST_LEASE_FAILS=$(( ST_LEASE_FAILS + 1 ))
+  if [[ "${STACK}" != "networkmanager" ]]; then
+    DHCP_NOTE="lease from ${server:-an unknown server} without internet - dhcpcd keeps a lease as long as the server answers"
+    return 0
+  fi
+  # A server known to give no internet is left at once, an unknown one or the
+  # router that worked before after INTERNET_FAILS_BEFORE_STATIC checks.
+  if (( ST_LEASE_FAILS < INTERNET_FAILS_BEFORE_STATIC )) && { (( ST_INVALID == 0 )) || trusted_server "${server}"; }; then
+    DHCP_NOTE="lease from ${server:-an unknown server}, internet NOT reachable (check ${ST_LEASE_FAILS} of ${INTERNET_FAILS_BEFORE_STATIC}) - still on DHCP"
+    return 0
+  fi
+  restore_static "the DHCP lease from ${server:-an unknown server} gives no internet"
+  if (( RESTORE_OK )); then
+    ST_INVALID=$(( ST_INVALID + 1 ))
+    ST_LEASE_FAILS=0
+    ST_LAST_TRIAL="$(date +%s)"
+    prefer_after_invalid "${server}"
+    DHCP_NOTE="not valid: the lease from ${server:-an unknown server} gave no internet; next try in $(retry_minutes "${server}") min"
+    # Measured on the lease - the test measures again on the static address.
+    INTERNET_STATE=""
+  else
+    DHCP_NOTE="not valid: the lease from ${server:-an unknown server} gives no internet, but the static address could not be activated"
+  fi
+}
+
+# Mode auto on the static address: does a DHCP server answer, and is its
+# lease valid? Trying it takes the static address away for a moment, so a
+# server that gave no internet rests (retry_minutes).
+check_fallback() {
+  local output server now minutes wait reason
+  now="$(date +%s)"
+  if ! output="$(python3 "${PROBE_SCRIPT}" "${IFACE}" 5 2>&1)"; then
+    DHCP_NOTE="no DHCP server answers"
+    echo "No DHCP server answers, staying on the static address ${STATIC_IP}."
+    return 0
+  fi
+  server="$(sed -n 's/.* from server \([0-9.]*\).*/\1/p' <<<"${output}")"
+  track_server "${server}"
+
+  if [[ "${STACK}" != "networkmanager" ]]; then
+    echo "DHCP server ${server} answers, switching ${IFACE} back to DHCP..."
+    if dhcpcd_switch_to_dhcp; then
+      CHECK_ACTION="DHCP server ${server} answers: dhcpcd rebinds"
+    else
+      CHECK_ACTION="DHCP server ${server} answers, dhcpcd --rebind FAILED"
+    fi
+    return 0
+  fi
+
+  if (( ST_INVALID > 0 )); then
+    minutes="$(retry_minutes "${server}")"
+    wait=$(( ST_LAST_TRIAL + minutes * 60 - now ))
+    # 60 s slack: the timer does not fire to the second. A wait longer than
+    # the rest itself means the clock was set (no RTC) - then it is due.
+    if (( wait > 60 && wait <= minutes * 60 )); then
+      DHCP_NOTE="not valid: server ${server} gave no internet ${ST_INVALID}x, next try in $(( (wait + 59) / 60 )) min"
+      echo "DHCP server ${server} answers, but gave no internet ${ST_INVALID}x - next try in $(( (wait + 59) / 60 )) min."
+      return 0
+    fi
+  fi
+
+  echo "DHCP server ${server} answers, trying its lease..."
+  ST_LAST_TRIAL="${now}"
+  if nm_try_dhcp; then
+    if internet_within 4; then
+      INTERNET_STATE="yes"
+      ST_INVALID=0
+      ST_LEASE_FAILS=0
+      ST_GOOD_SERVER="${server}"
+      nm_prefer dhcp
+      CHECK_ACTION="valid DHCP from ${server} (internet reachable): changed from the static address to DHCP"
+      DHCP_NOTE="valid: lease from ${server}, internet reachable (${INTERNET_VIA})"
+      return 0
+    fi
+    reason="its lease gave no internet"
+  else
+    reason="it gave no lease"
+  fi
+  ST_INVALID=$(( ST_INVALID + 1 ))
+  echo "DHCP server ${server}: ${reason} - back to the static address ${STATIC_IP}."
+  if nm_try_static; then
+    prefer_after_invalid "${server}"
+    CHECK_ACTION="tried DHCP server ${server}: ${reason} - back on the static address"
+  else
+    CHECK_ACTION="tried DHCP server ${server}: ${reason} - activating ${NM_STATIC_PROFILE} again FAILED (journalctl -u NetworkManager)"
+  fi
+  DHCP_NOTE="not valid: server ${server}, ${reason}; next try in $(retry_minutes "${server}") min"
+}
+
+# The timer: puts things right where it can, then tests and logs.
+run_check() {
+  CHECK_ACTION="none"
+  if [[ -z "${CONFIG_ERROR}" ]]; then
+    case "${NET_MODE}" in
+      static)
+        if link_up && ! static_address_present; then
+          restore_static "${STATIC_IP} was missing"
+        fi
+        ;;
+      auto)
+        load_state
+        if static_fallback_active; then
+          check_fallback
+        elif link_up && [[ -n "$(uplink_addresses || true)" ]]; then
+          check_lease
+        fi
+        save_state
+        ;;
+    esac
+  fi
+  verify_uplink "timer" "${CHECK_ACTION}"
 }
 
 MODE="setup"
 while (( $# > 0 )); do
   case "$1" in
     --check) MODE="check" ;;
+    --verify) MODE="verify" ;;
     --uninstall) MODE="uninstall" ;;
     --repo)
       [[ -n "${2:-}" && -d "$2" ]] || fatal "--repo needs the checkout directory."
@@ -489,6 +1172,15 @@ while (( $# > 0 )); do
   shift
 done
 ENV_FILE="${PROJECT_ROOT}/.env"
+LOG_DIR="${PROJECT_ROOT}/logs/uplink"
+# Set by --check / --verify instead of stopping: an invalid .env is a test result too.
+CONFIG_ERROR=""
+# What a check found before the test (verify_uplink logs it): "yes"/"no" once
+# the internet was tried, how, the verdict on DHCP, and what was changed.
+INTERNET_STATE=""
+INTERNET_VIA=""
+DHCP_NOTE=""
+CHECK_ACTION="none"
 # The installed copy (the timer) uses the installed probe.
 if [[ "$(readlink -f "${BASH_SOURCE[0]}")" == "${INSTALLED_SCRIPT}" && -f "${INSTALLED_PROBE}" ]]; then
   PROBE_SCRIPT="${INSTALLED_PROBE}"
@@ -506,8 +1198,24 @@ case "${MODE}" in
     ensure_env_defaults
     load_env
     validate_config
+    check_address_free
+    if (( NO_FALLBACK )); then
+      echo "UPLINK_STATIC_IP is empty: no static fallback, ${IFACE} uses DHCP only."
+    fi
+    if [[ -z "${CONFIGURED_MODE}" ]]; then
+      echo "UPLINK_MODE is empty: ${NET_MODE} (UPLINK_STATIC_IP is ${STATIC_IP:-not set})."
+    fi
+    if [[ "${NET_MODE}" == "auto" ]]; then
+      echo "Mode auto: DHCP while its lease gives internet access (${INTERNET_TARGETS}), otherwise the static address ${STATIC_IP}."
+      if [[ "${STACK}" != "networkmanager" ]]; then
+        echo "Note: with dhcpcd a lease is used as long as a DHCP server answers, with or without internet."
+      fi
+    fi
+    if (( DNS_DEFAULTED )) && [[ "${NET_MODE}" != "dhcp" ]]; then
+      echo "UPLINK_STATIC_DNS is empty: using the gateway and public resolvers (${DNS}) - better set the site's DNS servers."
+    fi
     case "${NET_MODE}" in
-      auto) echo "Configuring ${IFACE} via ${STACK}: DHCP first, fallback ${STATIC_IP}/${PREFIX} gw ${GATEWAY}${DNS:+ dns ${DNS}}" ;;
+      auto) echo "Configuring ${IFACE} via ${STACK}: DHCP while valid, else static ${STATIC_IP}/${PREFIX} gw ${GATEWAY}${DNS:+ dns ${DNS}}" ;;
       dhcp) echo "Configuring ${IFACE} via ${STACK}: DHCP only" ;;
       static) echo "Configuring ${IFACE} via ${STACK}: static ${STATIC_IP}/${PREFIX} gw ${GATEWAY}${DNS:+ dns ${DNS}}" ;;
     esac
@@ -516,26 +1224,58 @@ case "${MODE}" in
       networkmanager) nm_configure ;;
       dhcpcd) dhcpcd_configure ;;
     esac
-    if [[ "${NET_MODE}" == "auto" ]]; then
+    if [[ "${NET_MODE}" != "dhcp" ]]; then
       install_timer
     else
       uninstall_timer
     fi
-    print_state
-    if [[ "${NET_MODE}" == "auto" ]]; then
-      echo "A DHCP server is checked for every ${CHECK_INTERVAL} while the fallback is active (${SERVICE_NAME}.timer)."
+    if [[ "${STACK}" == "dhcpcd" && "${NET_MODE}" == "static" ]]; then
+      # dhcpcd sets the address a few seconds after its restart (it probes it first).
+      for (( i = 0; i < 15; i++ )); do
+        if static_address_present; then break; fi
+        sleep 1
+      done
     fi
+    echo ""
+    verify_uplink "setup"
+    case "${NET_MODE}" in
+      static) echo "Every ${CHECK_INTERVAL} the address is tested and brought back when it got lost (${SERVICE_NAME}.timer, logs/uplink/)." ;;
+      auto) echo "Every ${CHECK_INTERVAL}: on DHCP, is the internet still reachable (else the static address); on the static address, does a DHCP server give internet (then DHCP) - ${SERVICE_NAME}.timer, logs/uplink/." ;;
+    esac
     if is_wifi; then
       echo "Wi-Fi uplink: run scripts/setup_wifi.sh again - the hotspot has to share its channel."
     fi
+    if [[ "${VERIFY_RESULT}" == "FAIL" ]]; then
+      exit 1
+    fi
     ;;
-  check)
+  check | verify)
     load_env
-    run_check "${STACK}"
+    if CONFIG_ERROR="$( (validate_config) 2>&1)"; then
+      # Again in this shell: it sets PREFIX.
+      validate_config
+    else
+      CONFIG_ERROR="${CONFIG_ERROR#Error: }"
+    fi
+    if [[ "${MODE}" == "check" ]]; then
+      run_check
+    else
+      verify_uplink "manual"
+    fi
+    case "${VERIFY_RESULT}" in
+      FAIL) exit 1 ;;
+      *)
+        if (( VERIFY_STATIC_ACTIVE )); then exit 0; fi
+        # No static address in use, as configured: nothing wrong for the timer.
+        if [[ "${MODE}" == "check" ]]; then exit 0; fi
+        exit 2
+        ;;
+    esac
     ;;
   uninstall)
     load_env
     uninstall_timer
+    rm -f "${DHCP_STATE_FILE}"
     case "${STACK}" in
       networkmanager) nm_uninstall ;;
       dhcpcd) dhcpcd_uninstall ;;

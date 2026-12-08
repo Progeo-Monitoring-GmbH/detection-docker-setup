@@ -48,6 +48,9 @@ def parse_offer(packet, xid):
         return None
 
     message_type = None
+    # The server's own name for itself (option 54), the same in every offer
+    # and lease - the sender address is a relay's where one is in between.
+    server = socket.inet_ntoa(packet[12:16])
     options = bootp[240:]
     i = 0
     while i < len(options) and options[i] != 255:
@@ -59,11 +62,13 @@ def parse_offer(packet, xid):
         code, length = options[i], options[i + 1]
         if code == 53 and length == 1 and i + 2 < len(options):
             message_type = options[i + 2]
+        elif code == 54 and length == 4 and i + 6 <= len(options):
+            server = socket.inet_ntoa(options[i + 2:i + 6])
         i += 2 + length
 
     if message_type != DHCPOFFER:
         return None
-    return socket.inet_ntoa(bootp[16:20]), socket.inet_ntoa(packet[12:16])
+    return socket.inet_ntoa(bootp[16:20]), server
 
 
 def main():
@@ -110,7 +115,8 @@ def main():
         receiver.settimeout(remaining)
         try:
             packet = receiver.recv(65535)
-        except TimeoutError:
+        except (TimeoutError, socket.timeout):
+            # socket.timeout: its own class before Python 3.10 (Bullseye).
             continue
         offer = parse_offer(packet, xid)
         if offer:

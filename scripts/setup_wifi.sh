@@ -53,11 +53,41 @@ ENV_FILE="${PROJECT_ROOT}/.env"
 INSTALLED_SCRIPT="/usr/local/sbin/progeo-hotspot"
 UNIT_COMMAND="/bin/bash ${INSTALLED_SCRIPT} --repo ${PROJECT_ROOT}"
 
+# env_value <key>: one value of .env, read as data (the same function as in
+# setup_uplink_network.sh). The file is docker compose's, not a shell script:
+# sourced, a password with a space or a "$" ran as a command or stopped the
+# script, and a file saved on Windows left a carriage return at the end of
+# every value. The last assignment wins.
+env_value() {
+  local key="$1" line value=""
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    line="${line%$'\r'}"
+    [[ "${line}" == "${key}="* ]] || continue
+    value="${line#*=}"
+  done <"${ENV_FILE}"
+  case "${value}" in
+    \"*) value="${value#\"}"; value="${value%%\"*}" ;;
+    \'*) value="${value#\'}"; value="${value%%\'*}" ;;
+    *)
+      # Unquoted: up to a " #" comment, without the blanks around it.
+      value="${value%%[[:space:]]#*}"
+      value="${value#"${value%%[![:space:]]*}"}"
+      value="${value%"${value##*[![:space:]]}"}"
+      ;;
+  esac
+  printf '%s' "${value}"
+}
+
+# Only the keys this script uses, and only those .env holds - one set in the
+# environment of the call still counts where .env has none.
 if [[ -f "${ENV_FILE}" ]]; then
-  set -a
-  # shellcheck disable=SC1090
-  source "${ENV_FILE}"
-  set +a
+  for env_key in CONTROLLER_IP CONTROLLER_SSID CONTROLLER_PASSWORD CONTROLLER_COUNTRY_CODE \
+    CONTROLLER_DHCP_START CONTROLLER_DHCP_END HOTSPOT_VIRTUAL_IFACE \
+    UPLINK_INTERFACE UPLINK_STATIC_IP UPLINK_STATIC_NETMASK; do
+    if grep -q "^${env_key}=" "${ENV_FILE}"; then
+      printf -v "${env_key}" '%s' "$(env_value "${env_key}")"
+    fi
+  done
 fi
 
 # Written by the backend container, so it is read as plain KEY=value data and
@@ -103,8 +133,10 @@ NM_UNMANAGED_CONF="/etc/NetworkManager/conf.d/99-progeo-hotspot.conf"
 PREPARE_UNIT="progeo-hotspot-prepare"
 CHANNEL_UNIT="progeo-hotspot-channel"
 
+# No pipe into `grep -q`: it ends at the first match, the writer then dies of
+# SIGPIPE and pipefail turns the match into "not found".
 has_service() {
-  systemctl list-unit-files --type=service --no-legend 2>/dev/null | awk '{print $1}' | grep -qx "$1.service"
+  [[ -n "$(systemctl list-unit-files --type=service --no-legend "$1.service" 2>/dev/null)" ]]
 }
 
 stop_service_if_exists() {

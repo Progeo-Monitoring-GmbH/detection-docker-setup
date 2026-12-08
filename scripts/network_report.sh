@@ -54,12 +54,42 @@ require_root() {
   [[ "${EUID}" -eq 0 ]] || fatal "run this script as root (use sudo)."
 }
 
+# env_value <key>: one value of .env, read as data (the same function as in
+# setup_uplink_network.sh). The file is docker compose's, not a shell script:
+# sourced, a password with a space or a "$" ran as a command or - with
+# `set -u` - ended the report, and a file saved on Windows left a carriage
+# return at the end of every value. The last assignment wins.
+env_value() {
+  local key="$1" line value=""
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    line="${line%$'\r'}"
+    [[ "${line}" == "${key}="* ]] || continue
+    value="${line#*=}"
+  done <"${ENV_FILE}"
+  case "${value}" in
+    \"*) value="${value#\"}"; value="${value%%\"*}" ;;
+    \'*) value="${value#\'}"; value="${value%%\'*}" ;;
+    *)
+      # Unquoted: up to a " #" comment, without the blanks around it.
+      value="${value%%[[:space:]]#*}"
+      value="${value#"${value%%[![:space:]]*}"}"
+      value="${value%"${value##*[![:space:]]}"}"
+      ;;
+  esac
+  printf '%s' "${value}"
+}
+
 load_env() {
+  local key
   if [[ -f "${ENV_FILE}" ]]; then
-    set -a
-    # shellcheck disable=SC1090
-    source "${ENV_FILE}"
-    set +a
+    # Only the keys the report uses, and only those .env holds: a missing
+    # NET_REPORT_* key means the built-in hosts, an empty one "skip".
+    for key in UPLINK_INTERFACE UPLINK_MODE UPLINK_STATIC_IP UPLINK_STATIC_NETMASK UPLINK_STATIC_GATEWAY \
+      NET_REPORT_TARGETS NET_REPORT_TARGET_GATEWAY NET_REPORT_TARGET_DNS NET_REPORT_TARGET_PORTS; do
+      if grep -q "^${key}=" "${ENV_FILE}"; then
+        printf -v "${key}" '%s' "$(env_value "${key}")"
+      fi
+    done
   fi
   IFACE="${UPLINK_INTERFACE:-eth0}"
   STATIC_IP="${UPLINK_STATIC_IP:-}"
@@ -243,10 +273,23 @@ check_address() {
     finding FAIL "${IFACE} only has a link-local address ${CUR_IP}/${CUR_PREFIX} (no DHCP and no static address)."
     return 1
   fi
+  # As scripts/setup_uplink_network.sh reads it: no mode = auto with an address, else dhcp.
+  local mode="${UPLINK_MODE:-}"
+  if [[ -z "${mode}" ]]; then
+    if [[ -n "${STATIC_IP}" ]]; then mode="auto"; else mode="dhcp"; fi
+  fi
   if [[ -n "${STATIC_IP}" && "${CUR_IP}" == "${STATIC_IP}" ]]; then
-    finding WARN "${IFACE} uses the STATIC FALLBACK ${CUR_IP}/${CUR_PREFIX}: no DHCP lease was obtained."
+    if [[ "${mode}" == "auto" ]]; then
+      finding WARN "${IFACE} uses the STATIC ADDRESS ${CUR_IP}/${CUR_PREFIX}: no valid DHCP (no lease, or a lease without internet access) - see section 'Static address test'."
+    else
+      finding OK "${IFACE} has the configured static address ${CUR_IP}/${CUR_PREFIX} (UPLINK_MODE ${mode})."
+    fi
+  elif [[ "${mode}" == "static" ]]; then
+    finding FAIL "${IFACE} has ${CUR_IP}/${CUR_PREFIX}, NOT the configured static address ${STATIC_IP} (UPLINK_MODE static) - see section 'Static address test'."
+  elif [[ "${mode}" == "auto" && -n "${STATIC_IP}" ]]; then
+    finding INFO "${IFACE} has ${CUR_IP}/${CUR_PREFIX} from DHCP; UPLINK_MODE auto uses ${STATIC_IP} only while no DHCP lease gives internet access."
   else
-    finding INFO "${IFACE} has ${CUR_IP}/${CUR_PREFIX} (not the static fallback, so most likely from DHCP)."
+    finding INFO "${IFACE} has ${CUR_IP}/${CUR_PREFIX} (no static address configured, so most likely from DHCP)."
   fi
 }
 
@@ -678,6 +721,10 @@ write_report() {
   run_sh "ls -l /var/lib/NetworkManager/*.lease /var/lib/dhcpcd/*.lease 2>/dev/null"
   run_sh "cat /var/lib/NetworkManager/*${IFACE}*.lease 2>/dev/null"
   [[ "${STACK}" == "dhcpcd" ]] && run dhcpcd -U "${IFACE}"
+
+  section "Static address test (scripts/setup_uplink_network.sh, logs/uplink/)"
+  show_file "${PROJECT_ROOT}/logs/uplink/latest.log"
+  run_sh "tail -n 40 '${PROJECT_ROOT}/logs/uplink/history.log' 2>/dev/null"
 
   section "DNS"
   show_file /etc/resolv.conf

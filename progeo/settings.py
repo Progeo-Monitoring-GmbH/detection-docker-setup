@@ -1,6 +1,7 @@
 """
 Django settings for progeo project.
 """
+import ipaddress
 import os
 import sys
 from pathlib import Path
@@ -44,6 +45,18 @@ INTERNAL_HOSTS = ["progeo-backend", "localhost", "127.0.0.1"]
 if ALLOWED_HOSTS and "*" not in ALLOWED_HOSTS:
     ALLOWED_HOSTS += [host.strip() for host in LEGACY_GPRS_HOSTS if host.strip()]
     ALLOWED_HOSTS += [host for host in INTERNAL_HOSTS if host not in ALLOWED_HOSTS]
+
+# The fixed uplink address of a node (.env, scripts/setup_uplink_network.sh):
+# where no DNS name points to the device, its portal is opened by that address
+# - Django answered it with 400 as long as only the DNS names were allowed.
+UPLINK_STATIC_IP = (os.getenv("UPLINK_STATIC_IP") or "").strip()
+try:
+    ipaddress.ip_address(UPLINK_STATIC_IP)
+except ValueError:
+    # Empty, or a placeholder like 192.168.XX.XX: no host to allow.
+    UPLINK_STATIC_IP = ""
+if UPLINK_STATIC_IP and ALLOWED_HOSTS and "*" not in ALLOWED_HOSTS and UPLINK_STATIC_IP not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(UPLINK_STATIC_IP)
 
 # ########################################################################
 # Server role / feature flags (see django.env.template)
