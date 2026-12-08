@@ -6,6 +6,7 @@ import {
   PersonLock,
   PlusLg,
   Search,
+  Upload,
 } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
 import { useSnackbar } from 'notistack';
@@ -18,6 +19,7 @@ import { hostOf } from './hosts';
 import { useVaultData } from './useVaultData';
 import type { StatusAnswer } from './vaultApi';
 import { type Item, KeysChanged, type VaultEntry } from './vaultClient';
+import VaultImportModal from './VaultImportModal';
 import { ItemActions, itemColumns } from './vaultItemColumns';
 import VaultItemModal, { useCopy } from './VaultItemModal';
 import VaultMembersModal, {
@@ -254,6 +256,7 @@ const VaultWorkspace = ({ session, status }: Props) => {
   } | null>(null);
   const [members, setMembers] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState<VaultEntry | null>(null);
   const [check, setCheck] = useState<KeyCheckState | null>(null);
   const columns = useMemo(() => itemColumns(t, actions), [t, actions]);
   const { vault, vaults, items, loadVaults, loadItems } = data;
@@ -383,6 +386,14 @@ const VaultWorkspace = ({ session, status }: Props) => {
                     testId="vault-members-open"
                   />
                 )}
+                {data.usable && vault.role !== 'reader' && items !== null && (
+                  <PillButton
+                    label={t('vault_import')}
+                    icon={<Upload size={12} />}
+                    onClick={() => setImporting(vault)}
+                    testId="vault-import-open"
+                  />
+                )}
                 {data.usable && vault.role !== 'reader' && (
                   <PillButton
                     label={t('vault_item_new')}
@@ -487,6 +498,17 @@ const VaultWorkspace = ({ session, status }: Props) => {
           vaultId={members}
           onHide={() => setMembers(null)}
           onChanged={() => void loadVaults()}
+        />
+      )}
+      {importing && (
+        <VaultImportModal
+          session={session}
+          vault={importing}
+          vaultName={vaultName(importing)}
+          items={items ?? []}
+          limit={status.policy.limits.items_per_vault}
+          onHide={() => setImporting(null)}
+          onImported={() => void loadItems()}
         />
       )}
       {creating && (

@@ -3830,6 +3830,7 @@ const en = {
   staff_title: 'Staff Admin',
   staff_tab_users: 'Users & access',
   staff_tab_notifications: 'Notifications & sending',
+  staff_tab_permissions: 'Assign permissions',
   staff_tab_open_cases_one: '{{count}} open notification case',
   staff_tab_open_cases_other: '{{count}} open notification cases',
   staff_timeline_view: 'View',
@@ -4027,6 +4028,24 @@ const en = {
   staff_bulk_skipped:
     'Superusers hold every permission anyway, skipped: {{usernames}}',
   staff_bulk_error: 'Could not assign the permissions',
+  staff_assign_search: 'Search permission …',
+  staff_assign_no_match: 'No permission found.',
+  staff_assign_holders: 'held by {{count}} of {{total}} users',
+  staff_assign_hint: 'Superusers hold every permission, inactive users none - neither is listed here. A permission held through a group stays when taken away.',
+  staff_assign_col_user: 'User',
+  staff_assign_without: 'Without this permission ({{count}})',
+  staff_assign_with: 'With this permission ({{count}})',
+  staff_assign_move_hint: 'Moves the ticked users - only "Save" writes.',
+  staff_assign_new: 'new',
+  staff_assign_removed: 'taken away',
+  staff_assign_empty: 'Nobody',
+  staff_assign_select_all: 'Tick all shown',
+  staff_assign_select_row: 'Tick user',
+  staff_assign_discard: 'Discard',
+  staff_assign_switch_title: 'Discard changes?',
+  staff_assign_switch_message: 'The changes to "{{label}}" are not saved yet. Discard them and switch to "{{next}}"?',
+  staff_assign_done: 'Saved: granted to {{grant}}, taken from {{revoke}}.',
+  staff_assign_error: 'Could not save the permissions',
   impersonation_banner:
     'You are logged in as <strong>{{username}}</strong> (via {{impersonator}}).',
   impersonation_back: 'Back to my account',
@@ -4207,6 +4226,47 @@ const en = {
   vault_search: 'Search items …',
   vault_search_count: '{{shown}} of {{total}}',
   vault_search_none: 'No item matches the search.',
+  vault_import: 'Import',
+  vault_import_title: 'Import passwords from the browser',
+  vault_import_text:
+    'Bring the passwords your browser has saved into “{{vault}}”. Export them in the browser’s own password manager, then choose the file here:',
+  vault_import_how_chrome:
+    'Chrome: open chrome://password-manager/settings → Export passwords',
+  vault_import_how_edge:
+    'Edge: Settings → Passwords → ⋯ → Export passwords',
+  vault_import_how_firefox: 'Firefox: open about:logins → ⋯ → Export passwords',
+  vault_import_file_warning:
+    'The export file holds every password in plain text. It is read in this browser only and not uploaded – each login is encrypted before it is stored.',
+  vault_import_file: 'Export file (CSV)',
+  vault_import_problem_unreadable:
+    'This is not a password export of a browser (a CSV file with the columns url, username and password).',
+  vault_import_problem_too_large:
+    'The file is too large for a password export.',
+  vault_import_problem_empty: 'The file holds no login with a password.',
+  vault_import_found_one: '{{count}} login found in {{file}}.',
+  vault_import_found_other: '{{count}} logins found in {{file}}.',
+  vault_import_without_password: 'Left out without a password: {{count}}.',
+  vault_import_repeated: 'Left out as repeated: {{count}}.',
+  vault_import_exists: 'already in the vault',
+  vault_import_exists_hint:
+    'Logins with the same user name for the same site as an item of this vault are not ticked. Passwords are neither shown nor compared.',
+  vault_import_too_many:
+    'The vault has room for {{room}} more items – tick fewer.',
+  vault_import_other_file: 'Other file',
+  vault_import_submit_one: 'Import {{count}} login',
+  vault_import_submit_other: 'Import {{count}} logins',
+  vault_import_running: 'Encrypting and storing … {{done}} of {{total}}',
+  vault_import_done_one: '{{count}} login imported into “{{vault}}”.',
+  vault_import_done_other: '{{count}} logins imported into “{{vault}}”.',
+  vault_import_left: 'The import stopped. Not imported: {{count}}.',
+  vault_import_failed: 'Not taken by the server: {{count}}.',
+  vault_import_after_title: 'Now finish the move',
+  vault_import_after_file:
+    'Delete the export file – also from the downloads folder and the recycle bin. It holds every password in plain text.',
+  vault_import_after_browser:
+    'Delete the saved passwords in the browser’s password manager.',
+  vault_import_after_off:
+    'Switch off “Offer to save passwords” in the browser, so that new ones end up here.',
   vault_totp_invalid:
     'This is no usable secret (base32 or otpauth:// address).',
   vault_totp_remaining: '{{seconds}} s',

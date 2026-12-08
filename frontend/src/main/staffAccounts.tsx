@@ -23,7 +23,7 @@ export const initialNewUserAccounts = (choices: UserAccount[], customerAdmin: bo
   return choices.filter((account) => account.has_locations === false).map((account) => account.id);
 };
 
-type AccountLegendEntry = UserAccount & {
+export type AccountLegendEntry = UserAccount & {
   color: string;
   /** Members among the listed users. */
   count: number;

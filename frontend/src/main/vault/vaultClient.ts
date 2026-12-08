@@ -190,8 +190,11 @@ export class VaultClient {
   /** The policy of the last status() - null before. */
   policy: Policy | null = null;
 
-  private session: string | null = null;
-  private keys: Keys | null = null;
+  // protected, not private: the browser extension keeps an unlocked vault
+  // across its popup's short life (extension/src/extensionClient.ts). The
+  // portal's pages never take either out of the client.
+  protected session: string | null = null;
+  protected keys: Keys | null = null;
   /** Verified and opened vault keys, by what they were opened from. */
   private readonly vaultKeys = new Map<string, Bytes>();
   /** The vaults as last listed - their key versions for writes. */

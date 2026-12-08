@@ -5,10 +5,10 @@ Seiten `/vault/` und `/vault/admin/` im Portal.
 
 > **Umgesetzt:** das Backend (Modelle, alle Endpunkte unten, Audit-Log, Verwaltung) mit einem
 > Referenz-Client in Python, mit dem die Tests das Protokoll von Ende zu Ende fahren
-> (`progeo/vault/tests/reference_client.py`), und der Client im Browser: die Seiten des Portals,
-> in denen alles ver- und entschlüsselt wird (Abschnitt 8).
-> **Nicht umgesetzt:** eine Browser-Erweiterung, die Formulare fremder Seiten ausfüllt. Im Portal
-> sucht der Nutzer die Zugangsdaten zu einer Adresse und kopiert sie.
+> (`progeo/vault/tests/reference_client.py`), der Client im Browser: die Seiten des Portals,
+> in denen alles ver- und entschlüsselt wird (Abschnitt 8), und eine Browser-Erweiterung für
+> Chrome, Edge und Firefox, die Zugangsdaten in das Anmeldeformular einer fremden Seite einfügt
+> (Abschnitt 11).
 
 ## 1. Sicherheitsmodell
 
@@ -330,6 +330,7 @@ beide unter „Betrieb“ (`sidebarHubs.ts`), die Zugriffsregeln in `access.ts`.
 | `pins.ts` | bekannte Fingerabdrücke je Nutzer (`localStorage`, Schlüssel `vaultKeyPins:<eigene Nutzer-ID>`) |
 | `hosts.ts`, `passwords.ts`, `totp.ts`, `clipboard.ts` | Adressabgleich, Passwortgenerator und Stärke des Hauptpassworts, Einmalcodes (RFC 6238), Zwischenablage |
 | `vaultSession.ts`, `vaultExit.ts`, `useVaultSession.ts` | der entsperrte Tresor im Tab und wann er sich sperrt |
+| `browserImport.ts`, `VaultImportModal.tsx` | Import der im Browser gespeicherten Passwörter aus dessen Exportdatei |
 | `VaultView.tsx` und `Vault*.tsx` | die Oberfläche; `VaultAdminView.tsx` die Verwaltung |
 
 **Kryptographie.** Reines JavaScript aus der `@noble`-Familie (`hashes`, `curves`, `ciphers`,
@@ -385,14 +386,41 @@ gespeicherter Eintrag erschiene also auf allen Seiten darunter. Da nichts von se
 wird und der Nutzer den Eintrag mit Namen sieht, ist das hier vertretbar – eine Erweiterung, die
 Formulare ausfüllt, braucht die Liste.
 
+**Import aus dem Browser.** „Importieren“ über der Liste eines Tresors (ab Rolle `editor`) holt
+die Passwörter, die der Browser gespeichert hat. Direkt lesen kann sie weder eine Seite noch eine
+Erweiterung – die Browser bieten dafür keine Schnittstelle. Der Weg ist ihr eigener Export: Der
+Nutzer exportiert im Passwort-Manager des Browsers eine CSV-Datei (Chrome
+`chrome://password-manager/settings`, Edge Einstellungen → Kennwörter, Firefox `about:logins`) und
+wählt sie im Dialog aus.
+
+- Die Datei wird **nur in der Seite gelesen**, nie hochgeladen. Jede Zeile wird ein Eintrag wie
+  ein von Hand angelegter (`vaultClient.createItem`): verschlüsselt, mit Lookup-Tag, ein Eintrag
+  im Audit-Log je Zeile.
+- Erkannt werden die Spalten von Chrome und Edge (`name,url,username,password,note`), Firefox
+  (`url,username,password,…` – der Host steht für den fehlenden Namen) und Safari
+  (`Title,URL,Username,Password,Notes,OTPAuth`), dazu die Spaltennamen gängiger Passwort-Manager
+  (`login_uri`, `login_username`, `login_password`, `login_totp`, `folder`). Ohne Passwort-Spalte
+  oder ohne Adress- und Namens-Spalte wird die Datei abgelehnt; mehr als 5 MiB ebenfalls.
+- Ausgelassen werden Zeilen ohne Passwort und Zeilen, die eine frühere wiederholen (gleicher
+  Host, Benutzername, Passwort). Adressen, die keine Webseite sind (Chromes `android://…` für
+  Apps), werden nicht übernommen – der Eintrag kommt ohne Adresse.
+- Vor dem Import zeigt eine Liste Name, Host und Benutzername – **nie ein Passwort**. Was mit
+  demselben Benutzernamen für denselben Host schon im Tresor steht, ist markiert und nicht
+  angehakt (verglichen wird nur, was die Liste kennt; ein Passwortvergleich hieße, jedes `secret`
+  zu holen).
+- Lehnt der Server einen einzelnen Eintrag ab, wird er genannt und der nächste versucht. Eine
+  Ablehnung, die alle träfe (Tresor voll oder gesperrt, Recht entzogen, Server nicht erreichbar),
+  beendet den Import; der Dialog sagt, wie viele fehlen.
+- Danach nennt der Dialog, was der Nutzer selbst tun muss: **die Exportdatei löschen** (sie
+  enthält alle Passwörter im Klartext, auch im Download-Ordner und Papierkorb), die Passwörter im
+  Browser löschen und dessen Angebot zum Speichern ausschalten. Für verwaltete Rechner geht das
+  zentral per Richtlinie (`PasswordManagerEnabled` in Chrome und Edge, `PasswordManagerEnabled`
+  bzw. `OfferToSaveLogins` in Firefox).
+
 **Nicht umgesetzt**
-- **Ausfüllen fremder Formulare.** Eine Webseite kann keine Felder anderer Seiten füllen; dafür
-  braucht es eine Browser-Erweiterung. Sie kann `vaultClient.ts` unverändert verwenden und muss
-  zusätzlich: nur auf https-Seiten anbieten, nie ohne Zutun ausfüllen, die Public-Suffix-Liste
-  verwenden. Ihre Origin (`chrome-extension://…`) muss in `ALLOWED_ORIGINS` stehen oder sie fragt
-  über ihren Hintergrundprozess mit Host-Berechtigung an (`X-Vault-Session` ist per
-  `CORS_ALLOW_HEADERS` freigegeben).
-- **Einträge zwischen Tresoren verschieben**, Anhänge, Passwort-Historie, Import/Export.
+- **Ausfüllen fremder Formulare** im Portal selbst: Eine Webseite kann keine Felder anderer Seiten
+  füllen. Das übernimmt die Browser-Erweiterung (Abschnitt 11).
+- **Einträge zwischen Tresoren verschieben**, Anhänge, Passwort-Historie, Export.
 
 **Grenze jeder Web-Anwendung:** Der Code, der entschlüsselt, kommt vom selben Server. Wer den
 Auslieferungsweg des Frontends beherrscht, kann dem Browser anderen Code geben. Dagegen stehen die
@@ -463,5 +491,119 @@ sich in den Tests auch falsch verhalten darf:
 | `vaultTools.spec.ts` | Adressabgleich (keine Geschwister, keine Endungen, kein `javascript:`), Zufall ohne Verzerrung und ohne `Math.random`, Hauptpasswort-Regeln, TOTP nach RFC 6238, Leeren der Zwischenablage |
 | `VaultView.spec.tsx` | die Seite: kein Passwort ungefragt sichtbar oder nach dem Sperren im Dokument, nichts Geheimes in Anfragen und Browser-Speichern, kein Schlüssel an ungeprüfte Schlüssel, Rollen in der Oberfläche |
 | `VaultAdminView.spec.tsx` | die Verwaltung: was ohne Schlüssel möglich ist, Rückfragen vor Unumkehrbarem, Protokoll und Kettenprüfung |
+| `browserImport.spec.ts` | der Import: CSV mit Anführungszeichen und Zeilenumbrüchen, die Exportformate von Chrome/Edge, Firefox und Safari, ausgelassene Zeilen, fremde Dateien, was schon im Tresor steht, Weitermachen und Abbrechen bei Ablehnungen. In der Seite (`VaultView.spec.tsx`): kein Passwort in der Liste, nichts aus der Datei im Klartext am Server, kein Import für Leser |
 
 Aufruf: `cd frontend && npx vitest run src/main/vault`.
+
+## 11. Browser-Erweiterung
+
+`frontend/extension/` – Chrome, Edge und Firefox (Manifest V3). Der Nutzer klickt die Erweiterung
+auf einer Anmeldeseite an, wählt einen Eintrag, und Benutzername und Passwort stehen im Formular.
+Sie benutzt den Client des Portals unverändert (`vaultClient.ts` und die Kryptographie aus
+Abschnitt 8); eigen sind nur Anmeldung, Speicher, der Abgleich der Seite und das Einfügen.
+Tresore und Einträge werden weiter im Portal angelegt und bearbeitet.
+
+**Bauen**
+
+```
+cd frontend
+VAULT_PORTAL_URL=https://<portal> npm run build:extension
+```
+
+Ergebnis: `extension/dist/chromium/` (Chrome, Edge) und `extension/dist/firefox/` – gleicher Code,
+nur `manifest.json` unterscheidet sich. Ohne `VAULT_PORTAL_URL` gilt `homepage` aus
+`package.json`. **Die Adresse des Portals ist fest eingebaut**, keine Einstellung: Niemand kann
+dazu gebracht werden, eine installierte Erweiterung auf einen anderen Server zu richten, und das
+Manifest erlaubt Anfragen nur dorthin. `http` nimmt der Build nur für `localhost` an (Name dann
+„ProGeo Vault (local)“). Der Code wird nicht minifiziert – er soll lesbar sein für den, der ihn
+prüft.
+
+Zum Ausprobieren: `chrome://extensions` bzw. `edge://extensions` → Entwicklermodus → „Entpackte
+Erweiterung laden“; Firefox: `about:debugging` → „Temporäres Add-on laden“ (dauerhaft installiert
+Firefox nur signierte Erweiterungen).
+
+**Am Server ist nichts zu ändern.** Die Erweiterung fragt mit ihrer Host-Berechtigung für das
+Portal an, nicht als Seite einer fremden Origin: `ALLOWED_ORIGINS` bleibt, wie es ist (dort
+eingetragen, bekäme sie auch Cookie-Anfragen und CSRF-Vertrauen, die sie nicht braucht).
+
+**Aufbau** (`frontend/extension/src/`)
+
+| Datei | Aufgabe |
+|---|---|
+| `popup/` (`controller.ts`, `Popup.tsx`, `env.ts`, `messages.ts`) | das Fenster der Erweiterung: anmelden, entsperren, Einträge zur Seite, einfügen. Hält den `VaultClient`; Texte deutsch/englisch nach Browsersprache |
+| `portal.ts` | eigene Anmeldung am Portal (`POST /api/token/` mit zweitem Faktor) und die Anfragen an `/v1/vault/` |
+| `extensionClient.ts`, `store.ts` | der entsperrte Tresor zwischen zwei Öffnungen des Fensters; bekannte Fingerabdrücke |
+| `site.ts` | in welche Seite eingefügt werden darf: https, Public-Suffix-Liste (`tldts`) |
+| `fill.ts` | die eine Funktion, die in der fremden Seite läuft |
+| `background.ts` | sperrt den Tresor, wenn seine Zeit um ist und kein Fenster offen ist – sonst nichts |
+| `build.mjs` (eine Ebene höher) | Build und beide Manifeste |
+
+**Was die Erweiterung darf** (Manifest): `activeTab`, `scripting`, `storage`, `alarms` und
+Anfragen an das Portal. Kein Content-Script, kein Zugriff auf „alle Websites“: Eine Seite berührt
+sie erst, nachdem der Nutzer sie dort angeklickt hat, und nur diesen einen Tab. Ihre eigene
+Content-Security-Policy lässt nur eigenen Code zu und Verbindungen nur zum Portal.
+
+**Regeln beim Einfügen**
+
+- Nur nach einem Klick des Nutzers auf einen Eintrag. Nichts wird von selbst eingefügt, nichts
+  abgeschickt.
+- Nur in `https`-Seiten und nur in den obersten Rahmen: Ein Anmeldeformular, das in eine andere
+  Seite eingebettet ist, bleibt leer.
+- Die Adresse der Seite nennt der Browser (der Tab), nie die Seite selbst.
+- Angeboten wird ein Eintrag wie im Portal, wenn sein gespeicherter Host der Host der Seite oder
+  eine übergeordnete Domain ist – aber **nur bis zur registrierbaren Domain** der
+  Public-Suffix-Liste (auch private Endungen wie `github.io`). Ein für `co.uk` gespeicherter
+  Eintrag erscheint nirgends.
+- Das `secret` wird erst nach dem Klick geholt (steht im Audit-Log). Davor und danach prüft die
+  Erweiterung, ob der Tab noch dieselbe Origin zeigt und der eben entschlüsselte Eintrag zu ihr
+  gehört; die eingefügte Funktion vergleicht in der Seite ein drittes Mal.
+- Gefüllt werden nur sichtbare, änderbare Felder; Formulare für ein neues Passwort
+  (`autocomplete="new-password"`) bleiben unberührt. Fragt die Seite zuerst nur nach dem Namen,
+  wird nur er eingefügt und der Nutzer klickt auf der nächsten Seite erneut.
+
+**Wo was liegt**
+
+| Was | Wo | Warum |
+|---|---|---|
+| Hauptpasswort, Hauptschlüssel, Tresor- und Eintragsschlüssel, Passwörter | nur im Arbeitsspeicher des offenen Fensters | wie im Portal |
+| entsperrter Tresor: Sitzungs-Token, private Schlüssel | `storage.session` | das Fenster lebt nur, solange es offen ist, und der Browser beendet den Hintergrundprozess nach Sekunden – sonst wäre das Hauptpasswort bei jedem Klick nötig. `storage.session` bleibt im Arbeitsspeicher des Browsers, wird nie auf die Platte geschrieben, ist nur für die eigenen Seiten der Erweiterung lesbar und nach dem Schließen des Browsers leer |
+| Login-Tokens des Portals | `storage.local` | wie `localStorage` im Portal; mit ihnen allein liest niemand einen Tresor |
+| bekannte Fingerabdrücke | `storage.local` | öffentlich; getrennt von denen des Portals – die Erweiterung lernt sie beim ersten Sehen neu |
+
+Der Tresor sperrt sich wie im Portal nach der Leerlaufzeit der Richtlinie (gerechnet ab der letzten
+Handlung im Fenster), spätestens nach der Sitzungsdauer, wenn der Server die Sitzung beendet hat,
+beim Sperren und Abmelden im Fenster und mit dem Schließen des Browsers. Ist kein Fenster offen,
+weckt ein Alarm den Hintergrundprozess, der die Schlüssel verwirft und die Sitzung am Server
+beendet.
+
+Der Hintergrundprozess nimmt keine Nachrichten an: Weder eine Seite noch eine andere Erweiterung
+kann die Erweiterung etwas fragen.
+
+**Grenzen**
+
+- Ein eingefügtes Passwort kann die Seite lesen – wie ein getipptes. Die Erweiterung schützt davor,
+  es der falschen Seite zu geben, nicht vor einer kompromittierten richtigen.
+- Schadsoftware auf dem Rechner oder eine andere Erweiterung mit Zugriff auf alle Seiten sieht,
+  was eingefügt wird.
+- Wer den Weg beherrscht, auf dem die Erweiterung installiert und aktualisiert wird, kann anderen
+  Code ausliefern. Deshalb selbst verteilen (nicht gelisteter Store-Eintrag oder verwaltete
+  Installation) und Updates wie ein Deployment behandeln.
+- Die Fingerabdrücke anderer Nutzer vertraut die Erweiterung beim ersten Sehen dem Server
+  (Trust on first use), unabhängig davon, was das Portal im selben Browser schon kennt. Zeigt der
+  Server später andere, hält sie an und zeigt beide zum Vergleich.
+
+**Nicht umgesetzt:** Einrichten des Tresors und Bearbeiten von Einträgen in der Erweiterung (im
+Portal), Speichern neuer Zugangsdaten beim Anmelden, Einmalcodes (TOTP) einfügen, Kopieren in die
+Zwischenablage, Formulare in eingebetteten Rahmen, ein Symbol im Eingabefeld. Die im Browser
+gespeicherten Passwörter importiert das Portal (Abschnitt 8, „Import aus dem Browser“) – auch eine
+Erweiterung kann sie nicht direkt lesen.
+
+**Tests** – `frontend/extension/src/*.spec.ts`, Aufruf `cd frontend && npx vitest run extension`:
+
+| Datei | prüft |
+|---|---|
+| `site.spec.ts` | nur https; übergeordnete Domains bis zur registrierbaren und nicht weiter; keine Geschwister, keine Endungen; ein Eintrag für eine öffentliche Endung wird nicht angeboten, obwohl die Suche des Portals ihn findet |
+| `fill.spec.ts` | die eingefügte Funktion, aus ihrem Quelltext ausgeführt wie im Browser: füllt und meldet es der Seite, schickt nichts ab, nichts auf einer anderen Origin, keine unsichtbaren oder gesperrten Felder, kein Formular für ein neues Passwort, Anmeldung in zwei Schritten, Shadow-DOM |
+| `portal.spec.ts` | Anmeldung mit zweitem Faktor und ihre Ablehnungen; Anfragen nur an das Portal, ohne Cookies, ohne Weiterleitung; Erneuern der Tokens, auch wenn Fenster und Hintergrundprozess es gleichzeitig tun; ein abgelehntes Login wird vergessen |
+| `popup/controller.spec.ts` | das Fenster gegen den Stellvertreter-Server mit echter Kryptographie: kein `secret` vor dem Klick, kein Einfügen nach einem Wechsel der Seite (auch während des Abrufs), kein Eintrag für eine andere Seite; der entsperrte Tresor nur in `storage.session`, Sperren nach Leerlauf, durch den Server, für einen anderen Nutzer; geänderte Schlüssel eines Kollegen |
+| `realBrowser.spec.ts` | die gebaute Erweiterung in einem echten Chromium (Playwright): Manifest, Content-Security-Policy, Speicher, Einfügen in eine Seite. Nur mit `VAULT_EXTENSION_E2E=1` und vorhandenem Build |

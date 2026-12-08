@@ -7,10 +7,11 @@
     "dev": "vite --host",
     "pre-build": "echo 'Running TypeScript build' && tsc",
     "build": "echo 'Running Vite build' && vite build --debug",
+    "build:extension": "node extension/build.mjs",
     "serve": "vite preview --port 3003 --host",
     "test": "vitest",
-    "lint": "oxlint src",
-    "lint-fix": "oxlint --fix src && prettier --write src",
+    "lint": "oxlint src extension/src",
+    "lint-fix": "oxlint --fix src extension/src && prettier --write src extension/src",
     "test:coverage": "vitest run --coverage --watch=false",
     "e2e": "playwright test",
     "e2e:ui": "playwright test --ui",
@@ -18,7 +19,7 @@
     "e2e:status": "playwright test status-users",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
-    "format": "prettier --check src"
+    "format": "prettier --check src extension/src"
   },
   "type": "module",
   "sideEffects": false,
@@ -27,24 +28,24 @@
   "__RUN_DEEPSEEK__": "npx @deepseek-ai/dsh web",
   "devDependencies": {
     "@playwright/test": "^1.65.2",
-    "@storybook/addon-links": "^11.0.2",
-    "@storybook/react-vite": "^11.0.2",
+    "@storybook/addon-links": "^11.0.3",
+    "@storybook/react-vite": "^11.0.3",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@vitejs/plugin-react": "^6.3.1",
     "@vitest/coverage-v8": "^5.1.2",
     "jsdom": "^31.0.1",
-    "oxlint": "^1.96.0",
+    "oxlint": "^1.97.0",
     "prettier": "^3.10.2",
     "rollup-plugin-visualizer": "^7.3.0",
     "sass": "^1.108.2",
-    "storybook": "^11.0.2",
+    "storybook": "^11.0.3",
     "typescript": "^7.0.2",
-    "vite": "^8.4.1",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@noble/ciphers": "^2.4.0",
+    "@noble/ciphers": "^2.5.0",
     "@noble/curves": "^2.5.0",
     "@noble/hashes": "^2.5.0",
     "@noble/post-quantum": "^0.7.1",
@@ -72,7 +73,8 @@
     "react-plotly.js": "^4.1.0",
     "react-router": "^8.5.3",
     "react-spinners": "^0.17.1",
-    "react-use-websocket": "^4.13.0"
+    "react-use-websocket": "^4.13.0",
+    "tldts": "^7.6.6"
   },
   "browserslist": {
     "production": [

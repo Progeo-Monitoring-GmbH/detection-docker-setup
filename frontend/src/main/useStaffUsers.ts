@@ -398,3 +398,75 @@ export const useBulkPermissions = (fetchUsers: () => void, done: () => void) => 
 
   return { showBulk, setShowBulk, bulkBusy, applyBulk };
 };
+
+/**
+ * "Rechte vergeben" (StaffPermissionAssign.tsx): one permission granted to
+ * some users and taken from others - two requests of
+ * StaffUserBulkPermissionsView, the grants first. `done` after both
+ * succeeded; the list is reloaded either way, so it shows what was saved.
+ */
+export const useAssignPermission = (fetchUsers: () => void) => {
+  const { t } = useTranslation();
+  const auth = useAuth();
+  const { enqueueSnackbar } = useSnackbar();
+  const [assignBusy, setAssignBusy] = useState(false);
+
+  const post = (
+    userIds: number[],
+    change: { grant?: string[]; revoke?: string[] },
+    next: () => void,
+    fail: () => void,
+  ) => {
+    if (userIds.length === 0) {
+      next();
+      return;
+    }
+    void axiosConfig.perform_post(
+      auth,
+      `${USERS_URL}permissions/`,
+      { user_ids: userIds, ...change },
+      next,
+      (error) => {
+        showRequestError(enqueueSnackbar, t('staff_assign_error'), error);
+        fail();
+      },
+    );
+  };
+
+  const saveAssignment = (
+    code: string,
+    grantIds: number[],
+    revokeIds: number[],
+    done: () => void,
+  ) => {
+    setAssignBusy(true);
+    const finish = () => {
+      setAssignBusy(false);
+      fetchUsers();
+    };
+    post(
+      grantIds,
+      { grant: [code] },
+      () =>
+        post(
+          revokeIds,
+          { revoke: [code] },
+          () => {
+            showSuccessBar(
+              enqueueSnackbar,
+              t('staff_assign_done', {
+                grant: grantIds.length,
+                revoke: revokeIds.length,
+              }),
+            );
+            done();
+            finish();
+          },
+          finish,
+        ),
+      finish,
+    );
+  };
+
+  return { assignBusy, saveAssignment };
+};

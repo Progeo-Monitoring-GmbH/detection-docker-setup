@@ -12,6 +12,7 @@ django.env.*
 
 frontend/public/assets/hidden/**
 frontend/dist/
+frontend/extension/dist/
 frontend/stats.html
 
 static/**

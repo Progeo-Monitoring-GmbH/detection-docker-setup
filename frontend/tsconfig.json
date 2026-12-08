@@ -33,6 +33,8 @@
     "src/**/*.tsx",
     "src/**/*.js",
     "src/**/*.jsx",
+    "extension/src/**/*.ts",
+    "extension/src/**/*.tsx",
     "test/**/*.spec.ts",
     "e2e/**/*.ts",
     "playwright.config.ts"

@@ -56,6 +56,7 @@ describe('staffTabOf', () => {
     expect(tabOf('')).toBe('users');
     expect(tabOf('tab=users')).toBe('users');
     expect(tabOf('tab=notifications')).toBe('notifications');
+    expect(tabOf('tab=permissions')).toBe('permissions');
     expect(tabOf('tab=nonsense')).toBe('users');
   });
 
@@ -88,12 +89,15 @@ afterEach(() => {
   container.remove();
 });
 
-const render = (entry: string) =>
+const render = (entry: string, superuser = false) =>
   act(() =>
     root.render(
       <MemoryRouter initialEntries={[entry]}>
         <StaffAdminTabs
           users={<div data-testid="staff-users" />}
+          permissions={
+            superuser ? <div data-testid="staff-assign" /> : undefined
+          }
           onRequestsChanged={() => {}}
         />
         <Search />
@@ -172,5 +176,19 @@ describe('StaffAdminTabs', () => {
     api.answers['/v1/notification-case/open-count/'] = { open: 0 };
     render('/staff/');
     expect(shown('staff-tab-notifications-count')).toBe(false);
+  });
+
+  it('offers "Rechte vergeben" only with its panel (superusers)', () => {
+    render('/staff/?tab=permissions', true);
+    expect(shown('staff-tab-permissions')).toBe(true);
+    expect(shown('staff-assign')).toBe(true);
+    expect(shown('staff-users')).toBe(false);
+  });
+
+  it('opens the users for ?tab=permissions without the panel', () => {
+    render('/staff/?tab=permissions');
+    expect(shown('staff-tab-permissions')).toBe(false);
+    expect(shown('staff-assign')).toBe(false);
+    expect(shown('staff-users')).toBe(true);
   });
 });

@@ -3953,6 +3953,7 @@ const de: Record<keyof typeof en, string> = {
   staff_title: 'Benutzerverwaltung',
   staff_tab_users: 'Benutzer & Zugänge',
   staff_tab_notifications: 'Benachrichtigungen & Versand',
+  staff_tab_permissions: 'Rechte vergeben',
   staff_tab_open_cases_one: '{{count}} offener Benachrichtigungsfall',
   staff_tab_open_cases_other: '{{count}} offene Benachrichtigungsfälle',
   staff_timeline_view: 'Ansicht',
@@ -4158,6 +4159,24 @@ const de: Record<keyof typeof en, string> = {
   staff_bulk_skipped:
     'Superuser haben ohnehin alle Berechtigungen, übersprungen: {{usernames}}',
   staff_bulk_error: 'Berechtigungen konnten nicht zugewiesen werden',
+  staff_assign_search: 'Recht suchen …',
+  staff_assign_no_match: 'Kein Recht gefunden.',
+  staff_assign_holders: 'heute {{count}} von {{total}} Benutzern',
+  staff_assign_hint: 'Superuser haben jedes Recht, inaktive Benutzer keines – beide fehlen hier. Ein Recht über eine Gruppe bleibt beim Entziehen bestehen.',
+  staff_assign_col_user: 'Benutzer',
+  staff_assign_without: 'Ohne dieses Recht ({{count}})',
+  staff_assign_with: 'Mit diesem Recht ({{count}})',
+  staff_assign_move_hint: 'Markierte verschieben – erst „Speichern“ schreibt.',
+  staff_assign_new: 'neu',
+  staff_assign_removed: 'wird entzogen',
+  staff_assign_empty: 'Niemand',
+  staff_assign_select_all: 'Alle angezeigten markieren',
+  staff_assign_select_row: 'Benutzer markieren',
+  staff_assign_discard: 'Verwerfen',
+  staff_assign_switch_title: 'Änderungen verwerfen?',
+  staff_assign_switch_message: 'Die Änderungen an „{{label}}“ sind noch nicht gespeichert. Verwerfen und zu „{{next}}“ wechseln?',
+  staff_assign_done: 'Gespeichert: {{grant}} erteilt, {{revoke}} entzogen.',
+  staff_assign_error: 'Rechte konnten nicht gespeichert werden',
   impersonation_banner:
     'Sie sind angemeldet als <strong>{{username}}</strong> (über {{impersonator}}).',
   impersonation_back: 'Zurück zu meinem Konto',
@@ -4338,6 +4357,49 @@ const de: Record<keyof typeof en, string> = {
   vault_search: 'Einträge durchsuchen …',
   vault_search_count: '{{shown}} von {{total}}',
   vault_search_none: 'Kein Eintrag passt zur Suche.',
+  vault_import: 'Importieren',
+  vault_import_title: 'Passwörter aus dem Browser importieren',
+  vault_import_text:
+    'Holen Sie die im Browser gespeicherten Passwörter in „{{vault}}“. Exportieren Sie sie im Passwort-Manager des Browsers und wählen Sie die Datei hier aus:',
+  vault_import_how_chrome:
+    'Chrome: chrome://password-manager/settings öffnen → Passwörter exportieren',
+  vault_import_how_edge:
+    'Edge: Einstellungen → Kennwörter → ⋯ → Kennwörter exportieren',
+  vault_import_how_firefox:
+    'Firefox: about:logins öffnen → ⋯ → Passwörter exportieren',
+  vault_import_file_warning:
+    'Die Exportdatei enthält alle Passwörter im Klartext. Sie wird nur in diesem Browser gelesen und nicht hochgeladen – jeder Zugang wird verschlüsselt, bevor er gespeichert wird.',
+  vault_import_file: 'Exportdatei (CSV)',
+  vault_import_problem_unreadable:
+    'Das ist kein Passwort-Export eines Browsers (eine CSV-Datei mit den Spalten url, username und password).',
+  vault_import_problem_too_large:
+    'Die Datei ist zu groß für einen Passwort-Export.',
+  vault_import_problem_empty: 'Die Datei enthält keinen Zugang mit Passwort.',
+  vault_import_found_one: '{{count}} Zugang in {{file}} gefunden.',
+  vault_import_found_other: '{{count}} Zugänge in {{file}} gefunden.',
+  vault_import_without_password: 'Ohne Passwort ausgelassen: {{count}}.',
+  vault_import_repeated: 'Als Wiederholung ausgelassen: {{count}}.',
+  vault_import_exists: 'bereits im Tresor',
+  vault_import_exists_hint:
+    'Zugänge mit demselben Benutzernamen für dieselbe Seite wie ein Eintrag dieses Tresors sind nicht angehakt. Passwörter werden weder angezeigt noch verglichen.',
+  vault_import_too_many:
+    'Der Tresor hat noch Platz für {{room}} Einträge – haken Sie weniger an.',
+  vault_import_other_file: 'Andere Datei',
+  vault_import_submit_one: '{{count}} Zugang importieren',
+  vault_import_submit_other: '{{count}} Zugänge importieren',
+  vault_import_running:
+    'Wird verschlüsselt und gespeichert … {{done}} von {{total}}',
+  vault_import_done_one: '{{count}} Zugang in „{{vault}}“ importiert.',
+  vault_import_done_other: '{{count}} Zugänge in „{{vault}}“ importiert.',
+  vault_import_left: 'Der Import wurde abgebrochen. Nicht importiert: {{count}}.',
+  vault_import_failed: 'Vom Server nicht angenommen: {{count}}.',
+  vault_import_after_title: 'Jetzt den Umzug abschließen',
+  vault_import_after_file:
+    'Löschen Sie die Exportdatei – auch aus dem Download-Ordner und dem Papierkorb. Sie enthält alle Passwörter im Klartext.',
+  vault_import_after_browser:
+    'Löschen Sie die gespeicherten Passwörter im Passwort-Manager des Browsers.',
+  vault_import_after_off:
+    'Schalten Sie im Browser „Speichern von Passwörtern anbieten“ aus, damit neue hier landen.',
   vault_totp_invalid:
     'Das ist kein verwendbares Geheimnis (Base32 oder otpauth://-Adresse).',
   vault_totp_remaining: '{{seconds}} s',

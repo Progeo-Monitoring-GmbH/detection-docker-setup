@@ -535,6 +535,116 @@ describe('items', () => {
   });
 });
 
+describe('importing from the browser', () => {
+  /** As Chrome and Edge export their saved passwords. */
+  const EXPORT = [
+    'name,url,username,password,note',
+    'portal.progeo.com,https://portal.progeo.com/login,technik@progeo.com,Browser-Passwort-alt-1,',
+    'lieferant.test,https://lieferant.test/,einkauf,Lieferanten-Passwort-2,Kundennummer 4711',
+    'wetter.test,https://wetter.test/,technik@progeo.com,Wetter-Passwort-3,',
+  ].join('\n');
+  const IMPORTED = [
+    'Browser-Passwort-alt-1',
+    'Lieferanten-Passwort-2',
+    'Wetter-Passwort-3',
+  ];
+
+  /** Pick a file in a file field as a user does. */
+  const chooseFile = async (id: string, name: string, text: string) => {
+    const input = byTestId<HTMLInputElement>(id)!;
+    await act(async () => {
+      Object.defineProperty(input, 'files', {
+        configurable: true,
+        value: [new File([text], name, { type: 'text/csv' })],
+      });
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  };
+
+  it('takes the logins of a browser’s export: listed without a password, encrypted here, a known one left out', async () => {
+    await setUp();
+    await addItem({
+      name: 'Kundenportal',
+      username: 'technik@progeo.com',
+      password: PASSWORD,
+      urls: 'https://portal.progeo.com/login',
+    });
+
+    await click('vault-import-open');
+    await chooseFile('vault-import-file', 'Chrome-Passwörter.csv', EXPORT);
+    await until(
+      () => byTestId('vault-import-review'),
+      'the logins of the file',
+    );
+    expect(keysOf('vault-import-row')).toHaveLength(3);
+    // The portal's login is in the vault already: shown, not ticked.
+    expect(keysOf('vault-import-exists')).toEqual(['0']);
+    for (const password of IMPORTED) {
+      expect(document.body.textContent).not.toContain(password);
+    }
+
+    await click('vault-import-submit');
+    await until(() => byTestId('vault-import-done'), 'the import');
+    expect(byTestId('vault-import-result')!.textContent).toContain('"count":2');
+    expect(world.server.items.size).toBe(3);
+
+    // Nothing of the file reached the server as it was.
+    const everything = world.server.everything();
+    for (const secret of [
+      ...IMPORTED,
+      'lieferant.test',
+      'einkauf',
+      'Kundennummer 4711',
+    ]) {
+      expect(everything).not.toContain(secret);
+    }
+    // What was stored opens with the user's keys, like an item typed in.
+    const reader = new VaultClient(
+      world.server.transportFor(1),
+      1,
+      memoryPins(),
+      KDF_FLOOR,
+    );
+    await reader.unlock(MASTER);
+    const supplier = (await reader.items(personalId())).find(
+      (item) => item.meta?.name === 'lieferant.test',
+    )!;
+    expect(supplier.meta).toEqual({
+      name: 'lieferant.test',
+      username: 'einkauf',
+      urls: ['https://lieferant.test/'],
+    });
+    expect((await reader.item(supplier.id)).secret).toEqual({
+      password: 'Lieferanten-Passwort-2',
+      notes: 'Kundennummer 4711',
+    });
+    expect((await reader.lookup('https://wetter.test/login')).length).toBe(1);
+
+    await click('vault-import-close');
+    await until(
+      () => keysOf('vault-item').length === 3,
+      'the imported items in the list',
+    );
+    expect(document.body.textContent).not.toContain('Wetter-Passwort-3');
+  });
+
+  it('takes no file that is something else', async () => {
+    await setUp();
+    await click('vault-import-open');
+    await chooseFile(
+      'vault-import-file',
+      'Umsatz.csv',
+      'Datum;Betrag\n1.1.2026;12,50',
+    );
+    await until(() => byTestId('vault-import-problem'), 'the refusal');
+    expect(byTestId('vault-import-problem')!.textContent).toBe(
+      'vault_import_problem_unreadable',
+    );
+    expect(byTestId('vault-import-submit')).toBeNull();
+    expect(world.server.items.size).toBe(0);
+  });
+});
+
 describe('logins for a website', () => {
   it('finds the items for an address without telling the server the address', async () => {
     await setUp();
@@ -754,6 +864,7 @@ describe('sharing', () => {
     await until(() => byTestId('vault-item', item), 'its items');
     expect(byTestId('vault-role')?.textContent).toBe('vault_role_reader');
     expect(byTestId('vault-item-new')).toBeNull();
+    expect(byTestId('vault-import-open')).toBeNull();
 
     await click('vault-item', item);
     await until(() => byTestId('vault-item-password'), 'the item');
@@ -780,6 +891,7 @@ describe('sharing', () => {
     await until(() => byTestId('vault-pending'), 'the hint');
     expect(byTestId('vault-items')).toBeNull();
     expect(byTestId('vault-item-new')).toBeNull();
+    expect(byTestId('vault-import-open')).toBeNull();
     expect(byTestId('vault-entry', shared)?.textContent).toContain(
       'vault_name_unreadable',
     );

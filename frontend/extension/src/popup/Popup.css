@@ -1,0 +1,116 @@
+/* The popup of the extension - Bootstrap's components, sized for a popup. */
+
+body {
+  /* Browsers size a popup by its content. */
+  width: 360px;
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.vault-popup {
+  padding: 12px;
+}
+
+.vault-popup-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--bs-border-color);
+}
+
+.vault-popup-header h1 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.vault-popup-user {
+  overflow: hidden;
+  color: var(--bs-secondary-color);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vault-popup .vault-popup-heading {
+  margin-bottom: 8px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.vault-popup-hint,
+.vault-popup-site {
+  margin-bottom: 8px;
+}
+
+.vault-popup-site strong {
+  overflow-wrap: anywhere;
+}
+
+.vault-popup-loading {
+  padding: 16px 0;
+  color: var(--bs-secondary-color);
+  text-align: center;
+}
+
+.vault-popup .alert {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+}
+
+.vault-popup .vault-popup-offer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.vault-popup-offer-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.vault-popup-offer-text strong,
+.vault-popup-offer-user {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vault-popup-offer-user {
+  color: var(--bs-secondary-color);
+}
+
+.vault-popup-fingerprints {
+  margin-bottom: 8px;
+}
+
+.vault-popup-fingerprints dt {
+  font-weight: 400;
+}
+
+.vault-popup-fingerprints dd {
+  margin-bottom: 4px;
+  font-family: var(--bs-font-monospace);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.vault-popup-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--bs-border-color);
+}
+
+.vault-popup-footer .btn-link {
+  margin-left: auto;
+  padding-right: 0;
+}

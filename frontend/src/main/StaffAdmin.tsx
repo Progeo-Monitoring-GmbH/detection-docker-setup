@@ -21,6 +21,7 @@ import {
   type UsersResponse,
 } from './staffAdminData';
 import StaffBulkPermissions from './StaffBulkPermissions';
+import StaffPermissionAssign from './StaffPermissionAssign';
 import UserFormModal, {
   type UserFormChoices,
   type UserFormRights,
@@ -389,6 +390,20 @@ const StaffAdmin = () => {
       {isStaff ? (
         <StaffAdminTabs
           users={usersCard}
+          permissions={
+            isSuperuser ? (
+              <StaffPermissionAssign
+                users={response.users}
+                permissionDefs={response.all_permission_defs}
+                grantableCodes={response.grantable_codes}
+                loading={staffUsers.loading}
+                legend={legend}
+                withoutAccount={withoutAccount}
+                accountColorOf={accountColorOf}
+                fetchUsers={staffUsers.fetchUsers}
+              />
+            ) : undefined
+          }
           onRequestsChanged={staffUsers.fetchUsers}
         />
       ) : (

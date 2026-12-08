@@ -1,0 +1,171 @@
+/* "Rechte vergeben" of /staff/ (StaffPermissionAssign.tsx): the permissions left, the two lists right. */
+
+.card-body.staff-assign {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.staff-assign-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 75vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.staff-assign-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  color: var(--bs-secondary-color);
+}
+
+.staff-assign-picker-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-bottom: 6px;
+}
+
+.staff-assign-picker-heading {
+  padding: 6px 8px 2px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--bs-secondary-color);
+}
+
+.staff-assign-permission {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--bs-body-color);
+  font-size: 0.85rem;
+  text-align: left;
+}
+
+.staff-assign-permission:hover {
+  background: var(--bs-tertiary-bg);
+}
+
+.staff-assign-permission.active {
+  background: var(--bs-primary);
+  color: #fff;
+  font-weight: 600;
+}
+
+.staff-assign-permission-count {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+.staff-assign-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.staff-assign-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.staff-assign-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.staff-assign-filter-row .form-control {
+  flex: 1 1 220px;
+  width: auto;
+}
+
+.staff-assign-filter-row .form-select {
+  flex: 0 1 180px;
+  width: auto;
+}
+
+.staff-assign-lists {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 140px minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.staff-assign-side {
+  min-width: 0;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 6px;
+  padding: 0 0.5rem 0.5rem;
+}
+
+.staff-assign-side-title {
+  padding: 0.6rem 0.25rem 0.25rem;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.staff-assign-user {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.staff-assign-moves {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  align-self: center;
+}
+
+.staff-assign-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--bs-border-color);
+}
+
+/* Tablets: the picker above, the lists below each other with the buttons between. */
+@media (max-width: 1199.98px) {
+  .card-body.staff-assign {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .staff-assign-picker {
+    max-height: 280px;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .staff-assign-lists {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .staff-assign-moves {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .staff-assign-moves small {
+    flex-basis: 100%;
+  }
+}

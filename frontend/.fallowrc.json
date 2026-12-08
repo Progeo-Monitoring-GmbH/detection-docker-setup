@@ -4,7 +4,13 @@
   // from the repo root (the VS Code extension, fallow.configPath in
   // .vscode/settings.json points here).
   // Reached only through resolve.alias in vite.config.ts.
-  "entry": ["**/src/plotly.ts", "**/src/plotly-no-maplibre.css"],
+  "entry": [
+    "**/src/plotly.ts",
+    "**/src/plotly-no-maplibre.css",
+    // The browser extension of the password manager (extension/build.mjs).
+    "**/extension/src/popup/main.tsx",
+    "**/extension/src/background.ts"
+  ],
   // buffer: browser polyfill aliased for Plotly's source modules.
   "ignoreDependencies": ["buffer"],
   "duplicates": {
