@@ -2,7 +2,7 @@ import type { TFunction } from 'i18next';
 import { Form } from 'react-bootstrap';
 import type { SearchableColumn } from '../components/ui/kit/SearchableDataTable';
 import { repeatedTestId } from '../testIds';
-import { formatDate } from './dateFormat';
+import { formatDate, formatRelativeTime } from './dateFormat';
 import { deviceStatus, type OverviewDevice, STATUS_KEY, STATUS_RANK } from './deviceListModel';
 import {
   type ActionHandlers,
@@ -65,11 +65,15 @@ export const deviceInfoColumns = (t: TFunction): DeviceColumn[] => [
     sortable: true,
     selector: (device) => device.last_seen_at ?? '',
     searchText: lastSeen,
-    cell: (device) => (
-      <span className="device-list-nowrap">
-        {device.last_seen_at ? lastSeen(device) : muted}
-      </span>
-    ),
+    // "vor 7min, 36sec" with the exact time as tooltip, as in the device statistics.
+    cell: (device) =>
+      device.last_seen_at ? (
+        <span className="device-list-nowrap" title={lastSeen(device)}>
+          {formatRelativeTime(device.last_seen_at)}
+        </span>
+      ) : (
+        <span className="device-list-nowrap">{muted}</span>
+      ),
   },
 ];
 

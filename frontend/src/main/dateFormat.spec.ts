@@ -1,5 +1,6 @@
 import i18next from 'i18next';
 import { afterEach, describe, expect, it } from 'vitest';
+import de from '../locales/de';
 import {
   dateLocale,
   formatDate,
@@ -53,17 +54,30 @@ describe('formatRelativeTime', () => {
   const now = new Date(2026, 7, 19, 11, 8, 9).getTime();
   const day = 24 * 3_600_000;
 
-  it('writes out the largest unit and the next smaller one', () => {
-    expect(formatRelativeTime(now - (11 * 30 + 3) * day, now)).toBe('11 months and 3 days ago');
-    expect(formatRelativeTime(now - (2 * 360 + 30) * day, now)).toBe('2 years and 1 month ago');
-    expect(formatRelativeTime(now - (24 + 5) * 3_600_000, now)).toBe('1 day and 5 hours ago');
-    expect(formatRelativeTime(now - 70_000, now)).toBe('1 minute and 10 seconds ago');
-    expect(formatRelativeTime(now - 30_000, now)).toBe('30 seconds ago');
+  it('shows the largest unit and the next smaller one, in short units', () => {
+    expect(formatRelativeTime(now - (11 * 30 + 3) * day, now)).toBe('11mo, 3d ago');
+    expect(formatRelativeTime(now - (2 * 360 + 30) * day, now)).toBe('2y, 1mo ago');
+    expect(formatRelativeTime(now - (24 + 5) * 3_600_000, now)).toBe('1d, 5h ago');
+    expect(formatRelativeTime(now - (7 * 60 + 36) * 1_000, now)).toBe('7min, 36sec ago');
+    expect(formatRelativeTime(now - 30_000, now)).toBe('30sec ago');
   });
 
   it('leaves out a smaller unit of 0', () => {
-    expect(formatRelativeTime(now - 2 * 360 * day, now)).toBe('2 years ago');
-    expect(formatRelativeTime(now - 3 * 3_600_000, now)).toBe('3 hours ago');
+    expect(formatRelativeTime(now - 2 * 360 * day, now)).toBe('2y ago');
+    expect(formatRelativeTime(now - 3 * 3_600_000, now)).toBe('3h ago');
+  });
+
+  it('writes the German short form', async () => {
+    const i18n = i18next.createInstance();
+    await i18n.init({ lng: 'de', resources: { de: { translation: de } } });
+    const previous = { t: i18next.t, isInitialized: i18next.isInitialized };
+    Object.assign(i18next, { t: i18n.t.bind(i18n), isInitialized: true });
+    try {
+      expect(formatRelativeTime(now - (7 * 60 + 36) * 1_000, now)).toBe('vor 7min, 36sec');
+      expect(formatRelativeTime(now - (24 + 5) * 3_600_000, now)).toBe('vor 1T, 5h');
+    } finally {
+      Object.assign(i18next, previous);
+    }
   });
 
   it('handles just now, future values and missing dates', () => {

@@ -80,14 +80,15 @@ export const formatDate = (
 
 /*
  * Time spans - THE three ways to show one, all with the same rule: the
- * largest unit and the next smaller one, written out, a smaller unit of 0
- * left out. Use them everywhere, no own variants:
- *   formatRelativeTime  how long ago   "vor 11 Monaten und 3 Tagen"
+ * largest unit and the next smaller one, a smaller unit of 0 left out. Use
+ * them everywhere, no own variants:
+ *   formatRelativeTime  how long ago   "vor 7min, 36sec" (short units)
  *   formatTimeUntil     how long until "in 3 Tagen und 2 Stunden"
  *   formatDuration      how long       "3 Tage und 2 Stunden"
- * Two kinds of unit texts: after "vor" / "in" German needs the dative
- * ("Tagen", relative_<unit>), a plain duration the nominative ("Tage",
- * duration_<unit>). A month is 30 days, a year 12 months.
+ * Three kinds of unit texts: after "in" German needs the dative ("Tagen",
+ * relative_<unit>), a plain duration the nominative ("Tage",
+ * duration_<unit>), "vor" the short form ("3T", short_<unit>). A month is 30
+ * days, a year 12 months.
  */
 
 type TimeUnit = 'years' | 'months' | 'days' | 'hours' | 'minutes' | 'seconds';
@@ -114,18 +115,34 @@ const timeParts = (seconds: number): TimePart[] => {
   return parts.filter(([, count], index) => index === 0 || count > 0);
 };
 
-/** The parts as texts, e.g. ["3 Tagen", "2 Stunden"] - `kind`: the unit texts (see above). */
-const partTexts = (seconds: number, kind: 'relative' | 'duration') =>
+/** The English short units - the fallback before i18next is up. */
+const SHORT_UNITS: Record<TimeUnit, string> = {
+  years: 'y',
+  months: 'mo',
+  days: 'd',
+  hours: 'h',
+  minutes: 'min',
+  seconds: 'sec',
+};
+
+/** The parts as texts, e.g. ["3 Tagen", "2 Stunden"] / ["7min", "36sec"] - `kind`: the unit texts (see above). */
+const partTexts = (seconds: number, kind: 'relative' | 'duration' | 'short') =>
   timeParts(seconds).map(([unit, count]) =>
-    translateTime(`${kind}_${unit}`, { count }, `{{count}} ${unit.slice(0, count === 1 ? -1 : undefined)}`),
+    translateTime(
+      `${kind}_${unit}`,
+      { count },
+      kind === 'short'
+        ? `{{count}}${SHORT_UNITS[unit]}`
+        : `{{count}} ${unit.slice(0, count === 1 ? -1 : undefined)}`,
+    ),
   );
 
 /** Below this a moment ago / to come reads "gerade eben" / "gleich". */
 const MOMENT_SECONDS = 10;
 
 /**
- * How long ago `value` was: "vor 11 Monaten und 3 Tagen" / "11 months and 3
- * days ago" / "11 maanden en 3 dagen geleden"; below 10 s, and for future
+ * How long ago `value` was, in short units: "vor 7min, 36sec" / "7min, 36sec
+ * ago" / "7min, 36sec geleden"; below 10 s, and for future
  * timestamps (clock skew), "gerade eben". Show the exact date (formatDate) as
  * its tooltip where there is room for one.
  */
@@ -141,9 +158,9 @@ export const formatRelativeTime = (
   if (seconds < MOMENT_SECONDS) {
     return translateTime('relative_ago_now', {}, 'just now');
   }
-  const [first, second] = partTexts(seconds, 'relative');
+  const [first, second] = partTexts(seconds, 'short');
   return second
-    ? translateTime('relative_ago_two', { first, second }, '{{first}} and {{second}} ago')
+    ? translateTime('relative_ago_two', { first, second }, '{{first}}, {{second}} ago')
     : translateTime('relative_ago_one', { first }, '{{first}} ago');
 };
 
