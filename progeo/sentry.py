@@ -72,9 +72,10 @@ def _before_breadcrumb(crumb, hint):
 
 
 # Requests whose bodies are secrets (router passwords, device profiles of the
-# LUA Flasher, progeo/flasher): their events carry neither the body nor the
-# local variables of the stack frames.
-SECRET_BODY_PATHS = ("/v1/flasher/",)
+# LUA Flasher, progeo/flasher; the keys and ciphertexts of the password
+# manager, progeo/vault): their events carry neither the body nor the local
+# variables of the stack frames.
+SECRET_BODY_PATHS = ("/v1/flasher/", "/v1/vault/")
 
 
 def _without_secret_bodies(event):

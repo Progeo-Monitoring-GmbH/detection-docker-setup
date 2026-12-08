@@ -4207,6 +4207,343 @@ const de: Record<keyof typeof en, string> = {
   locmap_toasts_off: 'Live-Meldungen stumm',
   locmap_toasts_title:
     'Die Meldung zu jeder Live-Messung zeigen oder stummschalten',
+  // The password manager (main/vault, docs/specs/password_manager.md).
+  sidebar_vault: 'Passwort-Manager',
+  sidebar_tab_vault: 'Passwörter',
+  sidebar_vault_admin: 'Passwort-Manager – Verwaltung',
+  vault_title: 'Passwort-Manager',
+  vault_subtitle:
+    'Zugangsdaten für die ganze Firma, verschlüsselt in Ihrem Browser: Der Server speichert nur Chiffrate und sieht weder Ihr Hauptpasswort noch einen Schlüssel. Der Tresor sperrt sich von selbst bei Inaktivität, beim Abmelden und beim Neuladen der Seite.',
+  vault_settings: 'Meine Schlüssel',
+  vault_lock: 'Sperren',
+  vault_check_again: 'Erneut prüfen',
+  vault_cancel: 'Abbrechen',
+  vault_close: 'Schließen',
+  vault_save: 'Speichern',
+  vault_delete: 'Löschen',
+  vault_add: 'Hinzufügen',
+  vault_create: 'Anlegen',
+  vault_show: 'Anzeigen',
+  vault_hide: 'Verbergen',
+  vault_copy: 'Kopieren',
+  vault_copy_username: 'Benutzername kopieren',
+  vault_copy_password: 'Passwort kopieren',
+  vault_copied: 'Kopiert.',
+  vault_copied_secret:
+    'Kopiert – die Zwischenablage wird nach {{seconds}} Sekunden geleert.',
+  vault_copy_failed:
+    'Der Browser hat das Kopieren nicht erlaubt. Öffnen Sie den Eintrag und kopieren Sie dort.',
+  vault_no_password: 'Dieser Eintrag hat kein Passwort.',
+  vault_deriving: 'Schlüssel wird aus dem Hauptpasswort abgeleitet …',
+  vault_two_factor_title: 'Zwei-Faktor-Authentifizierung nötig',
+  vault_two_factor_text:
+    'Der Passwort-Manager steht nur Konten mit Zwei-Faktor-Authentifizierung offen. Richten Sie sie in Ihrem Profil ein (oben rechts → Profil → Zwei-Faktor-Authentifizierung) und kommen Sie dann zurück.',
+  vault_setup_title: 'Tresor einrichten',
+  vault_setup_text:
+    'Wählen Sie ein Hauptpasswort. Aus ihm werden Ihre Schlüssel in diesem Browser abgeleitet; es wird nie an den Server gesendet. Nehmen Sie eine lange Passphrase, die Sie nirgends sonst verwenden – nicht Ihr Anmeldepasswort.',
+  vault_setup_warning:
+    'Ein vergessenes Hauptpasswort kann niemand wiederherstellen – kein Administrator, auch ProGeo nicht. Ohne es ist Ihr persönlicher Tresor verloren; geteilte Tresore kann Ihnen einer ihrer Verwalter erneut übergeben.',
+  vault_setup_understood:
+    'Mir ist klar, dass ein vergessenes Hauptpasswort nicht wiederhergestellt werden kann.',
+  vault_setup_submit: 'Tresor einrichten',
+  vault_master_password: 'Hauptpasswort',
+  vault_master_new: 'Neues Hauptpasswort',
+  vault_master_repeat: 'Hauptpasswort wiederholen',
+  vault_master_current: 'Aktuelles Hauptpasswort',
+  vault_master_short: 'Mindestens {{count}} Zeichen.',
+  vault_master_weak:
+    'Zu leicht zu erraten: Vermeiden Sie Wiederholungen und Zeichenfolgen, nehmen Sie mehrere Wörter ohne Zusammenhang.',
+  vault_master_mismatch: 'Die beiden Eingaben stimmen nicht überein.',
+  vault_strength_0: 'schwach',
+  vault_strength_1: 'ausreichend',
+  vault_strength_2: 'gut',
+  vault_strength_3: 'stark',
+  vault_unlock_title: 'Tresor entsperren',
+  vault_unlock_text:
+    'Geben Sie Ihr Hauptpasswort ein. Es bleibt in diesem Browser.',
+  vault_unlock_submit: 'Entsperren',
+  vault_forgot: 'Hauptpasswort vergessen?',
+  vault_locked_by_idle: 'Nach längerer Inaktivität gesperrt.',
+  vault_locked_by_server:
+    'Die Sitzung ist beendet (Zeitlimit oder von einem anderen Gerät gesperrt).',
+  vault_reset_title: 'Mit neuen Schlüsseln neu beginnen',
+  vault_reset_text:
+    'Ohne das Hauptpasswort lassen sich Ihre Schlüssel nicht öffnen. Sie können sie verwerfen und einen neuen Tresor einrichten: Ihr persönlicher Tresor wird mit allem darin endgültig gelöscht. Geteilte Tresore bleiben; ein Verwalter muss Ihnen deren Schlüssel erneut übergeben.',
+  vault_reset_login_password: 'Anmeldepasswort (des Portals)',
+  vault_reset_understood: 'Meinen persönlichen Tresor mit allem darin löschen.',
+  vault_reset_shared_too:
+    'Auch die geteilten Tresore löschen, deren Schlüssel nur ich habe – niemand kann sie danach noch öffnen.',
+  vault_reset_submit: 'Schlüssel verwerfen',
+  vault_fingerprint: 'Mein Fingerabdruck',
+  vault_fingerprint_hint:
+    'Benennt Ihre Schlüssel. Wenn Kolleginnen oder Kollegen Ihre Schlüssel prüfen sollen, lesen Sie ihn vor (Telefon, persönlich) – sie müssen dasselbe sehen.',
+  vault_master_change: 'Hauptpasswort ändern',
+  vault_master_change_submit: 'Hauptpasswort ändern',
+  vault_master_change_hint:
+    'Ihre Schlüssel bleiben gleich und werden neu verschlüsselt. Alle Ihre anderen Geräte werden gesperrt.',
+  vault_master_changed:
+    'Hauptpasswort geändert. Beendete andere Sitzungen: {{count}}.',
+  vault_devices: 'Geräte',
+  vault_lock_everywhere: 'Auf allen Geräten sperren',
+  vault_lock_everywhere_hint:
+    'Sperrt den Tresor hier und in jedem anderen Browser, in dem Sie ihn entsperrt haben.',
+  vault_vaults: 'Tresore',
+  vault_personal: 'Persönlich',
+  vault_name: 'Name',
+  vault_name_unreadable: '(Name nicht lesbar)',
+  vault_new: 'Neuer Tresor',
+  vault_new_text:
+    'Ein geteilter Tresor mit eigenem Schlüssel. Sie werden sein Verwalter und bestimmen, wer Zugriff erhält.',
+  vault_no_share_hint:
+    'Sie können keine geteilten Tresore anlegen (Recht „Tresore teilen“).',
+  vault_pending: 'wartet',
+  vault_pending_text:
+    'Sie sind Mitglied, aber noch hat Ihnen niemand den Schlüssel übergeben. Bitten Sie einen Verwalter dieses Tresors, unter „Mitglieder“ den Schlüssel zu übergeben.',
+  vault_problem: 'Der Schlüssel dieses Tresors wird nicht verwendet',
+  vault_rotation_required:
+    'Jemand hat den Zugriff auf diesen Tresor verloren. Ein Verwalter sollte den Schlüssel erneuern, und die Passwörter darin sollten geändert werden.',
+  vault_rotation_required_manager:
+    'Jemand hat den Zugriff auf diesen Tresor verloren, könnte den Schlüssel aber behalten haben. Erneuern Sie den Schlüssel (Mitglieder → Schlüssel erneuern) und ändern Sie die Passwörter darin.',
+  vault_role_reader: 'Leser',
+  vault_role_editor: 'Bearbeiter',
+  vault_role_manager: 'Verwalter',
+  vault_roles_hint:
+    'Leser sehen und kopieren Zugangsdaten, Bearbeiter ändern sie auch, Verwalter bestimmen zusätzlich, wer Zugriff hat.',
+  vault_item: 'Eintrag',
+  vault_item_new: 'Neuer Eintrag',
+  vault_item_name: 'Name',
+  vault_item_username: 'Benutzername',
+  vault_item_password: 'Passwort',
+  vault_item_address: 'Adresse',
+  vault_item_urls: 'Adressen',
+  vault_item_urls_hint:
+    'Eine pro Zeile. Die Zugangsdaten werden für diese Seiten und ihre Subdomains angeboten.',
+  vault_item_folder: 'Ordner',
+  vault_item_totp: 'Geheimnis für Einmalcodes (TOTP)',
+  vault_item_notes: 'Notizen',
+  vault_item_updated: 'Geändert',
+  vault_item_unreadable: 'nicht lesbar',
+  vault_item_read_only: 'Sie können diesen Tresor lesen, nicht ändern.',
+  vault_item_reload: 'Aktuellen Stand laden',
+  vault_item_delete_title: 'Eintrag löschen?',
+  vault_item_delete_text:
+    '„{{name}}“ wird für alle Mitglieder des Tresors gelöscht.',
+  vault_items_none: 'Noch keine Einträge.',
+  vault_search: 'Einträge durchsuchen …',
+  vault_search_count: '{{shown}} von {{total}}',
+  vault_search_none: 'Kein Eintrag passt zur Suche.',
+  vault_totp_invalid:
+    'Das ist kein verwendbares Geheimnis (Base32 oder otpauth://-Adresse).',
+  vault_totp_remaining: '{{seconds}} s',
+  vault_generator: 'Passwort erzeugen',
+  vault_generator_length: 'Länge: {{count}}',
+  vault_generator_lower: 'a–z',
+  vault_generator_upper: 'A–Z',
+  vault_generator_digits: '0–9',
+  vault_generator_symbols: 'Sonderzeichen',
+  vault_generator_use: 'Erzeugen und übernehmen',
+  vault_lookup_title: 'Zugangsdaten für eine Webseite',
+  vault_lookup_address: 'Adresse der Seite',
+  vault_lookup_submit: 'Suchen',
+  vault_lookup_hint:
+    'Durchsucht alle Ihre Tresore. Der Server erfährt weder die Adresse noch, welcher Eintrag passt.',
+  vault_lookup_none: 'Für {{host}} sind keine Zugangsdaten hinterlegt.',
+  vault_members: 'Mitglieder',
+  vault_members_title: 'Mitglieder von „{{name}}“',
+  vault_tab_members: 'Mitglieder',
+  vault_tab_audit: 'Protokoll',
+  vault_member: 'Mitglied',
+  vault_member_you: '(Sie)',
+  vault_member_role: 'Rolle',
+  vault_member_key: 'Schlüssel',
+  vault_member_add: 'Mitglied hinzufügen',
+  vault_member_pick: 'Person wählen …',
+  vault_member_no_keys: '(Tresor nicht eingerichtet)',
+  vault_member_add_pending_hint:
+    'Diese Person hat ihren Tresor noch nicht eingerichtet. Sie wird jetzt Mitglied; übergeben Sie ihr den Schlüssel, sobald sie es getan hat.',
+  vault_member_added: '{{name}} hinzugefügt.',
+  vault_member_remove: 'Entfernen',
+  vault_member_leave: 'Verlassen',
+  vault_member_remove_title: 'Zugriff entziehen?',
+  vault_member_remove_text:
+    '{{name}} verliert den Zugriff sofort. Schlüssel und gesehene Passwörter könnten behalten worden sein: Erneuern Sie danach den Schlüssel und ändern Sie die Passwörter.',
+  vault_member_leave_text:
+    'Sie verlieren den Zugriff auf diesen Tresor sofort. Nur ein Verwalter kann Sie wieder hinzufügen.',
+  vault_key_held: 'hat den Schlüssel',
+  vault_key_pending: 'wartet auf den Schlüssel',
+  vault_key_not_enrolled: 'Tresor nicht eingerichtet',
+  vault_key_grant: 'Schlüssel übergeben',
+  vault_key_granted: 'Schlüssel an {{name}} übergeben.',
+  vault_trust_new: 'neu',
+  vault_trust_new_hint:
+    'Dieser Browser sieht die Schlüssel dieser Person zum ersten Mal und merkt sie sich.',
+  vault_trust_changed: 'Schlüssel geändert',
+  vault_trust_changed_hint:
+    'Der Server zeigt für diese Person andere Schlüssel, als dieser Browser kennt. Vergleichen Sie den Fingerabdruck mit ihr, bevor Sie einen Schlüssel übergeben.',
+  vault_trust_inconsistent: 'Schlüssel ungültig',
+  vault_trust_inconsistent_hint:
+    'Die Schlüssel, die der Server für diese Person zeigt, passen nicht zusammen. Sie werden nicht verwendet.',
+  vault_keycheck_open: 'Fingerabdruck prüfen',
+  vault_keycheck_title: 'Andere Schlüssel für {{name}}',
+  vault_keycheck_text:
+    'Der Server zeigt für {{name}} andere Schlüssel, als dieser Browser kennt. Das ist zu erwarten, wenn {{name}} mit neuen Schlüsseln neu begonnen hat – oder jemand versucht, unter diesem Namen an einen Tresorschlüssel zu kommen.',
+  vault_keycheck_known: 'Bisher bekannt',
+  vault_keycheck_shown: 'Jetzt angezeigt',
+  vault_keycheck_how:
+    'Fragen Sie die Person am Telefon oder persönlich (nicht per E-Mail oder Chat) nach dem Fingerabdruck unter „Meine Schlüssel“. Übernehmen Sie nur, wenn er genau dem jetzt angezeigten entspricht.',
+  vault_keycheck_accept: 'Verglichen – übernehmen',
+  vault_keycheck_accepted: 'Neue Schlüssel von {{name}} übernommen.',
+  vault_rename: 'Umbenennen',
+  vault_renamed: 'Tresor umbenannt.',
+  vault_rotate: 'Schlüssel erneuern',
+  vault_rotate_title: 'Schlüssel des Tresors erneuern?',
+  vault_rotate_text:
+    'Der Tresor erhält einen neuen Schlüssel, der allen Mitgliedern mit eingerichtetem Tresor übergeben wird. Wer entfernt wurde, kann mit dem alten Schlüssel nichts mehr öffnen. Bereits gesehene Passwörter bleiben bekannt – ändern Sie diese.',
+  vault_rotated: 'Der Tresor hat einen neuen Schlüssel.',
+  vault_delete_vault: 'Tresor löschen',
+  vault_delete_title: 'Tresor löschen?',
+  vault_delete_text:
+    '„{{name}}“ wird mit allen Einträgen für alle Mitglieder endgültig gelöscht.',
+  vault_audit_empty: 'Keine Einträge.',
+  vault_audit_time: 'Zeit',
+  vault_audit_user: 'Nutzer',
+  vault_audit_action: 'Vorgang',
+  vault_audit_vault: 'Tresor (ID)',
+  vault_audit_about: 'Details',
+  vault_audit_ip: 'IP-Adresse',
+  vault_audit_target: 'Nutzer #{{id}}',
+  vault_audit_item: 'Eintrag {{id}}',
+  vault_audit_all: 'Alle',
+  vault_audit_filter: 'Filtern',
+  vault_audit_older: 'Ältere Einträge laden',
+  vault_audit_action_keys_enrolled: 'Tresor eingerichtet',
+  vault_audit_action_keys_reset: 'Schlüssel verworfen',
+  vault_audit_action_password_changed: 'Hauptpasswort geändert',
+  vault_audit_action_unlocked: 'Entsperrt',
+  vault_audit_action_unlock_failed: 'Falsches Hauptpasswort',
+  vault_audit_action_unlock_locked: 'Entsperren blockiert (zu viele Versuche)',
+  vault_audit_action_locked: 'Gesperrt',
+  vault_audit_action_sessions_revoked: 'Sitzungen durch Administrator beendet',
+  vault_audit_action_vault_created: 'Tresor angelegt',
+  vault_audit_action_vault_renamed: 'Tresor umbenannt',
+  vault_audit_action_vault_deleted: 'Tresor gelöscht',
+  vault_audit_action_vault_lost: 'Tresor verloren (kein Schlüssel mehr)',
+  vault_audit_action_vault_rotated: 'Schlüssel erneuert',
+  vault_audit_action_member_added: 'Mitglied hinzugefügt',
+  vault_audit_action_member_key_granted: 'Schlüssel übergeben',
+  vault_audit_action_member_role_changed: 'Rolle geändert',
+  vault_audit_action_member_removed: 'Mitglied entfernt',
+  vault_audit_action_item_created: 'Eintrag angelegt',
+  vault_audit_action_item_updated: 'Eintrag geändert',
+  vault_audit_action_item_deleted: 'Eintrag gelöscht',
+  vault_audit_action_item_secret_read: 'Passwort abgerufen',
+  vault_audit_action_denied: 'Zugriff verweigert',
+  vault_audit_action_refused: 'Anfrage abgelehnt',
+  vault_admin_title: 'Passwort-Manager – Verwaltung',
+  vault_admin_subtitle:
+    'Wer in welchem geteilten Tresor ist, Zugriffe ausgeschiedener Personen, Schlüssel von Nutzern und das Protokoll. Ein Administrator hat keinen Schlüssel: Weder Tresornamen noch Einträge oder Passwörter sind hier sichtbar – auch der Server kennt sie nicht.',
+  vault_admin_vaults: 'Geteilte Tresore',
+  vault_admin_no_vaults: 'Noch keine geteilten Tresore.',
+  vault_admin_counts:
+    '{{items}} Einträge · Schlüsselversion {{version}} · {{holders}} mit Schlüssel',
+  vault_admin_orphaned: 'niemand hat den Schlüssel',
+  vault_admin_single: 'ein Schlüsselinhaber',
+  vault_admin_single_hint:
+    'Ein vergessenes Hauptpasswort vom Verlust des Inhalts entfernt: Ein zweites Mitglied mit Schlüssel ist ratsam.',
+  vault_admin_rotation: 'Schlüssel zu erneuern',
+  vault_admin_inactive: 'inaktiv',
+  vault_admin_remove_text:
+    '{{name}} verliert den Zugriff auf diesen Tresor sofort. Ein Verwalter des Tresors sollte danach den Schlüssel erneuern.',
+  vault_admin_removed: 'Zugriff entzogen.',
+  vault_admin_role_set: 'Rolle geändert.',
+  vault_admin_orphan_title: 'Tresor löschen, den niemand öffnen kann?',
+  vault_admin_orphan_text:
+    'Niemand hat mehr den Schlüssel dieses Tresors; seine {{count}} Einträge kann niemand lesen. Er wird endgültig gelöscht.',
+  vault_admin_deleted: 'Tresor gelöscht.',
+  vault_admin_user: 'Schlüssel eines Nutzers',
+  vault_admin_user_text:
+    'Für Nutzer, die das Hauptpasswort vergessen haben und nicht selbst neu beginnen können, oder deren Gerät verloren ging. Die ID steht in der Benutzerverwaltung und oben neben jedem Mitglied.',
+  vault_admin_user_id: 'Nutzer-ID',
+  vault_admin_sessions: 'Sitzungen beenden',
+  vault_admin_sessions_title: 'Tresor von Nutzer {{name}} überall sperren?',
+  vault_admin_sessions_text:
+    'Der Tresor wird in jedem Browser dieses Nutzers gesperrt. Mit dem Hauptpasswort kann er wieder entsperrt werden.',
+  vault_admin_sessions_done: 'Sitzungen beendet.',
+  vault_admin_reset: 'Schlüssel verwerfen',
+  vault_admin_reset_title: 'Schlüssel von Nutzer {{name}} verwerfen?',
+  vault_admin_reset_text:
+    'Der persönliche Tresor des Nutzers wird mit allem darin endgültig gelöscht. Er richtet einen neuen Tresor ein; Verwalter übergeben ihm die Schlüssel geteilter Tresore erneut.',
+  vault_admin_reset_lost_text:
+    'Dieser Nutzer hat als Einziger den Schlüssel mindestens eines geteilten Tresors. Auch diese Tresore werden endgültig gelöscht – niemand könnte sie mehr öffnen. Schlüssel trotzdem verwerfen?',
+  vault_admin_reset_done: 'Schlüssel verworfen.',
+  vault_admin_audit: 'Protokoll',
+  vault_admin_verify: 'Protokoll prüfen',
+  vault_admin_verify_ok:
+    'Das Protokoll ist vollständig und unverändert ({{count}} Einträge).',
+  vault_admin_verify_broken:
+    'Das Protokoll wurde verändert: Eintrag {{id}} ({{reason}}).',
+  vault_error_unknown: 'Das hat nicht funktioniert.',
+  vault_error_other: 'Das hat nicht funktioniert: {{reason}}',
+  vault_error_network: 'Der Server ist nicht erreichbar.',
+  vault_error_already_enrolled:
+    'Der Tresor ist bereits eingerichtet – laden Sie die Seite neu.',
+  vault_error_already_member: 'Diese Person ist bereits Mitglied.',
+  vault_error_impersonation:
+    'Der Passwort-Manager steht nicht zur Verfügung, solange Sie als anderer Nutzer handeln.',
+  vault_error_items_changed:
+    'Einträge wurden zwischenzeitlich geändert – versuchen Sie es erneut.',
+  vault_error_key_version_mismatch:
+    'Der Schlüssel des Tresors wurde zwischenzeitlich erneuert – versuchen Sie es erneut.',
+  vault_error_last_manager: 'Ein Tresor braucht mindestens einen Verwalter.',
+  vault_error_login_throttled:
+    'Zu viele Fehlversuche – versuchen Sie es in {{minutes}} min erneut.',
+  vault_error_membership_pending:
+    'Ihnen wurde der Schlüssel dieses Tresors noch nicht übergeben.',
+  vault_error_not_found: 'Nicht gefunden – möglicherweise wurde es gelöscht.',
+  vault_error_not_orphaned: 'Jemand hat noch den Schlüssel dieses Tresors.',
+  vault_error_permission_required: 'Ihnen fehlt das Recht dafür.',
+  vault_error_personal_vault: 'Bei einem persönlichen Tresor nicht möglich.',
+  vault_error_recipient_keys_changed:
+    'Die Schlüssel dieser Person haben sich zwischenzeitlich geändert – laden Sie neu und prüfen Sie den Fingerabdruck.',
+  vault_error_recipient_not_enrolled:
+    'Diese Person hat ihren Tresor noch nicht eingerichtet.',
+  vault_error_role_required: 'Ihre Rolle in diesem Tresor erlaubt das nicht.',
+  vault_error_sole_keyholder:
+    'Sie haben als Einzige(r) den Schlüssel mindestens eines geteilten Tresors – auch er ginge verloren. Bestätigen Sie das unten.',
+  vault_error_two_factor_required:
+    'Dafür ist zuerst die Zwei-Faktor-Authentifizierung nötig.',
+  vault_error_unlock_failed: 'Falsches Hauptpasswort.',
+  vault_error_unlock_throttled:
+    'Zu viele falsche Hauptpasswörter – versuchen Sie es in {{minutes}} min erneut.',
+  vault_error_user_not_eligible:
+    'Diese Person kann den Passwort-Manager nicht nutzen.',
+  vault_error_vault_full: 'Dieser Tresor ist voll.',
+  vault_error_vault_locked: 'Der Tresor ist gesperrt.',
+  vault_error_version_conflict:
+    'Jemand anderes hat diesen Eintrag zwischenzeitlich geändert. Laden Sie den aktuellen Stand; Ihre Änderungen sind nicht gespeichert.',
+  vault_error_wrong_password: 'Falsches Anmeldepasswort.',
+  vault_error_bad_ciphertext:
+    'Das lässt sich nicht entschlüsseln: Es wurde auf dem Server verändert, verschoben oder vertauscht.',
+  vault_error_bad_grant:
+    'Der Schlüssel dieses Tresors trägt keine gültige Signatur der übergebenden Person. Er wird nicht verwendet.',
+  vault_error_bad_keys:
+    'Ihre Schlüssel lassen sich mit dem, was der Server gesendet hat, nicht öffnen. Es wurde nichts entsperrt.',
+  vault_error_grant_unverifiable:
+    'Wer Ihnen diesen Schlüssel übergeben hat, hat inzwischen andere Schlüssel: Er lässt sich nicht mehr prüfen. Bitten Sie einen Verwalter, ihn erneut zu übergeben.',
+  vault_error_keys_changed:
+    'Der Server zeigt für eine Person andere Schlüssel, als dieser Browser kennt. Vergleichen Sie zuerst den Fingerabdruck.',
+  vault_error_keys_inconsistent:
+    'Die Schlüssel, die der Server für eine Person zeigt, passen nicht zusammen. Sie werden nicht verwendet.',
+  vault_error_keys_mismatch:
+    'Der Server zeigt andere öffentliche Schlüssel als Ihre. Es wurde nichts entsperrt.',
+  vault_error_pending:
+    'Ihnen wurde der Schlüssel dieses Tresors noch nicht übergeben.',
+  vault_error_stale_key:
+    'Der Ihnen übergebene Schlüssel ist nicht der aktuelle des Tresors. Bitten Sie einen Verwalter, ihn erneut zu übergeben.',
+  vault_error_unsupported_suite:
+    'Der Server bietet kein Verschlüsselungsverfahren an, das dieser Browser kennt.',
+  vault_error_weak_kdf:
+    'Der Server verlangt eine zu schwache Schlüsselableitung. Dieser Browser lehnt das ab – informieren Sie einen Administrator.',
 };
 
 export default de;

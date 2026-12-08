@@ -18,6 +18,7 @@ import { loginRetryAfter } from '../src/main/loginThrottle';
 import { clearImpersonation } from '../src/main/impersonation';
 import { clearOverviewCaches } from '../src/main/overviewCache';
 import { clearHistoryCache } from '../src/main/historyCache';
+import { leaveVault } from '../src/main/vault/vaultExit';
 import { oidcForwardUrl } from '../src/main/oidcForward';
 import { otpReason, OtpReason } from '../src/main/twoFactor';
 import {
@@ -213,6 +214,8 @@ const CoreAuthProvider = ({ children }) => {
 
   const logoutAction = useCallback(
     async (forward?: string) => {
+      // The password manager forgets its keys first - its lock request still needs the login.
+      leaveVault();
       try {
         await axios.post(`${apiUrl()}/api/token/logout/`, {
           refresh: tokensRef.current.refreshToken,

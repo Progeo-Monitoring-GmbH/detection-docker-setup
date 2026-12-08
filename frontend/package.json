@@ -44,6 +44,10 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@noble/ciphers": "^2.4.0",
+    "@noble/curves": "^2.5.0",
+    "@noble/hashes": "^2.5.0",
+    "@noble/post-quantum": "^0.7.1",
     "@types/plotly.js": "^3.0.15",
     "axios": "^1.22.0",
     "bootstrap": "^5.3.9",

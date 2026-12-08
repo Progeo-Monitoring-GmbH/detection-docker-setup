@@ -48,6 +48,9 @@ describe('APP_ROUTE_ACCESS', () => {
         '/interface/',
         // As a customer admin: the users table of their own account.
         '/staff/',
+        // The password manager and its administration go by permission alone (as /v1/vault/).
+        '/vault/',
+        '/vault/admin/',
       ].sort(),
     );
   });

@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 from urllib.parse import quote
 
+from corsheaders.defaults import default_headers as cors_default_headers
+
 from progeo import drf_config, oauth2_bcp
 from progeo.helper.basics import read_env, save_check_dir
 from progeo.v1.helper import parse_boolean, parse_int, parse_split_str
@@ -190,9 +192,23 @@ INSTALLED_APPS = [
     "progeo.werk",
     # ... and the LUA Flasher module (off by default: settings.FLASHER_ENABLED).
     "progeo.flasher",
+    # ... and the password manager (off by default: settings.VAULT_ENABLED).
+    "progeo.vault",
 ]
 WERK_ENABLED = True
 FLASHER_ENABLED = True
+VAULT_ENABLED = True
+# The password manager's policy as in production (progeo/settings.py).
+VAULT_REQUIRE_2FA = True
+VAULT_SESSION_IDLE_SECONDS = 15 * 60
+VAULT_SESSION_MAX_SECONDS = 8 * 3600
+VAULT_UNLOCK_FREE_FAILURES = 3
+VAULT_UNLOCK_MAX_FAILURES = 10
+VAULT_UNLOCK_LOCK_SECONDS = 15 * 60
+VAULT_KDF_MIN_MEMORY_KIB = 19456
+VAULT_KDF_MIN_ITERATIONS = 2
+VAULT_MAX_ITEMS_PER_VAULT = 5000
+VAULT_AUDIT_KEY = ""
 # No background warm-up after the logins of the tests (test_login_warmup.py switches it on).
 LOGIN_WARMUP_ENABLED = False
 
@@ -326,6 +342,7 @@ CORS_ALLOWED_ORIGINS = parse_split_str(os.getenv("ALLOWED_ORIGINS", ""), ",")
 CSRF_COOKIE_NAME = "csrftoken"
 CSRF_TRUSTED_ORIGINS = CORS_ALLOWED_ORIGINS
 CORS_ALLOW_CREDENTIALS = True
+CORS_ALLOW_HEADERS = (*cors_default_headers, "x-vault-session")
 #CSRF_USE_SESSIONS = True
 
 DEFAULT_AUTO_FIELD = "django.db.models.AutoField"

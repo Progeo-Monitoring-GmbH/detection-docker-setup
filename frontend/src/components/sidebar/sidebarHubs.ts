@@ -8,6 +8,7 @@ import {
   Database,
   DatabaseCheck,
   Images,
+  Key,
   ExclamationTriangle,
   Gear,
   Geo,
@@ -22,6 +23,7 @@ import {
   Plug,
   Router,
   Server,
+  ShieldLock,
   Sliders,
   Terminal,
 } from 'react-bootstrap-icons';
@@ -227,6 +229,29 @@ const HUB_GROUPS: HubGroupDef[] = [
         icon: Router,
         to: '/staff/flasher/',
       }),
+      {
+        // The password manager: one link for most, with its administration a hub.
+        key: 'vault',
+        labelKey: 'sidebar_vault',
+        icon: Key,
+        pages: [
+          {
+            key: 'vault',
+            labelKey: 'sidebar_vault',
+            tabLabelKey: 'sidebar_tab_vault',
+            icon: Key,
+            to: '/vault/',
+          },
+          {
+            // Members, users' keys and the audit log - no content.
+            key: 'vault-admin',
+            labelKey: 'sidebar_vault_admin',
+            tabLabelKey: 'sidebar_tab_management',
+            icon: ShieldLock,
+            to: '/vault/admin/',
+          },
+        ],
+      },
       {
         key: 'dm',
         labelKey: 'sidebar_hub_dm',

@@ -1,0 +1,467 @@
+# SPEC: Passwort-Manager (`progeo/vault`, `frontend/src/main/vault`)
+
+Stand: 08.12.2026 · Backend-Modul `progeo/vault`, Schalter `VAULT_ENABLED`, Pfad `/v1/vault/` ·
+Seiten `/vault/` und `/vault/admin/` im Portal.
+
+> **Umgesetzt:** das Backend (Modelle, alle Endpunkte unten, Audit-Log, Verwaltung) mit einem
+> Referenz-Client in Python, mit dem die Tests das Protokoll von Ende zu Ende fahren
+> (`progeo/vault/tests/reference_client.py`), und der Client im Browser: die Seiten des Portals,
+> in denen alles ver- und entschlüsselt wird (Abschnitt 8).
+> **Nicht umgesetzt:** eine Browser-Erweiterung, die Formulare fremder Seiten ausfüllt. Im Portal
+> sucht der Nutzer die Zugangsdaten zu einer Adresse und kopiert sie.
+
+## 1. Sicherheitsmodell
+
+**Zero Knowledge / Ende-zu-Ende.** Der Server speichert nur Chiffrate, öffentliche Schlüssel und
+Hashes. Verschlüsselt und entschlüsselt wird ausschließlich im Client. Das Hauptpasswort verlässt
+den Client nie, auch nicht als Hash, aus dem es sich direkt prüfen ließe.
+
+Was das bedeutet:
+
+| Wer | kann | kann nicht |
+|---|---|---|
+| Angreifer mit Kopie der Datenbank oder eines Backups | Metadaten sehen: wer ist in welchem Tresor, wie viele Einträge, wann geändert | Namen, Adressen, Benutzernamen, Passwörter, Notizen lesen |
+| Server-Betreiber, Django-Admin, Superuser | Mitgliedschaften entziehen, verwaiste Tresore löschen, Schlüssel eines Nutzers zurücksetzen | Inhalte lesen; sich selbst Zugriff geben (dazu fehlt der Tresorschlüssel) |
+| Staff mit „Anmelden als“ | – | den Passwort-Manager überhaupt aufrufen (403 `impersonation`) |
+| Passwort-Manager-Administrator (`module_vault_admin`) | Mitglieder, Rollen, Audit-Log aller Tresore | Inhalte lesen, Zugriff vergeben |
+| Mitglied eines Tresors | je nach Rolle lesen, schreiben, verwalten | über seine Rolle hinaus; fremde Tresore sehen (404) |
+
+**Folge: Das Hauptpasswort ist nicht wiederherstellbar.** Wer es vergisst, verliert den persönlichen
+Tresor. Geteilte Tresore bleiben erhalten, solange ein anderes Mitglied den Schlüssel hält
+(Abschnitt 3, „Zurücksetzen“). Die Verwaltung zeigt Tresore mit nur einem Schlüsselhalter
+(`single_keyholder`) – dort sollte ein zweiter Verwalter eingetragen werden.
+
+**Der Client vertraut dem Server nicht.** Auch ein manipulierter Server soll keine Inhalte bekommen.
+Der Client prüft deshalb selbst (und der Referenz-Client tut es in den Tests):
+- Parameter der Schlüsselableitung unter dem Minimum → Abbruch (ein Server, der schwache Parameter
+  liefert, will das Hauptpasswort erraten);
+- die entschlüsselten privaten Schlüssel passen zu den öffentlichen, die der Server zeigt;
+- ein Tresorschlüssel wird nur mit gültiger Signatur dessen angenommen, der ihn vergeben hat, und
+  nur von Schlüsseln, deren Fingerabdruck der Client schon kennt (Trust on first use; Nutzer können
+  Fingerabdrücke zusätzlich mündlich vergleichen);
+- jedes Chiffrat ist an seinen Ort gebunden (AAD): vertauscht, verschoben oder auf eine alte Fassung
+  zurückgesetzt entschlüsselt es nicht.
+
+**Bekannte Grenzen** (bewusst, nicht behoben):
+- Der Server verwaltet die Mitgliederliste. Er kann Mitglieder entfernen oder verschweigen, aber
+  niemandem einen Schlüssel geben.
+- Setzt der Server einen ganzen Eintrag samt Versionsnummer auf einen alten Stand zurück, merkt der
+  Client das nicht (er merkt es, wenn nur das Chiffrat getauscht wird).
+- Wer einem Tresor entzogen wurde, kann einen Schlüssel behalten haben, den er früher geladen hat.
+  Deshalb markiert das Entfernen den Tresor mit `rotation_required`: Schlüssel rotieren **und** die
+  betroffenen Passwörter ändern.
+- Lookup-Tags (Abschnitt 5) zeigen dem Server, dass zwei Einträge desselben Tresors zur selben
+  Adresse gehören – nicht, zu welcher.
+- Das Audit-Log erkennt Änderungen und Lücken, aber kein abgeschnittenes Ende. Dagegen hilft nur,
+  den Kopf-Hash regelmäßig außerhalb des Servers zu notieren (Abschnitt 6).
+- Schadcode im Client (XSS im Frontend, manipulierte Erweiterung) liest alles, was der Nutzer
+  entsperrt hat. Das begrenzt kein Server.
+
+## 2. Kryptographie
+
+Protokollkennung `progeo-vault/v1`. Formate und Signaturtexte stehen in `progeo/vault/protocol.py`;
+Server und Clients benutzen dieselben Funktionen bzw. dieselben Bytes.
+
+| Zweck | Verfahren |
+|---|---|
+| Hauptpasswort → Hauptschlüssel | Argon2id (Passwort NFKC-normalisiert, UTF-8; Salt 16–64 Byte; 32 Byte Ausgabe) |
+| Hauptschlüssel → Teilschlüssel | HKDF-SHA256 ohne Salt, `info` = `progeo-vault/v1/auth` bzw. `…/kek` |
+| Symmetrisch (alles Gespeicherte) | AES-256-GCM, 12 Byte Zufalls-Nonce, AAD siehe unten |
+| Signaturen | Ed25519 |
+| Tresorschlüssel für ein Mitglied | HPKE (RFC 9180, Base Mode), HKDF-SHA256, AES-256-GCM |
+| KEM, Standard | ML-KEM-768 + X25519 (hybrid, post-quanten-sicher): Suite `mlkem768x25519-hkdf-sha256-aes256gcm` |
+| KEM, Ausweich | X25519: Suite `x25519-hkdf-sha256-aes256gcm` |
+| Lookup-Tag | HMAC-SHA256 mit HKDF(Tresorschlüssel, `…/lookup`) über den Hostnamen (IDNA) |
+
+Der hybride KEM ist Standard, weil ein versiegelter Tresorschlüssel jahrelang gespeichert bleibt
+(„jetzt mitschneiden, später entschlüsseln“). Die Suite steht in jedem Schlüssel und jedem
+versiegelten Wert; neue Suiten lassen sich ergänzen (`policy.KEM_SUITES`), `VAULT_KEM_SUITES`
+schränkt ein, was neue Schlüssel benutzen dürfen.
+
+**Minimum der Schlüsselableitung** (der Server lehnt Schwächeres mit 400 `weak_kdf` ab, der Client
+ebenfalls): 19 456 KiB, 2 Durchläufe (OWASP-Untergrenze; `VAULT_KDF_MIN_*`). Empfohlen und vom
+Referenz-Client benutzt: 65 536 KiB, 3 Durchläufe, Parallelität 4.
+
+**Schlüsselhierarchie**
+
+```
+Hauptpasswort ──Argon2id──► Hauptschlüssel ──HKDF──► auth_key  → an den Server (nur dessen gesalzener Hash wird gespeichert)
+                                           └─HKDF──► kek       → verschlüsselt die privaten Schlüssel (bleibt im Client)
+
+private Schlüssel (Ed25519 + KEM) ──öffnen──► Tresorschlüssel (32 Byte, je Tresor und Schlüsselversion)
+Tresorschlüssel ──► Tresorname, Eintragsschlüssel (32 Byte, je Eintrag), Lookup-Tags
+Eintragsschlüssel ──► meta (Name, Adresse, Benutzername …) und secret (Passwort, TOTP, Notiz …)
+```
+
+**Formate**
+- verschlüsselter Wert: `pgv1.a256gcm.<nonce>.<chiffrat>`
+- versiegelter Tresorschlüssel: `pgv1.<suite>.<kapselung + chiffrat>`
+- Schlüssel, Signaturen, Salts, Tags: base64url ohne Padding, nur in kanonischer Schreibweise
+- IDs von Tresoren und Einträgen: UUID v4, klein geschrieben, **vom Client gewählt** (sie sind Teil
+  der AAD)
+
+Alles andere lehnt der Server mit 400 `invalid_format` ab. Ein Klartext-Passwort in einem Feld für
+verschlüsselte Werte erreicht die Datenbank nicht.
+
+**Bindungen**
+
+| Wert | AAD bzw. signierter Text |
+|---|---|
+| private Schlüssel | `progeo-vault/v1\|private-keys\|u<User-ID>` |
+| Tresorname | `…\|vault-name\|<Tresor-ID>\|kv<Schlüsselversion>` |
+| Eintragsschlüssel | `…\|item-key\|<Tresor-ID>\|<Eintrags-ID>\|kv<Schlüsselversion>` |
+| meta / secret | `…\|item-meta\|<Eintrags-ID>\|v<Version>` bzw. `…\|item-secret\|…` |
+| HPKE-`info` | `…\|vault-key\|<Tresor-ID>\|kv<Schlüsselversion>\|u<Empfänger-ID>` |
+| Schlüsselbindung (Signatur) | `protocol.key_binding_message`: „dieser KEM-Schlüssel gehört zu meinem Signaturschlüssel“ |
+| Freigabe (Signatur) | `protocol.grant_message`: Tresor, Schlüsselversion, Geber, Empfänger, Fingerabdruck des Empfängers, SHA-256 des versiegelten Schlüssels |
+| Fingerabdruck | SHA-256 über Suite und beide öffentlichen Schlüssel (`protocol.fingerprint`) |
+
+Der Server prüft die Schlüsselbindung beim Anlegen und jede Freigabe-Signatur beim Speichern
+(400 `invalid_signature`). Er kann selbst keine erzeugen – er hat keinen Signaturschlüssel.
+
+## 3. Schlüssel und Entsperren
+
+**Einrichten** – `POST keys/enroll/`: Der Client erzeugt Salt und Schlüssel und sendet
+`kdf`, `auth_key`, `suite`, `enc_public_key`, `sig_public_key`, `key_signature`,
+`protected_private_keys` und den persönlichen Tresor (`personal_vault`: `id`, `name`, `wrapped_key`,
+`grant_signature`, `recipient_fingerprint`). Einmal je Nutzer (409 `already_enrolled`).
+
+**Entsperren** – `GET keys/kdf/` liefert die Ableitungsparameter, `POST keys/unlock/ {auth_key}`
+prüft den `auth_key` und liefert die verschlüsselten privaten Schlüssel, die öffentlichen Schlüssel
+und ein Sitzungs-Token (`session`). Das Token wird einmal gezeigt und nur als SHA-256-Hash
+gespeichert. Der Client sendet es in jedem weiteren Aufruf im Header **`X-Vault-Session`**.
+
+Eine entsperrte Sitzung endet nach 15 Minuten ohne Aufruf (`VAULT_SESSION_IDLE_SECONDS`), spätestens
+nach 8 Stunden (`VAULT_SESSION_MAX_SECONDS`), bei `POST keys/lock/` (`{"all": true}` beendet alle
+Sitzungen des Nutzers), bei einem neuen Hauptpasswort, beim Zurücksetzen und wenn der Nutzer
+deaktiviert wird. Danach antworten die Endpunkte mit 403 `vault_locked`.
+
+**Falsche Hauptpasswörter** werden je Nutzer in der Datenbank gezählt (nicht im Cache – ein
+geleerter Redis hebt die Sperre nicht auf): 3 Versuche frei, dann 2, 4, 8 … höchstens 300 Sekunden
+Wartezeit, nach 10 Fehlversuchen 15 Minuten Sperre (429 `unlock_throttled`, Header `Retry-After`).
+Der Zähler eines Nutzers betrifft keinen anderen.
+
+**Neues Hauptpasswort** – `POST keys/password/`: aktueller `auth_key`, neue `kdf` (neues Salt
+Pflicht), `new_auth_key`, neu verschlüsselte `protected_private_keys`. Die Schlüssel selbst bleiben,
+alle anderen Sitzungen enden.
+
+**Zurücksetzen** (Hauptpasswort vergessen oder Schlüssel kompromittiert):
+- selbst: `POST keys/reset/ {password}` mit dem **Login-Passwort** (gedrosselt wie der Login);
+- durch den Administrator: `POST admin/users/<id>/reset/`.
+
+Dabei werden die Schlüssel verworfen. Der persönliche Tresor ist verloren. Mitgliedschaften in
+geteilten Tresoren bleiben „ausstehend“, bis ein Verwalter den Tresorschlüssel für die neuen
+Schlüssel versiegelt. Hält sonst niemand den Schlüssel eines geteilten Tresors, verweigert der Server
+(409 `sole_keyholder`), außer mit `"confirm_lost_vaults": true`. Tresore, die die alten Schlüssel
+öffnen konnten, werden mit `rotation_required` markiert.
+
+## 4. Tresore und Freigaben
+
+**Drei Ebenen**
+
+1. **Modulrechte** (Staff-Seite, Gruppe „Weitere Funktionen“; auch Staff braucht sie, Superuser haben sie):
+
+   | Recht | erlaubt |
+   |---|---|
+   | `module_vault_enabled` | den Passwort-Manager benutzen: persönlicher Tresor und geteilte Tresore, in denen man Mitglied ist |
+   | `module_vault_share` | geteilte Tresore anlegen und das Nutzerverzeichnis abfragen |
+   | `module_vault_admin` | Verwaltung: Mitglieder und Rollen aller Tresore, Sitzungen und Schlüssel von Nutzern, Audit-Log – nie Inhalte |
+
+2. **Tresorart:** *persönlich* (genau einer je Nutzer, nicht teilbar, nicht löschbar) und *geteilt*.
+
+3. **Rolle im geteilten Tresor:**
+
+   | Rolle | Einträge lesen | Einträge anlegen/ändern/löschen | Mitglieder, Rollen, Umbenennen, Rotieren, Löschen, Audit-Log des Tresors |
+   |---|---|---|---|
+   | `reader` | ja | – | – |
+   | `editor` | ja | ja | – |
+   | `manager` | ja | ja | ja |
+
+Ein Tresor hat immer mindestens einen Verwalter (409 `last_manager`). Mitglied werden kann nur, wer
+aktiv ist und `module_vault_enabled` hält (400 `user_not_eligible`).
+
+**Vor jedem Aufruf** prüft der Server in dieser Reihenfolge (`views._VaultView.initial`):
+Anmeldung per Header (JWT oder Token – kein Session-Cookie, also nichts, was eine fremde Seite im
+Browser auslösen könnte) → kein „Anmelden als“ → Modulrecht → bestätigter zweiter Faktor
+(`VAULT_REQUIRE_2FA`, 403 `two_factor_required`) → entsperrte Sitzung → Mitgliedschaft → Rolle →
+Schlüssel. Nichtmitglieder bekommen 404 `not_found`, auch für Tresore, die es gibt.
+
+**Mitglied hinzufügen** – `POST vaults/<id>/members/ {user_id, role, …}`: Der Client des Verwalters
+holt die öffentlichen Schlüssel des Empfängers (`GET users/`), prüft sie (Schlüsselbindung,
+bekannter Fingerabdruck), versiegelt den Tresorschlüssel für ihn und signiert die Freigabe
+(`wrapped_key`, `grant_signature`, `recipient_fingerprint`). Hat der Empfänger noch keine Schlüssel,
+wird er ohne `wrapped_key` als **ausstehend** eingetragen und bekommt den Schlüssel später per
+`PATCH vaults/<id>/members/<user>/`. Haben sich seine Schlüssel inzwischen geändert:
+409 `recipient_keys_changed`.
+
+**Entfernen und Rotieren** – `DELETE vaults/<id>/members/<user>/` entzieht den Zugriff sofort und
+markiert den Tresor mit `rotation_required`. `POST vaults/<id>/rotate/` setzt einen neuen
+Tresorschlüssel, ganz oder gar nicht: nächste `key_version`, neu verschlüsselter Name, jeder
+Eintragsschlüssel unter dem neuen Schlüssel, neue Lookup-Tags und der neue Schlüssel versiegelt und
+signiert für jedes Mitglied, das Zugriff behält. Wer fehlt, wird ausstehend. Fehlt ein Eintrag oder
+wurde einer inzwischen geändert: 409 `items_changed`. Die Inhalte (`meta`, `secret`) werden dabei
+nicht neu verschlüsselt, nur ihre Schlüssel neu verpackt.
+
+**Verwaltung** (`module_vault_admin`, zweiter Faktor, kein entsperrter Tresor nötig):
+`GET admin/vaults/` zeigt je geteiltem Tresor Mitglieder, Rollen, Schlüsselhalter, Anzahl Einträge
+und die Warnungen `single_keyholder` / `orphaned` – ohne Namen, der ist verschlüsselt. Der
+Administrator kann Mitglieder entfernen, Rollen ändern, Sitzungen eines Nutzers beenden, Schlüssel
+zurücksetzen und Tresore löschen, deren Schlüssel niemand mehr hält (sonst 409 `not_orphaned`).
+
+## 5. Einträge
+
+Ein Eintrag hat zwei verschlüsselte Teile:
+- `meta` (bis 16 KiB Klartext): was Listen und Formular-Suche brauchen – Name, Adressen,
+  Benutzername, Ordner;
+- `secret` (bis 64 KiB): Passwort, TOTP-Geheimnis, Notizen, eigene Felder.
+
+Listen (`GET vaults/<id>/items/`) und die Formular-Suche liefern **nie** das `secret`. Es kommt nur
+einzeln über `GET items/<id>/`, und jeder dieser Abrufe steht im Audit-Log (`item_secret_read`).
+
+**Ändern** – `PUT items/<id>/` mit `version` = aktuelle Version + 1 und allen Feldern neu
+verschlüsselt (die Version steckt in der AAD). Hat inzwischen jemand anderes gespeichert:
+409 `version_conflict`. Wurde der Tresorschlüssel rotiert: 409 `key_version_mismatch`.
+
+**Formulare im Browser** – `POST lookup/ {"tags": [...]}`:
+
+1. Beim Speichern berechnet der Client für jeden Hostnamen des Eintrags ein Tag
+   (HMAC mit einem Schlüssel aus dem Tresorschlüssel) und sendet die Tags mit (`lookup_tags`,
+   höchstens 24 je Eintrag).
+2. Auf einer Seite mit Login-Formular berechnet der Client die Tags des aktuellen Hosts für jeden
+   seiner Tresore und fragt damit an (höchstens 256 Tags je Anfrage).
+3. Der Server liefert die passenden Einträge mit `meta`, ohne `secret`.
+4. Der Client entschlüsselt `meta`, **vergleicht die gespeicherte Adresse selbst mit der Seite**
+   (der gespeicherte Host ist der Host der Seite oder eine übergeordnete Domain, Abschnitt 8) und
+   holt erst für den Eintrag, den der Nutzer auswählt, das `secret`.
+
+Der Server erfährt so weder die besuchte Adresse noch die gespeicherten. Der Abgleich in Schritt 4
+ist der eigentliche Phishing-Schutz – ein Tag-Treffer allein reicht nicht.
+
+Grenzen: `MAX_TAGS_PER_ITEM` 24, `MAX_TAGS_PER_LOOKUP` 256, 5000 Einträge je Tresor
+(`VAULT_MAX_ITEMS_PER_VAULT`, 400 `vault_full`).
+
+## 6. Audit-Log
+
+`VaultAudit` hält fest, wer was getan hat: Schlüssel angelegt/zurückgesetzt, entsperrt, falsches
+Hauptpasswort, gesperrt, Tresor angelegt/umbenannt/gelöscht/rotiert, Mitglied
+hinzugefügt/Rolle geändert/entfernt, Eintrag angelegt/geändert/gelöscht, **Geheimnis abgerufen**,
+und abgelehnte Versuche (`denied`: fehlendes Recht, fehlende Rolle, „Anmelden als“).
+
+- Der Eintrag wird in derselben Transaktion geschrieben wie die Änderung: keine Änderung ohne
+  Eintrag, kein Eintrag ohne Änderung.
+- Er enthält nie einen Wert, auch keinen verschlüsselten – `detail` nimmt nur Zahlen, Schalter und
+  kurze Kennungen an.
+- Er hat keine Fremdschlüssel und überlebt gelöschte Nutzer, Tresore und Einträge.
+- **Nur anhängen:** Modell und Manager verweigern Ändern und Löschen; in PostgreSQL verweigert es
+  zusätzlich ein Trigger (Migration `vault.0002`), auch für rohes SQL.
+- **Hash-Kette:** Jeder Eintrag trägt einen HMAC-SHA256 über seinen Inhalt und den Hash des
+  Vorgängers, mit dem Schlüssel `VAULT_AUDIT_KEY` (leer: aus `SECRET_KEY`). Wer die Tabelle ohne
+  diesen Schlüssel umschreibt, bricht die Kette.
+
+Prüfen: `manage.py vault_audit_verify` (Exit-Code ≠ 0 bei Bruch, nennt den ersten defekten
+Eintrag) oder `GET admin/audit/verify/`. Beide geben den Kopf-Hash aus. **Den Kopf-Hash regelmäßig
+außerhalb des Servers ablegen** (z. B. per Cron in ein anderes System) – nur so fällt ein
+abgeschnittenes Ende auf.
+
+Lesen: `GET admin/audit/?vault=&user=&action=&before=&limit=` (Administrator),
+`GET vaults/<id>/audit/` (Verwalter des Tresors). Neueste zuerst, `next_before` blättert weiter.
+
+## 7. Endpunkte
+
+Alle unter `/v1/vault/`, JSON, `Cache-Control: no-store`. Fehler:
+`{"success": false, "code": "…", "reason": "…"}` – Clients werten `code` aus.
+
+| Methode | Pfad | Zweck | Voraussetzung |
+|---|---|---|---|
+| GET | `status/` | eingerichtet? entsperrt? Rechte, Fingerabdruck, Richtlinie | Recht |
+| POST | `keys/enroll/` | Schlüssel und persönlichen Tresor anlegen | Recht, 2FA |
+| GET | `keys/kdf/` | Ableitungsparameter des eigenen Hauptschlüssels | Recht, 2FA |
+| POST | `keys/unlock/` | entsperren, liefert `session` | Recht, 2FA |
+| POST | `keys/lock/` | sperren (`all`: überall) | Recht, 2FA |
+| POST | `keys/password/` | Hauptpasswort ändern | entsperrt |
+| POST | `keys/reset/` | Schlüssel verwerfen (Login-Passwort) | Recht, 2FA |
+| GET | `users/` | Verzeichnis mit öffentlichen Schlüsseln | entsperrt; `module_vault_share` oder Verwalter eines Tresors |
+| GET | `vaults/` | eigene Tresore mit versiegeltem Schlüssel | entsperrt |
+| POST | `vaults/` | geteilten Tresor anlegen | entsperrt, `module_vault_share` |
+| GET | `vaults/<id>/` | Tresor mit Mitgliederliste | Mitglied |
+| PATCH | `vaults/<id>/` | umbenennen | Verwalter |
+| DELETE | `vaults/<id>/` | löschen (nicht den persönlichen) | Verwalter |
+| POST | `vaults/<id>/members/` | Mitglied hinzufügen | Verwalter |
+| PATCH | `vaults/<id>/members/<user>/` | Rolle ändern, Schlüssel übergeben | Verwalter |
+| DELETE | `vaults/<id>/members/<user>/` | entfernen (auch sich selbst) | Verwalter bzw. das Mitglied selbst |
+| POST | `vaults/<id>/rotate/` | neuer Tresorschlüssel | Verwalter |
+| GET | `vaults/<id>/audit/` | Audit-Log des Tresors | Verwalter |
+| GET | `vaults/<id>/items/` | Einträge ohne `secret` | Mitglied mit Schlüssel |
+| POST | `vaults/<id>/items/` | Eintrag anlegen | `editor` |
+| GET | `items/<id>/` | Eintrag mit `secret` (wird protokolliert) | Mitglied mit Schlüssel |
+| PUT | `items/<id>/` | Eintrag ändern | `editor` |
+| DELETE | `items/<id>/` | Eintrag löschen | `editor` |
+| POST | `lookup/` | Einträge zu Lookup-Tags (Formulare) | entsperrt |
+| GET | `admin/vaults/` | Übersicht aller geteilten Tresore | `module_vault_admin`, 2FA |
+| DELETE | `admin/vaults/<id>/` | verwaisten Tresor löschen | wie oben |
+| PATCH / DELETE | `admin/vaults/<id>/members/<user>/` | Rolle ändern / entfernen | wie oben |
+| POST | `admin/users/<user>/reset/` | Schlüssel eines Nutzers verwerfen | wie oben |
+| DELETE | `admin/users/<user>/sessions/` | Tresor eines Nutzers überall sperren | wie oben |
+| GET | `admin/audit/`, `admin/audit/verify/` | Audit-Log lesen, Kette prüfen | wie oben |
+
+Die genauen Felder jeder Anfrage baut der Referenz-Client (`enroll_body`, `new_vault_body`,
+`grant_body`, `item_body`, `rotate_body`); die Antworten stehen in `keys.py`, `vaults.py`,
+`items.py`.
+
+## 8. Der Client im Browser
+
+`frontend/src/main/vault/` – zwei Seiten des Portals:
+
+| Seite | Recht | Inhalt |
+|---|---|---|
+| `/vault/` | `module_vault_enabled` | Einrichten, Entsperren, Tresore, Einträge, Freigaben, eigene Schlüssel |
+| `/vault/admin/` | `module_vault_admin` | geteilte Tresore und ihre Mitglieder (ohne Namen und Inhalt), Schlüssel und Sitzungen von Nutzern, Audit-Log mit Kettenprüfung |
+
+Geteilte Tresore anlegen kann, wer zusätzlich `module_vault_share` hat. In der Seitenleiste stehen
+beide unter „Betrieb“ (`sidebarHubs.ts`), die Zugriffsregeln in `access.ts`.
+
+**Aufbau**
+
+| Datei | Aufgabe |
+|---|---|
+| `protocol.ts`, `vaultCrypto.ts`, `hpke.ts`, `bytes.ts` | das Protokoll aus Abschnitt 2: Formate, AAD, Argon2id, AES-GCM, Ed25519, HPKE mit beiden Suiten |
+| `vaultClient.ts` | der Client – Gegenstück zum Referenz-Client: Schlüssel, Tresore, Freigaben, Rotation, Einträge, Formular-Suche |
+| `vaultApi.ts`, `vaultHttp.ts` | Endpunkte und Antworttypen; Transport über die axios-Instanz des Portals |
+| `pins.ts` | bekannte Fingerabdrücke je Nutzer (`localStorage`, Schlüssel `vaultKeyPins:<eigene Nutzer-ID>`) |
+| `hosts.ts`, `passwords.ts`, `totp.ts`, `clipboard.ts` | Adressabgleich, Passwortgenerator und Stärke des Hauptpassworts, Einmalcodes (RFC 6238), Zwischenablage |
+| `vaultSession.ts`, `vaultExit.ts`, `useVaultSession.ts` | der entsperrte Tresor im Tab und wann er sich sperrt |
+| `VaultView.tsx` und `Vault*.tsx` | die Oberfläche; `VaultAdminView.tsx` die Verwaltung |
+
+**Kryptographie.** Reines JavaScript aus der `@noble`-Familie (`hashes`, `curves`, `ciphers`,
+`post-quantum`) – kein WebAssembly, die Content-Security-Policy braucht keine Ausnahme. Die
+Bibliotheken werden erst mit den beiden Seiten geladen (eigener Chunk). Die Hybrid-Suite ist
+geprüft: `hpke.KEM.MLKEM768_X25519` aus `cryptography` 50 ist X-Wing (KEM-ID `0x647a`, gemeinsames
+Geheimnis `SHA3-256(ss_M ‖ ss_X ‖ ct_X ‖ pk_X ‖ Label)`); `hpke.ts` setzt den HPKE-Schlüsselplan
+(RFC 9180, Base-Modus) selbst darauf. Beide Richtungen sind durch Tests belegt (Abschnitt 10).
+
+**Was der Client dem Server nicht glaubt** (wie der Referenz-Client, Abschnitt 1):
+- Parameter der Schlüsselableitung unter der eigenen Untergrenze (19 MiB, 2 Durchläufe) lehnt er
+  ab, über der Obergrenze ebenfalls; neue Hauptpasswörter leitet er mit mindestens 64 MiB,
+  3 Durchläufen ab, auch wenn die Richtlinie weniger empfiehlt.
+- Die entschlüsselten privaten Schlüssel müssen zu den öffentlichen passen, die der Server zeigt.
+- Einen Tresorschlüssel benutzt er nur mit gültiger Signatur der übergebenden Person, geprüft mit
+  Schlüsseln, deren Fingerabdruck dieser Browser kennt. Zeigt der Server für jemanden andere
+  Schlüssel als bekannt, hält er an (`KeysChanged`): Die Oberfläche zeigt den bekannten und den neuen
+  Fingerabdruck, und erst nach „Verglichen – übernehmen“ gilt der neue.
+- Jedes Chiffrat ist an seinen Ort gebunden (AAD); was nicht entschlüsselt, wird als „nicht lesbar“
+  gezeigt und nie stillschweigend übergangen.
+
+**Schlüssel und Sitzung.** Hauptschlüssel, private Schlüssel, Tresorschlüssel und das Sitzungstoken
+liegen nur im Arbeitsspeicher des Tabs, als gewöhnliche Byte-Felder (WebCrypto kennt weder Argon2id
+noch ML-KEM oder HPKE; „nicht exportierbar“ ist deshalb nicht möglich). Nichts davon steht in
+`localStorage`, `sessionStorage` oder Cookies. Der Tresor sperrt sich und verwirft die Schlüssel
+- nach der Leerlaufzeit der Richtlinie ohne Eingabe im Passwort-Manager,
+- wenn der Server die Sitzung beendet hat (403 `vault_locked`),
+- beim Abmelden (`vaultExit.leaveVault` in `CoreAuthProvider`), bei einem anderen Nutzer im selben
+  Tab und mit jedem Neuladen der Seite.
+
+Innerhalb der Leerlaufzeit bleibt er offen, auch wenn der Nutzer andere Seiten des Portals besucht.
+Grenze: Ein getipptes Passwort ist in JavaScript eine Zeichenkette und lässt sich nicht gezielt
+überschreiben; Byte-Felder werden beim Sperren genullt.
+
+**Hauptpasswort.** Mindestens 12 Zeichen und eine grobe Schätzung gegen Wiederholungen und Folgen
+(`passwords.masterPasswordProblem`) – keine Wörterbuchprüfung. Die Felder sind vom Passwortspeicher
+des Browsers ausgenommen (`autocomplete="off"`).
+
+**Einträge.** Das Passwort eines Eintrags wird erst geholt, wenn der Nutzer ihn öffnet oder
+„Passwort kopieren“ wählt, und bleibt verdeckt, bis er es anzeigt. Kopiertes wird nach 30 Sekunden
+und beim Sperren aus der Zwischenablage entfernt (ohne sie vorher zu lesen – das verlangte ein
+eigenes Browser-Recht). Adressen werden nur als Link angeboten, wenn sie `http(s)` sind. Neue
+Passwörter erzeugt der Browser-Zufallsgenerator ohne Modulo-Verzerrung; aus einem gespeicherten
+TOTP-Geheimnis berechnet die Seite den aktuellen Einmalcode.
+
+**Zugangsdaten für eine Webseite.** Die Suche „Zugangsdaten für eine Webseite“ fragt mit
+Lookup-Tags (Abschnitt 5) und vergleicht danach selbst: Ein Eintrag wird angeboten, wenn sein
+gespeicherter Host der Host der Seite oder eine übergeordnete Domain ist (gespeichert für
+`example.com`, angeboten auf `login.example.com`) – nie umgekehrt, nie für Geschwister, nie über
+eine bloße Endung (`evil-example.com`), IP-Adressen nur exakt. Übergeordnete Domains werden bis zu
+zwei Namensteilen gebildet; eine Public-Suffix-Liste gibt es nicht, ein ausdrücklich für `co.uk`
+gespeicherter Eintrag erschiene also auf allen Seiten darunter. Da nichts von selbst ausgefüllt
+wird und der Nutzer den Eintrag mit Namen sieht, ist das hier vertretbar – eine Erweiterung, die
+Formulare ausfüllt, braucht die Liste.
+
+**Nicht umgesetzt**
+- **Ausfüllen fremder Formulare.** Eine Webseite kann keine Felder anderer Seiten füllen; dafür
+  braucht es eine Browser-Erweiterung. Sie kann `vaultClient.ts` unverändert verwenden und muss
+  zusätzlich: nur auf https-Seiten anbieten, nie ohne Zutun ausfüllen, die Public-Suffix-Liste
+  verwenden. Ihre Origin (`chrome-extension://…`) muss in `ALLOWED_ORIGINS` stehen oder sie fragt
+  über ihren Hintergrundprozess mit Host-Berechtigung an (`X-Vault-Session` ist per
+  `CORS_ALLOW_HEADERS` freigegeben).
+- **Einträge zwischen Tresoren verschieben**, Anhänge, Passwort-Historie, Import/Export.
+
+**Grenze jeder Web-Anwendung:** Der Code, der entschlüsselt, kommt vom selben Server. Wer den
+Auslieferungsweg des Frontends beherrscht, kann dem Browser anderen Code geben. Dagegen stehen die
+strenge Content-Security-Policy (keine Inline-Skripte, keine fremden Skriptquellen) und die
+Kontrolle über Build und Deployment – nicht die Kryptographie. Eine Erweiterung mit signiertem,
+fest installiertem Code hebt diese Grenze auf.
+
+## 9. Betrieb
+
+**Einschalten**
+1. `VAULT_ENABLED=1` in `django.env`, dazu einmalig einen zufälligen `VAULT_AUDIT_KEY` setzen und
+   eine Kopie außerhalb des Servers aufbewahren.
+2. `manage.py migrate` (Tabellen `vault_*` nur in der Datenbank „default“, Trigger des Audit-Logs,
+   die drei Modulrechte).
+3. Rechte auf der Staff-Seite vergeben. Nutzer brauchen einen bestätigten zweiten Faktor.
+
+**Einstellungen** (`django.env.template`): `VAULT_REQUIRE_2FA`, `VAULT_SESSION_IDLE_SECONDS`,
+`VAULT_SESSION_MAX_SECONDS`, `VAULT_UNLOCK_FREE_FAILURES`, `VAULT_UNLOCK_MAX_FAILURES`,
+`VAULT_UNLOCK_LOCK_SECONDS`, `VAULT_KDF_MIN_MEMORY_KIB`, `VAULT_KDF_MIN_ITERATIONS`,
+`VAULT_MAX_ITEMS_PER_VAULT`, `VAULT_AUDIT_KEY`.
+
+**Schlüsselwechsel:** `scripts/rotate_secrets.sh` wechselt `SECRET_KEY`. Ohne eigenen
+`VAULT_AUDIT_KEY` hängt die Kette des Audit-Logs daran: Ältere Einträge prüfen danach nur noch mit
+dem alten Wert (`manage.py vault_audit_verify --old-keys-file <Datei mit einem alten Schlüssel je
+Zeile>`). Das Skript kennt `VAULT_AUDIT_KEY` nicht und lässt ihn unverändert. Die Tresorinhalte
+hängen an keinem Server-Schlüssel und sind von keiner Rotation betroffen.
+
+**Backups** enthalten nur Chiffrate. Ein Backup zurückzuspielen setzt aber auch Mitgliedschaften und
+Schlüsselversionen zurück: danach `vault_audit_verify` laufen lassen und den Kopf-Hash mit dem
+extern notierten vergleichen.
+
+**Sentry und Logs:** Anfragekörper unter `/v1/vault/` werden nicht an Sentry gesendet
+(`sentry.SECRET_BODY_PATHS`); das Modul loggt keine Werte.
+
+**Django-Admin:** Schlüsselsätze, Tresore und Audit-Log nur lesend, ohne Chiffrat-Felder.
+
+## 10. Tests
+
+`progeo/vault/tests/` (Bereich „access“ in `progeo/tests/pytest_selection.py`), gegen PostgreSQL:
+
+| Datei | prüft |
+|---|---|
+| `test_vault_protocol.py` | Formate und Ablehnung alles anderen (Klartext, falsche Längen, nicht kanonisches base64), Signaturen, feste Testvektoren |
+| `test_vault_keys.py` | die Schranken (Anmeldung, „Anmelden als“, Rechte, 2FA, Modul aus), Einrichten, Entsperren, Drosselung und Sperre, Sitzungen und ihre Fristen, CORS-Freigabe des Headers, neues Hauptpasswort, Zurücksetzen |
+| `test_vault_sharing.py` | Rollen-Matrix, Freigaben und ihre Signaturen, ausstehende Mitglieder, Entfernen, Rotation (ganz oder gar nicht), letzter Verwalter, Verwaltung ohne Inhaltszugriff |
+| `test_vault_items.py` | Einträge je Rolle, Versionskonflikte, Grenzen, Formular-Suche ohne `secret`, keine Auskunft über fremde Tresore |
+| `test_vault_zero_knowledge.py` | kein Klartext in Datenbank, Antworten und Logs; ein manipulierter Server (untergeschobener Schlüssel, getauschte öffentliche Schlüssel, schwache Ableitung, vertauschte oder zurückgesetzte Chiffrate) scheitert am Client |
+| `test_vault_audit.py` | Vollständigkeit, Nur-Anhängen in Modell und Datenbank, Hash-Kette erkennt Ändern/Entfernen/Einfügen, Schlüsselwechsel, Prüfkommando, Lesezugriff |
+| `test_vault_browser_client.py` | der Browser-Client gegen dieses Backend: startet `liveBackend.spec.ts` des Frontends gegen die echten Views (Einrichten, Teilen, Einträge, Suche, Rotation, neues Hauptpasswort), liest das Ergebnis mit dem Referenz-Client und lässt umgekehrt den Browser-Client lesen, was der Referenz-Client geteilt hat; kein Klartext in der Datenbank. Braucht Node und `frontend/node_modules`, sonst übersprungen |
+
+Aufruf: `pytest progeo/vault/tests`.
+
+**Testvektoren in beide Richtungen:** `vectors.json` schreibt der Referenz-Client
+(`make_vectors.py`), `browser_vectors.json` der Browser-Client
+(`VAULT_WRITE_VECTORS=1 npx vitest run src/main/vault/browserVectors.spec.ts`). Jede Seite prüft
+beide Dateien: `test_vault_protocol.py` hier, `vaultCrypto.spec.ts` und `browserVectors.spec.ts`
+im Frontend – für beide Suiten.
+
+`frontend/src/main/vault/*.spec.ts(x)` (vitest), mit der echten Kryptographie gegen einen
+Stellvertreter-Server (`vaultServer.fixtures.ts`), der die Prüfungen des Backends nachbildet und
+sich in den Tests auch falsch verhalten darf:
+
+| Datei | prüft |
+|---|---|
+| `vaultCrypto.spec.ts`, `browserVectors.spec.ts` | Formate, Schlüsselableitung und ihre Untergrenze, Signaturen, HPKE beider Suiten, AAD-Bindung, Lookup-Tags; die Testvektoren beider Seiten |
+| `vaultClient.spec.ts` | Einrichten, Entsperren, Vergessen der Schlüssel, Teilen, Rotation – und ein Server, der lügt: schwache Ableitung, getauschte oder untergeschobene Schlüssel, gefälschte Freigabe, vertauschte, verschobene oder zurückgesetzte Chiffrate, erfundene Suchtreffer |
+| `vaultSession.spec.ts` | wann der Tresor sich sperrt: Leerlauf, vom Server beendet, Abmelden, anderer Nutzer |
+| `vaultTools.spec.ts` | Adressabgleich (keine Geschwister, keine Endungen, kein `javascript:`), Zufall ohne Verzerrung und ohne `Math.random`, Hauptpasswort-Regeln, TOTP nach RFC 6238, Leeren der Zwischenablage |
+| `VaultView.spec.tsx` | die Seite: kein Passwort ungefragt sichtbar oder nach dem Sperren im Dokument, nichts Geheimes in Anfragen und Browser-Speichern, kein Schlüssel an ungeprüfte Schlüssel, Rollen in der Oberfläche |
+| `VaultAdminView.spec.tsx` | die Verwaltung: was ohne Schlüssel möglich ist, Rückfragen vor Unumkehrbarem, Protokoll und Kettenprüfung |
+
+Aufruf: `cd frontend && npx vitest run src/main/vault`.

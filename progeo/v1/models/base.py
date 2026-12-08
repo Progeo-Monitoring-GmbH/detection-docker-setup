@@ -88,6 +88,11 @@ MODULE_PERMISSION_DEFINITIONS = (
     ("module_app_router_enabled", "App: routers"),
     ("module_app_control_enabled", "App: control"),
     ("module_app_bugreport_enabled", "App: report bugs"),
+    # The password manager (progeo/vault, docs/specs/password_manager.md) - held
+    # for real, staff included (holds_permission); in no default set.
+    ("module_vault_enabled", "Can use the password manager: own vault and the vaults shared with them"),
+    ("module_vault_share", "Can create shared vaults in the password manager and share them with users"),
+    ("module_vault_admin", "Can administer the password manager: members of all vaults and the audit log, never contents"),
 )
 
 # Held for real - staff included (holds_permission): the buttons they unlock

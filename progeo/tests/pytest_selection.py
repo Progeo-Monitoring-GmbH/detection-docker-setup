@@ -12,6 +12,7 @@ AREA_MODULES = {
         module_permissions_as_user monitoring_auth oidc permission_version rechte_api
         staff_admin_api staff_bulk_permissions staff_impersonation staff_user_qr_codes user_management_security user_profile
         user_profile_actions login_throttle password_change_link pattern_login
+        vault_protocol vault_keys vault_sharing vault_items vault_zero_knowledge vault_audit vault_browser_client
     """,
     "alarms": """
         admin_overview_and_test_notification alarm_archive_split alarm_episodes alarm_evaluation_and_check alarm_thresholds_unit

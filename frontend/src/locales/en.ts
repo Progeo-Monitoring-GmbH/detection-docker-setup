@@ -4077,6 +4077,337 @@ const en = {
   locmap_toasts_off: 'Live messages muted',
   locmap_toasts_title:
     'Show or mute the message for every live measurement',
+  // The password manager (main/vault, docs/specs/password_manager.md).
+  sidebar_vault: 'Password manager',
+  sidebar_tab_vault: 'Passwords',
+  sidebar_vault_admin: 'Password manager – administration',
+  vault_title: 'Password manager',
+  vault_subtitle:
+    'Logins for the whole company, encrypted in your browser: the server only stores ciphertext and never sees your master password or a key. The vault locks by itself when idle, on logout and when the page is reloaded.',
+  vault_settings: 'My keys',
+  vault_lock: 'Lock',
+  vault_check_again: 'Check again',
+  vault_cancel: 'Cancel',
+  vault_close: 'Close',
+  vault_save: 'Save',
+  vault_delete: 'Delete',
+  vault_add: 'Add',
+  vault_create: 'Create',
+  vault_show: 'Show',
+  vault_hide: 'Hide',
+  vault_copy: 'Copy',
+  vault_copy_username: 'Copy user name',
+  vault_copy_password: 'Copy password',
+  vault_copied: 'Copied.',
+  vault_copied_secret:
+    'Copied – the clipboard is emptied after {{seconds}} seconds.',
+  vault_copy_failed:
+    'The browser did not allow copying. Open the item and copy there.',
+  vault_no_password: 'This item has no password.',
+  vault_deriving: 'Deriving the key from the master password …',
+  vault_two_factor_title: 'Two-factor authentication needed',
+  vault_two_factor_text:
+    'The password manager is only available to accounts with two-factor authentication. Set it up in your profile (top right → profile → two-factor authentication), then come back.',
+  vault_setup_title: 'Set up your vault',
+  vault_setup_text:
+    'Choose a master password. Your keys are derived from it in this browser; it is never sent to the server. Use a long passphrase you use nowhere else – not your login password.',
+  vault_setup_warning:
+    'Nobody can recover a forgotten master password – no administrator, not ProGeo. Without it your personal vault is lost; shared vaults can be handed to you again by one of their managers.',
+  vault_setup_understood:
+    'I understand that a forgotten master password cannot be recovered.',
+  vault_setup_submit: 'Set up vault',
+  vault_master_password: 'Master password',
+  vault_master_new: 'New master password',
+  vault_master_repeat: 'Repeat master password',
+  vault_master_current: 'Current master password',
+  vault_master_short: 'At least {{count}} characters.',
+  vault_master_weak:
+    'Too easy to guess: avoid repeats and sequences, use several unrelated words.',
+  vault_master_mismatch: 'The two entries differ.',
+  vault_strength_0: 'weak',
+  vault_strength_1: 'fair',
+  vault_strength_2: 'good',
+  vault_strength_3: 'strong',
+  vault_unlock_title: 'Unlock vault',
+  vault_unlock_text: 'Enter your master password. It stays in this browser.',
+  vault_unlock_submit: 'Unlock',
+  vault_forgot: 'Forgot the master password?',
+  vault_locked_by_idle: 'Locked after a time without activity.',
+  vault_locked_by_server:
+    'The session ended (time limit, or locked from another device).',
+  vault_reset_title: 'Start over with new keys',
+  vault_reset_text:
+    'Without the master password your keys cannot be opened. You can throw them away and set up a new vault: your personal vault and everything in it is deleted for good. Shared vaults stay; a manager has to hand you their keys again.',
+  vault_reset_login_password: 'Login password (of the portal)',
+  vault_reset_understood: 'Delete my personal vault with everything in it.',
+  vault_reset_shared_too:
+    'Also delete the shared vaults only I hold the key of – nobody can open them afterwards.',
+  vault_reset_submit: 'Delete keys',
+  vault_fingerprint: 'My fingerprint',
+  vault_fingerprint_hint:
+    'Names your keys. If a colleague is asked to check your keys, read it out to them (phone, in person) – they must see the same.',
+  vault_master_change: 'Change master password',
+  vault_master_change_submit: 'Change master password',
+  vault_master_change_hint:
+    'Your keys stay the same and are encrypted anew. All your other devices are locked.',
+  vault_master_changed:
+    'Master password changed. Other sessions ended: {{count}}.',
+  vault_devices: 'Devices',
+  vault_lock_everywhere: 'Lock on all devices',
+  vault_lock_everywhere_hint:
+    'Locks the vault here and in every other browser you unlocked it in.',
+  vault_vaults: 'Vaults',
+  vault_personal: 'Personal',
+  vault_name: 'Name',
+  vault_name_unreadable: '(name not readable)',
+  vault_new: 'New vault',
+  vault_new_text:
+    'A shared vault with a key of its own. You become its manager and decide who gets access.',
+  vault_no_share_hint:
+    'You cannot create shared vaults (right “share vaults”).',
+  vault_pending: 'waiting',
+  vault_pending_text:
+    'You are a member, but nobody has handed you the key yet. Ask a manager of this vault to open “Members” and hand it over.',
+  vault_problem: 'The key of this vault is not used',
+  vault_rotation_required:
+    'Someone lost access to this vault. Its key should be renewed by a manager, and the passwords in it changed.',
+  vault_rotation_required_manager:
+    'Someone lost access to this vault but may have kept its key. Renew the key (Members → Renew key) and change the passwords in it.',
+  vault_role_reader: 'Reader',
+  vault_role_editor: 'Editor',
+  vault_role_manager: 'Manager',
+  vault_roles_hint:
+    'Readers see and copy logins, editors also change them, managers also decide who has access.',
+  vault_item: 'Item',
+  vault_item_new: 'New item',
+  vault_item_name: 'Name',
+  vault_item_username: 'User name',
+  vault_item_password: 'Password',
+  vault_item_address: 'Address',
+  vault_item_urls: 'Addresses',
+  vault_item_urls_hint:
+    'One per line. The login is offered for these sites and their subdomains.',
+  vault_item_folder: 'Folder',
+  vault_item_totp: 'One-time code secret (TOTP)',
+  vault_item_notes: 'Notes',
+  vault_item_updated: 'Changed',
+  vault_item_unreadable: 'not readable',
+  vault_item_read_only: 'You can read this vault, not change it.',
+  vault_item_reload: 'Load the current version',
+  vault_item_delete_title: 'Delete item?',
+  vault_item_delete_text:
+    '“{{name}}” is deleted for every member of the vault.',
+  vault_items_none: 'No items yet.',
+  vault_search: 'Search items …',
+  vault_search_count: '{{shown}} of {{total}}',
+  vault_search_none: 'No item matches the search.',
+  vault_totp_invalid:
+    'This is no usable secret (base32 or otpauth:// address).',
+  vault_totp_remaining: '{{seconds}} s',
+  vault_generator: 'Generate a password',
+  vault_generator_length: 'Length: {{count}}',
+  vault_generator_lower: 'a–z',
+  vault_generator_upper: 'A–Z',
+  vault_generator_digits: '0–9',
+  vault_generator_symbols: 'Symbols',
+  vault_generator_use: 'Generate and use',
+  vault_lookup_title: 'Logins for a website',
+  vault_lookup_address: 'Address of the page',
+  vault_lookup_submit: 'Find',
+  vault_lookup_hint:
+    'Searches all your vaults. The server learns neither the address nor which item fits.',
+  vault_lookup_none: 'No login saved for {{host}}.',
+  vault_members: 'Members',
+  vault_members_title: 'Members of “{{name}}”',
+  vault_tab_members: 'Members',
+  vault_tab_audit: 'Log',
+  vault_member: 'Member',
+  vault_member_you: '(you)',
+  vault_member_role: 'Role',
+  vault_member_key: 'Key',
+  vault_member_add: 'Add a member',
+  vault_member_pick: 'Choose a person …',
+  vault_member_no_keys: '(vault not set up)',
+  vault_member_add_pending_hint:
+    'This person has not set up their vault yet. They become a member now; hand them the key once they have.',
+  vault_member_added: '{{name}} added.',
+  vault_member_remove: 'Remove',
+  vault_member_leave: 'Leave',
+  vault_member_remove_title: 'Take access away?',
+  vault_member_remove_text:
+    '{{name}} loses access at once. They may have kept the key and passwords they saw: renew the key afterwards and change the passwords.',
+  vault_member_leave_text:
+    'You lose access to this vault at once. Only a manager can add you again.',
+  vault_key_held: 'has the key',
+  vault_key_pending: 'waits for the key',
+  vault_key_not_enrolled: 'vault not set up',
+  vault_key_grant: 'Hand over key',
+  vault_key_granted: 'Key handed to {{name}}.',
+  vault_trust_new: 'new',
+  vault_trust_new_hint:
+    'This browser sees this person’s keys for the first time and will remember them.',
+  vault_trust_changed: 'keys changed',
+  vault_trust_changed_hint:
+    'The server shows other keys for this person than this browser knows. Compare the fingerprint with them before handing over a key.',
+  vault_trust_inconsistent: 'keys invalid',
+  vault_trust_inconsistent_hint:
+    'The keys the server shows for this person do not fit together. They are not used.',
+  vault_keycheck_open: 'Check fingerprint',
+  vault_keycheck_title: 'Other keys for {{name}}',
+  vault_keycheck_text:
+    'The server shows other keys for {{name}} than this browser knows. That is expected after {{name}} started over with new keys – or someone is trying to get a vault key under their name.',
+  vault_keycheck_known: 'Known so far',
+  vault_keycheck_shown: 'Shown now',
+  vault_keycheck_how:
+    'Ask the person by phone or in person (not by e-mail or chat) for the fingerprint under “My keys”. Accept only if it is exactly the one shown now.',
+  vault_keycheck_accept: 'Compared – accept',
+  vault_keycheck_accepted: 'New keys of {{name}} accepted.',
+  vault_rename: 'Rename',
+  vault_renamed: 'Vault renamed.',
+  vault_rotate: 'Renew key',
+  vault_rotate_title: 'Renew the vault’s key?',
+  vault_rotate_text:
+    'The vault gets a new key, handed to every member who has their vault set up. Whoever was removed can no longer open anything with the old key. Passwords they have seen stay known to them – change those.',
+  vault_rotated: 'The vault has a new key.',
+  vault_delete_vault: 'Delete vault',
+  vault_delete_title: 'Delete vault?',
+  vault_delete_text:
+    '“{{name}}” and every item in it is deleted for all members, for good.',
+  vault_audit_empty: 'No entries.',
+  vault_audit_time: 'Time',
+  vault_audit_user: 'User',
+  vault_audit_action: 'Action',
+  vault_audit_vault: 'Vault (ID)',
+  vault_audit_about: 'Details',
+  vault_audit_ip: 'IP address',
+  vault_audit_target: 'user #{{id}}',
+  vault_audit_item: 'item {{id}}',
+  vault_audit_all: 'All',
+  vault_audit_filter: 'Filter',
+  vault_audit_older: 'Load older entries',
+  vault_audit_action_keys_enrolled: 'Vault set up',
+  vault_audit_action_keys_reset: 'Keys thrown away',
+  vault_audit_action_password_changed: 'Master password changed',
+  vault_audit_action_unlocked: 'Unlocked',
+  vault_audit_action_unlock_failed: 'Wrong master password',
+  vault_audit_action_unlock_locked: 'Unlocking blocked (too many attempts)',
+  vault_audit_action_locked: 'Locked',
+  vault_audit_action_sessions_revoked: 'Sessions ended by an administrator',
+  vault_audit_action_vault_created: 'Vault created',
+  vault_audit_action_vault_renamed: 'Vault renamed',
+  vault_audit_action_vault_deleted: 'Vault deleted',
+  vault_audit_action_vault_lost: 'Vault lost (no key left)',
+  vault_audit_action_vault_rotated: 'Key renewed',
+  vault_audit_action_member_added: 'Member added',
+  vault_audit_action_member_key_granted: 'Key handed over',
+  vault_audit_action_member_role_changed: 'Role changed',
+  vault_audit_action_member_removed: 'Member removed',
+  vault_audit_action_item_created: 'Item created',
+  vault_audit_action_item_updated: 'Item changed',
+  vault_audit_action_item_deleted: 'Item deleted',
+  vault_audit_action_item_secret_read: 'Password fetched',
+  vault_audit_action_denied: 'Access denied',
+  vault_audit_action_refused: 'Request refused',
+  vault_admin_title: 'Password manager – administration',
+  vault_admin_subtitle:
+    'Who is in which shared vault, access of people who left, users’ keys, and the audit log. An administrator holds no key: no vault name, no item and no password is visible here – the server does not know them either.',
+  vault_admin_vaults: 'Shared vaults',
+  vault_admin_no_vaults: 'No shared vaults yet.',
+  vault_admin_counts:
+    '{{items}} items · key version {{version}} · {{holders}} with key',
+  vault_admin_orphaned: 'nobody has the key',
+  vault_admin_single: 'one keyholder',
+  vault_admin_single_hint:
+    'One forgotten master password away from losing the content: a second member with the key is advisable.',
+  vault_admin_rotation: 'key to be renewed',
+  vault_admin_inactive: 'inactive',
+  vault_admin_remove_text:
+    '{{name}} loses access to this vault at once. A manager of the vault should renew its key afterwards.',
+  vault_admin_removed: 'Access taken away.',
+  vault_admin_role_set: 'Role changed.',
+  vault_admin_orphan_title: 'Delete the vault nobody can open?',
+  vault_admin_orphan_text:
+    'Nobody holds the key of this vault any more; its {{count}} items cannot be read by anyone. It is deleted for good.',
+  vault_admin_deleted: 'Vault deleted.',
+  vault_admin_user: 'A user’s keys',
+  vault_admin_user_text:
+    'For a user who forgot the master password and cannot start over themselves, or whose device was lost. The ID is shown in the user administration and next to each member above.',
+  vault_admin_user_id: 'User ID',
+  vault_admin_sessions: 'End sessions',
+  vault_admin_sessions_title: 'Lock the vault of user {{name}} everywhere?',
+  vault_admin_sessions_text:
+    'The vault is locked in every browser of this user. With the master password they can unlock it again.',
+  vault_admin_sessions_done: 'Sessions ended.',
+  vault_admin_reset: 'Throw keys away',
+  vault_admin_reset_title: 'Throw the keys of user {{name}} away?',
+  vault_admin_reset_text:
+    'The user’s personal vault is deleted for good with everything in it. They set up a new vault; managers hand them the keys of shared vaults again.',
+  vault_admin_reset_lost_text:
+    'This user is the only one holding the key of at least one shared vault. Those vaults are deleted for good as well – nobody could open them. Throw the keys away anyway?',
+  vault_admin_reset_done: 'Keys thrown away.',
+  vault_admin_audit: 'Audit log',
+  vault_admin_verify: 'Verify the log',
+  vault_admin_verify_ok:
+    'The log is complete and unchanged ({{count}} entries).',
+  vault_admin_verify_broken: 'The log was changed: entry {{id}} ({{reason}}).',
+  vault_error_unknown: 'That did not work.',
+  vault_error_other: 'That did not work: {{reason}}',
+  vault_error_network: 'The server cannot be reached.',
+  vault_error_already_enrolled:
+    'The vault is already set up – reload the page.',
+  vault_error_already_member: 'This person is a member already.',
+  vault_error_impersonation:
+    'The password manager is not available while you act as another user.',
+  vault_error_items_changed: 'Items were changed in the meantime – try again.',
+  vault_error_key_version_mismatch:
+    'The vault’s key was renewed in the meantime – try again.',
+  vault_error_last_manager: 'A vault needs at least one manager.',
+  vault_error_login_throttled:
+    'Too many failed attempts – try again in {{minutes}} min.',
+  vault_error_membership_pending:
+    'You have not been handed the key of this vault yet.',
+  vault_error_not_found: 'Not found – it may have been deleted.',
+  vault_error_not_orphaned: 'Someone still holds the key of this vault.',
+  vault_error_permission_required: 'You lack the right for this.',
+  vault_error_personal_vault: 'Not possible with a personal vault.',
+  vault_error_recipient_keys_changed:
+    'This person’s keys changed in the meantime – reload and check the fingerprint.',
+  vault_error_recipient_not_enrolled:
+    'This person has not set up their vault yet.',
+  vault_error_role_required: 'Your role in this vault does not allow that.',
+  vault_error_sole_keyholder:
+    'You alone hold the key of at least one shared vault – it would be lost as well. Confirm that below.',
+  vault_error_two_factor_required: 'Two-factor authentication is needed first.',
+  vault_error_unlock_failed: 'Wrong master password.',
+  vault_error_unlock_throttled:
+    'Too many wrong master passwords – try again in {{minutes}} min.',
+  vault_error_user_not_eligible: 'This person cannot use the password manager.',
+  vault_error_vault_full: 'This vault is full.',
+  vault_error_vault_locked: 'The vault is locked.',
+  vault_error_version_conflict:
+    'Someone else changed this item in the meantime. Load the current version; your changes are not saved.',
+  vault_error_wrong_password: 'Wrong login password.',
+  vault_error_bad_ciphertext:
+    'This does not decrypt: it was changed, moved or mixed up on the server.',
+  vault_error_bad_grant:
+    'The key of this vault carries no valid signature of who handed it over. It is not used.',
+  vault_error_bad_keys:
+    'Your keys do not open with what the server sent. Nothing was unlocked.',
+  vault_error_grant_unverifiable:
+    'Who handed you this key has other keys by now: it can no longer be verified. Ask a manager to hand it over again.',
+  vault_error_keys_changed:
+    'The server shows other keys for a person than this browser knows. Compare the fingerprint first.',
+  vault_error_keys_inconsistent:
+    'The keys the server shows for a person do not fit together. They are not used.',
+  vault_error_keys_mismatch:
+    'The server shows other public keys than yours. Nothing was unlocked.',
+  vault_error_pending: 'You have not been handed the key of this vault yet.',
+  vault_error_stale_key:
+    'The key you were handed is not the vault’s current one. Ask a manager to hand it over again.',
+  vault_error_unsupported_suite:
+    'The server offers no encryption this browser knows.',
+  vault_error_weak_kdf:
+    'The server asked for a key derivation that is too weak. This browser refuses it – tell an administrator.',
 };
 
 export default en;

@@ -27,9 +27,10 @@ def selection_project(pytester, monkeypatch):
 
 def test_every_test_module_has_one_registered_area():
     module_names = [f"test_{name}.py" for names in AREA_MODULES.values() for name in names.split()]
-    # progeo/tests and the own tests of the Werk and LUA Flasher modules.
+    # progeo/tests and the own tests of the Werk and LUA Flasher modules and the password manager.
     modules = Path(__file__).resolve().parents[1]
-    test_dirs = (Path(__file__).parent, modules / "werk" / "tests", modules / "flasher" / "tests")
+    test_dirs = (Path(__file__).parent, modules / "werk" / "tests", modules / "flasher" / "tests",
+                 modules / "vault" / "tests")
     test_files = {path.name for directory in test_dirs for path in directory.glob("test_*.py")}
 
     assert len(module_names) == len(set(module_names))

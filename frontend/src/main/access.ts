@@ -89,6 +89,10 @@ export const APP_ROUTE_ACCESS = {
   // The LUA Flasher assignments - staff, as /v1/flasher/assignments/.
   '/staff/flasher/': STAFF,
   '/escalations/:id': staffPermission('module_escalations_enabled'),
+  // The password manager - company-wide, by permission alone (as /v1/vault/).
+  '/vault/': permission('module_vault_enabled'),
+  // Its administration: members, keys of users, audit log - never content.
+  '/vault/admin/': permission('module_vault_admin'),
   // Staff only (as the backend's BackupViewSet), whatever a customer holds.
   '/backup/overview/': allOf(
     STAFF,

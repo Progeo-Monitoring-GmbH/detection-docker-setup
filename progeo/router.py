@@ -124,12 +124,13 @@ class ProjectRouter:
     _warned = set()
 
     # Apps only "default" uses: the portal's OpenID Connect provider (chat
-    # login, progeo/oidc.py), the factory (progeo/werk) and the LUA Flasher
-    # (progeo/flasher) - their rows are ProGeo's, not a project's. Their
+    # login, progeo/oidc.py), the factory (progeo/werk), the LUA Flasher
+    # (progeo/flasher) and the password manager (progeo/vault) - their rows
+    # are ProGeo's, not a project's. Their
     # migrations in every project database (and the template they are cloned
     # from, and the demo) made adv_migrate crawl - there they are recorded
     # without running.
-    DEFAULT_ONLY_APPS = {"oauth2_provider", "werk", "flasher"}
+    DEFAULT_ONLY_APPS = {"oauth2_provider", "werk", "flasher", "vault"}
 
     @classmethod
     def default_only_db(cls, db):

@@ -224,6 +224,12 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       'module_alarms_enabled',
       // The floating "Report a bug" - with a comment, without the screen review.
       'module_bugreport_enabled',
+      // The password manager (progeo/vault, docs/specs/password_manager.md): using
+      // it, creating shared vaults, administering members and the audit log -
+      // granted on purpose, in no preset.
+      'module_vault_enabled',
+      'module_vault_share',
+      'module_vault_admin',
     ],
     presets: {
       none: [],

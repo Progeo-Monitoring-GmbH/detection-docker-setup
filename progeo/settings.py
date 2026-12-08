@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
+from corsheaders.defaults import default_headers as cors_default_headers
+
 from progeo import drf_config, oauth2_bcp
 from progeo.helper.basics import flog, read_env
 from progeo.security import effective_debug
@@ -357,6 +359,35 @@ if WERK_ENABLED:
 FLASHER_ENABLED = parse_boolean(os.getenv("FLASHER_ENABLED", "0"))
 if FLASHER_ENABLED:
     INSTALLED_APPS.append("progeo.flasher")
+# The password manager (progeo/vault, docs/specs/password_manager.md): vaults of
+# credentials, shared by role, encrypted in the users' clients - the server
+# stores ciphertext only. Off unless django.env sets VAULT_ENABLED=1: then its
+# models, /v1/vault/ routes and admin pages are loaded ("default" only -
+# progeo/router.py).
+VAULT_ENABLED = parse_boolean(os.getenv("VAULT_ENABLED", "0"))
+if VAULT_ENABLED:
+    INSTALLED_APPS.append("progeo.vault")
+# Only for users with a confirmed second factor (helper/two_factor.py).
+VAULT_REQUIRE_2FA = parse_boolean(os.getenv("VAULT_REQUIRE_2FA", "1"))
+# An unlocked vault locks itself after this many seconds without a request,
+# and at the latest after MAX (progeo/vault/keys.py).
+VAULT_SESSION_IDLE_SECONDS = parse_int(os.getenv("VAULT_SESSION_IDLE_SECONDS"), 15 * 60)
+VAULT_SESSION_MAX_SECONDS = parse_int(os.getenv("VAULT_SESSION_MAX_SECONDS"), 8 * 3600)
+# Wrong master passwords: FREE without waiting, then 2, 4, 8, ... seconds
+# (at most 300) between tries; after MAX the keyset is locked for LOCK seconds.
+VAULT_UNLOCK_FREE_FAILURES = parse_int(os.getenv("VAULT_UNLOCK_FREE_FAILURES"), 3)
+VAULT_UNLOCK_MAX_FAILURES = parse_int(os.getenv("VAULT_UNLOCK_MAX_FAILURES"), 10)
+VAULT_UNLOCK_LOCK_SECONDS = parse_int(os.getenv("VAULT_UNLOCK_LOCK_SECONDS"), 15 * 60)
+# The least a client's Argon2id must cost (progeo/vault/policy.py) - weaker
+# parameters are refused. OWASP's floor: 19 MiB, 2 passes.
+VAULT_KDF_MIN_MEMORY_KIB = parse_int(os.getenv("VAULT_KDF_MIN_MEMORY_KIB"), 19456)
+VAULT_KDF_MIN_ITERATIONS = parse_int(os.getenv("VAULT_KDF_MIN_ITERATIONS"), 2)
+VAULT_MAX_ITEMS_PER_VAULT = parse_int(os.getenv("VAULT_MAX_ITEMS_PER_VAULT"), 5000)
+# The HMAC key of the audit log's hash chain (progeo/vault/audit.py); empty =
+# derived from SECRET_KEY. Set it once and keep it: after a change the older
+# entries verify only with the old value (manage.py vault_audit_verify
+# --old-keys-file).
+VAULT_AUDIT_KEY = os.getenv("VAULT_AUDIT_KEY", "")
 
 # The debug toolbar shows SQL, settings and headers: only with DEBUG on.
 if DEBUG:
@@ -585,6 +616,10 @@ CSRF_TRUSTED_ORIGINS = list(CORS_ALLOWED_ORIGINS)
 CORS_ALLOW_CREDENTIALS = True
 # The frontend reads it from every answer (helper/permission_version.py).
 CORS_EXPOSE_HEADERS = ["X-Permissions-Version"]
+# What a page of an allowed origin may send besides the usual headers: the
+# token of an unlocked vault (progeo/vault/keys.py) - without it the browser
+# refuses every request of the password manager from the frontend's origin.
+CORS_ALLOW_HEADERS = (*cors_default_headers, "x-vault-session")
 # CSRF_USE_SESSIONS = True
 
 DEFAULT_AUTO_FIELD = "django.db.models.AutoField"

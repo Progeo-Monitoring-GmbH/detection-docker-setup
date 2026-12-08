@@ -137,6 +137,11 @@ const MeasureEventsView = React.lazy(
 const FlasherAssignmentsView = React.lazy(
   () => import('./main/staff/FlasherAssignmentsView.tsx'),
 );
+// The password manager: its cryptography is only loaded with these pages.
+const VaultView = React.lazy(() => import('./main/vault/VaultView.tsx'));
+const VaultAdminView = React.lazy(
+  () => import('./main/vault/VaultAdminView.tsx'),
+);
 const ScreenReviewView = React.lazy(
   () => import('./main/ScreenReviewView.tsx'),
 );
@@ -353,6 +358,12 @@ const CoreRoutes = () => {
           <Route
             path="/staff/flasher/"
             element={guard('/staff/flasher/', <FlasherAssignmentsView />)}
+          />
+          {/* The password manager (zero knowledge: everything is encrypted in the browser). */}
+          <Route path="/vault/" element={guard('/vault/', <VaultView />)} />
+          <Route
+            path="/vault/admin/"
+            element={guard('/vault/admin/', <VaultAdminView />)}
           />
           <Route
             path="/review/screens/"

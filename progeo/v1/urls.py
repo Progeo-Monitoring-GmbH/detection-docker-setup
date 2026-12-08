@@ -149,3 +149,8 @@ if settings.FLASHER_ENABLED:
     # The LUA Flasher module (progeo/flasher/urls.py, docs/specs/lua_flasher.md): the
     # routers and device profiles of the Android app - only with FLASHER_ENABLED.
     urlpatterns.append(re_path(r'^flasher/', include('progeo.flasher.urls')))
+
+if settings.VAULT_ENABLED:
+    # The password manager (progeo/vault/urls.py, docs/specs/password_manager.md):
+    # vaults of client-encrypted credentials - only with VAULT_ENABLED.
+    urlpatterns.append(re_path(r'^vault/', include('progeo.vault.urls')))
