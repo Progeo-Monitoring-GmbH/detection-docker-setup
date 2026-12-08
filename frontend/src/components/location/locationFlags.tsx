@@ -31,6 +31,8 @@ export type LocationFlags = {
   purgeable: boolean | null;
   /** 0-100, null: never checked. */
   readiness_score?: number | null;
+  /** The location's account - the account column (LocationAccount.tsx). */
+  account_id?: number | null;
 };
 
 type ReadinessLevel = 'ready' | 'almost' | 'progress' | 'open';
@@ -127,6 +129,25 @@ export const setLocationFlags = (id: number, patch: Partial<LocationFlags>) => {
 };
 
 /**
+ * Like setLocationFlags, but only for locations already in the store - an id
+ * no table asked for yet keeps loading its real flags (a moved part of a
+ * project, LocationAccount.tsx).
+ */
+export const patchKnownLocationFlags = (ids: readonly number[], patch: Partial<LocationFlags>) => {
+  let changed = false;
+  ids.forEach((id) => {
+    const current = store.get(id);
+    if (current) {
+      store.set(id, { ...current, ...patch, id });
+      changed = true;
+    }
+  });
+  if (changed) {
+    notify();
+  }
+};
+
+/**
  * Flags a list already received with its rows (the Verwaltung's
  * admin_overview): stored at once - one notification - and never asked for
  * again. Ids already in the store keep their (possibly newer, toggled) value.
@@ -141,6 +162,7 @@ export const seedLocationFlags = (rows: ReadonlyArray<Partial<LocationFlags> & {
         notifications_disabled: row.notifications_disabled ?? null,
         purgeable: row.purgeable ?? null,
         readiness_score: row.readiness_score ?? null,
+        account_id: row.account_id ?? null,
       });
       changed = true;
     }

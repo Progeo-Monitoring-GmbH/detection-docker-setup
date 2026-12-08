@@ -7,6 +7,7 @@ import {
   useLocationFlags,
   type LocationFlags,
 } from '../components/location/locationFlags';
+import { useLocationAccounts } from '../components/location/LocationAccount';
 import { repeatedTestId } from '../testIds';
 import { deviceColumns, locationColumns } from './deviceStatisticsColumns';
 import type { StatisticsDevice, StatisticsLocation } from './deviceStatisticsData';
@@ -162,6 +163,7 @@ export const LocationList = ({
   const { t } = useTranslation();
   const now = useNow();
   const { flagsOf } = useLocationFlags(rows.map((row) => row.id));
+  const accounts = useLocationAccounts();
   // The store (toggles of this visit included) - until it answers, the snapshot's mark.
   const flagsFor = (row: StatisticsLocation): LocationFlags =>
     flagsOf(row.id) ?? {
@@ -182,7 +184,7 @@ export const LocationList = ({
   return (
     <StatisticsTable
       rows={rows}
-      columns={locationColumns(t, now, flagsFor, purgeToggle, showAdminEdit)}
+      columns={locationColumns(t, now, flagsFor, purgeToggle, showAdminEdit, accounts)}
       selectable={selectable}
       selectionKey={selectionKey}
       onSelectionChange={onSelectionChange}

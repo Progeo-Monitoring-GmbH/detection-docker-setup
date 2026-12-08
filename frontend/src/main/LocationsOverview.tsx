@@ -28,6 +28,10 @@ import {
   isRecentMeasurement,
 } from '../components/location/LocationListCells';
 
+import {
+  locationAccountColumn,
+  useLocationAccounts,
+} from '../components/location/LocationAccount';
 import { untaggedRowClick } from './wholeRowClick';
 import { sortLoadedFirst } from './overviewPreload';
 import useIsMobile from '../components/ui/useIsMobile';
@@ -361,6 +365,7 @@ const sortValueOf = (
 
 /** Columns of the locations table: compact rows, details as a muted second line. */
 const locationColumns = ({
+  accounts,
   alarmSummary,
   failedDetails,
   failedAlarms,
@@ -369,6 +374,8 @@ const locationColumns = ({
   showCustomerProjectNr,
   t,
 }: {
+  /** Superusers: the account column, changeable (LocationAccount.tsx). */
+  accounts: { names: ReadonlyMap<number, string>; canChange: boolean };
   /** Phone width: name and the compact state column only (LocationMobileStateCell). */
   mobile: boolean;
   /** Customer admins: the column of their own project numbers. */
@@ -472,6 +479,17 @@ const locationColumns = ({
     width: '130px',
     hide: Media.MD,
   },
+  locationAccountColumn<LocationRow>({
+    t,
+    ...accounts,
+    refOf: (row) => ({ id: row.id, name: row.name, accountId: flagsOf(row.id)?.account_id }),
+    testKey: (row) => `location-${row.id}`,
+    // The table sorts through SORT_VALUES (sortServer) - the names aren't there.
+    sortable: false,
+    width: '170px',
+    hide: Media.MD,
+    omit: !accounts.canChange,
+  }),
   {
     id: 'state',
     name: t('locations_col_state'),
@@ -689,6 +707,7 @@ const useLocationsTable = ({
   const navigate = useNavigate();
   const paginationOptions = usePaginationOptions();
   const mobile = useIsMobile();
+  const { names, canChange } = useLocationAccounts();
   // Phones: name and the compact state in the row, the rest in its expander.
   const selection = useMemo(
     () => ({
@@ -701,7 +720,7 @@ const useLocationsTable = ({
   const { columns, expandable } = useMobileColumns(
     [
       ...(canSelect ? [selectionColumn(selection, filteredRows)] : []),
-      ...locationColumns({ ...cells, mobile, t }),
+      ...locationColumns({ ...cells, accounts: { names, canChange }, mobile, t }),
     ],
     canSelect
       ? ['__selected', 'name', 'mobile-state']

@@ -443,26 +443,28 @@ class LocationViewSet(
     def flags(self, request, *args, **kwargs):
         """Staff: the "switched off" flags of locations, for the striped rows of
         every location table - ?ids=1,2,3 -> {"flags": {id: {notifications_disabled,
-        purgeable}}}. Read from "default" (where both are switched), ids not
-        there from the configured accounts' databases; unknown ids are left out."""
+        purgeable, readiness_score, account_id}}}. Read from "default" (where
+        both are switched), ids not there from the configured accounts'
+        databases; unknown ids are left out. account_id: the account column
+        of the location tables (superusers change it there, see `account`)."""
         try:
             ids = {int(value) for value in request.query_params.get("ids", "").split(",") if value.strip()}
         except ValueError:
             return RequestFailed({"reason": "ids must be numbers"})
         if len(ids) > self.FLAGS_MAX_IDS:
             return RequestFailed({"reason": f"At most {self.FLAGS_MAX_IDS} ids per request"})
-        fields = ("pk", "notifications_disabled", "purgeable", "readiness_score")
+        fields = ("pk", "notifications_disabled", "purgeable", "readiness_score", "account_id")
         found = {}
         databases = ["default", *(account_db(account) for account in configured_accounts())]
         for database in dict.fromkeys(databases):
             missing = ids - set(found)
             if not missing:
                 break
-            for pk, notifications_disabled, purgeable, readiness_score in (
+            for pk, notifications_disabled, purgeable, readiness_score, account_id in (
                 ProgeoLocation.objects.using(database).filter(pk__in=missing).values_list(*fields)
             ):
                 found[pk] = {"notifications_disabled": notifications_disabled, "purgeable": purgeable,
-                             "readiness_score": readiness_score}
+                             "readiness_score": readiness_score, "account_id": account_id}
         return RequestSuccess({"flags": {str(pk): value for pk, value in found.items()}})
 
     @require_staff_permissions()
@@ -607,6 +609,58 @@ class LocationViewSet(
             ilog(f"[locations] location {location.pk} ({location.name}) customer_project_nr={value!r} "
                  f"by {request.user.username}")
         return RequestSuccess({"location": {"id": location.pk, "customer_project_nr": location.customer_project_nr}})
+
+    @action(detail=True, url_path="account", methods=["POST"])
+    def change_account(self, request, pk=None, *args, **kwargs):
+        """Superuser (not staff): move the location to another account
+        ({account_id}) - the account column of the location tables. The
+        locations hanging under it (parts of a merged project, sub-locations)
+        move along, so a project never spans two accounts. Only the account
+        changes: devices, measurements and access rules stay with the location
+        (its project database). Not into or out of the demo account - its
+        locations live in a database of their own (account_db).
+        -> {"location": {id, account_id, account_name}, "moved": [ids]}"""
+        location, _account = self._superuser_location(request, pk)
+        data = request.data if hasattr(request.data, "get") else {}
+        try:
+            account_id = int(data.get("account_id"))
+        except (TypeError, ValueError):
+            return RequestFailed({"reason": "account_id required"})
+        target = Account.objects.using("default").filter(pk=account_id).first()
+        if target is None:
+            return RequestFailed({"reason": "Account not found", "code": "unknown_account"})
+        db_name = location._state.db or "default"
+        if account_db(target) != db_name:
+            return RequestFailed({"reason": "The account's locations live in another database",
+                                  "code": "other_database"})
+
+        # The location and everything under it (parent_location), cycles ignored.
+        ids, frontier = [location.pk], [location.pk]
+        while frontier:
+            children = [
+                child for child in ProgeoLocation.objects.using(db_name)
+                .filter(parent_location_id__in=frontier).values_list("pk", flat=True)
+                if child not in ids
+            ]
+            ids.extend(children)
+            frontier = children
+        moved = []
+        with transaction.atomic(using=db_name):
+            # save() per row, not update(): the post_save signal mirrors the
+            # row into the project database (project_db_signals).
+            for row in ProgeoLocation.objects.using(db_name).filter(pk__in=ids).exclude(account_id=target.pk):
+                previous = row.account_id
+                row.account = target
+                row.save(using=db_name, update_fields=["account"])
+                moved.append(row.pk)
+                ilog(f"[locations] location {row.pk} ({row.name}) account {previous} -> {target.pk} "
+                     f"({target.name}) by {request.user.username}")
+        if moved:
+            transaction.on_commit(forget_location_answers, using=db_name)
+        return RequestSuccess({
+            "location": {"id": location.pk, "account_id": target.pk, "account_name": target.name},
+            "moved": moved,
+        })
 
     @require_module_permissions("module_locations_enabled")
     @action(detail=False, url_path="details", methods=["GET"])

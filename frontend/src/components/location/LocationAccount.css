@@ -1,0 +1,45 @@
+/* The account column of the location tables and its change dialog (LocationAccount.tsx). */
+
+.location-account-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Superusers: the pencil after the name - quiet until hovered. */
+.location-account-edit {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--progeo-muted, #8b8383);
+  cursor: pointer;
+}
+
+.location-account-edit:hover,
+.location-account-edit:focus-visible {
+  border-color: var(--progeo-blue, #0b3659);
+  color: var(--progeo-blue, #0b3659);
+}
+
+.location-account-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  /* The account names are long - the dialog may use up to half the screen. */
+  min-width: min(420px, 80vw);
+  text-align: left;
+}
+
+.location-account-hint {
+  color: var(--progeo-muted, #8b8383);
+  font-size: 0.85em;
+}

@@ -9,7 +9,8 @@ import SeverityBadge from '../components/ui/kit/SeverityBadge';
 import AirtableSyncButton from '../components/device/AirtableSyncButton';
 import { locationAddressLine } from '../components/location/locationSearch';
 import { ReadinessBadge, type LocationFlags } from '../components/location/locationFlags';
-import { LocationNameCell, TwoLineCell } from '../components/location/LocationListCells';
+import { LocationNameCell } from '../components/location/LocationListCells';
+import { locationAccountColumn } from '../components/location/LocationAccount';
 import { repeatedTestId } from '../testIds';
 import { getProjectTypeLabel } from './projectType';
 import { locationPagePath } from './portalNav';
@@ -119,9 +120,12 @@ export const verwaltungColumns = ({
   purgeBusy,
   onTogglePurgeable,
   onPermissions,
+  accounts,
 }: {
   t: TFunction;
   flagsOf: FlagsOf;
+  /** The account names and whether the user may change them (superusers - useLocationAccounts). */
+  accounts: { names: ReadonlyMap<number, string>; canChange: boolean };
   purgeBusy: Record<string, boolean>;
   onTogglePurgeable: (row: VerwaltungRow) => void;
   onPermissions: (row: VerwaltungRow) => void;
@@ -159,19 +163,20 @@ export const verwaltungColumns = ({
         <span className="location-list-muted">–</span>
       ),
   },
-  {
+  // Superusers change the account here (moved: the flags store has the new one).
+  locationAccountColumn<VerwaltungRow>({
+    t,
+    ...accounts,
     id: 'owner',
     name: t('verwaltung_col_owner'),
-    selector: (row) => (row.owner || '').toLowerCase(),
-    sortable: true,
-    cell: (row) => (
-      <TwoLineCell
-        plain
-        primary={row.owner || '–'}
-        title={row.owner || undefined}
-      />
-    ),
-  },
+    refOf: (row) => ({
+      id: row.id,
+      name: row.name,
+      accountId: flagsOf(row.id)?.account_id ?? row.account_id,
+      accountName: row.owner,
+    }),
+    testKey: (row) => `verwaltung-${verwaltungRowKey(row)}`,
+  }),
   {
     id: 'status',
     name: t('verwaltung_col_status'),

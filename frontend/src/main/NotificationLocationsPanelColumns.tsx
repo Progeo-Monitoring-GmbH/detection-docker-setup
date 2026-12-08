@@ -9,6 +9,10 @@ import {
   LocationFlagIcons,
   type LocationFlags,
 } from '../components/location/locationFlags';
+import {
+  locationAccountColumn,
+  useLocationAccounts,
+} from '../components/location/LocationAccount';
 import { locationPagePath } from './portalNav';
 import type { NotificationLocation } from './NotificationLocationsPanelData';
 
@@ -44,14 +48,25 @@ const locationColumn = (
   ),
 });
 
-const accountColumn = (t: TFunction): Column => ({
-  name: t('notification_locations_col_account'),
-  selector: (row) => row.account_name ?? '',
-  sortable: true,
-  minWidth: '140px',
-  wrap: true,
-  cell: (row) => <span className="small">{row.account_name || '–'}</span>,
-});
+/** The account - superusers change it here (LocationAccount.tsx). */
+const accountColumn = (
+  t: TFunction,
+  flagsFor: (row: NotificationLocation) => LocationFlags,
+  accounts: { names: ReadonlyMap<number, string>; canChange: boolean },
+): Column =>
+  locationAccountColumn<NotificationLocation>({
+    t,
+    ...accounts,
+    name: t('notification_locations_col_account'),
+    minWidth: '140px',
+    refOf: (row) => ({
+      id: row.id,
+      name: row.name,
+      accountId: flagsFor(row).account_id,
+      accountName: row.account_name,
+    }),
+    testKey: (row) => `notification-${row.id}`,
+  });
 
 /** A count as a badge - a muted 0 when there is none. */
 const countColumn = (
@@ -109,10 +124,11 @@ const useNotificationLocationColumns = (
   toggle: (row: NotificationLocation) => void,
 ) => {
   const { t } = useTranslation();
+  const { names, canChange } = useLocationAccounts();
   return useMemo<Column[]>(
     () => [
       locationColumn(t, flagsFor),
-      accountColumn(t),
+      accountColumn(t, flagsFor, { names, canChange }),
       countColumn(
         t('notification_locations_col_open_cases'),
         (row) => row.open_cases,
@@ -127,7 +143,7 @@ const useNotificationLocationColumns = (
       ),
       switchColumn(t, busy, toggle),
     ],
-    [busy, flagsFor, t, toggle],
+    [busy, canChange, flagsFor, names, t, toggle],
   );
 };
 

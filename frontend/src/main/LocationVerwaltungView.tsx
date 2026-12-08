@@ -12,6 +12,7 @@ import {
   useLocationFlags,
 } from '../components/location/locationFlags';
 import { LOCATION_LIST_CLASS } from '../components/location/LocationListCells';
+import { useLocationAccounts } from '../components/location/LocationAccount';
 import { untaggedRowClick } from './wholeRowClick';
 import './LocationVerwaltungView.css';
 import { locationPagePath } from './portalNav';
@@ -120,6 +121,7 @@ const LocationVerwaltungView = () => {
   const { purgeBusy, togglePurgeable } = useVerwaltungPurge(flagsOf, setRows);
   const perms = useLocationPermissions();
   const { loadPerms } = perms;
+  const { names: accountNames, canChange: canChangeAccount } = useLocationAccounts();
 
   const allColumns = useMemo(
     () =>
@@ -129,8 +131,9 @@ const LocationVerwaltungView = () => {
         purgeBusy,
         onTogglePurgeable: togglePurgeable,
         onPermissions: loadPerms,
+        accounts: { names: accountNames, canChange: canChangeAccount },
       }),
-    [flagsOf, loadPerms, purgeBusy, t, togglePurgeable],
+    [accountNames, canChangeAccount, flagsOf, loadPerms, purgeBusy, t, togglePurgeable],
   );
   // Phones: object and status in the row, the rest (purge, permissions too) in its expander.
   const rowStyles = useMemo(

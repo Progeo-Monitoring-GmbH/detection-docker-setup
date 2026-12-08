@@ -12,6 +12,7 @@ import {
   LocationFlagIcons,
   type LocationFlags,
 } from '../components/location/locationFlags';
+import { locationAccountColumn } from '../components/location/LocationAccount';
 import { repeatedTestId } from '../testIds';
 import { locationPagePath } from './portalNav';
 import type { StatisticsDevice, StatisticsLocation } from './deviceStatisticsData';
@@ -320,13 +321,17 @@ const purgeableColumn = (t: TFunction, toggle: PurgeToggle): LocationColumn => (
   width: '150px',
 });
 
-/** The location table's columns (location, devices, last measurement, points, Lageplan, status[, purgeable, admin edit]). */
+/** Superusers: the account names (LocationAccount.tsx) - the column only shows for them. */
+type AccountColumnOptions = { names: ReadonlyMap<number, string>; canChange: boolean };
+
+/** The location table's columns (location, devices, last measurement, points, Lageplan, status[, account, purgeable, admin edit]). */
 export const locationColumns = (
   t: TFunction,
   now: number,
   flagsFor: (row: StatisticsLocation) => LocationFlags,
   purgeToggle: PurgeToggle | null,
   showAdminEdit: boolean,
+  accounts?: AccountColumnOptions,
 ): LocationColumn[] => [
   locationNameColumn(t, flagsFor),
   {
@@ -340,6 +345,17 @@ export const locationColumns = (
   pointsColumn(t),
   lageplanColumn(t),
   statusColumn(t),
+  ...(accounts?.canChange
+    ? [
+        locationAccountColumn<StatisticsLocation>({
+          t,
+          ...accounts,
+          refOf: (row) => ({ id: row.id, name: row.name, accountId: flagsFor(row).account_id }),
+          testKey: (row) => `device-stats-${row.database}-${row.id}`,
+          minWidth: '160px',
+        }),
+      ]
+    : []),
   ...(purgeToggle ? [purgeableColumn(t, purgeToggle)] : []),
   ...(showAdminEdit ? [adminEditColumn<StatisticsLocation>(t, 'progeolocation', 'device-stats-location-admin-edit')] : []),
 ];

@@ -6,7 +6,12 @@ import type { PickableLocation } from '../components/location/LocationPicker';
 import {
   LOCATION_OFF_CLASS,
   ReadinessBadge,
+  useLocationFlags,
 } from '../components/location/locationFlags';
+import {
+  locationAccountColumn,
+  useLocationAccounts,
+} from '../components/location/LocationAccount';
 import KpiStrip from '../components/ui/kit/KpiStrip';
 import PanelCard from '../components/ui/kit/PanelCard';
 import SearchableDataTable, {
@@ -133,9 +138,34 @@ export const ChecklistOverview = ({
   selectLocation: (location: PickableLocation) => void;
 }) => {
   const { t } = useTranslation();
+  const { names, canChange } = useLocationAccounts();
+  // Superusers: the account column - its id comes with the location flags.
+  const { flagsOf } = useLocationFlags(
+    canChange ? (overview ?? []).map((row) => row.id) : [],
+  );
   const columns = useMemo<Column[]>(
-    () => [scoreColumn(t), locationColumn(t), openColumn(t), checkedColumn(t)],
-    [t],
+    () => [
+      scoreColumn(t),
+      locationColumn(t),
+      ...(canChange
+        ? [
+            locationAccountColumn<OverviewRow>({
+              t,
+              names,
+              canChange,
+              refOf: (row) => ({
+                id: row.id,
+                name: row.name,
+                accountId: flagsOf(row.id)?.account_id,
+              }),
+              testKey: (row) => `checklist-${row.id}`,
+            }),
+          ]
+        : []),
+      openColumn(t),
+      checkedColumn(t),
+    ],
+    [canChange, flagsOf, names, t],
   );
   return (
     <PanelCard
