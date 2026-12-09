@@ -25,7 +25,7 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from progeo.authentication import ExpiringTokenAuthentication
 from progeo.decorator import has_module_permissions
-from progeo.flasher import assignments, crypto, profiles, routers
+from progeo.flasher import assignments, crypto, photos, profiles, routers
 from progeo.flasher.common import FlasherError, audit, language, not_found, parse_time, say, t
 from progeo.flasher.models import FlasherAudit
 from progeo.helper.basics import elog
@@ -132,6 +132,16 @@ class RouterBackupsView(_FlasherView):
     def post(self, request, serial):
         routers.store_backup(serial, request.data, request.user)
         return Response(STORED)
+
+
+# ---------------------------------------------------------------------------- photos
+
+class PhotosView(_FlasherView):
+    """POST photos/ (3.7): a photo of an installation."""
+
+    def post(self, request):
+        photo, new = photos.store_photo(request.data, request.user)
+        return Response({"stored": True, "id": str(photo.pk), "new": new})
 
 
 # ---------------------------------------------------------------------------- profiles

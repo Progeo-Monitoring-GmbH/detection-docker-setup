@@ -14,6 +14,8 @@ only (progeo/router.py).
   needed to list and filter (device hash, project number, version).
 - FlasherAssignment: a profile or a router a staff member assigned to one
   user - the app loads them (GET assigned/), also beyond the user's locations.
+- FlasherPhoto: a photo of an installation the app took, for a router and/or
+  a device profile - the file under MEDIA_ROOT (staff only, /media/).
 - FlasherAudit: who wrote what and who was handed credentials - never values.
 """
 
@@ -21,6 +23,8 @@ import uuid
 
 from django.contrib.auth.models import User
 from django.db import models
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 
 
 class RouterRecord(models.Model):
@@ -260,6 +264,56 @@ class FlasherAssignment(models.Model):
         return f"{self.user.username}: {target}"
 
 
+def photo_path(photo, file_name):
+    """media/flasher/photos/<year>/<month>/<id>.<ext> - the month it arrived."""
+    from django.utils import timezone
+
+    extension = file_name.rsplit(".", 1)[-1].lower() if "." in file_name else "jpg"
+    return f"flasher/photos/{timezone.now():%Y/%m}/{photo.pk}.{extension}"
+
+
+class FlasherPhoto(models.Model):
+    """A photo the app took (photos.py): of a router (serial) and/or of a
+    device profile (the app's profile id - the profile may exist only on the
+    phone, so no foreign key - with its device hash and name at the time).
+    The id is the app's: a repeated upload is stored once."""
+
+    id = models.UUIDField(primary_key=True, editable=False)
+    router = models.ForeignKey(RouterRecord, on_delete=models.SET_NULL, null=True, blank=True,
+                               related_name="photos")
+    serial = models.CharField("Seriennummer", max_length=32, null=True, blank=True, db_index=True)
+    profile_id = models.UUIDField("Profil-ID", null=True, blank=True, db_index=True)
+    device_hash = models.CharField("Device-Hash", max_length=64, null=True, blank=True, db_index=True)
+    profile_name = models.CharField("Profil", max_length=255, null=True, blank=True)
+    caption = models.TextField("Beschreibung", blank=True, default="")
+    taken_at = models.DateTimeField("Aufgenommen")
+    # The app's "taken_at" as it sent it.
+    taken_at_text = models.CharField(max_length=64)
+    image = models.FileField("Bild", upload_to=photo_path, max_length=255)
+    content_type = models.CharField(max_length=32)
+    size = models.PositiveIntegerField("Größe (Bytes)")
+    width = models.PositiveIntegerField("Breite")
+    height = models.PositiveIntegerField("Höhe")
+    sha256 = models.CharField(max_length=64)
+    received_at = models.DateTimeField("Empfangen", auto_now_add=True)
+    received_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+
+    class Meta:
+        verbose_name = "photo"
+        ordering = ("-taken_at",)
+
+    def __str__(self):
+        subject = self.serial or self.profile_name or self.device_hash or str(self.pk)
+        return f"{subject} {self.taken_at_text}"
+
+
+@receiver(post_delete, sender=FlasherPhoto)
+def _delete_photo_file(sender, instance, **kwargs):
+    """A deleted photo takes its file along (admin, queryset delete)."""
+    if instance.image:
+        instance.image.delete(save=False)
+
+
 class FlasherAudit(models.Model):
     """Who did what: every write, every time credentials (or a profile, a
     backup) were handed out - the subject, never a value."""
@@ -278,6 +332,7 @@ class FlasherAudit(models.Model):
         PROFILE_REVEALED = "profile_revealed", "Profil im Admin angezeigt"
         ASSIGNMENT_ADDED = "assignment_added", "Zuweisung angelegt"
         ASSIGNMENT_REMOVED = "assignment_removed", "Zuweisung entfernt"
+        PHOTO_STORED = "photo_stored", "Foto gespeichert"
 
     at = models.DateTimeField(auto_now_add=True, db_index=True)
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")

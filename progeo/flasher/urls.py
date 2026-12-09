@@ -9,6 +9,7 @@ from progeo.flasher.views import (
     AssignedView,
     AssignmentsRemoveView,
     AssignmentsView,
+    PhotosView,
     ProfilesView,
     ProfileView,
     RouterBackupsView,
@@ -27,6 +28,7 @@ urlpatterns = [
     re_path(rf'^routers/{SERIAL}/credentials/?$', RouterCredentialsView.as_view()),
     re_path(rf'^routers/{SERIAL}/reports/?$', RouterReportsView.as_view()),
     re_path(rf'^routers/{SERIAL}/backups/?$', RouterBackupsView.as_view()),
+    re_path(r'^photos/?$', PhotosView.as_view()),
     re_path(r'^profiles/?$', ProfilesView.as_view()),
     re_path(rf'^profiles/{PROFILE}/?$', ProfileView.as_view()),
     # What staff assigned to the user (the app) - and managing it (staff).
