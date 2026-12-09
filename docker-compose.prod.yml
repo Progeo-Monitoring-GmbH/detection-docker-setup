@@ -368,7 +368,7 @@ services:
   # of the Matrix server. Its only login is the ProGeo portal (OpenID Connect,
   # progeo/oidc.py) - every portal user gets an account on the first login.
   progeo-mas:
-    image: ghcr.io/element-hq/matrix-authentication-service:1.30.0
+    image: ghcr.io/element-hq/matrix-authentication-service:1.31.0
     container_name: progeo-mas
     restart: unless-stopped
     profiles: ['messenger']
