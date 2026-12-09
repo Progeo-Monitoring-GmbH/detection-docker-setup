@@ -9,6 +9,8 @@ import {
   showErrorBar,
   showSuccessBar,
 } from '../components/ui/Snackbar.jsx';
+import { QuestionCircle } from 'react-bootstrap-icons';
+import HelpRequestModal, { useHelpRequestOpen } from './HelpRequestModal';
 import type { DeviceKind } from './locationTypes';
 import {
   deviceLabelOf,
@@ -86,20 +88,68 @@ const useMeasurementRequest = (locationId: number) => {
   return { requesting, requestMeasurement };
 };
 
+/** "Analyse durch ProGeo anfordern" and its dialog - "Nachricht an ProGeo"
+ * while ProGeo already works on the project (an open escalation). */
+const HelpRequestButton = ({
+  locationId,
+  objectLabel,
+}: {
+  locationId: number;
+  objectLabel: string;
+}) => {
+  const { t } = useTranslation();
+  const [dialog, setDialog] = useState(false);
+  const { open, markOpen } = useHelpRequestOpen(locationId, true);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setDialog(true)}
+        data-testid="status-help-request"
+        data-test-key={open ? 'open' : 'new'}
+        title={t('status_help_request_hint')}
+        className="status-request-button status-help-button"
+      >
+        <QuestionCircle aria-hidden />
+        {t(open ? 'status_help_request_open' : 'status_help_request')}
+      </button>
+      {dialog && (
+        <HelpRequestModal
+          locationId={locationId}
+          objectLabel={objectLabel}
+          alreadyOpen={open}
+          onClose={() => setDialog(false)}
+          onSent={() => {
+            setDialog(false);
+            markOpen();
+          }}
+        />
+      )}
+    </>
+  );
+};
+
 /** "Request measurement" (the location's name and address, and the Django
  * admin links for staff, are in the portal's header, LocationPortalLayout).
  * It asks the devices of the shown tab ("Leckage" / "Klima") - the tabs pick
  * them, there is no device picker; its tooltip names them. Hidden while the
- * tab has no device to ask. */
+ * tab has no device to ask. Beside it, while Verdachtsstellen are open
+ * (`canRequestHelp`), "Analyse durch ProGeo anfordern". */
 const LocationStatusHeader = ({
   locationId,
   kind,
   canRequestMeasurement,
+  canRequestHelp = false,
+  objectLabel = '',
 }: {
   locationId: number;
   /** The shown tab's kind of devices. */
   kind: DeviceKind;
   canRequestMeasurement: boolean;
+  /** Open Verdachtsstellen (not in the demo): the customer can ask ProGeo. */
+  canRequestHelp?: boolean;
+  /** The object as the help dialog names it: "#7011 Hospitalquartier". */
+  objectLabel?: string;
 }) => {
   const { t } = useTranslation();
   const devices = devicesOfKind(
@@ -107,24 +157,30 @@ const LocationStatusHeader = ({
     kind,
   );
   const { requesting, requestMeasurement } = useMeasurementRequest(locationId);
-  if (!canRequestMeasurement || !devices.length) {
+  const withMeasurement = canRequestMeasurement && devices.length > 0;
+  if (!withMeasurement && !canRequestHelp) {
     return null;
   }
 
   return (
     <div className="status-header" data-testid="status-header">
       <div className="status-request" data-testid="status-request">
-        <button
-          type="button"
-          onClick={() => requestMeasurement(kind)}
-          data-testid="status-request-measurement"
-          title={devices.map(deviceLabelOf).join(', ')}
-          disabled={requesting}
-          className={`status-request-button${requesting ? ' status-request-button--requesting' : ''}`}
-        >
-          {requesting && <Spinner size="sm" animation="border" />}
-          {t('status_request_measurement')}
-        </button>
+        {canRequestHelp && (
+          <HelpRequestButton locationId={locationId} objectLabel={objectLabel} />
+        )}
+        {withMeasurement && (
+          <button
+            type="button"
+            onClick={() => requestMeasurement(kind)}
+            data-testid="status-request-measurement"
+            title={devices.map(deviceLabelOf).join(', ')}
+            disabled={requesting}
+            className={`status-request-button${requesting ? ' status-request-button--requesting' : ''}`}
+          >
+            {requesting && <Spinner size="sm" animation="border" />}
+            {t('status_request_measurement')}
+          </button>
+        )}
       </div>
     </div>
   );

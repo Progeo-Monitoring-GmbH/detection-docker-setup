@@ -46,6 +46,8 @@ export type AccountInfo = { id: number; name: string; location_count: number };
 export type AccessAnswer = {
   members: Member[];
   canGrantAccount: boolean;
+  /** can_grant_account without the staff shortcut (mayGrantAccount). */
+  canGrantAccountAsCustomer: boolean;
   canInvite: boolean;
   canRevokeAccount: boolean;
   account: AccountInfo | null;
@@ -213,6 +215,24 @@ export const mayAddPeople = ({
   isCustomerAdmin: boolean;
 }) => role !== 'nutzer' || isCustomerAdmin;
 
+/**
+ * May the viewer invite with the account scope ("All objects of <account>")?
+ * Staff and customer admins who are members of the account (backend
+ * _may_manage_account). In "view as normal user" the backend still answers
+ * as staff, so a viewer without the staff flags (viewerIsStaff, the UI's)
+ * gets `can_grant_account_as_customer` - the rule without the staff
+ * shortcut; an older backend without it grants nothing.
+ */
+export const mayGrantAccount = ({
+  viewerIsStaff,
+  canGrantAccount,
+  canGrantAccountAsCustomer,
+}: {
+  viewerIsStaff: boolean;
+  canGrantAccount: boolean;
+  canGrantAccountAsCustomer?: boolean;
+}) => (viewerIsStaff ? canGrantAccount : Boolean(canGrantAccountAsCustomer));
+
 /** What the viewer may do on the tab (shared by every member card). */
 export type RechteViewer = {
   viewerId: number | null;
@@ -222,41 +242,74 @@ export type RechteViewer = {
   revokable: boolean;
   canRevoke: boolean;
   canRevokeAccount: boolean;
+  /**
+   * Manages the members of the location's account (staff, customer admins
+   * of it - mayGrantAccount) - with or without module_user_revokable.
+   */
+  managesAccount: boolean;
 };
+
+/**
+ * Does the viewer see the revoke buttons at all? Who may revoke - and who
+ * manages this location (module_notifications_edit, or the account's
+ * members) but lacks module_user_revokable: locked, with the hint naming the
+ * permission. Everyone else sees none.
+ */
+export const showsRevoke = (viewer: RechteViewer) =>
+  viewer.canRevoke ||
+  (!viewer.revokable &&
+    (viewer.canEdit || viewer.canRevokeAccount || viewer.managesAccount));
 
 /** Per member: may the viewer revoke them / change their rule, and why not (i18n key). */
 export const memberLocks = (member: Member, viewer: RechteViewer) => {
-  const { viewerId, viewerIsStaff, canEdit, revokable, canRevokeAccount } =
-    viewer;
+  const {
+    viewerId,
+    viewerIsStaff,
+    canEdit,
+    revokable,
+    canRevokeAccount,
+    managesAccount,
+  } = viewer;
   // A staff member's notifications only staff can change (customers see
   // staff only as Objektleitung).
   const isStaff = member.access === 'staff';
   const isOwn = viewerId != null && member.user_id === viewerId;
-  const revokeLocked = !mayRevoke({
+  const revokeRule = {
     access: member.access,
     isOwn,
-    canEdit: revokable && canEdit,
-    canRevokeAccount: revokable && canRevokeAccount,
     memberIsCustomerAdmin: Boolean(member.customer_admin),
     viewerIsStaff,
+  };
+  const revokeLocked = !mayRevoke({
+    ...revokeRule,
+    canEdit: revokable && canEdit,
+    canRevokeAccount: revokable && canRevokeAccount,
   });
+  // Without module_user_revokable: would the viewer revoke this member with it?
+  // (can_revoke_account already needs it - managesAccount does not.)
+  const accountManager = canRevokeAccount || managesAccount;
+  const permissionMissing =
+    !revokable &&
+    mayRevoke({ ...revokeRule, canEdit, canRevokeAccount: accountManager });
   const ruleLocked = !mayEditRule({
     canEdit,
     viewerIsStaff,
     memberIsStaff: isStaff,
     isOwn,
   });
-  const hintKey = lockedHintKey({
-    isStaff,
-    viewerIsStaff,
-    isOwn,
-    access: member.access,
-    canRevokeAccount,
-  });
+  const hintKey = permissionMissing
+    ? 'rechte_revoke_permission_hint'
+    : lockedHintKey({
+        isStaff,
+        viewerIsStaff,
+        isOwn,
+        access: member.access,
+        canRevokeAccount: accountManager,
+      });
   return { isStaff, revokeLocked, ruleLocked, hintKey };
 };
 
-/** Why the revoke button is locked for this member (i18n key). */
+/** Why the revoke button is locked for this member (i18n key) - the permission aside. */
 const lockedHintKey = ({
   isStaff,
   viewerIsStaff,

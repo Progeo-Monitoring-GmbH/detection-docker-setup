@@ -121,10 +121,12 @@ class ProgeoAccessIndex(models.Model):
 
 class ProgeoFavoriteLocation(models.Model):
     """A location a staff user pinned as favorite - shown in the favorites
-    bar at the top of the frontend, at most FAVORITES_MAX per user. Kept in
+    bar at the top of the frontend, at most max_for(user) per user
+    (FAVORITES_MAX, staff and superusers FAVORITES_MAX_STAFF). Kept in
     "default" next to the locations."""
 
     FAVORITES_MAX = 10
+    FAVORITES_MAX_STAFF = 25
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
     location = models.ForeignKey(ProgeoLocation, on_delete=models.CASCADE, related_name="+")
@@ -138,6 +140,13 @@ class ProgeoFavoriteLocation(models.Model):
 
     def __str__(self):
         return f"⭐ User={self.user_id}, Location={self.location_id}"
+
+    @classmethod
+    def max_for(cls, user):
+        """How many favorites `user` may pin."""
+        if getattr(user, "is_staff", False) or getattr(user, "is_superuser", False):
+            return cls.FAVORITES_MAX_STAFF
+        return cls.FAVORITES_MAX
 
 
 class ProgeoRecentLocation(models.Model):

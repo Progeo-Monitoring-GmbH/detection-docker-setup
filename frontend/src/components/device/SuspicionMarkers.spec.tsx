@@ -167,4 +167,39 @@ describe('SuspicionMarkersOverlay', () => {
     expect(first.className).not.toContain('is-highlighted');
     act(() => root.unmount());
   });
+
+  it('outlines the segments of an mx-al point and puts its letter on a badge in the strongest one', () => {
+    const placed = placeSuspicionMarkers(
+      [
+        marker('a', 0.1, 0.1, {
+          segments: [[[0.2, 0.2], [0.4, 0.2], [0.4, 0.4], [0.2, 0.4]]],
+          badge: [0.3, 0.3],
+        }),
+      ],
+      null,
+      null,
+      false,
+      world,
+    );
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    act(() => {
+      root.render(
+        <SuspicionMarkersOverlay
+          markers={placed}
+          view={{ scale: 1, tx: 0, ty: 0 }}
+          width={2000}
+          height={2000}
+        />,
+      );
+    });
+    const segment = container.querySelector('[data-testid="suspicion-segment"]');
+    expect(segment?.getAttribute('class')).toContain('suspicion-segment--neu');
+    const badge = container.querySelector<HTMLElement>('[data-testid="suspicion-marker"]');
+    expect(badge?.className).toContain('suspicion-badge');
+    expect(badge?.className).not.toContain('suspicion-marker ');
+    expect(badge?.style.left).toBe(`${0.3 * world.width}px`);
+    expect(badge?.style.top).toBe(`${0.3 * world.height}px`);
+    act(() => root.unmount());
+  });
 });

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import type { DeviceKind, LocationDetail } from './locationTypes';
 import LocationStatusBody from './LocationStatusBody';
+import { openCountOf } from './locationStatusViewData';
 import { useStatusHistory, useStatusRange } from './useStatusHistory';
 import { useStatusSuspicions } from './useStatusSuspicions';
 import {
@@ -23,6 +24,8 @@ type LocationLeakStatusPanelProps = {
   kind?: DeviceKind;
   /** The history is there (or refused / failed) - the other tab loads then. */
   onReady: () => void;
+  /** The number of open Verdachtsstellen, whenever it changes. */
+  onOpenSuspicionsChange?: (count: number) => void;
 };
 
 /**
@@ -39,6 +42,7 @@ const LocationLeakStatusPanel = ({
   revision,
   kind,
   onReady,
+  onOpenSuspicionsChange,
 }: LocationLeakStatusPanelProps) => {
   const ranges = useStatusRange({
     locationId,
@@ -90,6 +94,14 @@ const LocationLeakStatusPanel = ({
       onReady();
     }
   }, [onReady, shown.loading]);
+
+  // The open Verdachtsstellen as the KPIs count them - the page offers
+  // "Analyse durch ProGeo anfordern" while there are any.
+  const openCount =
+    suspicions.openSuspicions ?? openCountOf(suspicions.alarmClusters.clusters);
+  useEffect(() => {
+    onOpenSuspicionsChange?.(openCount);
+  }, [onOpenSuspicionsChange, openCount]);
 
   return (
     <LocationStatusBody

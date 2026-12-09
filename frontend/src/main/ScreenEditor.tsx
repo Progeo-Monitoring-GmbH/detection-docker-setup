@@ -7,8 +7,10 @@ import {
   useKeyNavigation,
   useTouchSwipe,
 } from '../components/ui/useDirectionalNavigation';
+import { LENS_ZOOM } from './StitchedLens';
 import StitchedScreenshot from './StitchedScreenshot';
 import ScreenLocation from './ScreenLocation';
+import { useScreenZoom } from './useScreenZoom';
 import { ImageBadges } from './ScreenReviewParts';
 import {
   useNoteRequests,
@@ -18,6 +20,7 @@ import {
 import {
   EditorPager,
   EditorTools,
+  MIN_PART_HEIGHT,
   NoteForm,
   NoteList,
   usePartHeight,
@@ -27,6 +30,7 @@ import {
   canSaveNote,
   defaultAction,
   scopeOf,
+  sliceHeightOf,
   type DraftShape,
   type NoteAction,
   type NoteScope,
@@ -284,6 +288,31 @@ const ScreenEditor = ({
   const { maxPartHeight, partHeight, setPartHeight } = usePartHeight(image);
   const form = useNoteForm(run, image, notes, onNotes);
   const { tool, unsaved } = form;
+  // The lens' magnification; null: off. It stays on while paging.
+  const [lens, setLens] = useState<number | null>(null);
+  const toggleLens = () =>
+    setLens((current) => (current === null ? LENS_ZOOM.initial : null));
+  useKeyNavigation(
+    {
+      keys: {
+        l: () => {
+          toggleLens();
+          announceKey('screens-editor-lens');
+        },
+      },
+    },
+    true,
+    { inDialog: true },
+  );
+  useScreenZoom({
+    element: imageElement,
+    partHeight,
+    setPartHeight,
+    minPartHeight: MIN_PART_HEIGHT,
+    maxPartHeight,
+    lens,
+    setLens,
+  });
 
   // Another screenshot (paged on) shows from its start - the dialog stays,
   // its scroll positions too.
@@ -295,7 +324,8 @@ const ScreenEditor = ({
   const step = useEditorStepping(
     imageElement,
     unsaved,
-    tool === null,
+    // A finger on the parts draws or moves the lens then - no swipe.
+    tool === null && lens === null,
     canStep,
     onStep,
   );
@@ -331,6 +361,7 @@ const ScreenEditor = ({
             selectedNoteId={form.editingId}
             onSelectNote={form.editNote}
             tool={tool === 'note' ? null : tool}
+            lens={lens}
             draft={form.draft}
             onDraft={form.onDraft}
             testId="screen-editor-parts"
@@ -341,8 +372,11 @@ const ScreenEditor = ({
             tool={tool}
             draft={form.draft}
             onPickTool={form.pickTool}
+            lens={lens !== null}
+            onToggleLens={toggleLens}
             partHeight={partHeight}
             maxPartHeight={maxPartHeight}
+            zoom={partHeight / sliceHeightOf(image)}
             onPartHeight={setPartHeight}
             unsaved={unsaved}
           />

@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Trash,
+  ZoomIn,
 } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
 import PillButton from '../components/ui/kit/PillButton';
@@ -34,14 +35,20 @@ import {
 
 export type Tool = 'arrow' | 'area' | 'note';
 
+/** The smallest parts (px) - the size slider's start. */
+export const MIN_PART_HEIGHT = 200;
+/** The largest parts: this times the page's own size (200 %) - for details. */
+const MAX_ZOOM = 2;
+
 /**
- * The parts' size: at most the window's height; at first only as tall as
- * lets two parts stand side by side (an arrow can run from one to the
- * next) - the size slider enlarges them.
+ * The parts' size: at first only as tall as lets two parts stand side by
+ * side (an arrow can run from one to the next), at most the window's
+ * height - the size slider and Ctrl + wheel (useScreenZoom) enlarge them up
+ * to MAX_ZOOM times the page's size, the dialog scrolls then.
  */
 export const usePartHeight = (image: ScreenImage) => {
   const windowHeight = () => Math.max(300, window.innerHeight - 190);
-  const [maxPartHeight, setMaxPartHeight] = useState(windowHeight);
+  const [fitHeight, setFitHeight] = useState(windowHeight);
   const [partHeight, setPartHeight] = useState(() => {
     const width = Math.max(
       300,
@@ -51,14 +58,20 @@ export const usePartHeight = (image: ScreenImage) => {
     return Math.round(Math.min(windowHeight(), Math.max(280, twoParts)));
   });
   useEffect(() => {
-    const resize = () => {
-      setMaxPartHeight(windowHeight());
-      setPartHeight((current) => Math.min(current, windowHeight()));
-    };
+    const resize = () => setFitHeight(windowHeight());
     window.addEventListener('resize', resize);
     return () => window.removeEventListener('resize', resize);
   }, []);
-  return { maxPartHeight, partHeight, setPartHeight };
+  const maxPartHeight = Math.max(
+    fitHeight,
+    Math.round(MAX_ZOOM * sliceHeightOf(image)),
+  );
+  return {
+    maxPartHeight,
+    // Paged on to a screenshot with smaller pages: within its own maximum.
+    partHeight: Math.min(partHeight, maxPartHeight),
+    setPartHeight,
+  };
 };
 
 /** Previous / next screenshot and the position in the filtered list (index -1: no longer in it). */
@@ -115,19 +128,27 @@ type EditorToolsProps = {
   tool: Tool | null;
   draft: DraftShape | null;
   onPickTool: (tool: Tool) => void;
+  /** The lens is on. */
+  lens: boolean;
+  onToggleLens: () => void;
   partHeight: number;
   maxPartHeight: number;
+  /** The parts' size against the page's own (1: 100 %). */
+  zoom: number;
   onPartHeight: (height: number) => void;
   unsaved: boolean;
 };
 
-/** The drawing tools, the size slider and the hints (tool, keys or swipes). */
+/** The drawing tools, the lens, the size slider and the hints (tool, keys or swipes). */
 export const EditorTools = ({
   tool,
   draft,
   onPickTool,
+  lens,
+  onToggleLens,
   partHeight,
   maxPartHeight,
+  zoom,
   onPartHeight,
   unsaved,
 }: EditorToolsProps) => {
@@ -160,11 +181,23 @@ export const EditorTools = ({
           onClick={() => onPickTool('note')}
           testId="screen-tool-note"
         />
+        <PillButton
+          label={t('screens_tool_lens')}
+          icon={<ZoomIn />}
+          active={lens}
+          onClick={onToggleLens}
+          testId="screen-tool-lens"
+        />
       </div>
       <Form.Group controlId="screen-editor-size">
-        <Form.Label className="small mb-0">{t('screens_size')}</Form.Label>
+        <Form.Label className="small mb-0">
+          {t('screens_size')}{' '}
+          <span className="fw-semibold" data-testid="screen-editor-zoom">
+            {Math.round(zoom * 100)} %
+          </span>
+        </Form.Label>
         <Form.Range
-          min={200}
+          min={MIN_PART_HEIGHT}
           max={maxPartHeight}
           step={10}
           value={partHeight}
@@ -175,6 +208,11 @@ export const EditorTools = ({
       </Form.Group>
       {tool && (
         <div className="small text-muted">{t(`screens_tool_hint_${tool}`)}</div>
+      )}
+      {lens && (
+        <div className="small text-muted" data-testid="screen-lens-hint">
+          {t('screens_tool_hint_lens')}
+        </div>
       )}
       <EditorHints unsaved={unsaved} />
     </>
@@ -199,6 +237,7 @@ const EditorHints = ({ unsaved }: { unsaved: boolean }) => {
           keys: ['←/→'],
           label: t('screens_key_step'),
         },
+        { id: 'screens-editor-lens', keys: ['L'], label: t('screens_key_lens') },
         { keys: ['Esc'], label: t('screens_key_close') },
       ]}
     />

@@ -24,6 +24,25 @@ export type AlarmHistoryEntry = {
   sensor_id?: number;
 };
 
+/**
+ * smartex® mx-va / mx-al: a segment (measuring field) of a point's sensors
+ * over the threshold - these products compute no leak position, the
+ * segment is the leak (backend helper/suspicion_segments.py).
+ */
+export type SuspicionSegment = {
+  id: string;
+  /** The field's name ("mx 04"); null: unnamed - its sensors name it. */
+  name: string | null;
+  lageplan: number | null;
+  /** Outline as fractions of the plan image (0..1, y down) - like every
+   * heat limitation, not moved by the plan's point alignment. */
+  points: Array<[number, number]>;
+  /** The point's sensors in it. */
+  sensor_ids: number[];
+  /** Their highest reading's ratio to the threshold. */
+  exceedance?: number | null;
+};
+
 /** One computed point, as /v1/alarm/computed-clusters/ answers it. */
 export type ComputedSuspicionPoint = {
   id: string;
@@ -54,6 +73,9 @@ export type ComputedSuspicionPoint = {
   y_m: number | null;
   /** The member sensors' alarm history, newest first. */
   alarms: AlarmHistoryEntry[];
+  /** smartex® mx-va / mx-al: the segments of its sensors, strongest first -
+   * marked instead of a ring at x/y; empty or left out: the ring. */
+  segments?: SuspicionSegment[];
 };
 
 /** What the Status tab shows: the computed points or the per-sensor
@@ -89,28 +111,79 @@ export const sensorList = (
   return more > 0 ? `${shown.join(', ')} +${more}` : shown.join(', ');
 };
 
+/** The middle of a segment's outline (its area's centroid; the corners'
+ * mean when it has no area) - where its letter goes. */
+export const segmentCentre = (
+  outline: Array<[number, number]>,
+): [number, number] | null => {
+  if (outline.length === 0) {
+    return null;
+  }
+  let twiceArea = 0;
+  let cx = 0;
+  let cy = 0;
+  outline.forEach(([x, y], index) => {
+    const [nx, ny] = outline[(index + 1) % outline.length];
+    const cross = x * ny - nx * y;
+    twiceArea += cross;
+    cx += (x + nx) * cross;
+    cy += (y + ny) * cross;
+  });
+  if (Math.abs(twiceArea) < 1e-12) {
+    const mean = (axis: 0 | 1) =>
+      outline.reduce((sum, corner) => sum + corner[axis], 0) / outline.length;
+    return [mean(0), mean(1)];
+  }
+  return [cx / (3 * twiceArea), cy / (3 * twiceArea)];
+};
+
+/** The segments of a point with an outline - none: it keeps its ring. */
+const drawnSegments = (point: ComputedSuspicionPoint) =>
+  (point.segments ?? []).filter((segment) => segment.points?.length >= 3);
+
+/** The names of a point's segments: "mx 04, mx 05" - an unnamed one by
+ * its sensors; null without segments (the caller names its sensors). */
+export const segmentNamesOf = (
+  point: Pick<ComputedSuspicionPoint, 'segments'>,
+  label: (id: number) => string,
+): string | null => {
+  const names = (point.segments ?? []).map(
+    (segment) => segment.name || sensorList(segment.sensor_ids, label),
+  );
+  // At most four names, then "+n" - as the sensor lists.
+  return names.length ? sensorList(names.map((_, index) => index), (index) => names[index]) : null;
+};
+
 /** The markers of the points on the plan: lettered as in the list - a
- * point of an unplaced sensor keeps its letter but has no ring. */
+ * point of an unplaced sensor keeps its letter but has no ring. A point
+ * with segments (mx-va / mx-al) marks them instead of its position, its
+ * letter in the middle of the strongest one. */
 export const suspicionMarkersOf = (
   points: ComputedSuspicionPoint[],
 ): SuspicionPlanMarker[] =>
-  points.flatMap((point, index) =>
-    point.x == null || point.y == null
-      ? []
-      : [
-          {
-            id: point.id,
-            x: point.x,
-            y: point.y,
-            lageplan: point.lageplan,
-            label: pointLetter(index),
-            state: point.state,
-            strength: point.strength,
-            seenFrom: momentOf(point.first_seen),
-            seenUntil: momentOf(point.last_seen),
-          },
-        ],
-  );
+  points.flatMap((point, index) => {
+    if (point.x == null || point.y == null) {
+      return [];
+    }
+    const segments = drawnSegments(point);
+    const badge = segments.length ? segmentCentre(segments[0].points) : null;
+    return [
+      {
+        id: point.id,
+        x: point.x,
+        y: point.y,
+        lageplan: point.lageplan,
+        label: pointLetter(index),
+        state: point.state,
+        strength: point.strength,
+        seenFrom: momentOf(point.first_seen),
+        seenUntil: momentOf(point.last_seen),
+        ...(segments.length && badge
+          ? { segments: segments.map((segment) => segment.points), badge }
+          : {}),
+      },
+    ];
+  });
 
 /** The markers on the shown view (Lageplan) - those of no plan on every view. */
 export const suspicionsOnPlan = (

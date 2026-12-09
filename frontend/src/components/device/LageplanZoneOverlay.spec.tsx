@@ -408,4 +408,31 @@ describe('LageplanZoneOverlay - as the heatmap', () => {
     expect([strong.getAttribute('cx'), strong.getAttribute('cy')]).toEqual(['0.6', '0.25']);
     expect(Number(strong.getAttribute('r'))).toBeGreaterThan(Number(weak.getAttribute('r')));
   });
+
+  it('marks the segments of an mx-va point instead of a ring, its letter in the strongest one', () => {
+    act(() => {
+      root.render(
+        <LageplanZoneOverlay
+          imageUrl={null}
+          points={POINTS}
+          mode="segments"
+          suspicions={[
+            {
+              id: 's1', x: 0.6, y: 0.25, lageplan: null, label: 'A', state: 'neu', strength: 1,
+              segments: [[[0.5, 0], [0.7, 0], [0.7, 0.5], [0.5, 0.5]], [[0.1, 0], [0.3, 0], [0.3, 0.5]]],
+              badge: [0.6, 0.25],
+            },
+          ]}
+        />,
+      );
+    });
+    const [marker] = container.querySelectorAll('[data-testid="suspicion-marker"]');
+    expect(marker.querySelectorAll('[data-testid="suspicion-segment"]')).toHaveLength(2);
+    // Only the badge - no ring sized by strength.
+    const circles = marker.querySelectorAll('circle');
+    expect(circles).toHaveLength(1);
+    expect(circles[0].getAttribute('class')).toBe('lageplan-zone-suspicion-badge');
+    expect([circles[0].getAttribute('cx'), circles[0].getAttribute('cy')]).toEqual(['0.6', '0.25']);
+    expect(marker.textContent).toBe('A');
+  });
 });

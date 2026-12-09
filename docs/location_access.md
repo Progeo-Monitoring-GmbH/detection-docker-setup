@@ -24,7 +24,7 @@ Code: [progeo/helper/location_access.py](../progeo/helper/location_access.py).
 | Kundenadmin | `module_locations_edit` (+ `module_notifications_add` to add people) | add people by email, change notifications |
 | Kundennutzer | neither | own entry only, can't add anyone |
 
-The backend enforces this: `POST /v1/location/<id>/access/invite/` and `access/account-member/` refuse users without `module_locations_edit` (403), and `GET …/access/` answers `can_invite`.
+The backend enforces this: `POST /v1/location/<id>/access/invite/` and `access/account-member/` refuse users without `module_locations_edit` (403), and `GET …/access/` answers `can_invite`. Granting the account scope (`access/invite` with scope "account", `access/account-member/`) is stricter still: staff and customer admins (`module_customer_admin_enabled`) who are members of the object's account only.
 
 ## Adding people by email (`access/invite`)
 
@@ -35,7 +35,7 @@ There is no user picker any more. It listed every user sharing the requester's a
 - **Already has access:** nothing changes.
 - **ProGeo staff address:** nothing changes (staff see everything).
 
-Single access gets alarm notifications by email; that can be changed in the list right away. Scope "account" is offered only to staff and members of the object's account.
+Single access gets alarm notifications by email; that can be changed in the list right away. Scope "account" is offered only to staff and to customer admins (`module_customer_admin_enabled`) who are members of the object's account, not to plain members (`GET …/access/` answers `can_grant_account`, and `can_grant_account_as_customer` without the staff shortcut for "view as normal user").
 
 The answer tells the admin whether an address has an account. The concept asks for this. Only customer admins of the object get that far, every lookup grants access and mails the address owner, and `ACCESS_INVITES_PER_HOUR` (default 20, per inviting customer) caps it.
 

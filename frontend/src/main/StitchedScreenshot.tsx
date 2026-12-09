@@ -13,6 +13,7 @@ import {
   type ScreenNote,
   type Slice,
 } from './screenReview';
+import { StitchedLens, useStitchedLens } from './StitchedLens';
 import { PartShapes, shapesOf } from './StitchedShapes';
 import { useStitchedDraw } from './useStitchedDraw';
 import './StitchedScreenshot.css';
@@ -30,6 +31,8 @@ type StitchedScreenshotProps = {
   onSelectNote?: (id: number) => void;
   /** The shape drawn with the pointer; null: no drawing. */
   tool?: 'arrow' | 'area' | null;
+  /** The lens' magnification over the parts; null: no lens. */
+  lens?: number | null;
   /** The part the gallery's keyboard / swipe cursor is on - framed. */
   activePart?: number | null;
   /** The shape being drawn / not saved yet - shown like a note. */
@@ -126,6 +129,7 @@ const StitchedScreenshot = ({
   selectedNoteId = null,
   onSelectNote,
   tool = null,
+  lens = null,
   draft = null,
   activePart = null,
   onDraft,
@@ -144,12 +148,15 @@ const StitchedScreenshot = ({
     scale,
   });
   const shapes = shapesOf(notes, draft);
+  const lensView = useStitchedLens(lens, slices, scale);
+  const lensOn = lens !== null && src !== null;
 
   return (
     <div
       ref={rootRef}
-      className={`stitched${tool ? ' stitched--drawing' : ''}`}
+      className={`stitched${tool ? ' stitched--drawing' : ''}${lensOn ? ' stitched--lens' : ''}`}
       data-testid={testId}
+      {...lensView.handlers}
     >
       {slices.map((slice) => (
         <StitchedPart
@@ -175,6 +182,24 @@ const StitchedScreenshot = ({
           />
         </StitchedPart>
       ))}
+      <StitchedLens
+        point={lensView.point}
+        src={src}
+        image={image}
+        scale={scale}
+        zoom={lens}
+      >
+        {(lensScale) => (
+          <PartShapes
+            shapes={shapes}
+            // Its own arrow heads: sized for the lens' scale.
+            markerId={`${markerId}lens`}
+            scale={lensScale}
+            selectedNoteId={selectedNoteId}
+            selectOf={() => undefined}
+          />
+        )}
+      </StitchedLens>
     </div>
   );
 };

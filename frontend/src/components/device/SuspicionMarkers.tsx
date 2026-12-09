@@ -32,12 +32,28 @@ export type SuspicionPlanMarker = {
    * (suspicionsAtFrame). Unknown (null/left out): on every frame. */
   seenFrom?: number | null;
   seenUntil?: number | null;
+  /** smartex® mx-va / mx-al: the segments over the threshold (outlines as
+   * fractions of the plan image, strongest first) - outlined instead of
+   * the ring, the letter at `badge` (the strongest one's middle, a
+   * fraction of the plan image too). */
+  segments?: Array<Array<[number, number]>>;
+  badge?: [number, number];
 };
 
 export type PlacedSuspicionMarker = SuspicionPlanMarker & {
+  /** World position of the ring - of the letter on a segment marker. */
   wx: number;
   wy: number;
+  /** The segments' outlines in world coordinates. */
+  segmentsWorld?: Array<Array<[number, number]>>;
 };
+
+/** A fraction of the plan image -> world (image pixel) coordinates, as the
+ * heat limitations are drawn (heatLimitations.toWorldPoint). */
+const fractionToWorld = ([fx, fy]: [number, number], world: WorldSize): [number, number] => [
+  fx * world.width,
+  fy * world.height,
+];
 
 /** World (plan image pixel) positions of the markers - with the same
  * alignment SensorHeatmap2D places its sensors with (plotSensors +
@@ -56,6 +72,17 @@ export const placeSuspicionMarkers = (
   return markers
     .filter((marker) => Number.isFinite(marker.x) && Number.isFinite(marker.y))
     .map((marker) => {
+      if (marker.segments?.length && marker.badge) {
+        const [wx, wy] = fractionToWorld(marker.badge, world);
+        return {
+          ...marker,
+          wx,
+          wy,
+          segmentsWorld: marker.segments.map((outline) =>
+            outline.map((corner) => fractionToWorld(corner, world)),
+          ),
+        };
+      }
       const [wx, wy] = plotToWorld(
         toPlotX(marker.x),
         toPlotY(flipY ? marker.y : 1 - marker.y),
@@ -79,6 +106,39 @@ type SuspicionMarkersOverlayProps = {
   height: number;
 };
 
+/** The segments of the segment markers (mx-va / mx-al), outlined in the
+ * marker's colour - under the letters. */
+const SuspicionSegmentOutlines = ({
+  markers,
+  highlighted,
+  view,
+  width,
+  height,
+}: Omit<SuspicionMarkersOverlayProps, 'highlighted'> & { highlighted: string | null }) => {
+  const outlined = markers.filter((marker) => marker.segmentsWorld?.length);
+  if (!outlined.length) {
+    return null;
+  }
+  return (
+    <svg className="suspicion-segments" width={width} height={height}>
+      {outlined.map((marker) =>
+        marker.segmentsWorld?.map((outline, index) => (
+          <polygon
+            key={`${marker.id}-${index}`}
+            points={outline
+              .map(([wx, wy]) => toScreen(view, wx, wy).join(','))
+              .join(' ')}
+            className={`suspicion-segment suspicion-segment--${marker.state}${
+              marker.id === highlighted ? ' is-highlighted' : ''
+            }`}
+            {...repeatedTestId('suspicion-segment', marker.id)}
+          />
+        )),
+      )}
+    </svg>
+  );
+};
+
 const SuspicionMarkersOverlay = ({
   markers,
   highlighted = null,
@@ -87,10 +147,32 @@ const SuspicionMarkersOverlay = ({
   height,
 }: SuspicionMarkersOverlayProps) => (
   <div className="suspicion-markers" aria-hidden="true">
+    <SuspicionSegmentOutlines
+      markers={markers}
+      highlighted={highlighted}
+      view={view}
+      width={width}
+      height={height}
+    />
     {markers.map((marker) => {
       const [sx, sy] = toScreen(view, marker.wx, marker.wy);
       if (sx < -40 || sy < -40 || sx > width + 40 || sy > height + 40) {
         return null;
+      }
+      if (marker.segmentsWorld?.length) {
+        // A segment marker: only its letter, in the segment's middle.
+        return (
+          <div
+            key={marker.id}
+            className={`suspicion-badge suspicion-marker--${marker.state}${
+              marker.id === highlighted ? ' is-highlighted' : ''
+            }`}
+            style={{ left: sx, top: sy }}
+            {...repeatedTestId('suspicion-marker', marker.id)}
+          >
+            <span className="suspicion-marker-label">{marker.label}</span>
+          </div>
+        );
       }
       const size = markerSize(marker.strength);
       return (

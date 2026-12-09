@@ -620,6 +620,8 @@ const en = {
   suspicion_computed_empty: 'No suspected leak in the selected period.',
   suspicion_computed_point_one: 'Area around {{count}} sensor',
   suspicion_computed_point_other: 'Area around {{count}} sensors',
+  suspicion_segment_label_one: 'Segment {{names}}',
+  suspicion_segment_label_other: 'Segments {{names}}',
   suspicion_mode_computed: 'Computed',
   suspicion_mode_computed_hint:
     'Suspected leak locations as customers see them',
@@ -673,6 +675,26 @@ const en = {
     'Measurement requested from {{count}} device(s).',
   status_request_measurement_error:
     'Could not request measurement: {{reason}}',
+  status_help_request: 'Request analysis by ProGeo',
+  status_help_request_open: 'Message ProGeo (analysis in progress)',
+  status_help_request_hint:
+    'The ProGeo team analyses your leak case and gets back to you.',
+  status_help_object: 'Object',
+  status_help_intro:
+    'Briefly describe what you have noticed. The ProGeo team analyses the suspected leaks and gets back to you.',
+  status_help_open_note:
+    'ProGeo is already working on this object. Your message is added to the ongoing case.',
+  status_help_message_label: 'Your message',
+  status_help_message_placeholder:
+    'e.g. water stains on the ceiling on the 2nd floor since yesterday',
+  status_help_view_note:
+    'The current view of the status page (period, time, sensor) is sent along.',
+  status_help_send: 'Send request',
+  status_help_cancel: 'Cancel',
+  status_help_sent:
+    'ProGeo has received your request. We will get back to you.',
+  status_help_added: 'Your message has been passed on to ProGeo.',
+  status_help_failed: 'The request could not be sent',
   status_live_measurement: '{{count}} new measurement(s) received.',
   status_tab_leak: 'Leak',
   status_tab_climate: 'Climate',
@@ -1293,6 +1315,10 @@ const en = {
   screens_tool_hint_arrow:
     'Drag from the element to where it should go - across parts too.',
   screens_tool_hint_area: 'Drag a frame around the element.',
+  screens_tool_lens: 'Magnifier',
+  screens_tool_hint_lens:
+    'Move the mouse (or a finger) over the screenshot - Ctrl + scroll changes the magnification.',
+  screens_key_lens: 'magnifier on / off',
   screens_action_label: 'What to do',
   screens_action_move: 'Move',
   screens_action_select: 'Select',
@@ -1326,7 +1352,7 @@ const en = {
   screens_notes_done_count_one: '{{count}} done',
   screens_notes_done_count_other: '{{count}} done',
   screens_scaled_hint:
-    'The screenshots are shown scaled down - marks are saved in page pixels.',
+    'Ctrl + scroll over the screenshot enlarges the parts (up to 200 %), the magnifier shows details. Marks are saved in page pixels.',
   screens_general_note: 'General note',
   screens_general_hint:
     'A remark about the whole run or the review tool - not about one screen. It is part of the export.',
@@ -2157,6 +2183,8 @@ const en = {
   rechte_revoke_account_message:
     '{{name}} is removed from the account and loses access to all its objects ({{scope}}) and the notifications for them.',
   rechte_revoke_own_hint: 'You cannot revoke your own access.',
+  rechte_revoke_permission_hint:
+    'You lack the permission "Can revoke the access of users" (module_user_revokable) - without it you cannot revoke access.',
   rechte_scope_account_hint:
     'Grants access to every object of this account.',
   rechte_account_revoke_hint:

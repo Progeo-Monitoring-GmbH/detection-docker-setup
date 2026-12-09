@@ -1,0 +1,14 @@
+{% extends "emails/base.html" %}
+{# To NOTIFY_STAFF_ADDRESS when a customer asks ProGeo to analyse a leak case (helper/help_requests.notify_team). #}
+{% block subject %}{% if request.created %}Neue Analyse-Anfrage{% else %}Neue Nachricht zur Eskalation{% endif %}: {{ request.project }}{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 12px; font-size:20px;">{% if request.created %}Neue Analyse-Anfrage{% else %}Neue Nachricht zur Eskalation{% endif %}</h1>
+<p style="margin:0 0 12px;">{% if request.created %}Über „Analyse durch ProGeo anfordern“ auf der Statusseite wurde eine Eskalation eröffnet.{% else %}Zur offenen Eskalation des Projekts kam über „Analyse durch ProGeo anfordern“ eine Nachricht hinzu.{% endif %}</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 8px; font-size:14px;">
+  <tr><td style="padding:2px 16px 2px 0; color:#6E6868;">Projekt</td><td style="padding:2px 0;"><strong>{{ request.project }}</strong></td></tr>
+  <tr><td style="padding:2px 16px 2px 0; color:#6E6868;">Von</td><td style="padding:2px 0;"><strong>{{ request.name }}</strong> ({{ request.role }})</td></tr>
+  <tr><td style="padding:2px 16px 2px 0; color:#6E6868;">E-Mail</td><td style="padding:2px 0;">{{ request.email|default:"-" }}</td></tr>
+</table>
+<p style="margin:0 0 12px;"><em>{{ request.message|linebreaksbr }}</em></p>
+{% include "emails/_button.html" with url=escalation_url label="Eskalation öffnen" %}
+{% endblock %}

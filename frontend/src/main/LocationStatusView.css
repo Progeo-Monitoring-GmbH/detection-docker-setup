@@ -44,6 +44,18 @@
   cursor: default;
 }
 
+/* "Analyse durch ProGeo anfordern" beside it: the same size, outlined - the
+   measurement stays the main action. */
+.status-request-button.status-help-button {
+  background: #ffffff;
+  color: var(--progeo-orange);
+  box-shadow: inset 0 0 0 1.5px var(--progeo-orange);
+}
+
+.status-request-button.status-help-button:hover {
+  background: color-mix(in srgb, var(--progeo-orange) 8%, #ffffff);
+}
+
 .status-switches {
   display: flex;
   gap: 12px;

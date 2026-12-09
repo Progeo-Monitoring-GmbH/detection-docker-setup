@@ -309,7 +309,7 @@ def computed_suspicion_points(location, db_name: str, clusters) -> tuple[list[di
     (sensor_order = the alarm's sensor_id) - each Lageplan of the location
     gets its own KDE in its own coordinates; a dm band counts at its middle.
     Returns (points, {lageplan id: sigma})."""
-    from progeo.helper import plan_meters
+    from progeo.helper import plan_meters, suspicion_segments
     from progeo.helper.cad_import import main_lageplan
     from progeo.v1.models import ProgeoLageplan, ProgeoMeasurePoint
 
@@ -382,5 +382,13 @@ def computed_suspicion_points(location, db_name: str, clusters) -> tuple[list[di
         point["lageplan"] = None
         point["x_m"] = point["y_m"] = None
         points.append(point)
+    if location.project_type in suspicion_segments.segment_products():
+        # mx-va / mx-al: the leak is the segment over the threshold - no computed position.
+        exceedance_of = {
+            sensor["sensor_id"]: sensor["exceedance"]
+            for sensor in [*unplaced, *(sensor for group in sensors_by_plan.values() for sensor in group)]
+        }
+        segment_of = suspicion_segments.location_segments(plans, positions)
+        suspicion_segments.attach_segments(points, segment_of, exceedance_of)
     points.sort(key=lambda point: (-STATE_ORDER.get(point["state"], 0), -point["strength"]))
     return points, sigmas

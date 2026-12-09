@@ -24,6 +24,7 @@ from progeo.v1.models import Account, ProgeoFavoriteLocation, ProgeoLocation, Pr
 # Favorites and recent visits, like the locations they point to, live in "default".
 DB = "default"
 FAVORITES_MAX = ProgeoFavoriteLocation.FAVORITES_MAX
+favorites_max = ProgeoFavoriteLocation.max_for
 RECENT_MAX = ProgeoRecentLocation.RECENT_MAX
 # The favorites bar is fetched on every page load and changes rarely: serve it
 # from the shared cache for a short while, invalidated on every toggle.
@@ -76,11 +77,11 @@ def _visible(user, rows):
 
 class FavoriteViewSet(viewsets.ViewSet):
     """Favorite locations of a user (the favorites bar), at most
-    FAVORITES_MAX - in the order they were pinned. Staff pin any location,
-    everyone else the locations they can see; the demo user's favorites are
-    the demo projects.
+    favorites_max(user) (staff and superusers 25, everyone else 10) - in the
+    order they were pinned. Staff pin any location, everyone else the
+    locations they can see; the demo user's favorites are the demo projects.
 
-        GET  /v1/favorite/   {"favorites": [...], "max": FAVORITES_MAX}
+        GET  /v1/favorite/   {"favorites": [...], "max": favorites_max(user)}
         POST /v1/favorite/   {location, favorite: true | false} -> the same
     """
 
@@ -129,7 +130,7 @@ class FavoriteViewSet(viewsets.ViewSet):
                 {"location": location_id, "name": name, "project_id": project_id, "city": city}
                 for location_id, name, project_id, city in rows
             ],
-            "max": FAVORITES_MAX,
+            "max": favorites_max(user),
         }
         cache_set(key, data, FAVORITES_CACHE_SECONDS)
         ilog(
@@ -170,9 +171,10 @@ class FavoriteViewSet(viewsets.ViewSet):
             # One pin at a time per user, so two can't both take the last place.
             User.objects.using(DB).select_for_update().filter(pk=user.pk).first()
             if not favorites.filter(location=location).exists():
-                if favorites.count() >= FAVORITES_MAX:
+                limit = favorites_max(user)
+                if favorites.count() >= limit:
                     return RequestFailed({
-                        "reason": f"At most {FAVORITES_MAX} favorites - remove one first",
+                        "reason": f"At most {limit} favorites - remove one first",
                         "code": "favorites_full",
                     })
                 ProgeoFavoriteLocation.objects.using(DB).create(user_id=user.pk, location=location)

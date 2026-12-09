@@ -2,7 +2,14 @@
 import { describe, expect, it } from 'vitest';
 import { parseCoordinate } from './LocationStandortPanel';
 import { onlineSince } from './LocationObjektTab';
-import { mayAddPeople, mayEditRule, mayRevoke } from './LocationRechteTab';
+import {
+  mayAddPeople,
+  mayEditRule,
+  mayGrantAccount,
+  mayRevoke,
+} from './LocationRechteTab';
+import { memberLocks, showsRevoke } from './locationRechteModel';
+import type { Member, RechteViewer } from './locationRechteModel';
 import {
   locationConnectivity,
   locationState,
@@ -124,6 +131,109 @@ describe('mayRevoke (Rechte tab)', () => {
         canRevokeAccount: true,
       }),
     ).toBe(false);
+  });
+});
+
+describe('mayGrantAccount (Rechte tab, invite scope)', () => {
+  it("takes the backend's answer for staff", () => {
+    expect(
+      mayGrantAccount({
+        viewerIsStaff: true,
+        canGrantAccount: true,
+        canGrantAccountAsCustomer: false,
+      }),
+    ).toBe(true);
+  });
+
+  it('uses the rule without the staff shortcut as a normal user (#57)', () => {
+    // "View as normal user": the backend still answers as staff.
+    expect(
+      mayGrantAccount({
+        viewerIsStaff: false,
+        canGrantAccount: true,
+        canGrantAccountAsCustomer: false,
+      }),
+    ).toBe(false);
+    // A customer admin of the account.
+    expect(
+      mayGrantAccount({
+        viewerIsStaff: false,
+        canGrantAccount: true,
+        canGrantAccountAsCustomer: true,
+      }),
+    ).toBe(true);
+  });
+
+  it('grants nothing to customers when an older backend lacks the field', () => {
+    expect(
+      mayGrantAccount({ viewerIsStaff: false, canGrantAccount: true }),
+    ).toBe(false);
+  });
+});
+
+describe('revoke without module_user_revokable (Rechte tab, #55)', () => {
+  const single: Member = {
+    user_id: 7,
+    username: 'erika.beispiel',
+    access: 'single',
+    single: true,
+    rule: { id: 70 },
+  };
+  const staffMember: Member = {
+    user_id: 8,
+    username: 'team.beispiel',
+    access: 'staff',
+    single: false,
+    rule: null,
+  };
+  const manager: RechteViewer = {
+    viewerId: 1,
+    viewerIsStaff: true,
+    canEdit: true,
+    revokable: false,
+    canRevoke: false,
+    canRevokeAccount: false,
+    managesAccount: true,
+  };
+
+  it('shows the button locked, naming the missing permission', () => {
+    expect(showsRevoke(manager)).toBe(true);
+    const locks = memberLocks(single, manager);
+    expect(locks.revokeLocked).toBe(true);
+    expect(locks.hintKey).toBe('rechte_revoke_permission_hint');
+  });
+
+  it('counts a customer admin of the account as a manager too', () => {
+    const customerAdmin = {
+      ...manager,
+      viewerIsStaff: false,
+      canEdit: false,
+    };
+    expect(showsRevoke(customerAdmin)).toBe(true);
+    expect(
+      memberLocks({ ...single, access: 'account', single: false }, customerAdmin)
+        .hintKey,
+    ).toBe('rechte_revoke_permission_hint');
+  });
+
+  it('keeps the other reasons where the permission would not help', () => {
+    expect(memberLocks(staffMember, manager).hintKey).toBe(
+      'rechte_staff_hint_staff',
+    );
+    const own = { ...single, user_id: 1, access: 'account' as const };
+    expect(memberLocks(own, manager).hintKey).toBe('rechte_revoke_own_hint');
+  });
+
+  it('shows no button to who does not manage the location', () => {
+    expect(
+      showsRevoke({ ...manager, canEdit: false, managesAccount: false }),
+    ).toBe(false);
+  });
+
+  it('unlocks with the permission', () => {
+    const revoker = { ...manager, revokable: true, canRevoke: true };
+    expect(showsRevoke(revoker)).toBe(true);
+    expect(memberLocks(single, revoker).revokeLocked).toBe(false);
   });
 });
 

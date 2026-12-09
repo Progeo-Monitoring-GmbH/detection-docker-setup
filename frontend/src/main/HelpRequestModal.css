@@ -1,0 +1,46 @@
+/* "Analyse durch ProGeo anfordern" (HelpRequestModal.tsx): at most half
+   the window wide on larger screens, the full width on phones (raised
+   above Bootstrap's .modal-dialog width). */
+
+.modal-dialog.help-request-dialog {
+  max-width: min(560px, 50vw);
+}
+
+@media (max-width: 640px) {
+  .modal-dialog.help-request-dialog {
+    max-width: none;
+  }
+}
+
+.help-request-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.help-request-object {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--progeo-blue);
+}
+
+.help-request-object-label {
+  font-size: 12px;
+  color: #6e6868;
+}
+
+.help-request-intro {
+  margin: 0;
+  font-size: 14px;
+}
+
+.help-request-body .help-request-open {
+  margin: 0;
+  font-size: 13px;
+}
+
+.help-request-note {
+  font-size: 12px;
+  color: #6e6868;
+}

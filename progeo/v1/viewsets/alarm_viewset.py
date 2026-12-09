@@ -411,7 +411,10 @@ class AlarmViewSet(ProgeoModalViewSet):
         sensor_ids, worst state/severity, peak reading, first/last seen,
         pending_ack_alarm_ids (acknowledged via alarm/<id>/acknowledge) and
         the members' alarm history (alarms). A sensor not placed on a
-        Lageplan is a point of its own without x/y.
+        Lageplan is a point of its own without x/y. smartex mx-va / mx-al
+        points also carry "segments" (helper/suspicion_segments.py): the
+        measuring fields of their sensors, strongest first - the Status tab
+        marks those instead of the computed position.
         """
         loaded = self._location_alarms(request)
         if not isinstance(loaded, tuple):

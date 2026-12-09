@@ -101,6 +101,7 @@ from progeo.v1.viewsets.location_common import (
     window_days,
 )
 from progeo.v1.viewsets.location_export_mixin import LocationExportMixin
+from progeo.v1.viewsets.location_help_mixin import LocationHelpMixin
 from progeo.v1.viewsets.location_measurements_mixin import LocationMeasurementsMixin
 from progeo.v1.viewsets.noise_profiles_mixin import NoiseProfilesMixin
 from progeo.v1.viewsets.progeo_model_viewset import ProgeoModalViewSet
@@ -141,6 +142,7 @@ class LocationViewSet(
     HeatLimitationsMixin,
     LocationMeasurementsMixin,
     LocationExportMixin,
+    LocationHelpMixin,
     NoiseProfilesMixin,
     CouplingRunsMixin,
     ProgeoModalViewSet,

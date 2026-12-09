@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Spinner } from 'react-bootstrap';
 import DeviceKindTabs, { useDeviceKindTab } from '../components/ui/DeviceKindTabs';
 import type { DeviceKind, LocationDetail } from './locationTypes';
@@ -18,6 +18,10 @@ const LocationClimatePanels = lazy(() => import('./LocationClimatePanels'));
 
 const LEAK_ONLY: readonly DeviceKind[] = ['leak'];
 const NO_KINDS: readonly DeviceKind[] = [];
+
+/** The object as the help dialog names it: "#7011 Hospitalquartier". */
+const objectLabelOf = (location: LocationDetail | null, locationId: number) =>
+  [`#${location?.project_id ?? locationId}`, location?.name].filter(Boolean).join(' ');
 
 type LocationStatusViewProps = {
   location: LocationDetail | null;
@@ -69,12 +73,18 @@ const LocationStatusView = ({
     }
   }, [locationId, mixed, tab]);
 
+  // Open Verdachtsstellen (the leak panel counts them): the customer can ask
+  // ProGeo to analyse the case.
+  const [openSuspicions, setOpenSuspicions] = useState(0);
+
   return (
     <div className="status-view" data-testid="page-location-status">
       <LocationStatusHeader
         locationId={locationId}
         kind={tab}
         canRequestMeasurement={hasLeak && !readOnlyDemo}
+        canRequestHelp={hasLeak && !demo && !readOnlyDemo && openSuspicions > 0}
+        objectLabel={objectLabelOf(location, locationId)}
       />
 
       <DeviceKindTabs
@@ -94,6 +104,7 @@ const LocationStatusView = ({
               revision={revisions.leak}
               kind={mixed ? 'leak' : undefined}
               onReady={panel.onReady}
+              onOpenSuspicionsChange={setOpenSuspicions}
             />
           ) : (
             <Suspense fallback={<Spinner size="sm" />}>

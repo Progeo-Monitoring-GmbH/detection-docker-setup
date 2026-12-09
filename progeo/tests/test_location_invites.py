@@ -13,6 +13,8 @@ pytestmark = pytest.mark.usefixtures("fake_smtp")
 CUSTOMER = ("module_locations_enabled", "module_notifications_enabled")
 NOTIF = ("module_notifications_add", "module_notifications_edit")
 ADMIN = (*CUSTOMER, "module_locations_edit", *NOTIF)
+# Grants the account scope too (access/invite scope "account", access/account-member).
+CUSTOMER_ADMIN = (*ADMIN, "module_customer_admin_enabled")
 
 
 @pytest.fixture
@@ -195,6 +197,8 @@ def test_customers_can_no_longer_grant_access_by_user_id(api_client, world):
     response = api_client.post(
         f"/v1/location/{other_location.pk}/access/", {"user_id": stranger.pk, "transport": 1, "type": 1}, format="json"
     )
+    # Not even a customer admin of the account (who may grant the account scope).
+    api_client.force_authenticate(user=f.make_user(perms=CUSTOMER_ADMIN, accounts=[account]))
     member = api_client.post(
         f"/v1/location/{location.pk}/access/account-member/", {"user_id": stranger.pk}, format="json"
     )
@@ -206,10 +210,10 @@ def test_customers_can_no_longer_grant_access_by_user_id(api_client, world):
 
 
 def test_account_member_endpoint_upgrades_single_access_for_customer_admins(api_client, world):
-    account, location, admin = world
+    account, location, _admin = world
     single = f.make_user()
     f.make_access(location, single)
-    api_client.force_authenticate(user=admin)
+    api_client.force_authenticate(user=f.make_user(perms=CUSTOMER_ADMIN, accounts=[account]))
 
     response = api_client.post(
         f"/v1/location/{location.pk}/access/account-member/", {"user_id": single.pk}, format="json"
@@ -362,19 +366,37 @@ def test_invalid_and_ambiguous_addresses_are_refused(api_client, world):
 
 def test_account_scope_needs_account_membership(api_client, world):
     _account, location, _admin = world
-    single_admin = f.make_user(perms=ADMIN)
+    single_admin = f.make_user(perms=CUSTOMER_ADMIN)
     f.make_access(location, single_admin)
     api_client.force_authenticate(user=single_admin)
 
     response = _invite(api_client, location, f"{f.unique('x')}@progeo.com", scope="account")
 
     assert response.status_code == 403
+    assert response.json()["missing_permissions"] == ["account_member"]
+
+
+def test_account_scope_is_refused_to_plain_account_members(api_client, world):
+    """Screen review #57: a Kundenadmin who is a member of the account but no
+    customer admin invites single access only - the account scope is for
+    customer admins of the account and staff."""
+    account, location, admin = world
+    email = f"{f.unique('x')}@progeo.com"
+    api_client.force_authenticate(user=admin)
+
+    response = _invite(api_client, location, email, scope="account")
+
+    assert response.status_code == 403
+    assert response.json()["missing_permissions"] == ["module_customer_admin_enabled"]
+    assert not User.objects.using(f.DB).filter(email=email).exists()
+    assert _invite(api_client, location, email).json()["status"] == "invited"
+    assert not account.users.filter(email=email).exists()
 
 
 def test_account_scope_makes_the_user_an_account_member(api_client, world):
-    account, location, admin = world
+    account, location, _admin = world
     existing = f.make_user(email=f"{f.unique('known')}@progeo.com")
-    api_client.force_authenticate(user=admin)
+    api_client.force_authenticate(user=f.make_user(perms=CUSTOMER_ADMIN, accounts=[account]))
 
     assert _invite(api_client, location, existing.email, scope="account").json()["status"] == "granted"
     assert account.users.filter(pk=existing.pk).exists()

@@ -125,6 +125,34 @@ def test_a_location_the_user_may_not_see_is_skipped(warmup):
     assert cache.get(f"/v1/location/project/984002/@{stranger.pk}") is None
 
 
+@pytest.mark.django_db(databases=["unit_tests", "default"])
+def test_at_most_ten_favorites_the_last_visited_first(warmup, monkeypatch):
+    from progeo.v1.models import ProgeoRecentLocation
+
+    account = f.make_account()
+    user = f.make_user(staff=True)
+    start = datetime.datetime(2026, 11, 1, 8, 0)
+    locations = [f.make_location(account) for _ in range(14)]
+    for minutes, location in enumerate(locations):  # pinned in this order
+        ProgeoFavoriteLocation.objects.using(f.DB).create(
+            user=user, location=location, created=start + datetime.timedelta(minutes=minutes))
+    # Visited: the 13th last, the 5th before it, the 9th long ago; another user's visit doesn't count.
+    for location, days in ((locations[12], 3), (locations[4], 2), (locations[8], 1)):
+        ProgeoRecentLocation.objects.using(f.DB).create(
+            user=user, location=location, visited=start + datetime.timedelta(days=days))
+    ProgeoRecentLocation.objects.using(f.DB).create(
+        user=f.make_user(staff=True), location=locations[13], visited=start + datetime.timedelta(days=9))
+    warmed = []
+    monkeypatch.setattr(login_warmup, "_warm_location",
+                        lambda user, location_id, project_id: warmed.append(location_id) or 1)
+
+    assert login_warmup.warm(user.pk) == {"locations": 10, "favorites": 10}
+
+    visited = [locations[12], locations[4], locations[8]]
+    rest = [location for location in locations if location not in visited][:7]
+    assert warmed == [location.pk for location in visited + rest]
+
+
 # -- the heatmap window, as the frontend computes it (heatmapSteps.ts historyWindow) --
 
 def test_history_window_follows_the_frontend():

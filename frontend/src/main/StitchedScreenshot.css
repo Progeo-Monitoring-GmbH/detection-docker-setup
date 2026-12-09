@@ -117,3 +117,61 @@
 .stitched-part--active .stitched-part-number {
   background: #eb633b;
 }
+
+/* The lens (StitchedLens.tsx): pointed at with the mouse (no cursor over the
+   parts - its cross marks the point) or, on touch, a finger moving on them. */
+.stitched--lens .stitched-slice {
+  cursor: none;
+  touch-action: none;
+}
+
+/* 240 px wide and high inside its frame = LENS_SIZE in StitchedLens.tsx. */
+.stitched-lens {
+  position: fixed;
+  z-index: 10;
+  box-sizing: content-box;
+  width: 240px;
+  height: 240px;
+  overflow: hidden;
+  pointer-events: none;
+  background-color: var(--progeo-track);
+  background-repeat: no-repeat;
+  border: 2px solid var(--progeo-blue);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+}
+
+/* The magnified point: a small cross in the lens' middle. */
+.stitched-lens::before,
+.stitched-lens::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  top: 50%;
+  background: rgba(235, 99, 59, 0.9);
+  transform: translate(-50%, -50%);
+}
+
+.stitched-lens::before {
+  width: 16px;
+  height: 2px;
+}
+
+.stitched-lens::after {
+  width: 2px;
+  height: 16px;
+}
+
+.stitched-lens-zoom {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--progeo-blue);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}

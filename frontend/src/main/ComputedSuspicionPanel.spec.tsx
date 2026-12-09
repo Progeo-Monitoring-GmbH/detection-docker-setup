@@ -139,6 +139,21 @@ describe('ComputedSuspicionPanel', () => {
     ).toBe('B');
   });
 
+  it('names a point of mx-va / mx-al by its segment instead of "area around n sensors"', () => {
+    const field = {
+      id: 'f4',
+      name: 'mx 04',
+      lageplan: 5,
+      points: [[0, 0], [1, 0], [1, 1]] as Array<[number, number]>,
+      sensor_ids: [3, 4],
+    };
+    renderPanel({ points: [point('computed-3', { segments: [field] })] });
+
+    const row = container.querySelector('[data-testid="computed-suspicion-row"]');
+    expect(row?.textContent).toContain('suspicion_segment_label:1');
+    expect(row?.textContent).not.toContain('suspicion_computed_point');
+  });
+
   it('opens a point in place of the list - with its sensors - and goes back to it', () => {
     renderPanel();
 

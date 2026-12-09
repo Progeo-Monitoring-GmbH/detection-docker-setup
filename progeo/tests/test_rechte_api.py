@@ -103,7 +103,29 @@ def test_no_user_lists_are_offered_to_customers(api_client, setup):
 
     assert "candidates" not in body
     assert body["users"] == []
-    assert body["can_grant_account"] is True
+    # A plain account member grants no account scope - only customer admins and staff.
+    assert body["can_grant_account"] is False
+
+
+def test_the_account_scope_is_for_staff_and_customer_admins_of_the_account(api_client, setup):
+    """"Alle Objekte von <Konto>" (screen review #57): staff and customer
+    admins who are members of the account - no plain members, no customer
+    admins of another account. *_as_customer leaves out the staff shortcut
+    (the frontend's "view as normal user")."""
+    account, location, admin = setup
+    customer_admin = f.make_user(perms=(*NOTIF_PERMS, "module_customer_admin_enabled"), accounts=[account])
+    foreign_admin = f.make_user(perms=(*NOTIF_PERMS, "module_customer_admin_enabled"))
+    f.make_access(location, foreign_admin)
+
+    def flags(user):
+        api_client.force_authenticate(user=user)
+        body = _access(api_client, location)
+        return body["can_grant_account"], body["can_grant_account_as_customer"]
+
+    assert flags(admin) == (False, False)
+    assert flags(customer_admin) == (True, True)
+    assert flags(foreign_admin) == (False, False)
+    assert flags(f.make_user(staff=True, perms=NOTIF_PERMS)) == (True, False)
 
 
 def test_granting_single_access_to_a_foreign_user_is_refused(api_client, setup):
@@ -235,6 +257,21 @@ def test_account_member_endpoint_adds_membership(api_client, setup):
 
     assert response.status_code == 200, response.content
     assert account.users.filter(pk=newcomer.id).exists()
+
+
+def test_account_member_endpoint_refuses_plain_members(api_client, setup):
+    account, location, admin = setup
+    single = f.make_user()
+    f.make_access(location, single)
+    api_client.force_authenticate(user=admin)
+
+    response = api_client.post(
+        f"/v1/location/{location.id}/access/account-member/", {"user_id": single.id}, format="json"
+    )
+
+    assert response.status_code == 403
+    assert response.json()["missing_permissions"] == ["module_customer_admin_enabled"]
+    assert not account.users.filter(pk=single.id).exists()
 
 
 def test_account_member_endpoint_refuses_non_members(api_client, setup):

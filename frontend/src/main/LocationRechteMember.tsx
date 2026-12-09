@@ -17,6 +17,7 @@ import {
   initialsOf,
   memberLocks,
   missingContactFields,
+  showsRevoke,
 } from './locationRechteModel';
 import type {
   Access,
@@ -390,6 +391,8 @@ export const RechteMemberCard = ({
     viewer,
   );
   const lockedHint = t(hintKey);
+  // Locked (with the reason) also without module_user_revokable - see showsRevoke.
+  const revokeShown = showsRevoke(viewer);
   const contactGaps = missingContactFields(member);
   return (
     <div
@@ -401,7 +404,7 @@ export const RechteMemberCard = ({
         isStaff={isStaff}
         accessLabel={accessLabel}
         revokeButton={
-          viewer.canRevoke && (
+          revokeShown && (
             <RevokeButton
               member={member}
               locked={revokeLocked}
@@ -423,7 +426,7 @@ export const RechteMemberCard = ({
         />
       )}
 
-      {revokeLocked && viewer.canRevoke && (
+      {revokeLocked && revokeShown && (
         <div
           className="location-rechte-locked-hint"
           {...repeatedTestId('rechte-locked-hint', member.user_id)}

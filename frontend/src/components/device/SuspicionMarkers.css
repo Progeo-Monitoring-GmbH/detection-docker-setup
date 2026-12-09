@@ -51,3 +51,67 @@
     0 0 0 5px var(--progeo-blue),
     0 1px 6px rgba(0, 0, 0, 0.4);
 }
+
+/* smartex mx-va / mx-al: no computed position - the segments over the
+   threshold are outlined in the marker's colour, the letter sits in the
+   middle of the strongest one (a filled badge instead of the ring). */
+.suspicion-segments {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.suspicion-segment {
+  --suspicion-marker-color: #dc2626;
+  fill: color-mix(in srgb, var(--suspicion-marker-color) 22%, transparent);
+  stroke: var(--suspicion-marker-color);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.suspicion-segment--quittiert {
+  --suspicion-marker-color: #eb633b;
+}
+
+.suspicion-segment--geloest {
+  --suspicion-marker-color: #8b8383;
+}
+
+.suspicion-segment.is-highlighted {
+  stroke: var(--progeo-blue);
+  stroke-width: 4px;
+}
+
+.suspicion-badge {
+  --suspicion-marker-color: #dc2626;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  background: var(--suspicion-marker-color);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+.suspicion-badge.suspicion-marker--quittiert {
+  --suspicion-marker-color: #eb633b;
+}
+
+.suspicion-badge.suspicion-marker--geloest {
+  --suspicion-marker-color: #8b8383;
+}
+
+.suspicion-badge .suspicion-marker-label {
+  text-shadow: none;
+}
+
+.suspicion-badge.is-highlighted {
+  z-index: 1;
+  box-shadow:
+    0 0 0 3px var(--progeo-blue),
+    0 1px 6px rgba(0, 0, 0, 0.4);
+}

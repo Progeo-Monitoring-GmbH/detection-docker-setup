@@ -259,7 +259,11 @@ const CandidateList = ({ form }: { form: InviteForm }) => {
   );
 };
 
-/** Invite by email address (and name); the scope choice only for who may grant account access. */
+/**
+ * Invite by email address (and name); the scope choice only for who may grant
+ * account access - staff and customer admins of the account (mayGrantAccount),
+ * not plain members, and not "as a normal user" for staff.
+ */
 export const RechteAddForm = ({
   form,
   canGrantAccount,

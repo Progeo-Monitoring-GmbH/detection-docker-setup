@@ -1,5 +1,6 @@
 """Warm-up after a login: the user's favorite locations are loaded in the
-background, so opening one of them right after the login is fast.
+background, so opening one of them right after the login is fast - at most
+WARM_MAX, the most recently visited first (favorites_to_warm).
 
 Runs the portal's own requests of a favorite's status page as the user
 (same views, same permissions, same URLs the frontend sends):
@@ -31,6 +32,9 @@ from django.core.cache import cache
 from progeo.helper.basics import elog, ilog
 
 _ONCE_KEY = "progeo:login-warmup:{}"
+# At most this many favorites per login (staff may pin 25): the ones the user
+# visited last first, the rest in the order they were pinned.
+WARM_MAX = 10
 # The portal's statistics pages ask for these windows by default.
 CLUSTER_DAYS = 90
 COMPUTED_CLUSTER_DAYS = 7
@@ -63,21 +67,36 @@ def schedule(user):
     return True
 
 
+def favorites_to_warm(user_id):
+    """(location id, project id) of the favorites to warm, at most WARM_MAX:
+    the most recently visited first (the user's history, ProgeoRecentLocation),
+    favorites never visited - or not among the last visits anymore - after
+    them in the order they were pinned."""
+    from django.db.models import F, OuterRef, Subquery
+
+    from progeo.v1.models import ProgeoFavoriteLocation, ProgeoRecentLocation
+
+    last_visit = ProgeoRecentLocation.objects.using("default").filter(
+        user_id=user_id, location_id=OuterRef("location_id"),
+    ).values("visited")[:1]
+    return list(
+        ProgeoFavoriteLocation.objects.using("default").filter(user_id=user_id)
+        .annotate(last_visit=Subquery(last_visit))
+        .order_by(F("last_visit").desc(nulls_last=True), "created", "id")
+        .values_list("location_id", "location__project_id")[:WARM_MAX]
+    )
+
+
 def warm(user_id):
     """The warm-up itself (Celery task warm_favorite_locations)."""
     from django.contrib.auth.models import User
 
     from progeo.helper.project_dbs import release_project_connections
-    from progeo.v1.models import ProgeoFavoriteLocation
 
     user = User.objects.using("default").filter(pk=user_id, is_active=True).first()
     if user is None:
         return {"locations": 0}
-    favorites = list(
-        ProgeoFavoriteLocation.objects.using("default").filter(user_id=user_id)
-        .order_by("created", "id").values_list("location_id", "location__project_id")
-        [:ProgeoFavoriteLocation.FAVORITES_MAX]
-    )
+    favorites = favorites_to_warm(user_id)
     warmed = 0
     for location_id, project_id in favorites:
         try:

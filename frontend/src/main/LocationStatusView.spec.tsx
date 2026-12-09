@@ -318,8 +318,12 @@ describe('LocationStatusView', () => {
     expect((byTestId('status-range') as HTMLSelectElement).value).toBe('7d');
     expect(byTestId('status-step')).not.toBeNull();
     expect(panels.plan?.threshold).toBe(250);
-    // No request devices: no header.
-    expect(byTestId('status-header')).toBeNull();
+    // No request devices: no measurement request - but an open
+    // Verdachtsstelle offers "Analyse durch ProGeo anfordern".
+    expect(byTestId('status-request-measurement')).toBeNull();
+    expect(byTestId('status-help-request')?.textContent).toContain(
+      'status_help_request',
+    );
     expect(currentStatusView(4)).toEqual({ view: 'roof', range: '7d' });
   });
 
@@ -621,6 +625,59 @@ describe('LocationStatusView - measurement request', () => {
     });
 
     expect(byTestId('status-request-measurement')).toBeNull();
+  });
+});
+
+describe('LocationStatusView - Analyse durch ProGeo anfordern', () => {
+  const inPage = (id: string) =>
+    document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+
+  it('is not offered without an open Verdachtsstelle', async () => {
+    api.points = [{ state: 'geloest' }];
+    await render();
+
+    expect(byTestId('status-help-request')).toBeNull();
+    expect(
+      api.get.mock.calls.some(([url]) => String(url).includes('help-request')),
+    ).toBe(false);
+  });
+
+  it('sends the message with the shown view to ProGeo', async () => {
+    api.points = [{ state: 'neu' }];
+    await render('/location/4/status', {
+      location: location({ project_id: 7311, name: 'Musterhalle Ost' }),
+    });
+
+    await act(async () => byTestId('status-help-request')?.click());
+    expect(inPage('help-request-object')?.textContent).toContain(
+      '#7311 Musterhalle Ost',
+    );
+    const submit = inPage('help-request-submit') as HTMLButtonElement;
+    // The message is required.
+    expect(submit.disabled).toBe(true);
+
+    const message = inPage('help-request-message') as HTMLTextAreaElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )?.set?.call(message, 'Wasserfleck im Flur');
+      message.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => submit.click());
+
+    const [url, body] = api.post.mock.lastCall as [
+      string,
+      { text: string; view_state: unknown },
+    ];
+    expect(url).toBe('/v1/location/4/help-request/');
+    expect(body.text).toBe('Wasserfleck im Flur');
+    expect(body.view_state).toEqual({ view: 'roof', range: '7d' });
+    expect(hooks.snackbar.enqueueSnackbar).toHaveBeenCalledWith(
+      'status_help_sent',
+      expect.anything(),
+    );
+    expect(inPage('help-request-dialog')).toBeNull();
   });
 });
 

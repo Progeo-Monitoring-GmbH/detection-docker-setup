@@ -108,3 +108,25 @@
   fill: none;
   stroke: var(--progeo-blue);
 }
+
+/* smartex mx-va / mx-al (no computed position): the segments over the
+   threshold outlined in the point's colour, its letter on a filled badge
+   in the middle of the strongest one. */
+.lageplan-zone-suspicion path.lageplan-zone-suspicion-segment {
+  fill: color-mix(in srgb, var(--zone-suspicion-color) 22%, transparent);
+  stroke: var(--zone-suspicion-color);
+  stroke-linejoin: round;
+}
+
+.lageplan-zone-suspicion.is-highlighted path.lageplan-zone-suspicion-segment {
+  stroke: var(--progeo-blue);
+}
+
+.lageplan-zone-suspicion circle.lageplan-zone-suspicion-badge {
+  fill: var(--zone-suspicion-color);
+  stroke: #ffffff;
+}
+
+.lageplan-zone-suspicion.is-highlighted circle.lageplan-zone-suspicion-badge {
+  stroke: var(--progeo-blue);
+}

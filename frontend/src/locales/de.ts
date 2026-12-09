@@ -645,6 +645,8 @@ const de: Record<keyof typeof en, string> = {
     'Keine Verdachtsstelle im gewählten Zeitraum.',
   suspicion_computed_point_one: 'Bereich um {{count}} Sensor',
   suspicion_computed_point_other: 'Bereich um {{count}} Sensoren',
+  suspicion_segment_label_one: 'Segment {{names}}',
+  suspicion_segment_label_other: 'Segmente {{names}}',
   suspicion_mode_computed: 'Berechnet',
   suspicion_mode_computed_hint:
     'Verdachtsstellen, wie Kunden sie sehen',
@@ -700,6 +702,26 @@ const de: Record<keyof typeof en, string> = {
     'Messung bei {{count}} Gerät(en) angefordert.',
   status_request_measurement_error:
     'Messung konnte nicht angefordert werden: {{reason}}',
+  status_help_request: 'Analyse durch ProGeo anfordern',
+  status_help_request_open: 'Nachricht an ProGeo (Analyse läuft)',
+  status_help_request_hint:
+    'Das ProGeo-Team analysiert Ihren Leckagefall und meldet sich bei Ihnen.',
+  status_help_object: 'Objekt',
+  status_help_intro:
+    'Beschreiben Sie kurz, was Sie beobachtet haben. Das ProGeo-Team analysiert die Verdachtsstellen und meldet sich bei Ihnen.',
+  status_help_open_note:
+    'ProGeo bearbeitet dieses Objekt bereits. Ihre Nachricht wird dem laufenden Vorgang hinzugefügt.',
+  status_help_message_label: 'Ihre Nachricht',
+  status_help_message_placeholder:
+    'z. B. seit gestern Wasserflecken an der Decke im 2. OG',
+  status_help_view_note:
+    'Die aktuelle Ansicht der Statusseite (Zeitraum, Zeitpunkt, Sensor) wird mitgesendet.',
+  status_help_send: 'Anfrage senden',
+  status_help_cancel: 'Abbrechen',
+  status_help_sent:
+    'Ihre Anfrage ist bei ProGeo eingegangen. Wir melden uns bei Ihnen.',
+  status_help_added: 'Ihre Nachricht wurde an ProGeo übermittelt.',
+  status_help_failed: 'Die Anfrage konnte nicht gesendet werden',
   status_live_measurement: '{{count}} neue Messung(en) empfangen.',
   status_tab_leak: 'Leckage',
   status_tab_climate: 'Klima',
@@ -1350,6 +1372,10 @@ const de: Record<keyof typeof en, string> = {
   screens_tool_hint_arrow:
     'Vom Element dorthin ziehen, wo es hin soll - auch über Teile hinweg.',
   screens_tool_hint_area: 'Einen Rahmen um das Element ziehen.',
+  screens_tool_lens: 'Lupe',
+  screens_tool_hint_lens:
+    'Mit der Maus (oder dem Finger) über den Screenshot fahren - Strg + Mausrad ändert die Vergrößerung der Lupe.',
+  screens_key_lens: 'Lupe an / aus',
   screens_action_label: 'Was tun',
   screens_action_move: 'Verschieben',
   screens_action_select: 'Auswählen',
@@ -1384,7 +1410,7 @@ const de: Record<keyof typeof en, string> = {
   screens_notes_done_count_one: '{{count}} erledigt',
   screens_notes_done_count_other: '{{count}} erledigt',
   screens_scaled_hint:
-    'Die Screenshots werden verkleinert gezeigt - Markierungen werden in Seitenpixeln gespeichert.',
+    'Strg + Mausrad über dem Screenshot vergrößert die Teile (bis 200 %), die Lupe zeigt Details. Markierungen werden in Seitenpixeln gespeichert.',
   screens_general_note: 'Allgemeine Notiz',
   screens_general_hint:
     'Eine Anmerkung zum ganzen Lauf oder zum Review-Werkzeug - nicht zu einem Screen. Sie ist Teil des Exports.',
@@ -2240,6 +2266,8 @@ const de: Record<keyof typeof en, string> = {
     '{{name}} wird aus dem Konto entfernt und verliert den Zugriff auf alle seine Objekte ({{scope}}) und die Benachrichtigungen dazu.',
   rechte_revoke_own_hint:
     'Den eigenen Zugriff können Sie nicht entziehen.',
+  rechte_revoke_permission_hint:
+    'Ihnen fehlt die Berechtigung „Can revoke the access of users“ (module_user_revokable) - ohne sie können Sie keinen Zugriff entziehen.',
   rechte_scope_account_hint:
     'Gewährt Zugriff auf alle Objekte dieses Kontos.',
   rechte_account_revoke_hint:

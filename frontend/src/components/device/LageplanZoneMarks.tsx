@@ -339,8 +339,18 @@ export const ZoneSuspicions = ({
   highlighted: string | null;
   draw: ZoneDraw;
 }) =>
-  suspicions?.map((marker) =>
-    Number.isFinite(marker.x) && Number.isFinite(marker.y) ? (
+  suspicions?.map((marker) => {
+    if (marker.segments?.length && marker.badge) {
+      return (
+        <ZoneSuspicionSegments
+          key={marker.id}
+          marker={marker}
+          highlighted={marker.id === highlighted}
+          draw={draw}
+        />
+      );
+    }
+    return Number.isFinite(marker.x) && Number.isFinite(marker.y) ? (
       <ZoneSuspicion
         key={marker.id}
         marker={marker}
@@ -348,8 +358,63 @@ export const ZoneSuspicions = ({
         at={draw.alignedToView([marker.x, marker.y])}
         unit={draw.unit}
       />
-    ) : null,
+    ) : null;
+  });
+
+/** smartex® mx-va / mx-al (no computed position): the point's segments
+ * over the threshold outlined in its state's colour, its letter on a
+ * badge in the middle of the strongest one. */
+const ZoneSuspicionSegments = ({
+  marker,
+  highlighted,
+  draw,
+}: {
+  marker: SuspicionPlanMarker;
+  highlighted: boolean;
+  draw: ZoneDraw;
+}) => {
+  const { unit } = draw;
+  const [cx, cy] = draw.fractionToView(marker.badge as [number, number]);
+  const radius = 0.024 * unit;
+  return (
+    <g
+      className={`lageplan-zone-suspicion lageplan-zone-suspicion--${marker.state}${
+        highlighted ? ' is-highlighted' : ''
+      }`}
+      aria-hidden="true"
+      {...repeatedTestId('suspicion-marker', marker.id)}
+    >
+      {marker.segments?.map((outline, index) => (
+        <path
+          // The outlines keep their order (strongest first) while shown.
+          key={`${marker.id}-${index}`}
+          className="lageplan-zone-suspicion-segment"
+          d={`M ${outline.map((corner) => draw.fractionToView(corner).join(' ')).join(' L ')} Z`}
+          strokeWidth={(highlighted ? 0.011 : 0.008) * unit}
+          {...repeatedTestId('suspicion-segment', `${marker.id}-${index}`)}
+        />
+      ))}
+      <circle
+        className="lageplan-zone-suspicion-badge"
+        cx={cx}
+        cy={cy}
+        r={radius}
+        strokeWidth={0.005 * unit}
+      />
+      <text
+        x={cx}
+        y={cy}
+        fontSize={0.024 * unit}
+        textAnchor="middle"
+        dominantBaseline="central"
+        className="lageplan-zone-suspicion-label"
+        style={{ strokeWidth: 0.003 * unit }}
+      >
+        {marker.label}
+      </text>
+    </g>
   );
+};
 
 /** A computed suspicion point: a lettered ring, coloured by its state - its
  * size (like the markers and labels) stays the same on screen at any zoom. */

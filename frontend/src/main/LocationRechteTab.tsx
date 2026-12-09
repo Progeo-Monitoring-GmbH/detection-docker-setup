@@ -18,6 +18,7 @@ import {
   ACCESS_LABEL_KEYS,
   displayName,
   mayAddPeople,
+  mayGrantAccount,
 } from './locationRechteModel';
 import type {
   Access,
@@ -34,7 +35,12 @@ import type { RechteActions } from './useRechteActions';
 import './LocationRechteTab.css';
 
 // The pure rules live in locationRechteModel.ts (tested via this module).
-export { mayAddPeople, mayEditRule, mayRevoke } from './locationRechteModel';
+export {
+  mayAddPeople,
+  mayEditRule,
+  mayGrantAccount,
+  mayRevoke,
+} from './locationRechteModel';
 
 /** GET access/ and what the viewer gets to see of it. */
 const useAccessList = (locationId: number) => {
@@ -53,6 +59,8 @@ const useAccessList = (locationId: number) => {
     transform: (body) => ({
       members: (body?.members || []) as Member[],
       canGrantAccount: Boolean(body?.can_grant_account),
+      // Missing in an older backend: no account scope without the staff flags.
+      canGrantAccountAsCustomer: Boolean(body?.can_grant_account_as_customer),
       canInvite: Boolean(body?.can_invite),
       canRevokeAccount: Boolean(body?.can_revoke_account),
       account: (body?.account as AccountInfo | undefined) ?? null,
@@ -77,7 +85,14 @@ const useAccessList = (locationId: number) => {
     // A reload after a change (invite, revoke).
     load: () => void reload(),
     setAccess,
-    canGrantAccount: access?.canGrantAccount ?? false,
+    // The account scope of the invite form: staff and customer admins of the
+    // account - in "view as normal user" (no staff flags in the UI, the
+    // backend still answers as staff) the rule without the staff shortcut.
+    canGrantAccount: mayGrantAccount({
+      viewerIsStaff,
+      canGrantAccount: access?.canGrantAccount ?? false,
+      canGrantAccountAsCustomer: access?.canGrantAccountAsCustomer,
+    }),
     // Staff and customer admins of the account: take members out of it (Revoke) -
     // never themselves, another customer admin only staff.
     canRevokeAccount: access?.canRevokeAccount ?? false,
@@ -91,10 +106,12 @@ const useRechteViewer = ({
   viewerIsStaff,
   canInvite,
   canRevokeAccount,
+  canGrantAccount,
 }: {
   viewerIsStaff: boolean;
   canInvite: boolean;
   canRevokeAccount: boolean;
+  canGrantAccount: boolean;
 }) => {
   const auth = useAuth();
   const { hasPermission } = usePermissions();
@@ -115,7 +132,8 @@ const useRechteViewer = ({
   const viewerId = (auth?.user as { user_id?: number } | null)?.user_id ?? null;
 
   // Revoking at all needs module_user_revokable (the backend checks the
-  // same) - which members it unlocks: mayRevoke.
+  // same) - which members it unlocks: mayRevoke. Who manages the location
+  // without it sees the buttons locked, with the reason (showsRevoke).
   const revokable = hasPermission('module_user_revokable');
   const canRevoke = revokable && (canEdit || canRevokeAccount);
   const viewer: RechteViewer = {
@@ -125,6 +143,9 @@ const useRechteViewer = ({
     revokable,
     canRevoke,
     canRevokeAccount,
+    // can_revoke_account needs module_user_revokable; the account scope
+    // (same backend rule, _may_manage_account) does not.
+    managesAccount: canGrantAccount,
   };
   return { viewer, canAdd };
 };

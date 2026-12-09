@@ -37,18 +37,36 @@ def _staff_user_ids(user_ids) -> set:
     )
 
 
-def _may_revoke_account(user, account) -> bool:
-    """May `user` take members out of `account` (Rechte tab, Revoke)? Staff,
-    and customer admins (module_customer_admin_enabled) who are members of it -
-    they manage the customers of their account; another customer admin only
-    staff take out (helper/account_members.account_change_refusal)."""
-    if is_staff_admin(user):
-        return True
+def _account_customer_admin(user, account) -> bool:
+    """Is `user` a customer admin (module_customer_admin_enabled) who is a
+    member of `account`? They manage the customers of their account. No staff
+    shortcut - the answer for staff "as a normal user" (view as user), see
+    can_grant_account_as_customer in access()."""
     return bool(
         account is not None
-        and has_module_permissions(user, CUSTOMER_ADMIN_PERMISSION)
+        and account_members.is_customer_admin(user)
         and account.users.filter(pk=user.pk).exists()
     )
+
+
+def _may_manage_account(user, account) -> bool:
+    """May `user` change who belongs to `account` from the Rechte tab - grant
+    its scope ("All objects of <account>": access/invite with scope "account",
+    access/account-member) and take members out (Revoke)? Staff, and customer
+    admins who are members of it - plain account members (even a Kundenadmin
+    with module_locations_edit) not. Another customer admin only staff take
+    out (helper/account_members.account_change_refusal)."""
+    return is_staff_admin(user) or _account_customer_admin(user, account)
+
+
+def _account_scope_refusal(user, account):
+    """The 403 for granting the account scope without _may_manage_account - None if allowed."""
+    if _may_manage_account(user, account):
+        return None
+    missing = [] if account_members.is_customer_admin(user) else [CUSTOMER_ADMIN_PERMISSION]
+    if account is None or not account.users.filter(pk=user.pk).exists():
+        missing.append("account_member")
+    return permission_denied_response(missing)
 
 
 def is_customer_admin(user) -> bool:
@@ -75,7 +93,8 @@ class LocationAccessMixin:
 
         GET  -> {"access": [...], "users": [{id, username, email, mobile}...],
                  "staff_users": [{id, username, email}...],
-                 "members": [...], "can_grant_account", "can_invite"}
+                 "members": [...], "can_grant_account",
+                 "can_grant_account_as_customer", "can_invite", ...}
                (requires module_notifications_enabled). "users" are all active
                customer users (Verwaltung picker) and "staff_users" ProGeo staff (Objektleitung
                candidates, Einstellungen) - both for staff only, both are
@@ -89,6 +108,13 @@ class LocationAccessMixin:
                email address (access/invite) - a picker exposed the users of
                every customer sharing the account. The address field
                completes typed text via access/candidates (a few matches).
+               "can_grant_account": may the viewer invite with the account
+               scope ("All objects of <account>") - staff and customer admins
+               (module_customer_admin_enabled) who are members of the account,
+               no plain members (_may_manage_account).
+               "can_grant_account_as_customer" is the same without the staff
+               shortcut: what the frontend uses in "view as normal user",
+               where the backend still answers as staff.
         POST -> create (module_notifications_add) or update an existing rule
                 (module_notifications_edit): body {user_id, transport, type}
                 or {id, transport, type, user_id?}. transport/type are the
@@ -174,7 +200,10 @@ class LocationAccessMixin:
                 "users": users,
                 "staff_users": staff_users,
                 "members": members,
-                "can_grant_account": is_staff or account.users.filter(pk=viewer.pk).exists(),
+                # The account scope of "Nutzer hinzufuegen": staff and customer admins of the account.
+                "can_grant_account": _may_manage_account(viewer, account),
+                # The same without the staff shortcut ("view as normal user" in the frontend).
+                "can_grant_account_as_customer": _account_customer_admin(viewer, account),
                 # "Nutzer hinzufuegen" (access/invite): customer admins and staff only.
                 "can_invite": is_customer_admin(viewer)
                 and has_module_permissions(viewer, "module_notifications_add")
@@ -182,7 +211,7 @@ class LocationAccessMixin:
                 # Revoke at all (module_user_revokable), account members too
                 # (access/delete {user_id, scope: "account"}).
                 "can_revoke": holds_permission(viewer, "module_user_revokable"),
-                "can_revoke_account": _may_revoke_account(viewer, account)
+                "can_revoke_account": _may_manage_account(viewer, account)
                 and holds_permission(viewer, "module_user_revokable"),
                 # "All objects of <account> (n objects)" - the scope an account membership grants.
                 "account": {
@@ -393,17 +422,15 @@ class LocationAccessMixin:
     def access_account_member(self, request, pk=None, *args, **kwargs):
         """Grant multi-access: add a user to this location's Account, i.e. to
         every location of that account. POST {"user_id": N}. Only staff and
-        customer admins who are members of that account may do this, and
-        customers only for users who already have access to this location
-        (single access) - new people come in by email (access/invite).
-        Revoking account membership is intentionally not offered per
-        location (it would affect all of them)."""
+        customer admins (module_customer_admin_enabled) who are members of
+        that account may do this (_may_manage_account, like the account scope
+        of access/invite), and customers only for users who already have
+        access to this location (single access) - new people come in by
+        email (access/invite). Taking members out: access/delete."""
         location, account = self._location(request, pk)
         is_staff = is_staff_admin(request.user)
-        if not (is_staff or account.users.filter(pk=request.user.pk).exists()):
-            return permission_denied_response(["account_member"])
-        if not is_customer_admin(request.user):
-            return permission_denied_response(["module_locations_edit"])
+        if (refusal := _account_scope_refusal(request.user, account)) is not None:
+            return refusal
         try:
             user_id = int(request.data.get("user_id"))
         except (TypeError, ValueError):
@@ -428,8 +455,10 @@ class LocationAccessMixin:
         POST {"email", "scope": "single"|"account", "first_name"?, "last_name"?}
         -> {"status": "granted"|"invited"|"already"|"staff"}.
         Customer admins (module_locations_edit) and staff only - never
-        Kundennutzer; "account" only for staff and members of the location's
-        account (all its locations)."""
+        Kundennutzer; "account" (all locations of the location's account)
+        only for staff and customer admins (module_customer_admin_enabled)
+        who are members of that account - not for plain members
+        (_may_manage_account, GET access/ "can_grant_account")."""
         from progeo.helper.location_invites import (
             InviteError,
             invite_to_location,
@@ -443,8 +472,8 @@ class LocationAccessMixin:
         if not holds_permission(user, "module_user_invitable"):
             return permission_denied_response(["module_user_invitable"])
         scope = str(request.data.get("scope") or "single")
-        if scope == "account" and not (is_staff_admin(user) or account.users.filter(pk=user.pk).exists()):
-            return permission_denied_response(["account_member"])
+        if scope == "account" and (refusal := _account_scope_refusal(user, account)) is not None:
+            return refusal
         if not take_invite_slot(user):
             return Response({"success": False, "reason": "Too many invitations - please try again later"}, status=429)
         try:
@@ -495,7 +524,7 @@ class LocationAccessMixin:
             return permission_denied_response(["module_user_revokable"])
         if str(request.data.get("scope") or "") == "account":
             return self._revoke_account_member(request, account)
-        if not (has_module_permissions(viewer, "module_notifications_edit") or _may_revoke_account(viewer, account)):
+        if not (has_module_permissions(viewer, "module_notifications_edit") or _may_manage_account(viewer, account)):
             return permission_denied_response(["module_notifications_edit"])
         db_name = location_db(location, account)
         try:
@@ -515,7 +544,7 @@ class LocationAccessMixin:
 
     @staticmethod
     def _revoke_account_member(request, account):
-        if not _may_revoke_account(request.user, account):
+        if not _may_manage_account(request.user, account):
             return permission_denied_response(["module_customer_admin_enabled"])
         try:
             user_id = int(request.data.get("user_id"))

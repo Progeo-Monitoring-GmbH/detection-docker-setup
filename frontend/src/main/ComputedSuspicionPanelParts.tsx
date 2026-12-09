@@ -1,7 +1,10 @@
 import { ChevronRight } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
 import StateBadge from '../components/ui/kit/StateBadge';
-import type { ComputedSuspicionPoint } from './computedSuspicion';
+import {
+  segmentNamesOf,
+  type ComputedSuspicionPoint,
+} from './computedSuspicion';
 import { formatDate } from './dateFormat';
 import { repeatedTestId } from '../testIds';
 import {
@@ -11,13 +14,22 @@ import {
 } from '../components/device/readingUnit';
 import useReadingUnit from '../components/device/useReadingUnit';
 
-/** "Bereich um 3 Sensoren", or the sensor of a single-sensor point. */
+/** "Bereich um 3 Sensoren", or the sensor of a single-sensor point - a
+ * point with segments (smartex® mx-va / mx-al) by them: "Segment mx 04". */
 export const usePointLabel = (sensorLabel: (sensorId: number) => string) => {
   const { t } = useTranslation();
-  return (point: ComputedSuspicionPoint) =>
-    point.sensor_ids.length === 1
+  return (point: ComputedSuspicionPoint) => {
+    const segments = segmentNamesOf(point, sensorLabel);
+    if (segments) {
+      return t('suspicion_segment_label', {
+        count: point.segments?.length ?? 1,
+        names: segments,
+      });
+    }
+    return point.sensor_ids.length === 1
       ? sensorLabel(point.sensor_ids[0])
       : t('suspicion_computed_point', { count: point.sensor_ids.length });
+  };
 };
 
 /** The point's peak in the shown unit: its ratio to the threshold (staff: mV / Ω). */

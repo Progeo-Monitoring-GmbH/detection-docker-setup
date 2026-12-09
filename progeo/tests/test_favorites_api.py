@@ -1,5 +1,6 @@
-"""Favorite locations of users: /v1/favorite/ - at most 10, in the order
-they were pinned. Staff pin any location, customers the ones they see."""
+"""Favorite locations of users: /v1/favorite/ - at most 25 for staff and
+superusers, 10 for everyone else, in the order they were pinned. Staff pin
+any location, customers the ones they see."""
 import pytest
 
 from progeo.tests import factories as f
@@ -29,7 +30,7 @@ def test_staff_pins_and_unpins_locations(api_client, staff):
 
     assert response.status_code == 200, response.content
     body = response.json()
-    assert body["max"] == 10
+    assert body["max"] == 25
     assert [row["location"] for row in body["favorites"]] == [first.pk, second.pk]
     assert body["favorites"][0] == {"location": first.pk, "name": "Halle Nord", "project_id": 4711, "city": "Köln"}
 
@@ -47,8 +48,33 @@ def test_pinning_twice_keeps_one_favorite(api_client, staff):
     assert ProgeoFavoriteLocation.objects.using(f.DB).filter(user_id=staff.pk).count() == 1
 
 
-def test_at_most_ten_favorites(api_client, staff):
+def test_staff_pin_at_most_twenty_five_favorites(api_client, staff):
     account = f.make_account()
+    for _ in range(25):
+        assert _pin(api_client, f.make_location(account)).status_code == 200
+
+    response = _pin(api_client, f.make_location(account))
+
+    assert response.status_code == 400
+    assert response.json()["code"] == "favorites_full"
+    assert "25" in response.json()["reason"]
+    assert ProgeoFavoriteLocation.objects.using(f.DB).filter(user_id=staff.pk).count() == 25
+
+
+def test_superusers_get_the_staff_limit(api_client):
+    user = f.make_user()
+    user.is_superuser = True
+    user.save(update_fields=["is_superuser"])
+    api_client.force_authenticate(user=user)
+
+    assert api_client.get(URL).json()["max"] == 25
+
+
+def test_customers_pin_at_most_ten_favorites(api_client):
+    account = f.make_account()
+    user = f.make_user(accounts=[account])
+    api_client.force_authenticate(user=user)
+    assert api_client.get(URL).json()["max"] == 10
     for _ in range(10):
         assert _pin(api_client, f.make_location(account)).status_code == 200
 
@@ -56,7 +82,7 @@ def test_at_most_ten_favorites(api_client, staff):
 
     assert response.status_code == 400
     assert response.json()["code"] == "favorites_full"
-    assert ProgeoFavoriteLocation.objects.using(f.DB).filter(user_id=staff.pk).count() == 10
+    assert ProgeoFavoriteLocation.objects.using(f.DB).filter(user_id=user.pk).count() == 10
 
 
 def test_favorites_are_per_user(api_client, staff):
