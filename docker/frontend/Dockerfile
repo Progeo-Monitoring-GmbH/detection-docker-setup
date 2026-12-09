@@ -1,4 +1,4 @@
-FROM node:26.13.1-alpine AS node
+FROM node:26.14.0-alpine AS node
 
 WORKDIR /home/progeo-frontend
 
