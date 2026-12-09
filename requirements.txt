@@ -51,7 +51,7 @@ sentry-sdk~=2.75.0      # error tracking -> GlitchTip, only active with SENTRY_D
 supervisor~=4.3.0      # supervisord/supervisorctl of the backend container - from pip, not apk
 tablib~=3.10.0
 Twisted[tls,http2]~=26.10.0   # extras for daphne: TLS + HTTP/2
-uvicorn~=0.54.0
+uvicorn~=0.55.0
 websockets~=17.4        # WebSocket support for uvicorn (run-server.sh, WEB_WORKERS>1)
 
 
