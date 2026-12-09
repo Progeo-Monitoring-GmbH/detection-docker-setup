@@ -2,7 +2,10 @@
 POST photos/ with the image as base64 in JSON (the app's client speaks JSON
 only). The id is the app's - sending a photo twice stores it once. The file
 goes to MEDIA_ROOT/flasher/photos/ (served to staff only, AuthenticatedMediaView);
-the row says what it shows and who sent it."""
+the row says what it shows and who sent it.
+
+For the staff page /staff/flasher/ (3.8): GET photos/ lists them, newest
+first, GET photos/<id>/image/ hands out the file (?thumb=1: a small JPEG)."""
 
 import base64
 import binascii
@@ -12,9 +15,10 @@ import uuid
 
 from django.core.files.base import ContentFile
 from django.db import IntegrityError, transaction
-from PIL import Image, UnidentifiedImageError
+from django.db.models import Q
+from PIL import Image, ImageOps, UnidentifiedImageError
 
-from progeo.flasher.common import DB, audit, bad_request, check_serial, json_object, parse_time, t
+from progeo.flasher.common import DB, audit, bad_request, check_serial, iso, json_object, not_found, parse_time, t
 from progeo.flasher.models import FlasherAudit, FlasherPhoto
 
 Action = FlasherAudit.Action
@@ -88,8 +92,9 @@ def _same(photo_id, sha256):
 
 def store_photo(data, user):
     """POST photos/ - returns (photo, new). For a router (serial), a device
-    profile (profile_id, device_hash, profile_name) or, with a caption,
-    for nothing in particular."""
+    profile (profile_id, device_hash, profile_name) or for nothing in
+    particular (taken on the app's start page); the caption is optional.
+    Markings the user drew are part of the image."""
     from progeo.flasher.routers import _locked
 
     json_object(data)
@@ -101,9 +106,6 @@ def store_photo(data, user):
     device_hash = _text(data, "device_hash", 64)
     profile_name = _text(data, "profile_name", 255)
     caption = _text(data, "caption", MAX_CAPTION) or ""
-    if serial is None and profile_id is None and not caption:
-        raise bad_request(t("Zum Foto fehlt ein Router, ein Profil oder eine Beschreibung.",
-                            "The photo needs a router, a profile or a caption."))
     taken_text = data.get("taken_at")
     taken = parse_time(taken_text, "taken_at")
     if len(taken_text) > 64:
@@ -143,3 +145,88 @@ def store_photo(data, user):
         photo.image.delete(save=False)
         raise
     return photo, True
+
+
+# ---------------------------------------------------------------------------- the staff page
+
+PAGE_SIZE = 48
+MAX_PAGE_SIZE = 200
+THUMB_PX = 480
+# Searched by ?q= - what the page shows of a photo.
+SEARCHED = ("caption", "serial", "profile_name", "device_hash", "received_by__username",
+            "received_by__first_name", "received_by__last_name")
+
+
+def _number(params, field, default, maximum):
+    value = params.get(field)
+    if value in (None, ""):
+        return default
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise bad_request(t(f"{field}: Zahl erwartet.", f"{field}: number expected.")) from None
+    if number < 0:
+        raise bad_request(t(f"{field}: Zahl erwartet.", f"{field}: number expected."))
+    return min(number, maximum)
+
+
+def photo_row(photo):
+    """A photo as the staff page shows it - without the file (image/)."""
+    sender = photo.received_by
+    return {
+        "id": str(photo.pk), "serial": photo.serial,
+        "profile_id": str(photo.profile_id) if photo.profile_id else None,
+        "device_hash": photo.device_hash, "profile_name": photo.profile_name,
+        "caption": photo.caption, "taken_at": iso(photo.taken_at), "received_at": iso(photo.received_at),
+        "received_by": ({"username": sender.username, "name": sender.get_full_name()} if sender else None),
+        "content_type": photo.content_type, "size": photo.size, "width": photo.width, "height": photo.height,
+    }
+
+
+def list_photos(params):
+    """GET photos/?q=&offset=&limit=: the photos, newest (taken) first - a
+    page of them and how many match."""
+    photos = FlasherPhoto.objects.using(DB).select_related("received_by").order_by("-taken_at", "-received_at")
+    query = (params.get("q") or "").strip()
+    for word in query.split():
+        match = Q()
+        for field in SEARCHED:
+            match |= Q(**{f"{field}__icontains": word})
+        photos = photos.filter(match)
+    offset = _number(params, "offset", 0, 10**9)
+    limit = _number(params, "limit", PAGE_SIZE, MAX_PAGE_SIZE) or PAGE_SIZE
+    return {
+        "photos": [photo_row(photo) for photo in photos[offset:offset + limit]],
+        "total": photos.count(), "offset": offset, "limit": limit,
+    }
+
+
+def get_photo(photo_id):
+    try:
+        key = uuid.UUID(str(photo_id))
+    except ValueError:
+        raise not_found() from None
+    photo = FlasherPhoto.objects.using(DB).filter(pk=key).first()
+    if photo is None or not photo.image:
+        raise not_found()
+    return photo
+
+
+def photo_content(photo, thumb=False):
+    """(bytes, content type) of the file - with `thumb` a JPEG of at most
+    THUMB_PX px (for the page's tiles: the app's photos are ~1 MB each).
+    A missing file is a 404."""
+    try:
+        with photo.image.open("rb") as file:
+            content = file.read()
+    except (FileNotFoundError, OSError):
+        raise not_found() from None
+    if not thumb:
+        return content, photo.content_type
+    with Image.open(io.BytesIO(content)) as image:
+        image.draft("RGB", (THUMB_PX, THUMB_PX))
+        small = ImageOps.exif_transpose(image).convert("RGB")
+        small.thumbnail((THUMB_PX, THUMB_PX))
+        out = io.BytesIO()
+        small.save(out, format="JPEG", quality=80)
+    return out.getvalue(), "image/jpeg"

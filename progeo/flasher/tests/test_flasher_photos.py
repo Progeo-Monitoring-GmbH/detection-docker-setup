@@ -160,7 +160,6 @@ def test_base64_with_line_breaks_is_fine(api_client, installer):
     {"content_base64": base64.b64encode(b"GIF89a not a photo").decode()},
     {"content_base64": base64.b64encode(image_bytes("GIF")).decode()},
     {"content_base64": base64.b64encode(JPEG[: len(JPEG) // 2]).decode()},
-    {"serial": None, "profile_id": None, "caption": "  "},
 ])
 def test_bad_input_is_400_with_a_reason(api_client, installer, media, changes):
     response = post(api_client, body(**changes))
@@ -182,10 +181,13 @@ def test_too_large_is_refused_before_decoding(api_client, installer, monkeypatch
     assert "15 MB" in response.json()["reason"]
 
 
-def test_a_photo_without_router_or_profile_needs_a_caption(api_client, installer):
-    data = body(serial=None, caption="Zählerschrank Halle 2")
+@pytest.mark.parametrize("caption", ["Zählerschrank Halle 2", "", "  ", None])
+def test_router_profile_and_caption_are_all_optional(api_client, installer, caption):
+    data = body(serial=None, caption=caption)
     assert post(api_client, data).status_code == 200
-    assert FlasherPhoto.objects.using(f.DB).get(pk=data["id"]).router is None
+    photo = FlasherPhoto.objects.using(f.DB).get(pk=data["id"])
+    assert photo.router is None
+    assert photo.caption == (caption or "").strip()
 
 
 # ============================================================================== admin, deleting
@@ -215,3 +217,121 @@ def test_deleting_a_photo_removes_its_file(api_client, installer, media):
     assert path.exists()
     photo.delete()
     assert not path.exists()
+
+
+# ============================================================================== the staff page (3.8)
+
+
+def image_url(photo_id, thumb=False):
+    return f"{URL}{photo_id}/image/{'?thumb=1' if thumb else ''}"
+
+
+@pytest.fixture
+def staff(api_client):
+    user = f.make_user(staff=True)
+    api_client.force_authenticate(user=user)
+    return user
+
+
+def upload(api_client, **changes):
+    """A photo as an installer's app sends it - then logged out again."""
+    sender = f.make_user(perms=(FLASHER,), first_name="Mia", last_name="Monteur")
+    api_client.force_authenticate(user=sender)
+    data = body(**changes)
+    assert post(api_client, data).status_code == 200
+    api_client.force_authenticate(user=None)
+    return data
+
+
+def test_the_list_and_images_are_for_staff_only(api_client, installer):
+    data = upload(api_client)
+    api_client.force_authenticate(user=installer)  # module_flasher_enabled, but no staff
+    assert api_client.get(URL).status_code == 403
+    assert api_client.get(image_url(data["id"])).status_code == 403
+    api_client.force_authenticate(user=None)
+    assert api_client.get(URL).status_code == 401
+
+
+def test_staff_need_no_flasher_permission_to_read(api_client):
+    api_client.force_authenticate(user=f.make_user(staff=True, implied=False))
+    assert api_client.get(URL).status_code == 200
+
+
+def test_the_list_shows_caption_subject_and_sender_newest_first(api_client, staff):
+    older = upload(api_client, taken_at="2026-12-01T08:00:00+01:00", caption="Antenne am Mast")
+    newer = upload(api_client, serial=None, profile_id=PROFILE_ID, device_hash="7011-03", profile_name="Halle 3",
+                   taken_at="2026-12-08T09:30:00+01:00", caption="Sensor 3 an der Rinne")
+    api_client.force_authenticate(user=staff)
+
+    response = api_client.get(URL)
+    assert response.status_code == 200
+    result = response.json()
+    assert (result["total"], result["offset"], result["limit"]) == (2, 0, photos.PAGE_SIZE)
+    assert [row["id"] for row in result["photos"]] == [newer["id"], older["id"]]
+    first = result["photos"][0]
+    assert first["caption"] == "Sensor 3 an der Rinne"
+    assert (first["serial"], first["profile_id"], first["device_hash"], first["profile_name"]) == (
+        None, PROFILE_ID, "7011-03", "Halle 3")
+    assert first["taken_at"].startswith("2026-12-08T09:30:00")
+    assert first["received_by"]["name"] == "Mia Monteur"
+    assert (first["content_type"], first["width"], first["height"], first["size"]) == ("image/jpeg", 64, 48, len(JPEG))
+    assert "image" not in first and "sha256" not in first
+
+
+@pytest.mark.parametrize("query, expected", [
+    ("rinne", ["rinne"]),
+    ("halle", ["rinne"]),
+    ("sensor rinne", ["rinne"]),
+    ("antenne rinne", []),
+    (SERIAL[:6], ["mast"]),
+    ("monteur", ["mast", "rinne"]),
+    ("nichts", []),
+])
+def test_the_search_looks_at_every_word(api_client, staff, query, expected):
+    ids = {
+        "mast": upload(api_client, caption="Antenne am Mast", taken_at="2026-12-01T08:00:00+01:00")["id"],
+        "rinne": upload(api_client, serial=None, profile_id=PROFILE_ID, profile_name="Halle 3",
+                        caption="Sensor an der Rinne", taken_at="2026-12-02T08:00:00+01:00")["id"],
+    }
+    api_client.force_authenticate(user=staff)
+    found = [row["id"] for row in api_client.get(URL, {"q": query}).json()["photos"]]
+    assert sorted(found) == sorted(ids[name] for name in expected)
+
+
+def test_the_list_comes_in_pages(api_client, staff):
+    ids = [upload(api_client, taken_at=f"2026-12-0{day}T08:00:00+01:00")["id"] for day in (1, 2, 3)]
+    api_client.force_authenticate(user=staff)
+    page = api_client.get(URL, {"offset": 1, "limit": 1}).json()
+    assert page["total"] == 3
+    assert [row["id"] for row in page["photos"]] == [ids[1]]
+    assert api_client.get(URL, {"limit": 10_000}).json()["limit"] == photos.MAX_PAGE_SIZE
+    assert api_client.get(URL, {"offset": "x"}).status_code == 400
+
+
+def test_the_image_is_the_stored_file(api_client, staff):
+    data = upload(api_client)
+    api_client.force_authenticate(user=staff)
+    response = api_client.get(image_url(data["id"]))
+    assert response.status_code == 200
+    assert response["Content-Type"] == "image/jpeg"
+    assert response["Cache-Control"] == "private, max-age=86400"
+    assert response.content == JPEG
+
+
+def test_the_thumbnail_is_a_small_jpeg(api_client, staff):
+    data = upload(api_client, content_base64=base64.b64encode(image_bytes("PNG", size=(1600, 1200))).decode())
+    api_client.force_authenticate(user=staff)
+    response = api_client.get(image_url(data["id"], thumb=True))
+    assert response.status_code == 200
+    assert response["Content-Type"] == "image/jpeg"
+    with Image.open(io.BytesIO(response.content)) as thumb:
+        assert (thumb.format, thumb.size) == ("JPEG", (photos.THUMB_PX, 360))
+
+
+def test_an_unknown_photo_or_missing_file_is_404(api_client, staff, media):
+    assert api_client.get(image_url(uuid.uuid4())).status_code == 404
+    assert api_client.get(image_url("kein-foto")).status_code == 404
+    data = upload(api_client)
+    (media / FlasherPhoto.objects.using(f.DB).get(pk=data["id"]).image.name).unlink()
+    api_client.force_authenticate(user=staff)
+    assert api_client.get(image_url(data["id"])).status_code == 404

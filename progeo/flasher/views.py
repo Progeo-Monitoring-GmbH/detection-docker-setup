@@ -14,10 +14,12 @@ Permissions: module_flasher_enabled for everything (also to WRITE
 credentials), module_routers_credentials to READ them (GET routers/<serial>/
 then has "credentials") and to download backups (admin). Assignments
 (assignments.py): GET assigned/ - what staff assigned to the user - needs
-only a login; assignments/ is for staff (is_staff or is_superuser)."""
+only a login; assignments/ is for staff (is_staff or is_superuser), as are
+GET photos/ and photos/<id>/image/ (the photos on the staff page)."""
 
 import uuid
 
+from django.http import HttpResponse
 from rest_framework.exceptions import AuthenticationFailed, NotAuthenticated, ParseError
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -137,11 +139,38 @@ class RouterBackupsView(_FlasherView):
 # ---------------------------------------------------------------------------- photos
 
 class PhotosView(_FlasherView):
-    """POST photos/ (3.7): a photo of an installation."""
+    """POST photos/ (3.7): a photo of an installation - GET photos/ (3.8):
+    the list for the staff page, staff only."""
+
+    def check_flasher_permission(self, user):
+        if self.request.method == "GET":
+            assignments.check_staff(user)
+        else:
+            super().check_flasher_permission(user)
+
+    def get(self, request):
+        return Response(photos.list_photos(request.query_params))
 
     def post(self, request):
         photo, new = photos.store_photo(request.data, request.user)
         return Response({"stored": True, "id": str(photo.pk), "new": new})
+
+
+class PhotoImageView(_FlasherView):
+    """GET photos/<id>/image/ (3.8): the file, ?thumb=1 a small JPEG - staff
+    only. Private: never in a shared cache; a photo does not change."""
+
+    def check_flasher_permission(self, user):
+        assignments.check_staff(user)
+
+    def get(self, request, photo_id):
+        photo = photos.get_photo(photo_id)
+        thumb = request.query_params.get("thumb") in ("1", "true")
+        content, content_type = photos.photo_content(photo, thumb=thumb)
+        response = HttpResponse(content, content_type=content_type)
+        response["Cache-Control"] = "private, max-age=86400"
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
 
 
 # ---------------------------------------------------------------------------- profiles

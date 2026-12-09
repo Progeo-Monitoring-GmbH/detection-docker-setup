@@ -223,7 +223,7 @@ const HUB_GROUPS: HubGroupDef[] = [
         carriesLocation: true,
       }),
       single({
-        // The LUA Flasher app: which profiles and routers each user's app loads.
+        // The LUA Flasher app: which profiles and routers each user's app loads, and the installers' photos.
         key: 'flasher-assignments',
         labelKey: 'sidebar_flasher_assignments',
         icon: Router,
