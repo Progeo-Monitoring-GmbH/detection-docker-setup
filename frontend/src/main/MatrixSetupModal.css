@@ -222,3 +222,55 @@
   color: #2fa36b;
   font-weight: 600;
 }
+
+/* The user's real chat address (steps 2) - to check it in the app. */
+.matrix-setup-address {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #f4f2f1;
+}
+
+.matrix-setup-address-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #4f4949;
+}
+
+.matrix-setup-address-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.matrix-setup-address-row code {
+  font-size: 15px;
+  font-weight: 700;
+  color: #1f1b1b;
+  word-break: break-all;
+}
+
+.matrix-setup-address-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border: 1px solid #d6d1cf;
+  border-radius: 999px;
+  background: #fff;
+  font-size: 12px;
+  color: #4f4949;
+}
+
+/* Step 1: no account of its own in the app, not matrix.org. */
+.matrix-setup-warning {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--bs-warning-bg-subtle);
+  color: var(--bs-warning-text-emphasis);
+  font-size: 13px;
+}

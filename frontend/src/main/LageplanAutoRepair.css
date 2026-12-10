@@ -276,3 +276,38 @@
   stroke: var(--progeo-blue);
   fill: var(--progeo-blue);
 }
+
+/* A line rejected in the review (no MPLE line): grey, dashed. */
+.auto-repair-line--rejected line,
+.auto-repair-line--rejected circle {
+  stroke: #9ca3af;
+  fill: #9ca3af;
+  stroke-dasharray: 6 5;
+}
+
+.auto-repair-line--rejected text {
+  fill: #6b7280;
+}
+
+/* The gap bridged between the joined pieces of a broken line. */
+.auto-repair-line .auto-repair-line-link {
+  stroke-width: 3;
+  stroke-dasharray: 4 4;
+  opacity: 0.9;
+}
+
+/* Connecting: the next line clicked continues the selected one. */
+.auto-repair-overview-svg--connecting .auto-repair-line--pickable {
+  cursor: crosshair;
+}
+
+.auto-repair-status--rejected {
+  color: var(--bs-secondary-color);
+  background: var(--bs-secondary-bg);
+}
+
+.auto-repair-number--rejected {
+  color: var(--bs-secondary-color);
+  font-weight: 500;
+  text-decoration: line-through;
+}

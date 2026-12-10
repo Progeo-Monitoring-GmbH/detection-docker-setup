@@ -12,6 +12,17 @@
   color: #8b8383;
 }
 
+/* The tabs: Zuweisungen, Fotos - a tab's panels apart as the page's. */
+.nav-tabs.fa-tabs {
+  margin-top: 4px;
+}
+
+.fa-page > .tab-content > .tab-pane.active {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 /* The picked user - above DataTable's own row background. */
 .fa-page .rdt_TableRow.fa-selected-row {
   background-color: var(--progeo-track-soft);

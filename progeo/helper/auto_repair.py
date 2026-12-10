@@ -75,11 +75,13 @@ def remember_applied(db_name: str, lageplan_id: int, review, placed: dict) -> bo
     edits = review.get("edits") if isinstance(review.get("edits"), dict) else {}
     created = [number for number in review.get("created") or [] if isinstance(number, int)] \
         if isinstance(review.get("created"), list) else []
+    count = placed.get("moved", 0) + placed.get("created", 0)
+    # Kept before any line had its number: the review only, to finish later.
+    message = f"{count} measure point(s) placed on the plan's marks" if count else \
+        "review saved - no measure point placed yet"
     _set_status(db_name, lageplan_id, APPLIED, result={**review["result"], "lageplan_id": int(lageplan_id)},
                 placed={key: placed.get(key, 0) for key in ("moved", "created", "kept")},
-                review={"edits": edits, "created": created},
-                message=f"{placed.get('moved', 0) + placed.get('created', 0)} measure point(s) placed on the "
-                        "plan's marks")
+                review={"edits": edits, "created": created}, message=message)
     return True
 
 

@@ -6,7 +6,7 @@ import SearchableDataTable, { ROW_CLICK, type SearchableColumn } from '../compon
 import { repeatedTestId } from '../testIds';
 import { type AutoOrderResult, mpleLabel, newBadges, type ReviewedCable } from './autoRepair';
 import CableOverview from './AutoRepairCableOverview';
-import { STATUS_LABELS, statusOf } from './autoRepairView';
+import { classNames, STATUS_LABELS, statusOf } from './autoRepairView';
 import type { AutoRepairReview, useAutoRepairPoints } from './useAutoRepair';
 
 /** The review's edits for the cells (the columns stay constant). */
@@ -14,41 +14,120 @@ const EditContext = createContext<AutoRepairReview['context']>({
   edit: () => undefined,
 });
 
-/** The MPLE number of a line (given with the badges, AutoRepairBadges). */
+/** A line's number cell text: rejected, without a number or its MPLE. */
+const numberText = (cable: ReviewedCable) => {
+  if (cable.rejected) {
+    return 'rejected';
+  }
+  return cable.number == null ? 'no number' : mpleLabel(cable.number);
+};
+
+/** The MPLE number of a line (given with the badges, AutoRepairBadges) - and how many pieces were joined into it. */
 const NumberCell = ({ cable }: { cable: ReviewedCable }) => (
   <span
-    className={cable.number == null ? 'auto-repair-number auto-repair-number--open' : 'auto-repair-number'}
+    className={classNames(
+      'auto-repair-number',
+      cable.number == null && 'auto-repair-number--open',
+      cable.rejected && 'auto-repair-number--rejected',
+    )}
     {...repeatedTestId('auto-repair-number', cable.index)}
     {...ROW_CLICK}
   >
-    {cable.number == null ? 'no number' : mpleLabel(cable.number)}
+    {numberText(cable)}
+    {cable.joined.length > 0 && (
+      <span className="auto-repair-muted" title="Pieces of a broken line, joined">
+        {' '}
+        ({cable.joined.length + 1} pieces)
+      </span>
+    )}
   </span>
 );
 
-/** The line the next badge numbers - and its number to remove. */
-const BadgesHead = ({ selected, onClear }: { selected: ReviewedCable | null; onClear: () => void }) => (
-  <div className="auto-repair-badges-head">
-    {selected ? (
+/** What the head says about the selected line. */
+const SelectedText = ({ selected, connecting }: { selected: ReviewedCable; connecting: boolean }) => {
+  if (connecting) {
+    return (
       <span data-testid="auto-repair-selected">
-        Line with <b>{selected.marks.length}</b> sensor(s)
-        {selected.number != null ? (
-          <>
-            {' '}
-            - now <b>{mpleLabel(selected.number)}</b>
-          </>
-        ) : (
-          ' - no number yet'
-        )}
-        : click its number
+        <b>Connect:</b> click the line on the plan or in the table that continues this one
       </span>
-    ) : (
-      <span className="auto-repair-muted">Click a line on the plan or in the table, then its number.</span>
-    )}
-    {selected?.number != null && (
-      <PillButton variant="ghost" label="Remove number" onClick={onClear} testId="auto-repair-clear" />
-    )}
-  </div>
-);
+    );
+  }
+  if (selected.rejected) {
+    return (
+      <span data-testid="auto-repair-selected">
+        Line with <b>{selected.marks.length}</b> sensor(s) - <b>rejected</b>, its marks are left out
+      </span>
+    );
+  }
+  return (
+    <span data-testid="auto-repair-selected">
+      Line with <b>{selected.marks.length}</b> sensor(s)
+      {selected.joined.length > 0 && ` in ${selected.joined.length + 1} pieces`}
+      {selected.number != null ? (
+        <>
+          {' '}
+          - now <b>{mpleLabel(selected.number)}</b>
+        </>
+      ) : (
+        ' - no number yet'
+      )}
+      : click its number
+    </span>
+  );
+};
+
+/** The line the next badge numbers - and what else can be done with it:
+ * remove its number, connect it to the line that continues it (a line the
+ * plan broke), separate its pieces again, reject it (no MPLE line). */
+const BadgesHead = ({ review }: { review: AutoRepairReview }) => {
+  const { selectedCable: selected, connecting } = review;
+  if (!selected) {
+    return (
+      <div className="auto-repair-badges-head">
+        <span className="auto-repair-muted">Click a line on the plan or in the table, then its number.</span>
+      </div>
+    );
+  }
+  return (
+    <div className="auto-repair-badges-head">
+      <SelectedText selected={selected} connecting={connecting} />
+      {selected.number != null && !selected.rejected && !connecting && (
+        <PillButton variant="ghost" label="Remove number" onClick={review.clearNumber} testId="auto-repair-clear" />
+      )}
+      {!selected.rejected && (
+        <PillButton
+          variant="ghost"
+          label={connecting ? 'Cancel connecting' : 'Connect…'}
+          title="Join the line that continues this one - where the plan broke it"
+          onClick={() => review.setConnecting(!connecting)}
+          testId="auto-repair-connect"
+        />
+      )}
+      {selected.joined.length > 0 && !connecting && (
+        <PillButton
+          variant="ghost"
+          label="Separate"
+          title="The joined pieces apart again - each a line of its own"
+          onClick={review.separate}
+          testId="auto-repair-separate"
+        />
+      )}
+      {!connecting && (
+        <PillButton
+          variant="ghost"
+          label={selected.rejected ? 'Restore line' : 'Reject line'}
+          title={
+            selected.rejected
+              ? 'Count this line again'
+              : 'No MPLE line (found by mistake): its marks are left out, its number is free'
+          }
+          onClick={review.toggleRejected}
+          testId="auto-repair-reject"
+        />
+      )}
+    </div>
+  );
+};
 
 /** Numbers no line has, added as badges - one ("7") or a range ("50-56":
  * all seven) - or why they can't be. */
@@ -119,7 +198,7 @@ const AutoRepairBadges = ({ review }: { review: AutoRepairReview }) => {
   const { free, selectedCable: selected } = review;
   return (
     <div className="auto-repair-badges" data-testid="auto-repair-badges">
-      <BadgesHead selected={selected} onClear={review.clearNumber} />
+      <BadgesHead review={review} />
       <div className="auto-repair-badge-row">
         {free.map((number) => (
           <button
@@ -167,8 +246,15 @@ const DirectionCell = ({ cable }: { cable: ReviewedCable }) => {
   );
 };
 
-/** A line's label state, with the recognition's confidence. */
+/** A line's label state, with the recognition's confidence - or rejected. */
 const StatusCell = ({ cable }: { cable: ReviewedCable }) => {
+  if (cable.rejected) {
+    return (
+      <span className="auto-repair-status auto-repair-status--rejected" {...ROW_CLICK}>
+        Rejected
+      </span>
+    );
+  }
   const status = statusOf(cable);
   return (
     <span className={`auto-repair-status auto-repair-status--${status}`} {...ROW_CLICK}>
@@ -183,18 +269,19 @@ const COLUMNS: SearchableColumn<ReviewedCable>[] = [
     id: 'mple',
     name: 'MPLE',
     // The lines still without a number first - they are the ones to give one.
-    selector: (row) => row.number ?? -1,
+    // Rejected lines last.
+    selector: (row) => (row.rejected ? Number.MAX_SAFE_INTEGER : (row.number ?? -1)),
     sortable: true,
-    searchText: (row) => (row.number != null ? mpleLabel(row.number) : 'no number'),
+    searchText: numberText,
     cell: (row) => <NumberCell cable={row} />,
     width: '120px',
   },
   {
     id: 'status',
     name: 'Label',
-    selector: (row) => ['unreadable', 'inferred', 'read'].indexOf(statusOf(row)),
+    selector: (row) => (row.rejected ? 3 : ['unreadable', 'inferred', 'read'].indexOf(statusOf(row))),
     sortable: true,
-    searchText: (row) => STATUS_LABELS[statusOf(row)],
+    searchText: (row) => (row.rejected ? 'Rejected' : STATUS_LABELS[statusOf(row)]),
     cell: (row) => <StatusCell cable={row} />,
   },
   {
@@ -244,6 +331,23 @@ const AutoRepairSummary = ({ shown, planPointCount }: { shown: AutoOrderResult; 
 
 type AutoRepairPoints = ReturnType<typeof useAutoRepairPoints>;
 
+/** The apply button: the points it places - or, with none yet, saving the review. */
+const applyLabel = (busy: 'reading' | 'storing' | null, count: number, made: number) => {
+  if (busy === 'storing') {
+    return 'Storing…';
+  }
+  if (!count) {
+    return 'Save review';
+  }
+  return `Apply order (${count} points${made ? `, ${made} new` : ''})`;
+};
+
+/** Below the apply button: what applying does - lines left without a number included. */
+const applyHint = (open: number) =>
+  open
+    ? `The canvas shows the new order. ${open} line(s) without a number are left out for now - the review is saved, give them their number later and apply again.`
+    : 'The canvas shows the new order - the numbers stay, the points move onto the marks.';
+
 /** Applying the order (or discarding it) - and why it can't be applied yet. */
 const ApplyBar = ({
   points,
@@ -259,22 +363,20 @@ const ApplyBar = ({
   onDiscard: () => void;
 }) => {
   const { places, created, problem } = points;
+  const count = places.length + created.length;
   return (
     <div className="auto-repair-actions">
       <PillButton
         variant="accent"
-        label={
-          busy === 'storing'
-            ? 'Storing…'
-            : `Apply order (${places.length + created.length} points${created.length ? `, ${created.length} new` : ''})`
-        }
+        label={applyLabel(busy, count, created.length)}
+        title={count ? undefined : 'No line has its number yet - the review is saved to finish it later'}
         onClick={onApply}
-        disabled={busy !== null || problem !== null || !points.marks.length || !canEdit}
+        disabled={busy !== null || problem !== null || !canEdit}
         testId="auto-repair-apply"
       />
       <PillButton variant="ghost" label="Discard" onClick={onDiscard} disabled={busy !== null} testId="auto-repair-discard" />
       <span className={problem ? 'auto-repair-problem' : 'auto-repair-muted'} data-testid="auto-repair-problem">
-        {problem ?? 'The canvas shows the new order - the numbers stay, the points move onto the marks.'}
+        {problem ?? applyHint(points.open)}
       </span>
     </div>
   );
@@ -316,7 +418,8 @@ const AutoRepairReviewPanel = ({
           cables={cables}
           highlighted={highlight.value}
           selected={review.selected}
-          onSelect={review.setSelected}
+          connecting={review.connecting}
+          onSelect={review.pick}
           onHighlight={highlight.set}
         />
         <div className="auto-repair-table" onMouseLeave={() => highlight.set(null)}>
@@ -328,7 +431,7 @@ const AutoRepairReviewPanel = ({
             testId="auto-repair-table"
             defaultSortFieldId="mple"
             pointerOnHover
-            onRowClicked={(row) => review.setSelected(row.index)}
+            onRowClicked={(row) => review.pick(row.index)}
             conditionalRowStyles={review.rowStyles}
             onRowMouseEnter={(row) => highlight.set(row.index)}
             pagination={cables.length > 20}

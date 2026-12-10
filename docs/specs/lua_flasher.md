@@ -38,6 +38,8 @@ Datei-Sicherung, aber das ist kein Ersatz für den Server.
 | 3.4 | `POST /v1/flasher/routers/<serial>/reports/` | Installationsbericht | mittel |
 | 3.5 | `POST /v1/flasher/routers/<serial>/backups/` | Konfig-Sicherung des Routers (Datei) | mittel |
 | 3.6 | `GET /v1/flasher/routers/` | Liste ohne Geheimnisse (neues Handy, Übersicht) | niedrig |
+| 3.7 | `POST /v1/flasher/photos/` | Foto einer Installation (Router und/oder Profil) | mittel |
+| 3.8 | `GET /v1/flasher/photos/`, `GET /v1/flasher/photos/<id>/image/` | Fotos auf der Staff-Seite (nur Staff) | mittel |
 | 4.1 | `GET /v1/flasher/profiles/` | Profile, gefiltert nach Projekt / Änderungsdatum | **hoch** |
 | 4.2 | `GET /v1/flasher/profiles/<id>/` | ein Profil | **hoch** |
 | 4.3 | `PUT /v1/flasher/profiles/<id>/` | Profil anlegen/ändern (mit Versionsprüfung) | **hoch** |
@@ -314,6 +316,45 @@ mit `STATS`:
 `{"routers": [<Datensatz ohne credentials>, …]}`, optional `?changed_since=<ISO-Zeit>`. Damit kann ein
 neues Handy die Router der Kollegen laden. Die Zugangsdaten holt es dann einzeln über 3.1.
 
+### 3.7 `POST /v1/flasher/photos/`
+
+Fotos der Installation (Montageort, Etiketten, Verkabelung), aufgenommen in der App: am Router, am
+Profil oder auf der Startseite. Nach der Aufnahme kann man mit dem Finger Bereiche markieren; die
+Markierungen sind Teil des gesendeten Bildes. Sie warten auf dem Handy, bis es online ist (`PhotoSync`), und gehen
+einzeln an den Server.
+
+```json
+{"id": "<UUID der App>", "serial": "6009511745", "profile_id": "<UUID>", "device_hash": "7011-03",
+ "profile_name": "Halle 3", "caption": "Router im Schaltschrank", "taken_at": "2026-12-09T10:15:30+01:00",
+ "file_name": "<id>.jpg", "content_type": "image/jpeg", "content_base64": "…"}
+```
+
+- `id` vergibt die App, sie ist der Primärschlüssel. Dieselbe ID mit demselben Bild ergibt 200 mit
+  `"new": false`; mit einem anderen Bild 400.
+- `serial` und/oder `profile_id` (mit `device_hash` und `profile_name` zum Zeitpunkt der Aufnahme).
+  Das Profil kann nur auf dem Handy existieren, darum kein Fremdschlüssel. Beides ist optional (Fotos
+  von der Startseite), ebenso `caption`. Mit `serial` wird der Router angelegt, falls er neu ist (wie bei 3.4/3.5).
+- Nur JPEG und PNG, geprüft mit Pillow, bis 15 MB und 50 Megapixel, sonst 400 mit `reason`. Die App
+  schickt JPEG mit höchstens 2048 px, aufrecht gedreht und ohne EXIF-Daten (kein Standort).
+- Ablage: `MEDIA_ROOT/flasher/photos/<Jahr>/<Monat>/<id>.jpg`, Zeile `FlasherPhoto`. Ausgeliefert
+  über `/media/` (AuthenticatedMediaView): nur Staff, Kunden nicht. Löschen der Zeile löscht die Datei.
+- Admin: Liste „photos" mit Vorschaubild, Detailseite mit großer Vorschau, auf der Router-Seite als
+  Inline. Audit: `photo_stored`.
+- Antwort 200 `{"stored": true, "id": "<id>", "new": true}`.
+
+### 3.8 `GET /v1/flasher/photos/` und `GET /v1/flasher/photos/<id>/image/`
+
+Die Fotos auf der Staff-Seite `/staff/flasher/` (Tab „Fotos“). Nur Staff (`is_staff` oder
+`is_superuser`, wie `assignments/`), sonst 403; die App braucht beides nicht.
+
+- `GET photos/?q=&offset=&limit=`: neueste Aufnahme zuerst, `limit` Standard 48, höchstens 200.
+  `q` sucht jedes Wort in Beschreibung, Seriennummer, Profil, Device-Hash und Absender.
+  Antwort `{"photos": [...], "total": <Treffer>, "offset": 0, "limit": 48}`; ein Foto:
+  `id, serial, profile_id, device_hash, profile_name, caption, taken_at, received_at,
+  received_by {username, name} | null, content_type, size, width, height` – ohne die Datei.
+- `GET photos/<id>/image/`: die Datei (JPEG/PNG); mit `?thumb=1` ein JPEG von höchstens 480 px für
+  die Kacheln. Unbekannte ID oder fehlende Datei: 404. `Cache-Control: private`.
+
 ## 4. Profile
 
 Ein Profil ist die Konfiguration **eines Geräts**:
@@ -472,7 +513,7 @@ mit WLAN- und Router-Passwort und Geräte-Token. Bestehende Einträge bereinigt
    - `RouterReport`, `RouterBackup`: eindeutig über `(serial, created)`.
    - `FlasherProfile`: versioniert, verschlüsselt, mit `device_hash`, `project_id` und Löschmarke.
    - Audit-Einträge.
-5. Endpunkte 3.1–3.5 und 4.1–4.4 (3.6 später), mit den Antwortformaten aus Abschnitt 2.
+5. Endpunkte 3.1–3.5, 3.7 und 4.1–4.4 (3.6 später), mit den Antwortformaten aus Abschnitt 2.
 6. Admin-Seiten: Router mit Berichten und Zugangsdaten-Versionen (Werte nur per protokolliertem Klick),
    Profile mit Versionen. Dazu je eine eigene, nur lesbare Liste aller Zugangsdaten-Versionen,
    Sicherungen, Profil-Versionen und Zuweisungen. Sie zeigt nur Metadaten; Werte und Dateien gibt es

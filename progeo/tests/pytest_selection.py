@@ -16,7 +16,8 @@ AREA_MODULES = {
     """,
     "alarms": """
         admin_overview_and_test_notification alarm_archive_split alarm_episodes alarm_evaluation_and_check alarm_thresholds_unit
-        alarm_overview_api alarm_report_api alarm_severity_and_clusters escalations_api suspicion_clusters
+        alarm_overview_api alarm_report_api alarm_severity_and_clusters escalations_api help_requests suspicion_clusters
+        suspicion_segments
         threshold_fine_tune cleanup_alarms_command measure_events_core measure_events_store measure_events_api measure_events_export
         measure_events_scan measure_events_manual measure_events_points measure_events_corrupt measure_events_funnel
         measure_events_link measure_events_fastpaths measure_events_scenes measure_events_training measure_events_display
@@ -37,7 +38,7 @@ AREA_MODULES = {
         device_lorawan device_overview device_provisioning device_statistics_api device_sms device_status_job m5_device
         find_shared_device_hashes
         firmware_update firmware_upload router_firmware manusensor dm_orders production production_overview server_time werk_app
-        flasher_routers flasher_profiles flasher_admin flasher_assignments flasher_language flasher_provisioned flasher_reports
+        flasher_routers flasher_profiles flasher_admin flasher_assignments flasher_language flasher_photos flasher_provisioned flasher_reports
     """,
     "exports": "exports lageplan_export",
     "integrations": """

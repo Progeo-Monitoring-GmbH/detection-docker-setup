@@ -127,9 +127,12 @@ const ErrorNotice = ({ error }: { error: string }) =>
     </div>
   ) : null;
 
-/** The message after storing: how many points were placed (new ones counted too). */
+/** The message after storing: how many points were placed (new ones counted
+ * too) - none: only the review was saved, to finish later. */
 const storedMessage = (moved: number, made: number) =>
-  `${moved + made} measure point(s) placed in the MPLE order${made ? ` (${made} new)` : ''}.`;
+  moved + made
+    ? `${moved + made} measure point(s) placed in the MPLE order${made ? ` (${made} new)` : ''}.`
+    : 'Review saved - no measure point placed yet.';
 
 type LageplanAutoRepairProps = {
   /** The location's project id (the measure_points endpoints' location_id). */
@@ -204,7 +207,8 @@ const LageplanAutoRepair = ({
 
   const apply = () => {
     const { marks, places, created } = points;
-    if (!located || points.problem || !marks.length) {
+    // No marks (no line numbered yet): the review alone is saved.
+    if (!located || points.problem) {
       return;
     }
     setBusy('storing');

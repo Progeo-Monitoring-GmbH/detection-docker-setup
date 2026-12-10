@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   assignable,
@@ -184,9 +185,13 @@ afterEach(() => {
   container.remove();
 });
 
-const render = async () => {
+const render = async (path = '/staff/flasher/') => {
   await act(async () => {
-    root.render(<FlasherAssignmentsView />);
+    root.render(
+      <MemoryRouter initialEntries={[path]}>
+        <FlasherAssignmentsView />
+      </MemoryRouter>,
+    );
   });
 };
 
@@ -214,6 +219,33 @@ describe('flasherAssignments', () => {
 });
 
 describe('FlasherAssignmentsView', () => {
+  it('opens the photos only with their tab - also from the URL', async () => {
+    api.get.mockImplementation((url: string) =>
+      url.startsWith('/v1/flasher/photos/')
+        ? { photos: [], total: 0, offset: 0, limit: 48 }
+        : OVERVIEW,
+    );
+    await render();
+
+    expect(byTestId('flasher-photos-panel')).toBeNull();
+    expect(api.get).toHaveBeenCalledTimes(1);
+
+    await click('flasher-tab-photos');
+
+    expect(byTestId('flasher-photos-panel')).not.toBeNull();
+    expect(api.get).toHaveBeenLastCalledWith(
+      '/v1/flasher/photos/?offset=0&limit=48',
+    );
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    api.get.mockClear();
+    await render('/staff/flasher/?tab=photos');
+
+    expect(byTestId('flasher-photos-panel')).not.toBeNull();
+    expect(api.get).toHaveBeenCalledTimes(1);
+  });
+
   it('lists the users and shows the assignments of the one picked', async () => {
     await render();
 

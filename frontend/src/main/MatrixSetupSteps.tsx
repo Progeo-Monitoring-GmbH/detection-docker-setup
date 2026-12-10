@@ -1,4 +1,5 @@
-import { Apple, CheckCircleFill, GooglePlay, Phone } from 'react-bootstrap-icons';
+import { useState } from 'react';
+import { Apple, CheckCircleFill, Clipboard, ExclamationTriangleFill, GooglePlay, Phone } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
 
 import PillButton from '../components/ui/kit/PillButton';
@@ -51,6 +52,41 @@ export const StepNav = ({ step, onStep }: { step: SetupStep; onStep: (step: Setu
   );
 };
 
+/**
+ * The user's real chat address and server - Element X opened by hand offers
+ * matrix.org and "Create account" first; an account made there is not ours
+ * and never gets a message.
+ */
+export const MatrixAddress = ({ userId, homeserver }: { userId: string; homeserver: string }) => {
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    void navigator.clipboard?.writeText(userId).then(() => setCopied(true));
+  };
+  return (
+    <div className="matrix-setup-address" data-testid="matrix-setup-address">
+      <span className="matrix-setup-address-label">{t('matrix_setup_address_label')}</span>
+      <span className="matrix-setup-address-row">
+        <code data-testid="matrix-setup-address-id">{userId}</code>
+        <button type="button" className="matrix-setup-address-copy" onClick={copy} data-testid="matrix-setup-address-copy">
+          <Clipboard size={12} /> {copied ? t('matrix_setup_copied') : t('matrix_setup_copy')}
+        </button>
+      </span>
+      <span className="matrix-setup-muted">{t('matrix_setup_address_server', { server: homeserver })}</span>
+    </div>
+  );
+};
+
+/** Before the app is opened: no account of its own in the app, not matrix.org. */
+const NoSignupWarning = ({ homeserver }: { homeserver: string }) => {
+  const { t } = useTranslation();
+  return (
+    <p className="matrix-setup-warning" data-testid="matrix-setup-no-signup">
+      <ExclamationTriangleFill size={14} /> {t('matrix_setup_no_signup', { server: homeserver })}
+    </p>
+  );
+};
+
 /** Step 1: store links and the download QR code of Element X. */
 export const InstallStep = ({ account, onNext }: { account: MatrixAccount; onNext: () => void }) => {
   const { t } = useTranslation();
@@ -59,6 +95,7 @@ export const InstallStep = ({ account, onNext }: { account: MatrixAccount; onNex
     <>
       <h3 className="matrix-setup-heading">{t('matrix_setup_install_title')}</h3>
       <p>{t('matrix_setup_install_text')}</p>
+      <NoSignupWarning homeserver={account.homeserver} />
       <div className="matrix-setup-stores">
         {stores?.ios && (
           <a href={stores.ios} target="_blank" rel="noreferrer" className="matrix-setup-store" data-testid="matrix-setup-store-ios">
@@ -90,6 +127,7 @@ export const ScanStep = ({
   expired,
   remaining,
   connected,
+  userId,
   homeserver,
   onNewCode,
 }: {
@@ -97,6 +135,8 @@ export const ScanStep = ({
   expired: boolean;
   remaining: number;
   connected: boolean;
+  /** The chat address the login gives - to check in the app. */
+  userId: string;
   homeserver: string;
   onNewCode: () => void;
 }) => {
@@ -106,6 +146,7 @@ export const ScanStep = ({
     <>
       <h3 className="matrix-setup-heading">{t('matrix_setup_scan_title')}</h3>
       <p>{t('matrix_setup_scan_text')}</p>
+      <MatrixAddress userId={userId} homeserver={homeserver} />
       <div className="matrix-setup-qr-row">
         {valid ? (
           <img src={qr.qr} alt={t('matrix_setup_login_qr_alt')} width={168} height={168} className="matrix-setup-qr" data-testid="matrix-setup-login-qr" />
@@ -126,13 +167,16 @@ export const ScanStep = ({
             </a>
           )}
           <span className="matrix-setup-waiting" data-testid="matrix-setup-waiting">
-            {connected ? t('matrix_setup_connected') : t('matrix_setup_waiting')}
+            {connected ? t('matrix_setup_connected', { id: userId }) : t('matrix_setup_waiting')}
           </span>
         </div>
       </div>
+      <p className="matrix-setup-hint" data-testid="matrix-setup-check-address">
+        {t('matrix_setup_check_address', { id: userId })}
+      </p>
       <details className="matrix-setup-manual">
         <summary>{t('matrix_setup_manual_title')}</summary>
-        {t('matrix_setup_manual_text', { server: homeserver })}
+        {t('matrix_setup_manual_text', { server: homeserver, id: userId })}
       </details>
     </>
   );

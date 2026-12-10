@@ -215,6 +215,26 @@ def test_apply_keeps_the_review_to_open_it_again(editor, location, plan):
 
 
 @pytest.mark.django_db
+def test_apply_without_marks_keeps_only_the_review(editor, location, plan):
+    """No line numbered yet: the review is saved to finish later - no point moves."""
+    cache.clear()
+    f.make_measure_point(location, 1, lageplan=plan, nx=0.7, ny=0.7)
+    query = {"location_id": location.project_id, "lageplan_id": plan.pk}
+    review = {"result": _result(_cable(None, [[0.2, 0.3]]), _cable(None, [[0.4, 0.5]])),
+              "edits": {"0": {"joined": [1]}, "1": {}}, "created": []}
+
+    response = editor.post("/v1/status/measure_points/auto_order/apply/", {**query, "marks": [], "review": review},
+                           format="json")
+    body = editor.get("/v1/status/measure_points/auto_order/status/", query).json()
+
+    assert response.status_code == 200, response.content
+    assert (response.json()["moved"], response.json()["created"], response.json()["kept"]) == (0, 0, 1)
+    assert [(point.nx, point.ny) for point in _points(location)] == [(0.7, 0.7)]
+    assert (body["state"], body["review"]["edits"]) == ("applied", {"0": {"joined": [1]}, "1": {}})
+    assert body["message"] == "review saved - no measure point placed yet"
+
+
+@pytest.mark.django_db
 def test_apply_without_a_valid_review_keeps_no_run(editor, location, plan):
     cache.clear()
     query = {"location_id": location.project_id, "lageplan_id": plan.pk}
@@ -246,6 +266,10 @@ def test_apply_refuses_marks_that_are_no_positions(editor, location, plan):
     body = {"location_id": location.project_id, "lageplan_id": plan.pk}
 
     empty = editor.post("/v1/status/measure_points/auto_order/apply/", {**body, "marks": []}, format="json").json()
+    # Without marks a review is kept only when it is one.
+    no_review = editor.post("/v1/status/measure_points/auto_order/apply/",
+                            {**body, "marks": [], "review": {"result": "no analysis"}}, format="json").json()
+    assert "non-empty list" in no_review["reason"]
     wrong = editor.post("/v1/status/measure_points/auto_order/apply/", {**body, "marks": [[0.1]]}, format="json").json()
     far = editor.post("/v1/status/measure_points/auto_order/apply/", {**body, "marks": [[99, 0.1]]},
                       format="json").json()

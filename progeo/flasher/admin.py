@@ -25,6 +25,7 @@ from progeo.flasher.common import DB, audit
 from progeo.flasher.models import (
     FlasherAssignment,
     FlasherAudit,
+    FlasherPhoto,
     FlasherProfile,
     FlasherProfileVersion,
     RouterBackup,
@@ -142,6 +143,27 @@ class BackupInline(ReadOnlyInline):
         return format_html('<a href="{}">herunterladen (wird protokolliert)</a>', url)
 
 
+def _photo_thumbnail(obj, height):
+    """The photo itself (served by /media/ - staff only), linked to full size."""
+    if not obj.image:
+        return "-"
+    return format_html('<a href="{}" target="_blank" rel="noopener"><img src="{}" alt="" loading="lazy" '
+                       'style="max-height:{}px;max-width:{}px;border-radius:4px"></a>',
+                       obj.image.url, obj.image.url, height, height * 2)
+
+
+class PhotoInline(ReadOnlyInline):
+    model = FlasherPhoto
+    fk_name = "router"
+    fields = ("thumbnail", "caption", "taken_at", "received_by")
+    readonly_fields = fields
+    ordering = ("-taken_at",)
+
+    @admin.display(description="Foto")
+    def thumbnail(self, obj):
+        return _photo_thumbnail(obj, 80)
+
+
 class RouterRecordAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
     """The routers the app set up - with their credentials versions (values
     on a logged click), reports and backups. Written by the app only."""
@@ -156,7 +178,7 @@ class RouterRecordAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
         "overrides_json", "last_seen", "note", "extra_json", "created_at", "updated_at", "updated_by",
     )
     fields = readonly_fields
-    inlines = (CredentialsInline, ReportInline, BackupInline)
+    inlines = (CredentialsInline, ReportInline, BackupInline, PhotoInline)
 
     @admin.display(description="SSID")
     def ssid(self, obj):
@@ -406,6 +428,30 @@ class FlasherProfileVersionAdmin(ViewOnlyAdminMixin, admin.ModelAdmin):
     values = ProfileVersionInline.values
 
 
+class FlasherPhotoAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
+    """Photos of installations the app sent - of a router and/or a device
+    profile. Deleting one removes its file too (models.py)."""
+
+    list_display = ("thumbnail", "serial", "profile_name", "device_hash", "caption", "taken_at", "received_by")
+    list_display_links = ("thumbnail", "serial")
+    list_filter = (("taken_at", admin.DateFieldListFilter),)
+    search_fields = ("serial", "device_hash", "profile_name", "caption", "profile_id")
+    list_select_related = ("received_by",)
+    date_hierarchy = "taken_at"
+    fields = ("preview", "caption", "serial", "router", "profile_id", "profile_name", "device_hash", "taken_at",
+              "taken_at_text", "image", "content_type", "width", "height", "size", "sha256", "received_at",
+              "received_by")
+    readonly_fields = fields
+
+    @admin.display(description="Foto")
+    def thumbnail(self, obj):
+        return _photo_thumbnail(obj, 60)
+
+    @admin.display(description="Vorschau")
+    def preview(self, obj):
+        return _photo_thumbnail(obj, 480)
+
+
 class FlasherAuditAdmin(ViewOnlyAdminMixin, admin.ModelAdmin):
     """Who wrote what, who was handed credentials - never values."""
 
@@ -434,6 +480,7 @@ FLASHER_ADMINS = [
     (RouterCredentials, RouterCredentialsAdmin),
     (RouterReport, RouterReportAdmin),
     (RouterBackup, RouterBackupAdmin),
+    (FlasherPhoto, FlasherPhotoAdmin),
     (FlasherProfile, FlasherProfileAdmin),
     (FlasherProfileVersion, FlasherProfileVersionAdmin),
     (FlasherAssignment, FlasherAssignmentAdmin),

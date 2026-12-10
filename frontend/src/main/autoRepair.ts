@@ -10,8 +10,10 @@
  * marks beyond the points become new points. For an mx-PEEL plan this runs
  * on its own after the upload (AutoRepairStatus).
  *
- * Pure - the review (numbers given to unreadable lines, a direction turned)
- * is a map of edits over the backend's answer.
+ * Pure - the review (numbers given to unreadable lines, a direction turned,
+ * a line rejected, the pieces of a broken line joined) is a map of edits over
+ * the backend's answer. Lines without a number don't stop applying: they are
+ * left out until they have one.
  */
 import type { MeasurePoint } from './lageplanWizardUtils';
 
@@ -46,32 +48,155 @@ export type AutoOrderResult = {
   ocr: boolean;
 };
 
-/** What the review changed on a line (by its index in the answer). */
-export type CableEdit = { number?: number | null; reversed?: boolean };
+/** What the review changed on a line (by its index in the answer): its
+ * number, its direction, rejected (no MPLE line - its marks are left out),
+ * the lines joined to it (the pieces of a line the plan broke, in the order
+ * they were joined - they are part of this one then). */
+export type CableEdit = { number?: number | null; reversed?: boolean; rejected?: boolean; joined?: number[] };
 export type CableEdits = Record<number, CableEdit>;
+
+type Segment = [Coordinates, Coordinates];
 
 export type ReviewedCable = AutoCable & {
   index: number;
   reversed: boolean;
   /** The number comes from the review, not from the label. */
   numberEdited: boolean;
+  /** No MPLE line: its marks are left out, its number is free. */
+  rejected: boolean;
+  /** The lines joined to it (their indices). */
+  joined: number[];
+  /** The pieces on the plan: its own and the joined ones. */
+  segments: Segment[];
+  /** The gaps bridged between the pieces (from one's end to the next one's start). */
+  links: Segment[];
 };
 
-/** The lines with the review applied: numbers given, directions turned. */
-export const reviewedCables = (result: AutoOrderResult, edits: CableEdits): ReviewedCable[] =>
-  result.cables.map((cable, index) => {
+/** The lines joined to `index` (valid ones only: no line twice, not itself). */
+const joinedOf = (result: AutoOrderResult, edits: CableEdits, index: number) =>
+  [...new Set(edits[index]?.joined ?? [])].filter(
+    (other) => other !== index && Number.isInteger(other) && other >= 0 && other < result.cables.length,
+  );
+
+/** The lines that are part of another one. */
+const joinedLines = (result: AutoOrderResult, edits: CableEdits) =>
+  new Set(result.cables.flatMap((_cable, index) => joinedOf(result, edits, index)));
+
+const distance = ([ax, ay]: Coordinates, [bx, by]: Coordinates) => Math.hypot(ax - bx, ay - by);
+
+/** A line with its joined pieces: each piece goes on at the end nearest to
+ * it - at the head too while the head is unknown (no label read), else at the
+ * end only - turned where needed, its marks with it. */
+const chain = (cable: AutoCable, pieces: AutoCable[]) => {
+  let [head, end] = cable.line;
+  let marks = cable.marks;
+  const segments: Segment[] = [cable.line];
+  const links: Segment[] = [];
+  pieces.forEach((piece) => {
+    const [start, stop] = piece.line;
+    const ends = [
+      { at: 'end', turned: false, gap: distance(end, start) },
+      { at: 'end', turned: true, gap: distance(end, stop) },
+      ...(cable.head_known
+        ? []
+        : [
+            { at: 'head', turned: false, gap: distance(head, stop) },
+            { at: 'head', turned: true, gap: distance(head, start) },
+          ]),
+    ];
+    const best = ends.reduce((nearest, option) => (option.gap < nearest.gap ? option : nearest));
+    const pieceMarks = best.turned ? [...piece.marks].reverse() : piece.marks;
+    const [first, last] = best.turned ? [stop, start] : [start, stop];
+    segments.push(piece.line);
+    if (best.at === 'end') {
+      links.push([end, first]);
+      marks = [...marks, ...pieceMarks];
+      end = last;
+    } else {
+      links.push([last, head]);
+      marks = [...pieceMarks, ...marks];
+      head = first;
+    }
+  });
+  return { line: [head, end] as Segment, marks, segments, links };
+};
+
+/** The lines with the review applied: numbers given, directions turned,
+ * rejected ones marked, joined pieces part of their line (not listed on
+ * their own). */
+export const reviewedCables = (result: AutoOrderResult, edits: CableEdits): ReviewedCable[] => {
+  const parts = joinedLines(result, edits);
+  return result.cables.flatMap((cable, index) => {
+    if (parts.has(index)) {
+      return [];
+    }
     const edit = edits[index] ?? {};
     const reversed = Boolean(edit.reversed);
-    return {
-      ...cable,
-      index,
-      number: edit.number !== undefined ? edit.number : cable.number,
-      numberEdited: edit.number !== undefined,
-      reversed,
-      line: reversed ? [cable.line[1], cable.line[0]] : cable.line,
-      marks: reversed ? [...cable.marks].reverse() : cable.marks,
-    };
+    const joined = joinedOf(result, edits, index);
+    const whole = chain(
+      cable,
+      joined.map((other) => result.cables[other]),
+    );
+    return [
+      {
+        ...cable,
+        index,
+        number: edit.number !== undefined ? edit.number : cable.number,
+        numberEdited: edit.number !== undefined,
+        reversed,
+        rejected: Boolean(edit.rejected),
+        joined,
+        segments: whole.segments,
+        links: whole.links,
+        line: reversed ? [whole.line[1], whole.line[0]] : whole.line,
+        marks: reversed ? [...whole.marks].reverse() : whole.marks,
+      },
+    ];
   });
+};
+
+/** How much a line says about itself: a number counts most, then a known head. */
+const knowledge = (cable: ReviewedCable) => (cable.number != null ? 2 : 0) + (cable.head_known ? 1 : 0);
+
+/**
+ * Two lines joined into one (`selected` and `other`, by index): the one that
+ * knows more (its number, its head) is the line, the other - with what was
+ * joined to it - becomes part of it; the line takes the other's number when
+ * it has none. Returns the new edits and the line's index.
+ */
+export const joinCables = (
+  result: AutoOrderResult,
+  edits: CableEdits,
+  selected: number,
+  other: number,
+): { edits: CableEdits; line: number } => {
+  const cables = reviewedCables(result, edits);
+  const first = cables.find((cable) => cable.index === selected);
+  const second = cables.find((cable) => cable.index === other);
+  if (!first || !second || first.index === second.index) {
+    return { edits, line: selected };
+  }
+  const [line, part] = knowledge(second) > knowledge(first) ? [second, first] : [first, second];
+  const edit: CableEdit = {
+    ...edits[line.index],
+    rejected: false,
+    joined: [...line.joined, part.index, ...part.joined],
+  };
+  if (line.number == null && part.number != null) {
+    edit.number = part.number;
+  }
+  // The part keeps nothing of its own: it is a piece of the line now.
+  return { edits: { ...edits, [line.index]: edit, [part.index]: {} }, line: line.index };
+};
+
+/** The pieces joined to a line apart again - each a line of its own. */
+export const separateCables = (edits: CableEdits, index: number): CableEdits => {
+  const { joined: _joined, ...rest } = edits[index] ?? {};
+  return { ...edits, [index]: rest };
+};
+
+/** The lines that count: not rejected. */
+const counted = (cables: ReviewedCable[]) => cables.filter((cable) => !cable.rejected);
 
 /** Missing numbers in runs longer than this are numbers the plan doesn't have
  * (e.g. 52-69 between MPLE 51 and 70) - as the backend's inference
@@ -99,7 +224,11 @@ export const freeNumbers = (result: AutoOrderResult, cables: ReviewedCable[], cr
     gaps.push(...run);
   }
   const read = result.cables.map((cable) => cable.number).filter((number): number is number => number != null);
-  const used = new Set(cables.map((cable) => cable.number).filter((number) => number != null));
+  const used = new Set(
+    counted(cables)
+      .map((cable) => cable.number)
+      .filter((number) => number != null),
+  );
   return [...new Set([...gaps, ...read, ...created])].filter((number) => !used.has(number)).sort((a, b) => a - b);
 };
 
@@ -108,7 +237,7 @@ export const newBadgeProblem = (number: number, cables: ReviewedCable[], free: n
   if (!Number.isInteger(number) || number < 1) {
     return 'A number from 1 up';
   }
-  if (cables.some((cable) => cable.number === number)) {
+  if (counted(cables).some((cable) => cable.number === number)) {
     return `MPLE ${number} belongs to a line already`;
   }
   if (free.includes(number)) {
@@ -155,9 +284,13 @@ export const newBadges = (
   };
 };
 
+/** The lines still without a number that have sensor marks (rejected ones left out). */
+export const openLines = (cables: ReviewedCable[]) =>
+  counted(cables).filter((cable) => cable.number == null && cable.marks.length > 0);
+
 /** The next line still without a number (with sensor marks) after `index` - wrapping around; null when none is left. */
 export const nextOpenLine = (cables: ReviewedCable[], index: number | null): number | null => {
-  const open = cables.filter((cable) => cable.number == null && cable.marks.length > 0).map((cable) => cable.index);
+  const open = openLines(cables).map((cable) => cable.index);
   if (!open.length) {
     return null;
   }
@@ -167,20 +300,21 @@ export const nextOpenLine = (cables: ReviewedCable[], index: number | null): num
 /** "MPLE 06" - as the plans write the numbers. */
 export const mpleLabel = (number: number) => `MPLE ${String(number).padStart(2, '0')}`;
 
-/** The marks in sensor order: the numbered lines by number, each from its head. */
-export const orderedMarks = (cables: ReviewedCable[]): Coordinates[] =>
-  cables
+/** The lines whose marks become points: numbered, not rejected, by number. */
+const numberedLines = (cables: ReviewedCable[]) =>
+  counted(cables)
     .filter((cable) => cable.number != null && cable.marks.length > 0)
-    .sort((a, b) => Number(a.number) - Number(b.number))
-    .flatMap((cable) => cable.marks);
+    .sort((a, b) => Number(a.number) - Number(b.number));
+
+/** The marks in sensor order: the numbered lines by number, each from its
+ * head - lines without a number (yet) and rejected ones left out. */
+export const orderedMarks = (cables: ReviewedCable[]): Coordinates[] =>
+  numberedLines(cables).flatMap((cable) => cable.marks);
 
 /** The names of orderedMarks, mark by mark: "<MPLE>-<POS>" ("149-7", the 7th
  * from the line's head) - the Klemmliste finds a sensor's point by it. */
 export const orderedNames = (cables: ReviewedCable[]): string[] =>
-  cables
-    .filter((cable) => cable.number != null && cable.marks.length > 0)
-    .sort((a, b) => Number(a.number) - Number(b.number))
-    .flatMap((cable) => cable.marks.map((_mark, index) => `${cable.number}-${index + 1}`));
+  numberedLines(cables).flatMap((cable) => cable.marks.map((_mark, index) => `${cable.number}-${index + 1}`));
 
 type AutoPlace = { id: number; sensor_order: number; nx: number; ny: number };
 
@@ -219,16 +353,15 @@ export const previewPoints = (points: MeasurePoint[], places: AutoPlace[], creat
   ];
 };
 
-/** Why the order can't be applied yet, else null. */
+/** Why the order can't be applied yet, else null. Lines without a number
+ * don't stop it - they are left out until they have one. */
 export const autoRepairProblem = (cables: ReviewedCable[]): string | null => {
   if (!cables.some((cable) => cable.marks.length > 0)) {
     return 'No sensor marks found on the MPLE lines';
   }
-  const open = cables.filter((cable) => cable.number == null && cable.marks.length > 0);
-  if (open.length) {
-    return `${open.length} MPLE line(s) without a number - enter the number from the plan`;
-  }
-  const numbers = cables.filter((cable) => cable.number != null).map((cable) => Number(cable.number));
+  const numbers = counted(cables)
+    .filter((cable) => cable.number != null)
+    .map((cable) => Number(cable.number));
   const twice = [...new Set(numbers.filter((number, index) => numbers.indexOf(number) !== index))];
   if (twice.length) {
     return `MPLE ${twice.sort((a, b) => a - b).join(', ')} used twice`;
@@ -239,7 +372,18 @@ export const autoRepairProblem = (cables: ReviewedCable[]): string | null => {
 /** What to check before applying (not blocking). */
 export const autoRepairWarnings = (result: AutoOrderResult, cables: ReviewedCable[], pointCount: number) => {
   const warnings: string[] = [];
-  const marks = cables.reduce((sum, cable) => sum + cable.marks.length, 0);
+  const open = openLines(cables);
+  if (open.length) {
+    const left = open.reduce((sum, cable) => sum + cable.marks.length, 0);
+    warnings.push(
+      `${open.length} MPLE line(s) without a number - their ${left} sensor mark(s) are left out until they have one (applying again places them).`,
+    );
+  }
+  const rejected = cables.filter((cable) => cable.rejected);
+  if (rejected.length) {
+    warnings.push(`${rejected.length} line(s) rejected - their sensor marks are left out.`);
+  }
+  const marks = orderedMarks(cables).length;
   if (marks > pointCount) {
     warnings.push(`${marks} sensor marks but ${pointCount} measure points - ${marks - pointCount} new measure point(s) are created for the marks beyond them.`);
   } else if (marks < pointCount) {
@@ -248,10 +392,10 @@ export const autoRepairWarnings = (result: AutoOrderResult, cables: ReviewedCabl
   if (result.marks_off_cable > 0) {
     warnings.push(`${result.marks_off_cable} sensor mark(s) lie on no MPLE line and are left out.`);
   }
-  if (cables.some((cable) => cable.inferred && !cable.numberEdited)) {
+  if (counted(cables).some((cable) => cable.inferred && !cable.numberEdited)) {
     warnings.push('Some numbers were inferred (label unreadable) - check them on the plan.');
   }
-  if (cables.some((cable) => !cable.head_known && cable.marks.length > 1 && !cable.reversed)) {
+  if (counted(cables).some((cable) => !cable.head_known && cable.marks.length > 1 && !cable.reversed)) {
     warnings.push('Lines without a readable label have no known start - check their direction.');
   }
   return warnings;

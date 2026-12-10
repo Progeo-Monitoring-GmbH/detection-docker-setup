@@ -1,0 +1,180 @@
+/* /staff/flasher/, tab "Fotos" (FlasherPhotosPanel): the tiles and the large view. */
+
+.fp-search {
+  width: 260px;
+  max-width: 100%;
+}
+
+.fp-count {
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  color: #8b8383;
+}
+
+.fp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.fp-tile {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  text-align: left;
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 10px;
+  cursor: pointer;
+  transition:
+    box-shadow 0.15s ease,
+    transform 0.15s ease;
+}
+
+.fp-tile:hover,
+.fp-tile:focus-visible {
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+  transform: translateY(-1px);
+}
+
+.fp-thumb {
+  aspect-ratio: 4 / 3;
+  background: #ece9e7;
+}
+
+.fp-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.fp-image-missing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 120px;
+  font-size: 12.5px;
+  color: #8b8383;
+}
+
+.fp-tile-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 11px 11px;
+}
+
+.fp-caption {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 13.5px;
+  line-height: 1.35;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.fp-meta {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.fp-muted {
+  color: #8b8383;
+}
+
+.fp-caption.fp-muted {
+  font-style: italic;
+}
+
+.fp-empty {
+  padding: 18px 0;
+  color: #8b8383;
+}
+
+.fp-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+
+/* The large view: the photo, its comment and details beside it (below on small screens). */
+.fp-position {
+  margin-left: 10px;
+  font-size: 13px;
+  font-weight: 400;
+  color: #8b8383;
+}
+
+.fp-modal-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 18px;
+}
+
+.fp-large {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 300px;
+  background: #1f1d1c;
+  border-radius: 8px;
+}
+
+.fp-large img {
+  max-width: 100%;
+  max-height: 72vh;
+  object-fit: contain;
+  display: block;
+}
+
+.fp-large .fp-image-missing {
+  color: #cfc9c6;
+}
+
+.fp-details h6 {
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #8b8383;
+}
+
+.fp-comment {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.fp-details dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.fp-details dt {
+  font-weight: 500;
+  color: #8b8383;
+}
+
+.fp-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.fp-modal-footer {
+  gap: 6px;
+}
+
+@media (max-width: 991px) {
+  .fp-modal-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
