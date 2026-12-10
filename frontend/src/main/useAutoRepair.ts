@@ -11,11 +11,14 @@ import {
   autoRepairWarnings,
   freeNumbers,
   isRunning,
+  joinCables,
   newPoints,
   nextOpenLine,
+  openLines,
   orderedMarks,
   previewPoints,
   reviewedCables,
+  separateCables,
   type AutoOrderResult,
   type AutoRepairApplied,
   type AutoRepairStatus,
@@ -31,7 +34,7 @@ export const STATUS_POLL_MS = 3000;
 /**
  * The analysis under review (for `planId` only - another plan's answer is
  * dropped) and its edits: numbers given with the badges, lines turned,
- * badges added by hand, the line selected in the table.
+ * rejected or joined, badges added by hand, the line selected in the table.
  */
 export const useAutoRepairReview = (planId: number | null) => {
   const [result, setResult] = useState<AutoOrderResult | null>(null);
@@ -39,6 +42,8 @@ export const useAutoRepairReview = (planId: number | null) => {
   // The line the next badge numbers, and the badges added by hand.
   const [selected, setSelected] = useState<number | null>(null);
   const [createdBadges, setCreatedBadges] = useState<number[]>([]);
+  // The next line picked is joined to the selected one.
+  const [connecting, setConnecting] = useState(false);
 
   // Another plan: the answer was for the old one.
   const shown = result && result.lageplan_id === planId ? result : null;
@@ -63,7 +68,22 @@ export const useAutoRepairReview = (planId: number | null) => {
     setResult(answer);
     setEdits({});
     setCreatedBadges([]);
+    setConnecting(false);
     setSelected(nextOpenLine(reviewedCables(answer, {}), null));
+  };
+
+  /** A line picked on the plan or in the table: selected - or, while
+   * connecting, joined to the selected one. */
+  const pick = (index: number) => {
+    if (connecting && shown && selected != null && index !== selected) {
+      const joined = joinCables(shown, edits, selected, index);
+      setEdits(joined.edits);
+      setSelected(joined.line);
+      setConnecting(false);
+      return;
+    }
+    setConnecting(false);
+    setSelected(index);
   };
 
   /** The badge's number for the selected line - then on to the next line without one. */
@@ -71,7 +91,11 @@ export const useAutoRepairReview = (planId: number | null) => {
     if (!shown || selected == null) {
       return;
     }
-    const next = { ...edits, [selected]: { ...edits[selected], number } };
+    // A number makes a rejected line count again.
+    const next = {
+      ...edits,
+      [selected]: { ...edits[selected], number, ...(edits[selected]?.rejected ? { rejected: false } : {}) },
+    };
     setEdits(next);
     setSelected(nextOpenLine(reviewedCables(shown, next), selected));
   };
@@ -82,6 +106,7 @@ export const useAutoRepairReview = (planId: number | null) => {
     setEdits({});
     setSelected(null);
     setCreatedBadges([]);
+    setConnecting(false);
   };
 
   /** An applied review again, for a correction - with the edits and badges
@@ -91,18 +116,44 @@ export const useAutoRepairReview = (planId: number | null) => {
     setResult(answer);
     setEdits(appliedEdits);
     setCreatedBadges(applied?.created ?? []);
+    setConnecting(false);
     setSelected(nextOpenLine(reviewedCables(answer, appliedEdits), null));
   };
+
+  const selectedCable = cables.find((cable) => cable.index === selected) ?? null;
 
   return {
     shown,
     cables,
     free,
     selected,
-    selectedCable: cables.find((cable) => cable.index === selected) ?? null,
+    selectedCable,
     rowStyles,
     context,
-    setSelected,
+    pick,
+    connecting,
+    /** Joining starts (the next line picked is joined to the selected one) or is called off. */
+    setConnecting: (on: boolean) => setConnecting(on && selected != null),
+    /** The selected line's joined pieces apart again. */
+    separate: () => {
+      if (selected != null) {
+        setEdits((current) => separateCables(current, selected));
+      }
+    },
+    /** The selected line rejected (no MPLE line: its number is free, its
+     * marks left out) or taken back; on to the next line without a number. */
+    toggleRejected: () => {
+      if (!shown || !selectedCable) {
+        return;
+      }
+      const rejected = !selectedCable.rejected;
+      const next = { ...edits, [selectedCable.index]: { ...edits[selectedCable.index], rejected } };
+      setEdits(next);
+      setConnecting(false);
+      if (rejected) {
+        setSelected(nextOpenLine(reviewedCables(shown, next), selectedCable.index) ?? selectedCable.index);
+      }
+    },
     startReview,
     assign,
     clear,
@@ -151,6 +202,8 @@ export const useAutoRepairPoints = (
     places,
     created,
     problem: shown ? autoRepairProblem(cables) : null,
+    /** The lines left out for now: no number yet. */
+    open: shown ? openLines(cables).length : 0,
     warnings: shown ? autoRepairWarnings(shown, cables, planPoints.length) : [],
   };
 };

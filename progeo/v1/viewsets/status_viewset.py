@@ -1322,11 +1322,20 @@ class StatusViewSet(ProgeoModalViewSet):
         number, onto the marks (the numbers with their readings and devices
         stay, the dots move), named after their mark; marks beyond them get
         new points, numbered after the location's highest. {moved, created,
-        kept, points}."""
+        kept, points}. No marks (no line numbered yet) with a review: only the
+        review is kept - to finish it later - and no point moves."""
         location, db_name, lageplan, _path, error = self._dm_transfer_plan(request)
         if error:
             return error
+        from progeo.helper import auto_repair
+
         raw = request.data.get("marks")
+        if isinstance(raw, list) and not raw and request.data.get("review") is not None:
+            kept = cad_import.points_on_plan(location, db_name, lageplan).count()
+            placed = {"moved": 0, "created": 0, "kept": kept}
+            if auto_repair.remember_applied(db_name, lageplan.pk, request.data["review"], placed):
+                return RequestSuccess({"location_id": location.id, "lageplan_id": lageplan.pk, **placed,
+                                       "points": []})
         if not isinstance(raw, list) or not raw:
             return RequestFailed({"reason": "marks must be a non-empty list of [nx, ny]"})
         marks = []
@@ -1347,8 +1356,6 @@ class StatusViewSet(ProgeoModalViewSet):
             or not all(isinstance(name, str) and 0 < len(name.strip()) <= name_length for name in names)
         ):
             return RequestFailed({"reason": f"names must be one name (up to {name_length} characters) per mark"})
-        from progeo.helper import auto_repair
-
         placed = auto_repair.place_on_marks(location, db_name, lageplan, marks,
                                             [name.strip() for name in names] if names is not None else None)
         points = sorted(placed.pop("points"), key=lambda point: (point.sensor_order, point.pk))

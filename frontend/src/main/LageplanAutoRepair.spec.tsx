@@ -138,8 +138,10 @@ describe('LageplanAutoRepair', () => {
 
     expect(api.posts[0]).toEqual({ url: '/v1/status/measure_points/auto_order/', data: { location_id: 7078, lageplan_id: 3 } });
     expect(byTestId('auto-repair-summary')!.textContent).toContain('1 unreadable');
-    expect(byTestId('auto-repair-problem')!.textContent).toContain('1 MPLE line(s) without a number');
-    expect((byTestId('auto-repair-apply') as HTMLButtonElement).disabled).toBe(true);
+    // A line without a number doesn't stop applying - it is left out for now.
+    expect(byTestId('auto-repair-problem')!.textContent).toContain('1 line(s) without a number are left out');
+    expect((byTestId('auto-repair-apply') as HTMLButtonElement).disabled).toBe(false);
+    expect(byTestId('auto-repair-apply')!.textContent).toContain('2 points');
     // The line without a number is picked at once; the missing MPLE 01 is a badge.
     expect(byTestId('auto-repair-selected')!.textContent).toContain('no number yet');
     expect(badges()).toEqual(['MPLE 01']);
@@ -207,6 +209,52 @@ describe('LageplanAutoRepair', () => {
 
     expect(numberCell(1).textContent).toBe('MPLE 01');
     expect(badges()).toEqual(['MPLE 09']);
+  });
+});
+
+describe('LageplanAutoRepair - rejecting, connecting, saving unfinished', () => {
+  it('rejects a line found by mistake - its marks are left out, its number is free', () => {
+    render();
+    act(() => byTestId('auto-repair-start')!.click());
+    act(() => numberCell(0).click());
+
+    act(() => byTestId('auto-repair-reject')!.click());
+
+    expect(numberCell(0).textContent).toBe('rejected');
+    expect(badges()).toEqual(['MPLE 01', 'MPLE 02']);
+    expect(byTestId('auto-repair-warnings')!.textContent).toContain('1 line(s) rejected');
+    act(() => numberCell(0).click());
+    expect(byTestId('auto-repair-reject')!.textContent).toBe('Restore line');
+    act(() => byTestId('auto-repair-reject')!.click());
+    expect(numberCell(0).textContent).toBe('MPLE 02');
+  });
+
+  it('connects a broken line - the pieces become one line with all its marks', () => {
+    render();
+    act(() => byTestId('auto-repair-start')!.click());
+    // The unlabelled line is picked; it continues MPLE 02.
+    act(() => byTestId('auto-repair-connect')!.click());
+    expect(byTestId('auto-repair-selected')!.textContent).toContain('Connect');
+    act(() => numberCell(0).click());
+
+    expect(numberCell(1)).toBeNull();
+    expect(numberCell(0).textContent).toBe('MPLE 02 (2 pieces)');
+    expect(byTestId('auto-repair-apply')!.textContent).toContain('4 points, 1 new');
+    act(() => byTestId('auto-repair-apply')!.click());
+    expect(api.posts[1].data.names).toEqual(['2-1', '2-2', '2-3', '2-4']);
+    expect((api.posts[1].data.review as { edits: unknown }).edits).toEqual({ 0: { rejected: false, joined: [1] }, 1: {} });
+  });
+
+  it('saves the review before any line has its number - no point moves', () => {
+    answer.current = { ...ANSWER, cables: [ANSWER.cables[1]], missing_numbers: [], labels: 0 };
+    render();
+    act(() => byTestId('auto-repair-start')!.click());
+
+    expect(byTestId('auto-repair-apply')!.textContent).toBe('Save review');
+    act(() => byTestId('auto-repair-apply')!.click());
+
+    expect(api.posts[1].data.marks).toEqual([]);
+    expect(api.posts[1].data.names).toEqual([]);
   });
 });
 

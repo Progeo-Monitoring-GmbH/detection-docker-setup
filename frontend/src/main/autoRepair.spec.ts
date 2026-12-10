@@ -4,6 +4,7 @@ import {
   autoRepairProblem,
   autoRepairWarnings,
   freeNumbers,
+  joinCables,
   mpleLabel,
   newBadgeProblem,
   newBadges,
@@ -13,6 +14,7 @@ import {
   orderedNames,
   previewPoints,
   reviewedCables,
+  separateCables,
   type AutoCable,
   type AutoOrderResult,
 } from './autoRepair';
@@ -89,7 +91,12 @@ describe('auto-repair order', () => {
   it('takes the review: a number for an unreadable line and a turned direction', () => {
     const answer = result([cable(1, [[0.1, 0.1]]), cable(null, [[0.9, 0.9], [0.8, 0.8]])]);
     const before = reviewedCables(answer, {});
-    expect(autoRepairProblem(before)).toBe('1 MPLE line(s) without a number - enter the number from the plan');
+    // A line without a number doesn't stop applying - it is left out until it has one.
+    expect(autoRepairProblem(before)).toBeNull();
+    expect(orderedMarks(before)).toEqual([[0.1, 0.1]]);
+    expect(autoRepairWarnings(answer, before, 1)[0]).toBe(
+      '1 MPLE line(s) without a number - their 2 sensor mark(s) are left out until they have one (applying again places them).',
+    );
 
     const after = reviewedCables(answer, { 1: { number: 2, reversed: true } });
     expect(autoRepairProblem(after)).toBeNull();
@@ -155,6 +162,62 @@ describe('auto-repair order', () => {
     expect(autoRepairProblem(reviewedCables(result([cable(1, [])]), {}))).toBe(
       'No sensor marks found on the MPLE lines',
     );
+  });
+
+  it('leaves a rejected line out - its number is free again', () => {
+    const answer = result([cable(1, [[0.1, 0.1]]), cable(2, [[0.5, 0.5]]), cable(3, [[0.9, 0.9]])]);
+    const cables = reviewedCables(answer, { 1: { rejected: true } });
+
+    expect(cables[1].rejected).toBe(true);
+    expect(orderedMarks(cables)).toEqual([[0.1, 0.1], [0.9, 0.9]]);
+    expect(orderedNames(cables)).toEqual(['1-1', '3-1']);
+    expect(freeNumbers(answer, cables)).toEqual([2]);
+    // Its number may go to another line - no "used twice".
+    expect(autoRepairProblem(reviewedCables(answer, { 1: { rejected: true }, 2: { number: 2 } }))).toBeNull();
+    expect(autoRepairWarnings(answer, cables, 2)).toContain('1 line(s) rejected - their sensor marks are left out.');
+  });
+
+  it('joins the pieces of a broken line - at its end, turned where needed', () => {
+    // MPLE 4 runs from x 0.1 to 0.3; the plan broke it, its rest (0.6 back to 0.4) has no label.
+    const head = cable(4, [[0.1, 0.5], [0.2, 0.5], [0.3, 0.5]]);
+    const rest = cable(null, [[0.6, 0.5], [0.5, 0.5], [0.4, 0.5]]);
+    const answer = result([rest, head]);
+
+    // Picked from the unlabelled piece: the labelled one is the line, the other its part.
+    const joined = joinCables(answer, {}, 0, 1);
+    expect(joined.line).toBe(1);
+    const cables = reviewedCables(answer, joined.edits);
+
+    expect(cables.map((c) => c.index)).toEqual([1]);
+    expect(cables[0].number).toBe(4);
+    expect(cables[0].joined).toEqual([0]);
+    expect(cables[0].line).toEqual([[0.1, 0.5], [0.6, 0.5]]);
+    expect(cables[0].segments).toHaveLength(2);
+    expect(cables[0].links).toEqual([[[0.3, 0.5], [0.4, 0.5]]]);
+    expect(orderedNames(cables)).toEqual(['4-1', '4-2', '4-3', '4-4', '4-5', '4-6']);
+    expect(orderedMarks(cables).map(([x]) => x)).toEqual([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]);
+
+    // Apart again: two lines, the rest without a number.
+    const apart = reviewedCables(answer, separateCables(joined.edits, 1));
+    expect(apart.map((c) => [c.index, c.number, c.marks.length])).toEqual([[0, null, 3], [1, 4, 3]]);
+  });
+
+  it('joins two unlabelled pieces at the nearest ends - the number of either', () => {
+    const left = cable(null, [[0.3, 0.5], [0.2, 0.5]]);
+    const right = cable(null, [[0.4, 0.5], [0.5, 0.5]], { number: 7, head_known: false });
+    const answer = result([left, right]);
+
+    const joined = joinCables(answer, {}, 0, 1);
+    const [line] = reviewedCables(answer, joined.edits);
+
+    // The numbered piece is the line; the head unknown, the other goes on at its nearer end - the head.
+    expect(joined.line).toBe(1);
+    expect(line.number).toBe(7);
+    expect(line.marks.map(([x]) => x)).toEqual([0.2, 0.3, 0.4, 0.5]);
+    // A third piece joins the whole line.
+    const third = result([left, right, cable(null, [[0.6, 0.5]])]);
+    const more = joinCables(third, joined.edits, 1, 2);
+    expect(reviewedCables(third, more.edits).map((c) => c.joined)).toEqual([[0, 2]]);
   });
 
   it('warns about counts that differ, inferred numbers and unknown directions', () => {

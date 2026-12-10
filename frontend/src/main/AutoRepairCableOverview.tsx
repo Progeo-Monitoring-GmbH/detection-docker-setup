@@ -31,6 +31,14 @@ const useImageSize = (src: string | null) => {
   return size && size.src === src ? size : null;
 };
 
+/** A line's tooltip on the plan. */
+const lineTitle = (cable: ReviewedCable) => {
+  if (cable.rejected) {
+    return 'Rejected line';
+  }
+  return cable.number == null ? 'Line without a number' : mpleLabel(cable.number);
+};
+
 /** What the lines do on the plan: a click selects one (unless the press
  * moved the plan), hovering highlights it. */
 type LinePick = {
@@ -57,8 +65,9 @@ const CableLine = ({
   selected: boolean;
   pick: LinePick;
 }) => {
-  const [[x1, y1], [x2, y2]] = cable.line;
+  const [[x1, y1]] = cable.line;
   const [hx, hy] = [x1 * size.width, y1 * size.height];
+  const at = ([x, y]: [number, number]) => ({ x: x * size.width, y: y * size.height });
   return (
     <g
       className={classNames(
@@ -77,19 +86,41 @@ const CableLine = ({
       onMouseLeave={() => pick.onHighlight?.(null)}
       {...repeatedTestId('auto-repair-overview-line', cable.index)}
     >
-      <title>{cable.number == null ? 'Line without a number' : mpleLabel(cable.number)}</title>
-      <line x1={hx} y1={hy} x2={x2 * size.width} y2={y2 * size.height} vectorEffect="non-scaling-stroke" />
-      <line
-        className="auto-repair-line-hit"
-        x1={hx}
-        y1={hy}
-        x2={x2 * size.width}
-        y2={y2 * size.height}
-        vectorEffect="non-scaling-stroke"
-      />
+      <title>{lineTitle(cable)}</title>
+      {/* Its pieces (one, unless broken ones were joined) and the gaps bridged between them. */}
+      {cable.segments.map(([from, to], piece) => (
+        <g key={`piece-${piece}`}>
+          <line
+            x1={at(from).x}
+            y1={at(from).y}
+            x2={at(to).x}
+            y2={at(to).y}
+            vectorEffect="non-scaling-stroke"
+          />
+          <line
+            className="auto-repair-line-hit"
+            x1={at(from).x}
+            y1={at(from).y}
+            x2={at(to).x}
+            y2={at(to).y}
+            vectorEffect="non-scaling-stroke"
+          />
+        </g>
+      ))}
+      {cable.links.map(([from, to], gap) => (
+        <line
+          key={`link-${gap}`}
+          className="auto-repair-line-link"
+          x1={at(from).x}
+          y1={at(from).y}
+          x2={at(to).x}
+          y2={at(to).y}
+          vectorEffect="non-scaling-stroke"
+        />
+      ))}
       <circle cx={hx} cy={hy} r={5 * unit} />
       <text x={hx + 7 * unit} y={hy - 7 * unit} fontSize={15 * unit} strokeWidth={3 * unit}>
-        {cable.number ?? '?'}
+        {cable.rejected ? '×' : (cable.number ?? '?')}
       </text>
     </g>
   );
@@ -112,6 +143,7 @@ const CableOverview = ({
   cables,
   highlighted,
   selected,
+  connecting = false,
   onSelect,
   onHighlight,
 }: {
@@ -120,6 +152,8 @@ const CableOverview = ({
   highlighted: number | null;
   /** The line the next badge numbers. */
   selected: number | null;
+  /** The next line clicked is joined to the selected one. */
+  connecting?: boolean;
   /** A line clicked on the plan. */
   onSelect?: (index: number) => void;
   /** A line hovered on the plan (null: none). */
@@ -150,7 +184,10 @@ const CableOverview = ({
         ref={svgRef}
         viewBox={viewBoxAttribute(view.box)}
         preserveAspectRatio="xMidYMid meet"
-        className={svgClassName(view.dragging, view.zoomed)}
+        className={classNames(
+          svgClassName(view.dragging, view.zoomed),
+          connecting && 'auto-repair-overview-svg--connecting',
+        )}
         style={{ touchAction: view.touchAction }}
         role="img"
         aria-label="Lageplan with the MPLE lines"

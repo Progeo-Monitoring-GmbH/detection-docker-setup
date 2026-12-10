@@ -12,8 +12,11 @@ export const statusOf = (cable: ReviewedCable): LineStatus => {
 
 export const STATUS_LABELS: Record<LineStatus, string> = { read: 'Read', inferred: 'Inferred', unreadable: 'Unreadable' };
 
-/** A line's colour on the overview: without a number unreadable, a number given by hand read. */
-export const overviewStatus = (cable: ReviewedCable): LineStatus => {
+/** A line's colour on the overview: rejected grey, without a number unreadable, a number given by hand read. */
+export const overviewStatus = (cable: ReviewedCable): LineStatus | 'rejected' => {
+  if (cable.rejected) {
+    return 'rejected';
+  }
   if (cable.number == null) {
     return 'unreadable';
   }
