@@ -93,7 +93,22 @@ describe('MatrixSetupModal', () => {
     expect(byTestId('matrix-setup-content-1')).not.toBeNull();
     expect(byTestId('matrix-setup-clip')!.getAttribute('poster')).toBe('/assets/tutorial/matrix-step-1-install.png');
     expect(byTestId('matrix-setup-store-ios')!.getAttribute('href')).toBe('https://apps.apple.com/x');
+    // Before the app is opened: no account of its own there (matrix.org is the app's default).
+    expect(byTestId('matrix-setup-no-signup')!.textContent).toContain('matrix_setup_no_signup');
     expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('tells the real chat address with the login code - to check it in the app', async () => {
+    render({ initialStep: 2 });
+
+    expect(byTestId('matrix-setup-address-id')!.textContent).toBe('@kai:matrix.progeo.com');
+    expect(byTestId('matrix-setup-check-address')).not.toBeNull();
+
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await act(async () => byTestId('matrix-setup-address-copy')!.click());
+    expect(writeText).toHaveBeenCalledWith('@kai:matrix.progeo.com');
+    expect(byTestId('matrix-setup-address-copy')!.textContent).toContain('matrix_setup_copied');
   });
 
   it('shows a one-time login code and moves on once the app signed in', () => {

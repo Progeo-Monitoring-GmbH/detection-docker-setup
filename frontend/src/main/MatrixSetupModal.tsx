@@ -43,6 +43,7 @@ const MatrixSetupModal = ({
                 expired={setup.expired}
                 remaining={setup.remaining}
                 connected={setup.connected}
+                userId={account.user_id}
                 homeserver={account.homeserver}
                 onNewCode={setup.fetchQr}
               />

@@ -1114,21 +1114,29 @@ const de: Record<keyof typeof en, string> = {
   matrix_setup_download_qr_alt: 'QR-Code: Element X herunterladen',
   matrix_setup_download_qr_hint:
     'Mit der Handy-Kamera scannen: öffnet den Store, oder die App, wenn sie schon installiert ist.',
+  matrix_setup_no_signup:
+    'Wichtig: Legen Sie in der App kein eigenes Konto an und wählen Sie nicht matrix.org. Ihr Chat-Konto liegt auf dem ProGeo-Server ({{server}}) und entsteht in Schritt 2 automatisch, sobald Sie den Code scannen.',
   matrix_setup_installed: 'Die App ist installiert',
   matrix_setup_scan_title: '2. Code scannen - angemeldet',
   matrix_setup_scan_text:
     'Öffnen Sie die Kamera Ihres Handys und scannen Sie diesen Code. Element X öffnet sich mit dem ProGeo-Server; tippen Sie auf „Weiter" - Sie sind ohne Passwort angemeldet, Ihr Chat-Konto entsteht automatisch.',
   matrix_setup_login_qr_alt: 'QR-Code: Anmeldung im ProGeo Chat',
+  matrix_setup_address_label: 'Ihre Chat-Adresse',
+  matrix_setup_address_server: 'auf dem ProGeo-Server {{server}}',
+  matrix_setup_copy: 'Kopieren',
+  matrix_setup_copied: 'Kopiert',
+  matrix_setup_check_address:
+    'Zur Kontrolle: In Element X (oben links auf Ihr Profilbild tippen) muss genau {{id}} stehen. Endet die Adresse auf „:matrix.org" oder fragt die App nach einer Registrierung, sind Sie beim falschen Server - dort abmelden und diesen Code erneut scannen.',
   matrix_setup_new_code: 'Neuer Code',
   matrix_setup_valid_for:
     'Gültig für {{minutes}}:{{seconds}} Min., einmal verwendbar',
   matrix_setup_open_here: 'Schon am Handy? Hier öffnen',
   matrix_setup_waiting:
     'Dieser Dialog erkennt die Anmeldung von selbst.',
-  matrix_setup_connected: 'Angemeldet - die Chat-App ist verbunden.',
+  matrix_setup_connected: 'Angemeldet als {{id}} - die Chat-App ist verbunden.',
   matrix_setup_manual_title: 'Ohne Code anmelden',
   matrix_setup_manual_text:
-    'In der App „Anbieter ändern" wählen, {{server}} eingeben und mit Ihrem ProGeo-Login anmelden.',
+    'In der App „Anbieter ändern" wählen, {{server}} eingeben (nicht matrix.org) und mit Ihrem ProGeo-Login anmelden. Ihre Adresse ist dann {{id}}.',
   matrix_setup_test_title: '3. Testnachricht',
   matrix_setup_test_text:
     'Wir schicken eine Nachricht an {{id}}. Die erste Nachricht kommt als Einladung vom ProGeo-Bot - nehmen Sie sie in der App an.',

@@ -1065,20 +1065,28 @@ const en = {
   matrix_setup_download_qr_alt: 'QR code: Element X download',
   matrix_setup_download_qr_hint:
     'Scan with the phone camera: opens the store, or the app if it is already installed.',
+  matrix_setup_no_signup:
+    'Important: do not create an account of your own in the app and do not choose matrix.org. Your chat account lives on the ProGeo server ({{server}}) and is created automatically in step 2 when you scan the code.',
   matrix_setup_installed: 'The app is installed',
   matrix_setup_scan_title: '2. Scan the code - signed in',
   matrix_setup_scan_text:
     'Open the camera on your phone and scan this code. Element X opens with the ProGeo server; tap "Continue" - you are signed in without a password, your chat account is created automatically.',
   matrix_setup_login_qr_alt: 'QR code: sign in to the ProGeo chat',
+  matrix_setup_address_label: 'Your chat address',
+  matrix_setup_address_server: 'on the ProGeo server {{server}}',
+  matrix_setup_copy: 'Copy',
+  matrix_setup_copied: 'Copied',
+  matrix_setup_check_address:
+    'To check: in Element X (tap your profile picture at the top left) it must say exactly {{id}}. If the address ends in ":matrix.org" or the app asks you to register, you are on the wrong server - sign out there and scan this code again.',
   matrix_setup_new_code: 'New code',
   matrix_setup_valid_for:
     'Valid for {{minutes}}:{{seconds}} min, works once',
   matrix_setup_open_here: 'Already on your phone? Open here',
   matrix_setup_waiting: 'This dialog notices the sign-in by itself.',
-  matrix_setup_connected: 'Signed in - the chat app is connected.',
+  matrix_setup_connected: 'Signed in as {{id}} - the chat app is connected.',
   matrix_setup_manual_title: 'Sign in without the code',
   matrix_setup_manual_text:
-    'In the app choose "Change account provider", enter {{server}} and sign in with your ProGeo login.',
+    'In the app choose "Change account provider", enter {{server}} (not matrix.org) and sign in with your ProGeo login. Your address is then {{id}}.',
   matrix_setup_test_title: '3. Test message',
   matrix_setup_test_text:
     'We send a message to {{id}}. The first message arrives as an invitation from the ProGeo bot - accept it in the app.',
