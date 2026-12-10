@@ -12,7 +12,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 
 from progeo.helper import emailhelper, esendex
 from progeo.tests import factories as f
-from progeo.v1.models import ProgeoAccess, ProgeoLageplan, ProgeoLocation, UserProfile
+from progeo.v1.models import Account, ProgeoAccess, ProgeoLageplan, ProgeoLocation, UserProfile
 from progeo.v1.viewsets import locations_viewset
 
 VIEW = ("module_locations_enabled",)
@@ -279,6 +279,19 @@ def test_accounts_lists_every_account_sorted_by_name(staff_client):
     assert {alpha.id, zulu.id} <= set(ids)
     assert ids.index(alpha.id) < ids.index(zulu.id)
     assert [row["name"] for row in rows] == sorted(row["name"] for row in rows)
+
+
+def test_accounts_without_the_demo_account_for_staff_pages(staff_client):
+    from progeo.helper.demo import DEMO_ACCOUNT_HASH, DEMO_ACCOUNT_NAME
+
+    demo, _ = Account.objects.using(f.DB).get_or_create(raw_hash=DEMO_ACCOUNT_HASH, defaults={"name": DEMO_ACCOUNT_NAME})
+    other = f.make_account()
+
+    every = {row["id"] for row in staff_client.get("/v1/location/accounts/").json()["accounts"]}
+    without = {row["id"] for row in staff_client.get("/v1/location/accounts/?demo=0").json()["accounts"]}
+
+    assert {demo.id, other.id} <= every
+    assert other.id in without and demo.id not in without
 
 
 def test_create_object_creates_location_with_cleaned_fields(staff_client, upload_dir):

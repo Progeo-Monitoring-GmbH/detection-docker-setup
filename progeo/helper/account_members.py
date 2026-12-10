@@ -90,10 +90,12 @@ def account_change_refusal(admin, member) -> str | None:
 
 def account_scope(admin):
     """The accounts `admin` may hand out or take away: staff every account,
-    a customer admin their own ones."""
+    a customer admin their own ones - never the demo account (DemoDB: only
+    manage.py demo_account changes its members, set_accounts keeps them)."""
+    from progeo.helper.demo import DEMO_ACCOUNT_HASHES
     from progeo.v1.models import Account
 
-    accounts = Account.objects.using(_USER_DB).order_by("name", "id")
+    accounts = Account.objects.using(_USER_DB).exclude(raw_hash__in=DEMO_ACCOUNT_HASHES).order_by("name", "id")
     return accounts if is_staff_admin(admin) else accounts.filter(users=admin)
 
 

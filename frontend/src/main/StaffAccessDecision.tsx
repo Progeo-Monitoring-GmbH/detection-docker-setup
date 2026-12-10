@@ -91,7 +91,8 @@ const useAccountChoices = () => {
     setAllAccounts([]);
     void axiosConfig.perform_get(
       auth,
-      '/v1/location/accounts/',
+      // /staff/ never shows the demo account (DemoDB).
+      '/v1/location/accounts/?demo=0',
       (result) => setAllAccounts((result?.data?.accounts ?? []) as AccountChoice[]),
       () => setAllAccounts(null),
     );

@@ -4,25 +4,21 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { StaffUser } from './staffAdminData';
+import type { ChangeRequest } from './staffAssignMoves';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const saved = vi.hoisted(() => ({
-  calls: [] as { code: string; grant: number[]; revoke: number[] }[],
+  calls: [] as { changes: ChangeRequest[]; counts: { grant: number; revoke: number } }[],
 }));
 
 vi.mock('./useStaffUsers', () => ({
   useAssignPermission: () => ({
     assignBusy: false,
-    saveAssignment: (
-      code: string,
-      grant: number[],
-      revoke: number[],
-      done: () => void,
-    ) => {
-      saved.calls.push({ code, grant, revoke });
+    saveChanges: (changes: ChangeRequest[], counts: { grant: number; revoke: number }, done: () => void) => {
+      saved.calls.push({ changes, counts });
       done();
     },
   }),
@@ -37,9 +33,12 @@ vi.mock('react-i18next', async (importOriginal) => ({
 
 const { default: StaffPermissionAssign } = await import('./StaffPermissionAssign');
 
+const VAULT = 'module_vault_enabled';
+const BUG = 'module_bugreport_enabled';
+
 const DEFS = [
-  { code: 'module_vault_enabled', label: 'Passwortmanager' },
-  { code: 'module_bugreport_enabled', label: 'Fehler melden' },
+  { code: VAULT, label: 'Passwortmanager' },
+  { code: BUG, label: 'Fehler melden' },
   { code: 'module_docker_enabled', label: 'Docker' },
 ];
 
@@ -57,8 +56,8 @@ const user = (id: number, permissions: string[], extra: Partial<StaffUser> = {})
 
 const USERS = [
   user(1, []),
-  user(2, ['module_vault_enabled']),
-  user(3, ['module_vault_enabled', 'module_bugreport_enabled']),
+  user(2, [VAULT]),
+  user(3, [VAULT, BUG]),
   user(4, [], { is_superuser: true }),
 ];
 
@@ -100,7 +99,7 @@ const render = () =>
       <StaffPermissionAssign
         users={USERS}
         permissionDefs={DEFS}
-        grantableCodes={['module_vault_enabled', 'module_bugreport_enabled']}
+        grantableCodes={[VAULT, BUG]}
         loading={false}
         legend={[]}
         withoutAccount={0}
@@ -110,79 +109,114 @@ const render = () =>
     ),
   );
 
-const byTestId = (id: string) =>
-  document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const byTestId = (id: string) => document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const byKey = (id: string, key: string) =>
+  document.body.querySelector<HTMLElement>(`[data-testid="${id}"][data-test-key="${key}"]`);
 
-const click = (element: Element | null) =>
-  act(() => (element as HTMLElement).click());
+const click = (element: Element | null) => act(() => (element as HTMLElement).click());
 
-/** The login names of one side's rows. */
-const rowsOf = (side: 'without' | 'with') =>
-  [...(byTestId(`staff-assign-${side}`)?.querySelectorAll('.staff-assign-user') ?? [])].map(
-    (cell) => cell.firstElementChild?.textContent,
+const chip = (code: string) => byKey('staff-assign-chips-chip', code);
+const cell = (userId: number, code: string) => byKey('staff-assign-cell', `${userId}-${code}`);
+const markOf = (userId: number, code: string) =>
+  cell(userId, code)?.querySelector('.staff-assign-mark')?.classList[1];
+
+/** The login names of the matrix's rows. */
+const rows = () =>
+  [...(byTestId('staff-assign-matrix')?.querySelectorAll('.staff-assign-user') ?? [])].map(
+    (element) => element.firstElementChild?.textContent,
   );
 
-/** Ticks a user's checkbox on one side. */
-const tick = (side: 'without' | 'with', username: string) => {
-  const cell = [
-    ...(byTestId(`staff-assign-${side}`)?.querySelectorAll('.staff-assign-user') ?? []),
-  ].find((element) => element.firstElementChild?.textContent === username);
-  const row = cell?.closest('[role="row"]');
-  click(row?.querySelector('input[type="checkbox"]') ?? null);
-};
-
-const permission = (code: string) =>
-  document.body.querySelector(
-    `[data-testid="staff-assign-picker-permission"][data-test-key="${code}"]`,
-  );
-
-describe('StaffPermissionAssign', () => {
-  it('offers only grantable permissions and splits users without superusers', () => {
-    render();
-
-    expect(permission('module_vault_enabled')).not.toBeNull();
-    expect(permission('module_docker_enabled')).toBeNull();
-    expect(permission('module_vault_enabled')?.textContent).toContain('2/3');
-    expect(rowsOf('without')).toEqual(['nutzer1@progeo.com']);
-    expect(rowsOf('with')).toEqual(['nutzer2@progeo.com', 'nutzer3@progeo.com']);
+const typeText = (element: HTMLElement | null, value: string) =>
+  act(() => {
+    const input = element as HTMLInputElement;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
   });
 
-  it('moves ticked users and saves grant and removal at once', () => {
+describe('StaffPermissionAssign', () => {
+  it('offers the grantable permissions as chips and shows picked ones as columns', () => {
     render();
+
+    expect(chip(VAULT)?.textContent).toContain('2/3');
+    expect(chip('module_docker_enabled')).toBeNull();
+    expect(byTestId('staff-assign-no-columns')).not.toBeNull();
+
+    click(chip(VAULT));
+    expect(byTestId('staff-assign-no-columns')).toBeNull();
+    // Superusers hold everything anyway - not in the matrix.
+    expect(rows()).toEqual(['nutzer1@progeo.com', 'nutzer2@progeo.com', 'nutzer3@progeo.com']);
+    expect(markOf(1, VAULT)).toBe('none');
+    expect(markOf(2, VAULT)).toBe('held');
+  });
+
+  it('collects clicks on several permissions and saves them together', () => {
+    render();
+    click(chip(VAULT));
+    click(chip(BUG));
     const save = byTestId('staff-assign-save') as HTMLButtonElement;
     expect(save.disabled).toBe(true);
 
-    tick('without', 'nutzer1@progeo.com');
-    click(byTestId('staff-assign-grant'));
-    tick('with', 'nutzer3@progeo.com');
-    click(byTestId('staff-assign-revoke'));
-
-    expect(rowsOf('without')).toEqual(['nutzer3@progeo.com']);
-    expect(rowsOf('with')).toEqual(['nutzer1@progeo.com', 'nutzer2@progeo.com']);
+    click(cell(1, VAULT));
+    click(cell(3, BUG));
+    click(cell(2, BUG));
+    expect(markOf(1, VAULT)).toBe('grant');
+    expect(markOf(3, BUG)).toBe('revoke');
     expect(byTestId('staff-assign-summary')?.textContent).toBe(
-      'staff_bulk_summary {"grant":1,"revoke":1}',
+      'staff_assign_summary {"grant":2,"revoke":1,"users":3}',
     );
+    // The chips count what is pending.
+    expect(chip(BUG)?.querySelector('.badge')?.textContent).toBe('2');
 
     click(save);
     expect(saved.calls).toEqual([
-      { code: 'module_vault_enabled', grant: [1], revoke: [3] },
+      {
+        changes: [
+          { user_ids: [1], grant: [VAULT], revoke: [] },
+          { user_ids: [3], grant: [], revoke: [BUG] },
+          { user_ids: [2], grant: [BUG], revoke: [] },
+        ],
+        counts: { grant: 2, revoke: 1 },
+      },
     ]);
+    expect(markOf(1, VAULT)).toBe('none');
   });
 
-  it('asks before another permission discards the moves', () => {
+  it('keeps changes of a permission whose column is hidden again', () => {
     render();
-    tick('without', 'nutzer1@progeo.com');
-    click(byTestId('staff-assign-grant'));
+    click(chip(VAULT));
+    click(cell(1, VAULT));
+    click(chip(VAULT));
 
-    click(permission('module_bugreport_enabled'));
-    expect(byTestId('staff-assign-label')?.textContent).toBe('Passwortmanager');
-    expect(byTestId('staff-assign-switch-dialog')).not.toBeNull();
+    expect(cell(1, VAULT)).toBeNull();
+    expect(byTestId('staff-assign-summary')?.textContent).toContain('"grant":1');
+  });
 
-    click(byTestId('staff-assign-switch-dialog-confirm'));
-    expect(byTestId('staff-assign-label')?.textContent).toBe('Fehler melden');
-    expect(rowsOf('with')).toEqual(['nutzer3@progeo.com']);
-    expect(byTestId('staff-assign-summary')?.textContent).toBe(
-      'staff_bulk_summary {"grant":0,"revoke":0}',
-    );
+  it('sets a column for every user shown - the filter decides, not who holds it', () => {
+    render();
+    click(chip(BUG));
+    typeText(byTestId('staff-assign-filter-text'), 'nutzer1');
+    expect(rows()).toEqual(['nutzer1@progeo.com']);
+    expect(byTestId('staff-assign-target-hint')?.textContent).toBe('staff_assign_target_shown {"count":1}');
+
+    click(byKey('staff-assign-all-on', BUG));
+    typeText(byTestId('staff-assign-filter-text'), '');
+
+    expect(markOf(1, BUG)).toBe('grant');
+    expect(markOf(2, BUG)).toBe('none');
+    expect(markOf(3, BUG)).toBe('held');
+  });
+
+  it('shows only the changed users on request and discards everything', () => {
+    render();
+    click(chip(VAULT));
+    click(cell(2, VAULT));
+
+    const changedOnly = byTestId('staff-assign-filter-changed');
+    click(changedOnly?.tagName === 'INPUT' ? changedOnly : (changedOnly?.querySelector('input') ?? null));
+    expect(rows()).toEqual(['nutzer2@progeo.com']);
+
+    click(byTestId('staff-assign-discard'));
+    expect(rows()).toEqual([]);
+    expect(byTestId('staff-assign-summary')?.textContent).toBe('staff_assign_nothing_pending');
   });
 });

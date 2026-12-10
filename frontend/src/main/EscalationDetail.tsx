@@ -78,6 +78,7 @@ const EscalationDetail = ({
   );
   const [askClose, setAskClose] = useState(false);
   const isOpen = escalation.status !== 'closed';
+  const customer = Boolean(escalation.customer);
 
   const close = () => {
     setAskClose(false);
@@ -116,6 +117,9 @@ const EscalationDetail = ({
       <EscalationCloseDialog
         show={askClose}
         escalation={escalation}
+        closingText={
+          customer ? { value: message, onChange: setMessage } : null
+        }
         onConfirm={close}
         onCancel={() => setAskClose(false)}
       />
@@ -153,6 +157,7 @@ const EscalationActions = ({
         onMessage={onMessage}
         busy={busy}
         act={act}
+        customer={Boolean(escalation.customer)}
       />
       <div className="escalation-actions-grid">
         <EscalationStatusRow escalation={escalation} busy={busy} act={act} />
@@ -188,14 +193,20 @@ const EscalationClosedHint = () => {
   );
 };
 
+/**
+ * "Close escalation?" - for a customer's escalation with the closing text
+ * (`closingText`, the message field's): required, it goes to the customer.
+ */
 const EscalationCloseDialog = ({
   show,
   escalation,
+  closingText,
   onConfirm,
   onCancel,
 }: {
   show: boolean;
   escalation: Escalation;
+  closingText: { value: string; onChange: (text: string) => void } | null;
   onConfirm: () => void;
   onCancel: () => void;
 }) => {
@@ -205,17 +216,40 @@ const EscalationCloseDialog = ({
       show={show}
       title={t('escalation_close_confirm_title')}
       message={
-        <BoldTrans
-          i18nKey="escalation_close_confirm"
-          values={{
-            title: escalation.title,
-            location:
-              `${escalation.project_id ?? '-'} ${escalation.location_name ?? ''}`.trim(),
-          }}
-        />
+        <>
+          <BoldTrans
+            i18nKey="escalation_close_confirm"
+            values={{
+              title: escalation.title,
+              location:
+                `${escalation.project_id ?? '-'} ${escalation.location_name ?? ''}`.trim(),
+            }}
+          />
+          {closingText && (
+            <Form.Group
+              className="escalation-close-text"
+              controlId="escalation-close-text"
+            >
+              <Form.Label className="fw-bold">
+                {t('escalation_close_text_label')}
+              </Form.Label>
+              <Form.Control
+                as="textarea"
+                rows={4}
+                required
+                value={closingText.value}
+                maxLength={5000}
+                onChange={(event) => closingText.onChange(event.target.value)}
+                data-testid="escalation-close-text"
+              />
+              <Form.Text>{t('escalation_close_text_hint')}</Form.Text>
+            </Form.Group>
+          )}
+        </>
       }
       confirmLabel={t('escalation_close')}
       cancelLabel={t('staff_cancel')}
+      confirmDisabled={Boolean(closingText && !closingText.value.trim())}
       onConfirm={onConfirm}
       onCancel={onCancel}
       testId="escalation-close-dialog"
@@ -305,19 +339,27 @@ const EscalationViewBox = ({
   );
 };
 
-/** The message field and "Comment". */
+/** The message field and "Comment" - on a customer's escalation with "An
+ * Kunden senden" (unticked: internal, as every comment before). */
 const EscalationCompose = ({
   message,
   onMessage,
   busy,
   act,
+  customer,
 }: {
   message: string;
   onMessage: (message: string) => void;
   busy: boolean;
   act: Act;
+  customer: boolean;
 }) => {
   const { t } = useTranslation();
+  const [toCustomer, setToCustomer] = useState(false);
+  const comment = () => {
+    act('comment', customer && toCustomer ? { to_customer: true } : {});
+    setToCustomer(false);
+  };
   return (
     <div className="escalation-actions-compose">
       <Form.Control
@@ -330,11 +372,29 @@ const EscalationCompose = ({
         onChange={(event) => onMessage(event.target.value)}
         data-testid="escalation-message"
       />
+      {customer && (
+        <Form.Check
+          type="checkbox"
+          id="escalation-to-customer"
+          className="escalation-to-customer"
+          checked={toCustomer}
+          onChange={(event) => setToCustomer(event.target.checked)}
+          label={
+            <>
+              <strong>{t('escalation_to_customer')}</strong>{' '}
+              <span className="small text-muted">
+                {t('escalation_to_customer_hint')}
+              </span>
+            </>
+          }
+          data-testid="escalation-to-customer"
+        />
+      )}
       <div className="escalation-actions-compose-foot">
         <span className="small text-muted">{t('escalation_message_hint')}</span>
         <Button
           size="sm"
-          onClick={() => act('comment')}
+          onClick={comment}
           disabled={busy || !message.trim()}
           data-testid="escalation-comment"
         >

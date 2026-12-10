@@ -14,8 +14,11 @@ class LocationHelpMixin:
     @require_module_permissions("module_locations_enabled")
     @action(detail=True, url_path="help-request", methods=["GET", "POST"])
     def help_request(self, request, pk=None, *args, **kwargs):
-        """GET: {open} - whether ProGeo already works on the project (an open
-        escalation), nothing else of it.
+        """GET: {open, request} - whether ProGeo already works on the project
+        (an open escalation) and, for a customer's escalation, its state:
+        {status: in_progress | waiting | closed, requested_at, closed_at,
+        last_reply: {text, at} | null} (help_requests.customer_status) -
+        never internal comments, assignees or staff names.
         POST {text, view_state?}: the message (required, at most
         help_requests.MESSAGE_MAX characters) as a new escalation of the
         project - or added to its open one - with the status page's view
@@ -27,7 +30,14 @@ class LocationHelpMixin:
         location, _account = self._location(request, pk)
         main = help_requests.main_location(location)
         if request.method == "GET":
-            return RequestSuccess({"open": main is not None and help_requests.open_escalation(main) is not None})
+            if main is None:
+                return RequestSuccess({"open": False, "request": None})
+            return RequestSuccess({
+                "open": help_requests.open_escalation(main) is not None,
+                # The customer escalation's state and the latest text sent to
+                # the customer - nothing internal (helper/help_requests.py).
+                "request": help_requests.customer_status(main),
+            })
         if main is None:
             return RequestFailed({"reason": "Requests are not available for this location"})
 

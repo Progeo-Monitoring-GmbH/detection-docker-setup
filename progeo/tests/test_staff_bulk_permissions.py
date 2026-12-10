@@ -124,6 +124,10 @@ def test_a_customer_admin_changes_only_the_customers_of_their_accounts(api_clien
     ({"user_ids": [1], "grant": ["module_locations_enabled"], "revoke": ["module_locations_enabled"]},
      "Granted and revoked at once: module_locations_enabled"),
     ({"user_ids": [1]}, "No permission changes"),
+    ({"changes": []}, "No changes"),
+    ({"changes": "x"}, "No changes"),
+    ({"changes": ["x"]}, "Invalid change"),
+    ({"changes": [{"user_ids": [1]}]}, "No permission changes"),
 ])
 def test_invalid_requests_change_nothing(api_client, payload, reason):
     _editor(api_client, "module_locations_enabled")
@@ -132,3 +136,51 @@ def test_invalid_requests_change_nothing(api_client, payload, reason):
 
     assert response.status_code == 400
     assert response.json()["reason"] == reason
+
+
+def test_several_changes_are_saved_together(api_client):
+    _editor(api_client, "module_locations_enabled", "module_devices_enabled", "module_backup_enabled")
+    first = f.make_user(perms=("module_devices_enabled",))
+    second = f.make_user(perms=("module_backup_enabled",))
+
+    response = api_client.post(URL, {"changes": [
+        {"user_ids": [first.pk], "grant": ["module_locations_enabled"], "revoke": ["module_devices_enabled"]},
+        {"user_ids": [second.pk], "grant": ["module_devices_enabled"]},
+        {"user_ids": [first.pk, second.pk], "revoke": ["module_backup_enabled"]},
+    ]}, format="json")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert sorted(body["updated"]) == sorted([first.username, second.username])
+    assert _codes(first) == {"module_locations_enabled"}
+    assert _codes(second) == {"module_devices_enabled"}
+
+
+def test_one_bad_change_refuses_them_all(api_client):
+    _editor(api_client, "module_locations_enabled")
+    target = f.make_user()
+
+    response = api_client.post(URL, {"changes": [
+        {"user_ids": [target.pk], "grant": ["module_locations_enabled"]},
+        {"user_ids": [target.pk], "grant": ["module_nonsense"]},
+    ]}, format="json")
+
+    assert response.status_code == 400
+    assert response.json()["reason"] == "Unknown permissions: module_nonsense"
+    assert _codes(target) == set()
+
+
+def test_changes_with_only_denied_codes_leave_the_user_alone(api_client):
+    _editor(api_client, "module_locations_enabled")
+    target = f.make_user()
+    other = f.make_user()
+
+    body = api_client.post(URL, {"changes": [
+        {"user_ids": [target.pk], "grant": ["module_docker_enabled"]},
+        {"user_ids": [other.pk], "grant": ["module_locations_enabled"]},
+    ]}, format="json").json()
+
+    assert body["updated"] == [other.username]
+    assert body["denied_permissions"] == ["module_docker_enabled"]
+    assert _codes(target) == set()
+    assert _codes(other) == {"module_locations_enabled"}

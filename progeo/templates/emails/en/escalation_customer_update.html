@@ -1,0 +1,11 @@
+{% extends "emails/en/base.html" %}
+{# To the customers who asked ProGeo for an analysis (helper/help_requests.notify_customers): a reply or the closing text. #}
+{% block subject %}{% if kind == "closed" %}Analysis completed{% else %}Reply from ProGeo{% endif %}: {{ project_nr }} {{ project_name }}{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 12px; font-size:20px;">{% if kind == "closed" %}Your analysis request is completed{% else %}Reply to your analysis request{% endif %}</h1>
+<p style="margin:0 0 12px;">{% if first_name %}Dear {{ first_name }},{% else %}Hello,{% endif %}</p>
+<p style="margin:0 0 12px;">{% if kind == "closed" %}the ProGeo team has completed the analysis of your object <strong>{{ project_nr }} {{ project_name }}</strong>:{% else %}the ProGeo team has replied about your object <strong>{{ project_nr }} {{ project_name }}</strong>:{% endif %}</p>
+<p style="margin:0 0 12px; padding:10px 14px; background:#F4F1EF; border-radius:8px;">{{ text|linebreaksbr }}</p>
+<p style="margin:0 0 12px;">You can answer on the object's status page with "Request analysis by ProGeo".</p>
+{% include "emails/_button.html" with url=status_url label="Open the status page" %}
+{% endblock %}

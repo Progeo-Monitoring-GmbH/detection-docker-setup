@@ -44,7 +44,19 @@ export type Escalation = {
   view_state: StatusViewState | null;
   /** Only in the detail (GET /v1/escalation/<id>/ and every change). */
   entries?: EscalationEntry[];
+  /** Detail only: a customer opened it or wrote to it ("Analyse durch
+   * ProGeo anfordern") - replies can go to the customer, closing needs a
+   * text for them (backend helper/help_requests.py). */
+  customer?: boolean;
 };
+
+/** A protocol entry a customer wrote with the status page's button. */
+export const isFromCustomer = (entry: Pick<EscalationEntry, 'data'>) =>
+  entry.data?.from_customer === true;
+
+/** A staff text that went to the customer (a reply or the closing text). */
+export const isToCustomer = (entry: Pick<EscalationEntry, 'data'>) =>
+  entry.data?.to_customer === true;
 
 export type StaffUser = { id: number; name: string };
 

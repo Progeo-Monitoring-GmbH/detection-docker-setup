@@ -147,6 +147,54 @@ def test_list_names_the_accounts_of_each_user(api_client, staff):
     assert users[loner.pk]["accounts"] == []
 
 
+def _demo_account():
+    from progeo.helper.demo import DEMO_ACCOUNT_HASH, DEMO_ACCOUNT_NAME
+    from progeo.v1.models import Account
+
+    account, _ = Account.objects.using(f.DB).get_or_create(
+        raw_hash=DEMO_ACCOUNT_HASH, defaults={"name": DEMO_ACCOUNT_NAME},
+    )
+    return account
+
+
+def test_list_leaves_out_the_demo_people_and_the_demo_account(api_client, staff):
+    """DemoDB and its people are managed by manage.py demo_account only - /staff/ never shows them."""
+    demo = _demo_account()
+    customer = f.make_account(name=f.unique("Kunde"))
+    demo_person = f.make_user(accounts=[demo])
+    demo_visitor = f.make_user(perms=("module_demo_enabled",))
+    both = f.make_user(accounts=[demo, customer])
+    demo_staff = f.make_user(staff=True, accounts=[demo])
+
+    body = api_client.get(BASE).json()
+    users = {user["id"]: user for user in body["users"]}
+
+    assert demo_person.pk not in users and demo_visitor.pk not in users
+    # Real people who are in DemoDB as well stay - without the DemoDB box.
+    assert users[both.pk]["accounts"] == [{"id": customer.pk, "name": customer.name}]
+    assert users[demo_staff.pk]["accounts"] == []
+    assert demo.pk not in {account["id"] for account in body["account_choices"]}
+
+
+def test_demo_people_cannot_be_changed_on_staff(api_client, staff):
+    demo_person = f.make_user(accounts=[_demo_account()])
+
+    response = api_client.post(BASE + f"{demo_person.pk}/update/", {"email": "neu@progeo.com"}, format="json")
+
+    assert response.json()["reason"] == "Unknown user"
+    assert _user(demo_person.pk).email != "neu@progeo.com"
+
+
+def test_saving_accounts_keeps_the_hidden_demo_membership(api_client, staff):
+    demo, customer = _demo_account(), f.make_account()
+    member = f.make_user(staff=True, accounts=[demo])
+
+    response = api_client.post(BASE + f"{member.pk}/update/", {"accounts": [customer.pk]}, format="json")
+
+    assert response.status_code == 200, response.json()
+    assert set(_user(member.pk).accounts.values_list("pk", flat=True)) == {demo.pk, customer.pk}
+
+
 def _list_queries(api_client):
     from django.db import connections
     from django.test.utils import CaptureQueriesContext

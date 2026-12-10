@@ -1,42 +1,47 @@
 import { useMemo, useState } from 'react';
-import { Button, Card, Form, Spinner } from 'react-bootstrap';
-import { ArrowLeft, ArrowRight } from 'react-bootstrap-icons';
+import { Badge, Button, Card, Form, Spinner } from 'react-bootstrap';
 import { useTranslation } from 'react-i18next';
 
-import ConfirmDialog from '../components/ui/kit/ConfirmDialog';
+import SearchableDataTable, { ROW_CLICK, type SearchableColumn } from '../components/ui/kit/SearchableDataTable';
 import { childTestId } from '../testIds';
-import { AccountLegend, type AccountLegendEntry } from './staffAccounts';
-import {
-  permissionLabelOf,
-  type PermissionDef,
-  type StaffUser,
-} from './staffAdminData';
+import { AccountBoxes, AccountLegend, type AccountLegendEntry } from './staffAccounts';
+import type { PermissionDef, StaffUser } from './staffAdminData';
 import {
   assignableUsers,
+  changeCounts,
+  changeOf,
+  changeRequests,
+  changesPerCode,
   filterAssignable,
-  hasMoves,
+  hasChanges,
+  holdsAfter,
+  holdsNow,
   holderCount,
-  moveUsers,
   NO_ASSIGN_FILTERS,
-  NO_MOVES,
-  pruneMoves,
-  splitByPermission,
+  NO_CHANGES,
+  pruneChanges,
+  setHolding,
+  toggleHolding,
   type AssignFilters,
-  type AssignRow,
-  type PendingMoves,
+  type PendingChanges,
 } from './staffAssignMoves';
 import { grantablePermissionGroups } from './staffPermissions';
 import {
-  AssignTable,
-  PermissionPicker,
+  CellToggle,
+  PermissionChips,
+  PermissionHeader,
+  StateLegend,
+  type CellState,
   type PickerSection,
 } from './StaffPermissionAssignParts';
 import { useAssignPermission } from './useStaffUsers';
 import './StaffPermissionAssign.css';
 
 /*
- * "Rechte vergeben" of /staff/ (superusers): pick one permission, move users
- * between "without" and "with" it, save all moves at once.
+ * "Rechte vergeben" of /staff/ (superusers): the permissions picked as chips
+ * become the columns of a matrix of users. A click on a cell switches one
+ * user's permission, a column's buttons all target users' at once - every
+ * change is collected and all of them saved together.
  */
 
 const TEST_ID = 'staff-assign';
@@ -54,53 +59,39 @@ type Props = {
   fetchUsers: () => void;
 };
 
-/** The groups of the picker, "Other" last - like the permission editor. */
-const usePickerSections = (
-  permissionDefs: PermissionDef[],
-  grantableCodes: string[],
-): PickerSection[] => {
+type MatrixRow = { id: number; user: StaffUser };
+
+/** The chip groups, "Other" last - like the permission editor. */
+const usePickerSections = (permissionDefs: PermissionDef[], grantableCodes: string[]): PickerSection[] => {
   const { t } = useTranslation();
   return useMemo(() => {
-    const { groups, ungrouped } = grantablePermissionGroups(
-      permissionDefs,
-      grantableCodes,
-    );
+    const { groups, ungrouped } = grantablePermissionGroups(permissionDefs, grantableCodes);
     return [
-      ...groups.map((group) => ({
-        id: group.id,
-        label: t(group.labelKey),
-        definitions: group.definitions,
-      })),
-      ...(ungrouped.length
-        ? [{ id: 'ungrouped', label: t('staff_permission_group_other'), definitions: ungrouped }]
-        : []),
+      ...groups.map((group) => ({ id: group.id, label: t(group.labelKey), definitions: group.definitions })),
+      ...(ungrouped.length ? [{ id: 'ungrouped', label: t('staff_permission_group_other'), definitions: ungrouped }] : []),
     ];
   }, [permissionDefs, grantableCodes, t]);
 };
 
-/** The ticked rows of both sides; moving takes only the ticked rows shown. */
-const useSideSelection = () => {
-  const [without, setWithout] = useState<Set<number>>(new Set());
-  const [holders, setHolders] = useState<Set<number>>(new Set());
-  const clear = () => {
-    setWithout(new Set());
-    setHolders(new Set());
-  };
-  return { without, setWithout, holders, setHolders, clear };
+const cellState = (user: StaffUser, code: string, changes: PendingChanges): CellState => {
+  const change = changeOf(changes, user.id, code);
+  if (change) {
+    return change;
+  }
+  return holdsNow(user, code) ? 'held' : 'none';
 };
 
-const shownTicked = (rows: AssignRow[], ticked: ReadonlySet<number>) =>
-  rows.filter((row) => ticked.has(row.id)).map((row) => row.id);
-
-/** Kunde (the account legend), role and text above both lists. */
+/** Text, role, "only changed" and Kunde (the account legend) - whether the users hold a permission or not. */
 const AssignFilterBar = ({
   filters,
   onChange,
+  changedUsers,
   legend,
   withoutAccount,
 }: {
   filters: AssignFilters;
   onChange: (next: AssignFilters) => void;
+  changedUsers: number;
   legend: AccountLegendEntry[];
   withoutAccount: number;
 }) => {
@@ -121,15 +112,22 @@ const AssignFilterBar = ({
           size="sm"
           aria-label={t('staff_filter_all_roles')}
           value={filters.role}
-          onChange={(event) =>
-            onChange({ ...filters, role: event.target.value as AssignFilters['role'] })
-          }
+          onChange={(event) => onChange({ ...filters, role: event.target.value as AssignFilters['role'] })}
           data-testid={childTestId(TEST_ID, 'filter-role')}
         >
           <option value="">{t('staff_filter_all_roles')}</option>
           <option value="staff">{t('staff_badge_staff')}</option>
           <option value="user">{t('staff_badge_user')}</option>
         </Form.Select>
+        <Form.Check
+          type="switch"
+          id="staff-assign-changed-only"
+          className="staff-assign-changed-only"
+          label={t('staff_assign_changed_only', { count: changedUsers })}
+          checked={filters.changedOnly}
+          onChange={(event) => onChange({ ...filters, changedOnly: event.target.checked })}
+          data-testid={childTestId(TEST_ID, 'filter-changed')}
+        />
       </div>
       <AccountLegend
         entries={legend}
@@ -141,41 +139,125 @@ const AssignFilterBar = ({
   );
 };
 
-/** The move buttons between the two lists. */
-const MoveButtons = ({
-  grantCount,
-  revokeCount,
-  onGrant,
-  onRevoke,
+/** The matrix's columns: the user, their accounts, one per picked permission. */
+const useMatrixColumns = ({
+  definitions,
+  changes,
+  total,
+  holdersAfter,
+  onToggle,
+  onAll,
+  accountColorOf,
 }: {
-  grantCount: number;
-  revokeCount: number;
-  onGrant: () => void;
-  onRevoke: () => void;
+  definitions: PermissionDef[];
+  changes: PendingChanges;
+  total: number;
+  holdersAfter: (code: string) => number;
+  onToggle: (user: StaffUser, code: string) => void;
+  onAll: (code: string, wanted: boolean) => void;
+  accountColorOf: (id: number) => string;
 }) => {
   const { t } = useTranslation();
+  return useMemo<SearchableColumn<MatrixRow>[]>(
+    () => [
+      {
+        id: 'username',
+        name: t('staff_assign_col_user'),
+        selector: (row) => row.user.username.toLowerCase(),
+        sortable: true,
+        minWidth: '200px',
+        cell: (row) => (
+          <span className="staff-assign-user" {...ROW_CLICK}>
+            <span className={changes.has(row.id) ? 'fw-bold' : undefined} {...ROW_CLICK}>
+              {row.user.username}
+            </span>
+            {changes.has(row.id) && (
+              <Badge pill bg="warning" text="dark">
+                {t('staff_assign_changed')}
+              </Badge>
+            )}
+          </span>
+        ),
+      },
+      {
+        id: 'accounts',
+        name: t('staff_col_accounts'),
+        selector: (row) => (row.user.accounts?.[0]?.name ?? '').toLowerCase(),
+        sortable: true,
+        minWidth: '140px',
+        cell: (row) => (
+          <AccountBoxes
+            userId={row.id}
+            accounts={row.user.accounts ?? []}
+            singleAccess={row.user.single_access ?? 0}
+            colorOf={accountColorOf}
+          />
+        ),
+      },
+      ...definitions.map(
+        (definition): SearchableColumn<MatrixRow> => ({
+          id: definition.code,
+          name: (
+            <PermissionHeader
+              definition={definition}
+              holders={holdersAfter(definition.code)}
+              total={total}
+              onAll={(wanted) => onAll(definition.code, wanted)}
+            />
+          ),
+          // Sorted: the holders (once saved) first or last.
+          selector: (row) => (holdsAfter(row.user, definition.code, changes) ? 1 : 0),
+          sortable: true,
+          center: true,
+          width: '128px',
+          cell: (row) => (
+            <CellToggle
+              state={cellState(row.user, definition.code, changes)}
+              label={`${row.user.username}: ${definition.label}`}
+              onToggle={() => onToggle(row.user, definition.code)}
+              testKey={`${row.id}-${definition.code}`}
+            />
+          ),
+        }),
+      ),
+    ],
+    [t, definitions, changes, total, holdersAfter, onToggle, onAll, accountColorOf],
+  );
+};
+
+/** Discard and save, with what is pending. */
+const AssignFooter = ({
+  changes,
+  busy,
+  onDiscard,
+  onSave,
+}: {
+  changes: PendingChanges;
+  busy: boolean;
+  onDiscard: () => void;
+  onSave: () => void;
+}) => {
+  const { t } = useTranslation();
+  const counts = changeCounts(changes);
+  const disabled = !hasChanges(changes) || busy;
   return (
-    <div className="staff-assign-moves">
+    <footer className="staff-assign-footer">
+      <span className="me-auto" data-testid={childTestId(TEST_ID, 'summary')}>
+        {hasChanges(changes) ? t('staff_assign_summary', counts) : t('staff_assign_nothing_pending')}
+      </span>
       <Button
-        variant="primary"
-        onClick={onGrant}
-        disabled={grantCount === 0}
-        data-testid={childTestId(TEST_ID, 'grant')}
+        variant="outline-secondary"
+        onClick={onDiscard}
+        disabled={disabled}
+        data-testid={childTestId(TEST_ID, 'discard')}
       >
-        {t('staff_bulk_grant')}
-        <ArrowRight className="ms-2" aria-hidden="true" />
+        {t('staff_assign_discard')}
       </Button>
-      <Button
-        variant="outline-danger"
-        onClick={onRevoke}
-        disabled={revokeCount === 0}
-        data-testid={childTestId(TEST_ID, 'revoke')}
-      >
-        <ArrowLeft className="me-2" aria-hidden="true" />
-        {t('staff_bulk_revoke')}
+      <Button variant="primary" onClick={onSave} disabled={disabled} data-testid={childTestId(TEST_ID, 'save')}>
+        {busy && <Spinner size="sm" animation="border" className="me-1" />}
+        {t('staff_assign_save', { count: counts.grant + counts.revoke })}
       </Button>
-      <small className="text-muted text-center">{t('staff_assign_move_hint')}</small>
-    </div>
+    </footer>
   );
 };
 
@@ -190,177 +272,121 @@ const StaffPermissionAssign = ({
   fetchUsers,
 }: Props) => {
   const { t } = useTranslation();
-  const { assignBusy, saveAssignment } = useAssignPermission(fetchUsers);
+  const { assignBusy, saveChanges } = useAssignPermission(fetchUsers);
   const sections = usePickerSections(permissionDefs, grantableCodes);
   const assignable = useMemo(() => assignableUsers(users), [users]);
-  const [picked, setPicked] = useState('');
-  const code = picked || sections[0]?.definitions[0]?.code || '';
-  const [rawMoves, setMoves] = useState<PendingMoves>(NO_MOVES);
-  // A reload (after saving, also half saved) drops the moves already done.
-  const moves = useMemo(
-    () => pruneMoves(assignable, code, rawMoves),
-    [assignable, code, rawMoves],
-  );
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  const [rawChanges, setChanges] = useState<PendingChanges>(NO_CHANGES);
+  // A reload (after saving, or changed elsewhere) drops what is already so.
+  const changes = useMemo(() => pruneChanges(assignable, rawChanges), [assignable, rawChanges]);
   const [filters, setFilters] = useState<AssignFilters>(NO_ASSIGN_FILTERS);
-  const [switchTo, setSwitchTo] = useState<string | null>(null);
-  const ticked = useSideSelection();
+  const [ticked, setTicked] = useState<Set<number>>(new Set());
 
-  const shownUsers = useMemo(
-    () => filterAssignable(assignable, filters),
-    [assignable, filters],
+  // The columns in the chips' order.
+  const definitions = useMemo(
+    () => sections.flatMap((section) => section.definitions).filter((def) => chosen.has(def.code)),
+    [sections, chosen],
   );
-  const { without, holders } = useMemo(
-    () => splitByPermission(shownUsers, code, moves),
-    [shownUsers, code, moves],
+  const rows = useMemo<MatrixRow[]>(
+    () => filterAssignable(assignable, filters, changes).map((user) => ({ id: user.id, user })),
+    [assignable, filters, changes],
   );
-  const holdersOf = (other: string) => holderCount(assignable, other);
-  const label = permissionLabelOf(permissionDefs, code);
+  const pending = useMemo(() => changesPerCode(changes), [changes]);
+  // A column's buttons: the ticked rows shown, else every row shown.
+  const tickedShown = rows.filter((row) => ticked.has(row.id)).map((row) => row.id);
+  const targets = tickedShown.length ? tickedShown : rows.map((row) => row.id);
 
-  const pick = (next: string) => {
-    setPicked(next);
-    setMoves(NO_MOVES);
-    ticked.clear();
-  };
-  const requestPick = (next: string) => {
-    if (next === code) {
-      return;
-    }
-    if (hasMoves(moves)) {
-      setSwitchTo(next);
-    } else {
-      pick(next);
-    }
-  };
-  const move = (ids: number[], toHolders: boolean) => {
-    setMoves(moveUsers(assignable, code, moves, ids, toHolders));
-    ticked.clear();
-  };
-  const save = () =>
-    saveAssignment(code, [...moves.grant], [...moves.revoke], () => {
-      setMoves(NO_MOVES);
-      ticked.clear();
+  const holdersAfter = useMemo(
+    () => (code: string) => assignable.filter((user) => holdsAfter(user, code, changes)).length,
+    [assignable, changes],
+  );
+  const columns = useMatrixColumns({
+    definitions,
+    changes,
+    total: assignable.length,
+    holdersAfter,
+    onToggle: (user, code) => setChanges(toggleHolding(assignable, changes, user, code)),
+    onAll: (code, wanted) => setChanges(setHolding(assignable, changes, targets, code, wanted)),
+    accountColorOf,
+  });
+
+  const save = () => {
+    const { grant, revoke } = changeCounts(changes);
+    saveChanges(changeRequests(changes), { grant, revoke }, () => {
+      setChanges(NO_CHANGES);
+      setTicked(new Set());
     });
-
-  const toGrant = shownTicked(without, ticked.without);
-  const toRevoke = shownTicked(holders, ticked.holders);
+  };
 
   return (
     <Card className="border-0 shadow-sm my-4" data-testid={TEST_ID}>
       <Card.Body className="staff-assign">
-        <PermissionPicker
+        <PermissionChips
           sections={sections}
-          code={code}
-          holdersOf={holdersOf}
+          chosen={chosen}
+          onChange={setChosen}
+          holdersOf={(code) => holderCount(assignable, code)}
           total={assignable.length}
-          onPick={requestPick}
-          testId={childTestId(TEST_ID, 'picker') ?? ''}
+          pendingOf={(code) => pending.get(code) ?? 0}
+          testId={childTestId(TEST_ID, 'chips') ?? ''}
         />
-        <section className="staff-assign-main">
-          <header className="staff-assign-header">
-            <h5 className="mb-0" data-testid={childTestId(TEST_ID, 'label')}>
-              {label}
-            </h5>
-            <small className="text-muted">
-              <code>{code}</code>
-              {' · '}
-              {t('staff_assign_holders', {
-                count: holdersOf(code),
-                total: assignable.length,
-              })}
-            </small>
-            <small className="text-muted d-block">{t('staff_assign_hint')}</small>
-          </header>
 
-          <AssignFilterBar
-            filters={filters}
-            onChange={setFilters}
-            legend={legend}
-            withoutAccount={withoutAccount}
+        <AssignFilterBar
+          filters={filters}
+          onChange={setFilters}
+          changedUsers={changes.size}
+          legend={legend}
+          withoutAccount={withoutAccount}
+        />
+
+        <div className="staff-assign-info">
+          <StateLegend />
+          <small className="text-muted" data-testid={childTestId(TEST_ID, 'target-hint')}>
+            {tickedShown.length
+              ? t('staff_assign_target_ticked', { count: tickedShown.length })
+              : t('staff_assign_target_shown', { count: rows.length })}
+          </small>
+        </div>
+
+        {loading && (
+          <div className="d-flex align-items-center gap-2 text-muted py-4">
+            <Spinner size="sm" animation="border" />
+            {t('staff_loading')}
+          </div>
+        )}
+        {!loading && definitions.length === 0 && (
+          <div className="staff-assign-empty" data-testid={childTestId(TEST_ID, 'no-columns')}>
+            {t('staff_assign_pick_hint')}
+          </div>
+        )}
+        {!loading && definitions.length > 0 && (
+          <SearchableDataTable
+            columns={columns}
+            data={rows}
+            hideSearch
+            selection={{ rowKey: (row: MatrixRow) => row.id, selected: ticked, onChange: setTicked }}
+            labels={{ selectAll: t('staff_assign_select_all'), selectRow: t('staff_assign_select_row') }}
+            noDataComponent={<small className="text-muted py-3">{t('staff_assign_empty')}</small>}
+            defaultSortFieldId="username"
+            // Phones: the login name and the permissions in the row, the accounts in its expander.
+            mobileColumns={['username', ...definitions.map((def) => def.code)]}
+            fixedHeader
+            fixedHeaderScrollHeight="60vh"
+            testId={childTestId(TEST_ID, 'matrix')}
+            highlightOnHover
+            dense
           />
+        )}
 
-          {loading ? (
-            <div className="d-flex align-items-center gap-2 text-muted py-4">
-              <Spinner size="sm" animation="border" />
-              {t('staff_loading')}
-            </div>
-          ) : (
-            <div className="staff-assign-lists">
-              <AssignTable
-                title={t('staff_assign_without', { count: without.length })}
-                rows={without}
-                selected={ticked.without}
-                onSelect={ticked.setWithout}
-                movedLabel={t('staff_assign_removed')}
-                movedVariant="danger"
-                accountColorOf={accountColorOf}
-                testId={`${TEST_ID}-without`}
-              />
-              <MoveButtons
-                grantCount={toGrant.length}
-                revokeCount={toRevoke.length}
-                onGrant={() => move(toGrant, true)}
-                onRevoke={() => move(toRevoke, false)}
-              />
-              <AssignTable
-                title={t('staff_assign_with', { count: holders.length })}
-                rows={holders}
-                selected={ticked.holders}
-                onSelect={ticked.setHolders}
-                movedLabel={t('staff_assign_new')}
-                movedVariant="success"
-                accountColorOf={accountColorOf}
-                testId={`${TEST_ID}-with`}
-              />
-            </div>
-          )}
+        <small className="text-muted">{t('staff_assign_hint')}</small>
 
-          <footer className="staff-assign-footer">
-            <span className="me-auto" data-testid={childTestId(TEST_ID, 'summary')}>
-              {t('staff_bulk_summary', {
-                grant: moves.grant.size,
-                revoke: moves.revoke.size,
-              })}
-            </span>
-            <Button
-              variant="outline-secondary"
-              onClick={() => setMoves(NO_MOVES)}
-              disabled={!hasMoves(moves) || assignBusy}
-              data-testid={childTestId(TEST_ID, 'discard')}
-            >
-              {t('staff_assign_discard')}
-            </Button>
-            <Button
-              variant="primary"
-              onClick={save}
-              disabled={!hasMoves(moves) || assignBusy}
-              data-testid={childTestId(TEST_ID, 'save')}
-            >
-              {assignBusy && <Spinner size="sm" animation="border" className="me-1" />}
-              {t('staff_save')}
-            </Button>
-          </footer>
-        </section>
+        <AssignFooter
+          changes={changes}
+          busy={assignBusy}
+          onDiscard={() => setChanges(NO_CHANGES)}
+          onSave={save}
+        />
       </Card.Body>
-
-      <ConfirmDialog
-        show={switchTo !== null}
-        title={t('staff_assign_switch_title')}
-        message={t('staff_assign_switch_message', {
-          label,
-          next: switchTo ? permissionLabelOf(permissionDefs, switchTo) : '',
-        })}
-        confirmLabel={t('staff_assign_discard')}
-        cancelLabel={t('staff_cancel')}
-        danger
-        onConfirm={() => {
-          if (switchTo) {
-            pick(switchTo);
-          }
-          setSwitchTo(null);
-        }}
-        onCancel={() => setSwitchTo(null)}
-        testId={childTestId(TEST_ID, 'switch-dialog')}
-      />
     </Card>
   );
 };

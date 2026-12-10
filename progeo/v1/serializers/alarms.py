@@ -198,6 +198,15 @@ class ProgeoEscalationSerializer(serializers.ModelSerializer):
         super().__init__(*args, **kwargs)
         if self.context.get("entries"):
             self.fields["entries"] = ProgeoEscalationEntrySerializer(many=True, read_only=True)
+            # A customer's escalation (help_requests): replies can go to the
+            # customer, closing needs a text for them.
+            self.fields["customer"] = serializers.SerializerMethodField()
+
+    @staticmethod
+    def get_customer(obj):
+        from progeo.helper.help_requests import is_customer_escalation
+
+        return is_customer_escalation(obj, list(obj.entries.all()))
 
     @staticmethod
     def get_assigned_to_name(obj):

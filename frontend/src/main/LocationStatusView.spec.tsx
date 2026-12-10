@@ -31,6 +31,8 @@ const api = vi.hoisted(() => ({
   devices: [] as unknown[],
   clusters: [] as unknown[],
   points: [] as unknown[],
+  // GET help-request: whether an escalation is open, the customer's request.
+  help: {} as unknown,
   range: null as unknown,
   // The history (heatmap): answered with this status - held back (`held`)
   // while `hold` is on, to look at the page before it arrives.
@@ -92,6 +94,8 @@ vi.mock('../axiosConfig', () => {
       ok({ data: { clusters: api.clusters } });
     } else if (url.includes('/alarm/computed-clusters/')) {
       ok({ data: { points: api.points } });
+    } else if (url.includes('/help-request/')) {
+      ok({ data: api.help });
     } else {
       ok({ data: {} });
     }
@@ -262,6 +266,7 @@ beforeEach(() => {
   api.devices = [];
   api.clusters = [];
   api.points = [];
+  api.help = {};
   api.range = {
     first: new Date(NOW - 60 * 24 * HOUR).toISOString(),
     last: new Date(NOW - HOUR).toISOString(),
@@ -637,9 +642,52 @@ describe('LocationStatusView - Analyse durch ProGeo anfordern', () => {
     await render();
 
     expect(byTestId('status-help-request')).toBeNull();
-    expect(
-      api.get.mock.calls.some(([url]) => String(url).includes('help-request')),
-    ).toBe(false);
+    expect(byTestId('status-help-status')).toBeNull();
+  });
+
+  it('shows the state of the request and ProGeo\'s latest message - answered with the button', async () => {
+    api.points = [];
+    api.help = {
+      open: true,
+      request: {
+        status: 'waiting',
+        requested_at: '2026-12-07T09:00:00+00:00',
+        closed_at: null,
+        last_reply: { text: 'Bitte Foto schicken', at: '2026-12-08T10:00:00+00:00' },
+      },
+    };
+    await render();
+
+    const notice = byTestId('status-help-status');
+    expect(notice?.getAttribute('data-test-key')).toBe('waiting');
+    expect(notice?.textContent).toContain('status_help_status_requested');
+    expect(notice?.textContent).toContain('status_help_status_waiting');
+    expect(byTestId('status-help-reply')?.textContent).toContain('Bitte Foto schicken');
+    // Still being worked on: the customer answers with the button, though
+    // no Verdachtsstelle is open anymore.
+    expect(byTestId('status-help-request')?.textContent).toContain(
+      'status_help_request_open',
+    );
+  });
+
+  it('shows a closed request with its closing text but no button without open Verdachtsstellen', async () => {
+    api.points = [];
+    api.help = {
+      open: false,
+      request: {
+        status: 'closed',
+        requested_at: '2026-12-01T09:00:00+00:00',
+        closed_at: '2026-12-05T09:00:00+00:00',
+        last_reply: { text: 'Ablauf gereinigt', at: '2026-12-05T09:00:00+00:00' },
+      },
+    };
+    await render();
+
+    expect(byTestId('status-help-status')?.textContent).toContain(
+      'status_help_status_closed',
+    );
+    expect(byTestId('status-help-reply')?.textContent).toContain('Ablauf gereinigt');
+    expect(byTestId('status-help-request')).toBeNull();
   });
 
   it('sends the message with the shown view to ProGeo', async () => {

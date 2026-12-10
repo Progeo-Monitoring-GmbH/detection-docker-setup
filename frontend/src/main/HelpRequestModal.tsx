@@ -18,14 +18,28 @@ export const helpRequestUrl = (locationId: number) =>
   `/v1/location/${locationId}/help-request/`;
 
 /**
- * Whether ProGeo already works on the location's project (an open
- * escalation - nothing else of it reaches the customer): asked while
- * `enabled`; `markOpen` after a request went through. Answers of an older
- * location are dropped.
+ * The customer's request as the status page shows it (GET help-request,
+ * backend help_requests.customer_status): its state, when it was asked /
+ * closed and the latest text ProGeo sent to the customer - nothing internal.
  */
-export const useHelpRequestOpen = (locationId: number, enabled: boolean) => {
+export type HelpRequestState = {
+  status: 'in_progress' | 'waiting' | 'closed';
+  requested_at: string | null;
+  closed_at: string | null;
+  last_reply: { text: string; at: string | null } | null;
+};
+
+/**
+ * Whether ProGeo already works on the location's project (an open
+ * escalation) and the customer's request (`request`, null without one):
+ * asked while `enabled`, again after a request went through (`reload`).
+ * Answers of an older request are dropped.
+ */
+export const useHelpRequestState = (locationId: number, enabled: boolean) => {
   const auth = useAuth();
   const [open, setOpen] = useState(false);
+  const [state, setState] = useState<HelpRequestState | null>(null);
+  const [revision, setRevision] = useState(0);
   const request = useRef(0);
 
   useEffect(() => {
@@ -39,17 +53,25 @@ export const useHelpRequestOpen = (locationId: number, enabled: boolean) => {
       (response) => {
         if (current === request.current) {
           setOpen(Boolean(response?.data?.open));
+          setState((response?.data?.request as HelpRequestState | null) ?? null);
         }
       },
       // Unknown: the button offers a new request - the backend adds it to an
       // open escalation anyway.
       () => undefined,
     );
-    // Once per location - auth changes with the path.
+    // Per location and request sent - auth changes with the path.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, locationId]);
+  }, [enabled, locationId, revision]);
 
-  return { open, markOpen: () => setOpen(true) };
+  return {
+    open,
+    request: enabled ? state : null,
+    reload: () => {
+      setOpen(true);
+      setRevision((value) => value + 1);
+    },
+  };
 };
 
 /** The message and its submit (with the status page's view, as the staff

@@ -1,11 +1,40 @@
 import { useTranslation } from 'react-i18next';
 import { formatDate } from './dateFormat';
 import {
+  isFromCustomer,
+  isToCustomer,
   statusKey,
   type EscalationEntry,
   type EscalationStatus,
 } from './escalations';
 import { repeatedTestId } from '../testIds';
+
+/** "vom Kunden" on what a customer wrote, "an Kunden gesendet" on what
+ * went to the customer - nothing on internal entries. */
+const CustomerBadge = ({ entry }: { entry: EscalationEntry }) => {
+  const { t } = useTranslation();
+  if (isFromCustomer(entry)) {
+    return (
+      <span
+        className="escalation-customer-badge escalation-customer-badge--from"
+        {...repeatedTestId('escalation-entry-from-customer', entry.id)}
+      >
+        {t('escalation_badge_from_customer')}
+      </span>
+    );
+  }
+  if (isToCustomer(entry)) {
+    return (
+      <span
+        className="escalation-customer-badge escalation-customer-badge--to"
+        {...repeatedTestId('escalation-entry-to-customer', entry.id)}
+      >
+        {t('escalation_badge_to_customer')}
+      </span>
+    );
+  }
+  return null;
+};
 
 /** The protocol as a chat: comments as bubbles, changes as lines between them. */
 const EscalationProtocol = ({ entries }: { entries: EscalationEntry[] }) => {
@@ -47,6 +76,7 @@ const EscalationProtocol = ({ entries }: { entries: EscalationEntry[] }) => {
               </strong>
               <span>{formatDate(entry.created, 'dateTime')}</span>
               {line && <span>· {line}</span>}
+              <CustomerBadge entry={entry} />
             </div>
             {entry.text && (
               <div

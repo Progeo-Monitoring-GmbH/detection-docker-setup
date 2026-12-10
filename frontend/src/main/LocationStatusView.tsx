@@ -83,7 +83,8 @@ const LocationStatusView = ({
         locationId={locationId}
         kind={tab}
         canRequestMeasurement={hasLeak && !readOnlyDemo}
-        canRequestHelp={hasLeak && !demo && !readOnlyDemo && openSuspicions > 0}
+        helpEnabled={hasLeak && !demo && !readOnlyDemo}
+        canRequestHelp={openSuspicions > 0}
         objectLabel={objectLabelOf(location, locationId)}
       />
 

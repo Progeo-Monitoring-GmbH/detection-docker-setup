@@ -1730,11 +1730,14 @@ class LocationViewSet(
     @action(detail=False, url_path="accounts", methods=["GET"])
     def accounts(self, request, *args, **kwargs):
         """Every Account, for the Anlegen account picker. Staff-only - a
-        regular customer user has no reason to see other accounts' names."""
-        rows = [
-            {"id": account.id, "name": account.name}
-            for account in Account.objects.using("default").all().order_by("name")
-        ]
+        regular customer user has no reason to see other accounts' names.
+        `?demo=0`: without the demo account (DemoDB - /staff/ never shows it)."""
+        from progeo.helper.demo import DEMO_ACCOUNT_HASHES
+
+        accounts = Account.objects.using("default").all().order_by("name")
+        if request.query_params.get("demo") == "0":
+            accounts = accounts.exclude(raw_hash__in=DEMO_ACCOUNT_HASHES)
+        rows = [{"id": account.id, "name": account.name} for account in accounts]
         return RequestSuccess({"accounts": rows})
 
     # Projects the project search answers at most.

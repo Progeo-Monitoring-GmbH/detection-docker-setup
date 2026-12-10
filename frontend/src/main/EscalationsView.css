@@ -125,3 +125,35 @@
   display: flex;
   margin-bottom: 12px;
 }
+
+/* A customer's escalation ("Analyse durch ProGeo anfordern"): what the
+   customer wrote and what went to them, marked in the protocol. */
+.escalation-customer-badge {
+  display: inline-block;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.escalation-customer-badge--from {
+  color: #b23a12;
+  background: #fce9e2;
+}
+
+.escalation-customer-badge--to {
+  color: #2f5f8a;
+  background: #e4eef7;
+}
+
+/* "An Kunden senden" under the message field. */
+.escalation-actions-compose .escalation-to-customer {
+  margin-top: 6px;
+}
+
+/* The closing text of a customer's escalation in the close dialog. */
+.escalation-close-text {
+  margin-top: 12px;
+  text-align: left;
+}

@@ -12,6 +12,7 @@ import {
   showSuccessBar,
 } from '../components/ui/Snackbar.jsx';
 import { startImpersonation } from './impersonation';
+import type { ChangeRequest } from './staffAssignMoves';
 import { downloadBlob } from '../download';
 import {
   EMPTY_RESPONSE,
@@ -400,10 +401,11 @@ export const useBulkPermissions = (fetchUsers: () => void, done: () => void) => 
 };
 
 /**
- * "Rechte vergeben" (StaffPermissionAssign.tsx): one permission granted to
- * some users and taken from others - two requests of
- * StaffUserBulkPermissionsView, the grants first. `done` after both
- * succeeded; the list is reloaded either way, so it shows what was saved.
+ * "Rechte vergeben" (StaffPermissionAssign.tsx): every change collected in
+ * the matrix - any permission, any user - in one request of
+ * StaffUserBulkPermissionsView ({changes}), saved together (all or none).
+ * `done` after it succeeded; the list is reloaded either way, so it shows
+ * what is saved.
  */
 export const useAssignPermission = (fetchUsers: () => void) => {
   const { t } = useTranslation();
@@ -411,62 +413,34 @@ export const useAssignPermission = (fetchUsers: () => void) => {
   const { enqueueSnackbar } = useSnackbar();
   const [assignBusy, setAssignBusy] = useState(false);
 
-  const post = (
-    userIds: number[],
-    change: { grant?: string[]; revoke?: string[] },
-    next: () => void,
-    fail: () => void,
-  ) => {
-    if (userIds.length === 0) {
-      next();
-      return;
-    }
-    void axiosConfig.perform_post(
-      auth,
-      `${USERS_URL}permissions/`,
-      { user_ids: userIds, ...change },
-      next,
-      (error) => {
-        showRequestError(enqueueSnackbar, t('staff_assign_error'), error);
-        fail();
-      },
-    );
-  };
-
-  const saveAssignment = (
-    code: string,
-    grantIds: number[],
-    revokeIds: number[],
+  const saveChanges = (
+    changes: ChangeRequest[],
+    counts: { grant: number; revoke: number },
     done: () => void,
   ) => {
+    if (changes.length === 0) {
+      return;
+    }
     setAssignBusy(true);
     const finish = () => {
       setAssignBusy(false);
       fetchUsers();
     };
-    post(
-      grantIds,
-      { grant: [code] },
-      () =>
-        post(
-          revokeIds,
-          { revoke: [code] },
-          () => {
-            showSuccessBar(
-              enqueueSnackbar,
-              t('staff_assign_done', {
-                grant: grantIds.length,
-                revoke: revokeIds.length,
-              }),
-            );
-            done();
-            finish();
-          },
-          finish,
-        ),
-      finish,
+    void axiosConfig.perform_post(
+      auth,
+      `${USERS_URL}permissions/`,
+      { changes },
+      () => {
+        showSuccessBar(enqueueSnackbar, t('staff_assign_done', counts));
+        done();
+        finish();
+      },
+      (error) => {
+        showRequestError(enqueueSnackbar, t('staff_assign_error'), error);
+        finish();
+      },
     );
   };
 
-  return { assignBusy, saveAssignment };
+  return { assignBusy, saveChanges };
 };

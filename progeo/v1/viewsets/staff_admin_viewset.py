@@ -13,6 +13,7 @@ from progeo.decorator import staff_permissions_denied
 from progeo.helper import account_members
 from progeo.helper.account_db import account_db
 from progeo.helper.basics import RequestFailed, RequestSuccess
+from progeo.helper.demo import DEMO_ACCOUNT_HASHES, DEMO_PERMISSION
 from progeo.helper.location_access import is_staff_admin
 from progeo.helper.password_rules import (
     WEAK_REASON,
@@ -50,11 +51,27 @@ def _admin_accounts(user) -> list:
     return list(user.accounts.order_by("name", "id"))
 
 
+def _demo_user_ids() -> set:
+    """The people of the public demo (manage.py demo_account): neither staff
+    nor superuser, and members of the demo account(s) only - or holding the
+    demo permission. Only demo_account changes them: /staff/ never lists them.
+    Two queries."""
+    from progeo.v1.models import Account
+
+    people = User.objects.using(_USER_DB).filter(is_staff=False, is_superuser=False)
+    other_accounts = Account.objects.using(_USER_DB).exclude(raw_hash__in=DEMO_ACCOUNT_HASHES)
+    members = people.filter(accounts__raw_hash__in=DEMO_ACCOUNT_HASHES).exclude(accounts__in=other_accounts)
+    holders = people.filter(
+        user_permissions__codename=DEMO_PERMISSION, user_permissions__content_type__app_label="progeo",
+    )
+    return set(members.values_list("pk", flat=True)) | set(holders.values_list("pk", flat=True))
+
+
 def _managed_users(admin):
     """The users `admin` may see and change on /staff/: staff everyone; a customer
     admin the customers (no staff, no superusers) of their accounts - not
-    themselves."""
-    users = User.objects.using(_USER_DB)
+    themselves. Never the demo's people (_demo_user_ids)."""
+    users = User.objects.using(_USER_DB).exclude(pk__in=_demo_user_ids())
     if is_staff_admin(admin):
         return users.all()
     account_ids = [account.pk for account in _admin_accounts(admin)]
@@ -174,7 +191,8 @@ def _accounts_by_user(user_ids=None):
     (ProgeoAccess, in the project databases) is not part of it."""
     from progeo.v1.models import Account
 
-    memberships = Account.users.through.objects.using(_USER_DB)
+    # The demo account is not shown on /staff/ (demo_account manages it).
+    memberships = Account.users.through.objects.using(_USER_DB).exclude(account__raw_hash__in=DEMO_ACCOUNT_HASHES)
     if user_ids is not None:
         memberships = memberships.filter(user_id__in=user_ids)
     accounts = {}
@@ -647,15 +665,61 @@ def _code_list(value):
     return value
 
 
+def _change_of(entry):
+    """One change of the request ({user_ids, grant, revoke}) as (user ids,
+    grant, revoke) and None - else None and why it is refused."""
+    if not isinstance(entry, dict):
+        return None, "Invalid change"
+    raw_ids = entry.get("user_ids")
+    if not isinstance(raw_ids, list) or not raw_ids:
+        return None, "No users selected"
+    try:
+        user_ids = {int(pk) for pk in raw_ids}
+    except (TypeError, ValueError):
+        return None, "Invalid user ids"
+    grant, revoke = _code_list(entry.get("grant")), _code_list(entry.get("revoke"))
+    if grant is None or revoke is None:
+        return None, "grant and revoke must be lists of permission codes"
+    grant, revoke = set(grant), set(revoke)
+    if unknown := (grant | revoke) - set(MODULE_PERMISSION_CODES):
+        return None, f"Unknown permissions: {', '.join(sorted(unknown))}"
+    if both := grant & revoke:
+        return None, f"Granted and revoked at once: {', '.join(sorted(both))}"
+    if not grant and not revoke:
+        return None, "No permission changes"
+    return (user_ids, grant, revoke), None
+
+
+def _changes_of(data):
+    """The changes of the request - its list `changes`, else the request
+    itself as the one change - and None; else None and why it is refused
+    (one bad change refuses them all)."""
+    if "changes" not in data:
+        change, reason = _change_of(data)
+        return ([change] if change else None), reason
+    raw = data.get("changes")
+    if not isinstance(raw, list) or not raw:
+        return None, "No changes"
+    changes = []
+    for entry in raw:
+        change, reason = _change_of(entry)
+        if reason:
+            return None, reason
+        changes.append(change)
+    return changes, None
+
+
 class StaffUserBulkPermissionsView(APIView):
     """Grant and take away module permissions of several users at once
-    (/staff/: the ticked rows). Whoever may edit a single user's permissions
-    (StaffUserDetailView, _require_user_admin): staff with
+    (/staff/: the ticked rows, "Rechte vergeben"). Whoever may edit a single
+    user's permissions (StaffUserDetailView, _require_user_admin): staff with
     module_admin_staff_enabled, customer admins for their customers.
 
-    POST {"user_ids": [...], "grant": [codes], "revoke": [codes]}. Only codes
-    the requester may grant (_grantable_codes) change - the others come back
-    in denied_permissions; the users' other permissions stay as they are.
+    POST {"user_ids": [...], "grant": [codes], "revoke": [codes]} - or
+    several such changes at once, {"changes": [{user_ids, grant, revoke},
+    ...]}, saved together (one transaction: all or none). Only codes the
+    requester may grant (_grantable_codes) change - the others come back in
+    denied_permissions; the users' other permissions stay as they are.
     Only users the requester manages (_managed_users) count; superusers hold
     every permission anyway and only superusers change them. A permission a
     user holds through a group stays - only direct ones are taken away.
@@ -669,62 +733,62 @@ class StaffUserBulkPermissionsView(APIView):
             return denied
 
         data = request.data if isinstance(request.data, dict) else {}
-        raw_ids = data.get("user_ids")
-        if not isinstance(raw_ids, list) or not raw_ids:
-            return RequestFailed({"reason": "No users selected"})
-        try:
-            user_ids = {int(pk) for pk in raw_ids}
-        except (TypeError, ValueError):
-            return RequestFailed({"reason": "Invalid user ids"})
-        grant, revoke = _code_list(data.get("grant")), _code_list(data.get("revoke"))
-        if grant is None or revoke is None:
-            return RequestFailed({"reason": "grant and revoke must be lists of permission codes"})
-        grant, revoke = set(grant), set(revoke)
-        if unknown := (grant | revoke) - set(MODULE_PERMISSION_CODES):
-            return RequestFailed({"reason": f"Unknown permissions: {', '.join(sorted(unknown))}"})
-        if both := grant & revoke:
-            return RequestFailed({"reason": f"Granted and revoked at once: {', '.join(sorted(both))}"})
-        if not grant and not revoke:
-            return RequestFailed({"reason": "No permission changes"})
+        changes, reason = _changes_of(data)
+        if reason:
+            return RequestFailed({"reason": reason})
 
         grantable = _grantable_codes(request.user)
-        denied_codes = sorted((grant | revoke) - grantable)
-        grant, revoke = grant & grantable, revoke & grantable
+        requested = set().union(*(grant | revoke for _, grant, revoke in changes))
+        denied_codes = sorted(requested - grantable)
 
-        users = list(_managed_users(request.user).filter(pk__in=user_ids).order_by("username"))
+        all_ids = set().union(*(user_ids for user_ids, _, _ in changes))
+        users = list(_managed_users(request.user).filter(pk__in=all_ids).order_by("username"))
         if not users:
             return RequestFailed({"reason": "Unknown users"})
-        skipped = [
-            {"username": user.username, "reason": "superuser"}
-            for user in users if user.is_superuser and not request.user.is_superuser
-        ]
-        targets = [user for user in users if not (user.is_superuser and not request.user.is_superuser)]
+        protected = not request.user.is_superuser
+        skipped = [{"username": user.username, "reason": "superuser"} for user in users
+                   if user.is_superuser and protected]
+        targets = {user.pk for user in users if not (user.is_superuser and protected)}
 
-        if targets and (grant or revoke):
-            Through = User.user_permissions.through
-            target_ids = [user.pk for user in targets]
-            with transaction.atomic(using=_USER_DB):
-                if revoke:
-                    Through.objects.using(_USER_DB).filter(
-                        user_id__in=target_ids,
-                        permission_id__in=_permission_objects(revoke).values_list("pk", flat=True),
-                    ).delete()
-                if grant:
-                    granted = list(_permission_objects(grant))
-                    Through.objects.using(_USER_DB).bulk_create(
-                        [Through(user_id=pk, permission_id=perm.pk) for pk in target_ids for perm in granted],
-                        ignore_conflicts=True,
-                    )
+        updated = self._apply(changes, targets, grantable)
+        if updated:
             # Bulk writes send no m2m signals: the users' open pages learn it here.
             from progeo.helper.permission_version import bump
 
-            bump(target_ids)
+            bump(sorted(updated))
 
         return RequestSuccess({
-            "updated": [user.username for user in targets] if grant or revoke else [],
+            "updated": [user.username for user in users if user.pk in updated],
             "skipped": skipped,
             "denied_permissions": denied_codes,
         })
+
+    @staticmethod
+    def _apply(changes, targets, grantable):
+        """Writes every change (only to `targets`, only `grantable` codes) in
+        one transaction - the ids of the users changed."""
+        codes = sorted(set().union(*(grant | revoke for _, grant, revoke in changes)) & grantable)
+        permission_ids = dict(_permission_objects(codes).values_list("codename", "pk")) if codes else {}
+        Through = User.user_permissions.through
+        updated = set()
+        with transaction.atomic(using=_USER_DB):
+            for user_ids, grant, revoke in changes:
+                grant, revoke = grant & grantable, revoke & grantable
+                ids = sorted(user_ids & targets)
+                if not ids or not (grant or revoke):
+                    continue
+                if revoke:
+                    Through.objects.using(_USER_DB).filter(
+                        user_id__in=ids,
+                        permission_id__in=[permission_ids[code] for code in revoke],
+                    ).delete()
+                if grant:
+                    Through.objects.using(_USER_DB).bulk_create(
+                        [Through(user_id=pk, permission_id=permission_ids[code]) for pk in ids for code in grant],
+                        ignore_conflicts=True,
+                    )
+                updated.update(ids)
+        return updated
 
 
 class StaffUserPasswordView(APIView):

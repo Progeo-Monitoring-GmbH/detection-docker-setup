@@ -1,0 +1,11 @@
+{% extends "emails/nl/base.html" %}
+{# To the customers who asked ProGeo for an analysis (helper/help_requests.notify_customers): a reply or the closing text. #}
+{% block subject %}{% if kind == "closed" %}Analyse afgerond{% else %}Antwoord van ProGeo{% endif %}: {{ project_nr }} {{ project_name }}{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 12px; font-size:20px;">{% if kind == "closed" %}Uw analyseaanvraag is afgerond{% else %}Antwoord op uw analyseaanvraag{% endif %}</h1>
+<p style="margin:0 0 12px;">{% if first_name %}Beste {{ first_name }},{% else %}Goedendag,{% endif %}</p>
+<p style="margin:0 0 12px;">{% if kind == "closed" %}het ProGeo-team heeft de analyse van uw object <strong>{{ project_nr }} {{ project_name }}</strong> afgerond:{% else %}het ProGeo-team heeft gereageerd over uw object <strong>{{ project_nr }} {{ project_name }}</strong>:{% endif %}</p>
+<p style="margin:0 0 12px; padding:10px 14px; background:#F4F1EF; border-radius:8px;">{{ text|linebreaksbr }}</p>
+<p style="margin:0 0 12px;">U kunt antwoorden op de statuspagina van het object via "Analyse door ProGeo aanvragen".</p>
+{% include "emails/_button.html" with url=status_url label="Naar de statuspagina" %}
+{% endblock %}

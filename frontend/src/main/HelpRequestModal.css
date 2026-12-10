@@ -44,3 +44,47 @@
   font-size: 12px;
   color: #6e6868;
 }
+
+/* The customer's request beside the button (HelpRequestStatus.tsx): its
+   state and the latest text ProGeo sent - small, under the header's buttons. */
+.help-request-status {
+  max-width: 420px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: inset 0 0 0 1px #e6e0dc;
+  font-size: 12px;
+  color: var(--progeo-blue);
+}
+
+.help-request-status--waiting {
+  box-shadow: inset 0 0 0 1.5px var(--progeo-orange);
+}
+
+.help-request-status-state {
+  white-space: nowrap;
+}
+
+.help-request-status--waiting .help-request-status-state {
+  color: var(--progeo-orange);
+}
+
+.help-request-status--closed .help-request-status-state {
+  color: #3f7a1c;
+}
+
+.help-request-status-reply {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+}
+
+.help-request-status-reply-head {
+  color: #6e6868;
+}
+
+.help-request-status-reply-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

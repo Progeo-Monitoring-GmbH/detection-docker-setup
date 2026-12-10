@@ -3,118 +3,101 @@ import { describe, expect, it } from 'vitest';
 import type { StaffUser } from './staffAdminData';
 import {
   assignableUsers,
+  changeCounts,
+  changeOf,
+  changeRequests,
+  changesPerCode,
   filterAssignable,
   holderCount,
-  moveUsers,
+  holdsAfter,
   NO_ASSIGN_FILTERS,
-  NO_MOVES,
-  pruneMoves,
-  splitByPermission,
+  NO_CHANGES,
+  pruneChanges,
+  setHolding,
+  toggleHolding,
 } from './staffAssignMoves';
 
-const CODE = 'module_vault_enabled';
+const VAULT = 'module_vault_enabled';
+const BUG = 'module_bugreport_enabled';
 
-const user = (
-  id: number,
-  holds: boolean,
-  extra: Partial<StaffUser> = {},
-): StaffUser => ({
+const user = (id: number, codes: string[], extra: Partial<StaffUser> = {}): StaffUser => ({
   id,
   username: `nutzer${id}@progeo.com`,
   email: `nutzer${id}@progeo.com`,
   is_staff: false,
   is_superuser: false,
   is_active: true,
-  permissions: holds ? { [CODE]: true } : {},
+  permissions: Object.fromEntries(codes.map((code) => [code, true])),
   grantable: {},
   ...extra,
 });
 
-const ids = (rows: { id: number }[]) => rows.map((row) => row.id);
+const USERS = [user(1, []), user(2, [VAULT]), user(3, [VAULT, BUG])];
 
 describe('assignableUsers', () => {
   it('leaves out superusers and inactive users', () => {
-    const users = [
-      user(1, false),
-      user(2, true, { is_superuser: true }),
-      user(3, false, { is_active: false }),
-    ];
-    expect(ids(assignableUsers(users))).toEqual([1]);
+    const users = [user(1, []), user(2, [VAULT], { is_superuser: true }), user(3, [], { is_active: false })];
+    expect(assignableUsers(users).map((entry) => entry.id)).toEqual([1]);
+    expect(holderCount(USERS, VAULT)).toBe(2);
   });
 });
 
-describe('splitByPermission / moveUsers', () => {
-  const users = [user(1, false), user(2, true), user(3, true)];
+describe('collecting changes', () => {
+  it('collects changes of several permissions and users', () => {
+    let changes = toggleHolding(USERS, NO_CHANGES, USERS[0], VAULT);
+    changes = toggleHolding(USERS, changes, USERS[2], BUG);
+    changes = setHolding(USERS, changes, [1, 2], BUG, true);
 
-  it('splits by the saved state without moves', () => {
-    const { without, holders } = splitByPermission(users, CODE, NO_MOVES);
-    expect(ids(without)).toEqual([1]);
-    expect(ids(holders)).toEqual([2, 3]);
-    expect(holders.every((row) => !row.moved)).toBe(true);
-    expect(holderCount(users, CODE)).toBe(2);
+    expect(changeOf(changes, 1, VAULT)).toBe('grant');
+    expect(changeOf(changes, 3, BUG)).toBe('revoke');
+    expect(changeOf(changes, 2, BUG)).toBe('grant');
+    expect(changeOf(changes, 2, VAULT)).toBeNull();
+    expect(holdsAfter(USERS[0], BUG, changes)).toBe(true);
+    expect(changeCounts(changes)).toEqual({ grant: 3, revoke: 1, users: 3 });
+    expect([...changesPerCode(changes)]).toEqual([[VAULT, 1], [BUG, 3]]);
   });
 
-  it('moves users across and marks them as moved', () => {
-    let moves = moveUsers(users, CODE, NO_MOVES, [1], true);
-    moves = moveUsers(users, CODE, moves, [3], false);
-    expect([...moves.grant]).toEqual([1]);
-    expect([...moves.revoke]).toEqual([3]);
-
-    const { without, holders } = splitByPermission(users, CODE, moves);
-    expect(ids(without)).toEqual([3]);
-    expect(ids(holders)).toEqual([1, 2]);
-    expect(without[0].moved).toBe(true);
-    expect(holders.find((row) => row.id === 1)?.moved).toBe(true);
-    expect(holders.find((row) => row.id === 2)?.moved).toBe(false);
+  it('drops a change set back to the saved state', () => {
+    const granted = toggleHolding(USERS, NO_CHANGES, USERS[0], VAULT);
+    expect(toggleHolding(USERS, granted, USERS[0], VAULT).size).toBe(0);
+    // Setting what a user holds anyway is no change.
+    expect(setHolding(USERS, NO_CHANGES, [2, 3], VAULT, true).size).toBe(0);
   });
 
-  it('cancels a move when the user goes back where they were', () => {
-    let moves = moveUsers(users, CODE, NO_MOVES, [1, 3], true);
-    expect([...moves.grant]).toEqual([1]);
-    moves = moveUsers(users, CODE, moves, [1], false);
-    moves = moveUsers(users, CODE, moves, [3], false);
-    moves = moveUsers(users, CODE, moves, [3], true);
-    expect(moves.grant.size).toBe(0);
-    expect(moves.revoke.size).toBe(0);
-  });
-});
+  it('prunes what a reload shows as done, else keeps the same object', () => {
+    const changes = setHolding(USERS, NO_CHANGES, [1], VAULT, true);
+    expect(pruneChanges(USERS, changes)).toBe(changes);
 
-describe('pruneMoves', () => {
-  it('drops the moves a reload shows as done', () => {
-    const moves = { grant: new Set([1, 2]), revoke: new Set([3, 4]) };
-    // 1 got it meanwhile, 4 lost it, 2 is gone from the list.
-    const reloaded = [user(1, true), user(3, true), user(4, false)];
-    const pruned = pruneMoves(reloaded, CODE, moves);
-    expect([...pruned.grant]).toEqual([]);
-    expect([...pruned.revoke]).toEqual([3]);
+    const reloaded = [user(1, [VAULT]), USERS[1], USERS[2]];
+    expect(pruneChanges(reloaded, changes).size).toBe(0);
+    expect(pruneChanges([USERS[1]], changes).size).toBe(0);
   });
 
-  it('keeps the same object when nothing changed', () => {
-    const moves = { grant: new Set([1]), revoke: new Set<number>() };
-    expect(pruneMoves([user(1, false)], CODE, moves)).toBe(moves);
+  it('turns the changes into the backend batch - users with equal changes share an entry', () => {
+    let changes = setHolding(USERS, NO_CHANGES, [1, 2], BUG, true);
+    changes = setHolding(USERS, changes, [3], VAULT, false);
+
+    expect(changeRequests(changes)).toEqual([
+      { user_ids: [1, 2], grant: [BUG], revoke: [] },
+      { user_ids: [3], grant: [], revoke: [VAULT] },
+    ]);
   });
 });
 
 describe('filterAssignable', () => {
-  const users = [
-    user(1, false, { accounts: [{ id: 7, name: 'Dachbau Falkenhain' }] }),
-    user(2, false, { is_staff: true }),
-    user(3, false),
-  ];
+  it('filters by text, role and changes - whatever the users hold', () => {
+    const users = [
+      user(1, [], { accounts: [{ id: 7, name: 'Bauhof Nord' }] }),
+      user(2, [VAULT], { is_staff: true }),
+      user(3, []),
+    ];
+    const ids = (filters: Partial<typeof NO_ASSIGN_FILTERS>, changes = NO_CHANGES) =>
+      filterAssignable(users, { ...NO_ASSIGN_FILTERS, ...filters }, changes).map((entry) => entry.id);
 
-  it('filters by text (also account names), role and account', () => {
-    expect(ids(filterAssignable(users, NO_ASSIGN_FILTERS))).toEqual([1, 2, 3]);
-    expect(
-      ids(filterAssignable(users, { ...NO_ASSIGN_FILTERS, text: 'falken' })),
-    ).toEqual([1]);
-    expect(
-      ids(filterAssignable(users, { ...NO_ASSIGN_FILTERS, role: 'staff' })),
-    ).toEqual([2]);
-    expect(
-      ids(filterAssignable(users, { ...NO_ASSIGN_FILTERS, role: 'user' })),
-    ).toEqual([1, 3]);
-    expect(
-      ids(filterAssignable(users, { ...NO_ASSIGN_FILTERS, account: '7' })),
-    ).toEqual([1]);
+    expect(ids({})).toEqual([1, 2, 3]);
+    expect(ids({ text: 'bauhof' })).toEqual([1]);
+    expect(ids({ role: 'staff' })).toEqual([2]);
+    expect(ids({ role: 'user' })).toEqual([1, 3]);
+    expect(ids({ changedOnly: true }, setHolding(users, NO_CHANGES, [3], VAULT, true))).toEqual([3]);
   });
 });

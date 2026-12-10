@@ -14,6 +14,7 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from progeo.authentication import ExpiringTokenAuthentication
 from progeo.decorator import staff_permissions_denied
+from progeo.helper import help_requests
 from progeo.helper.basics import RequestFailed, RequestSuccess
 from progeo.helper.device_kinds import CLIMATE, KINDS
 from progeo.v1.models import ProgeoEscalation, ProgeoEscalationEntry, ProgeoLocation
@@ -129,7 +130,7 @@ class EscalationViewSet(viewsets.ViewSet):
         GET  /v1/escalation/?state=open|closed|all&location=<id>
         POST /v1/escalation/                {location, title, text?, assigned_to?, view_state?}
         GET  /v1/escalation/<pk>/           with its protocol (entries)
-        POST /v1/escalation/<pk>/comment/   {text}
+        POST /v1/escalation/<pk>/comment/   {text, to_customer?}
         POST /v1/escalation/<pk>/status/    {status, text?}
         POST /v1/escalation/<pk>/assign/    {assigned_to: user id | null, text?}
         POST /v1/escalation/<pk>/close/     {text?}
@@ -300,15 +301,35 @@ class EscalationViewSet(viewsets.ViewSet):
             escalation.save(using=DB)
         return self._detail(escalation)
 
+    @staticmethod
+    def _flag(request, field):
+        """A boolean of the request body (true / "true" / 1)."""
+        value = request.data.get(field) if hasattr(request.data, "get") else None
+        return value is True or str(value).lower() in ("true", "1")
+
     @action(detail=True, url_path="comment", methods=["POST"])
     def comment(self, request, pk=None, *args, **kwargs):
+        """{text, to_customer?} - to_customer (customer escalations only):
+        the comment also goes to the requesting customers by mail and shows
+        on their status page (helper/help_requests.py)."""
+        to_customer = self._flag(request, "to_customer")
+        sent = {}
+
         def apply(escalation, text):
             if not text:
                 return RequestFailed({"reason": "text required"})
-            self._protocol(escalation, request, Kind.COMMENT, text)
+            if to_customer and not help_requests.is_customer_escalation(escalation):
+                return RequestFailed({"reason": "Only an escalation from a customer can be answered to the customer"})
+            self._protocol(escalation, request, Kind.COMMENT, text,
+                           {help_requests.TO_CUSTOMER: True} if to_customer else None)
+            if to_customer:
+                sent.update(escalation=escalation, text=text)
             return None
 
-        return self._change(request, pk, apply)
+        response = self._change(request, pk, apply)
+        if sent and response.status_code == 200:
+            help_requests.notify_customers(sent["escalation"], "reply", sent["text"])
+        return response
 
     @action(detail=True, url_path="status", methods=["POST"])
     def set_status(self, request, pk=None, *args, **kwargs):
@@ -352,13 +373,28 @@ class EscalationViewSet(viewsets.ViewSet):
 
     @action(detail=True, url_path="close", methods=["POST"])
     def close(self, request, pk=None, *args, **kwargs):
+        """{text?} - required for a customer escalation: the closing text goes
+        to the requesting customers by mail (helper/help_requests.py)."""
+        sent = {}
+
         def apply(escalation, text):
-            self._protocol(escalation, request, Kind.CLOSED, text, {"from": escalation.status, "to": Status.CLOSED})
+            customer = help_requests.is_customer_escalation(escalation)
+            if customer and not text:
+                return RequestFailed({"reason": "A closing text is required - it is sent to the customer"})
+            data = {"from": escalation.status, "to": Status.CLOSED}
+            if customer:
+                data[help_requests.TO_CUSTOMER] = True
+                sent.update(escalation=escalation, text=text)
+            self._protocol(escalation, request, Kind.CLOSED, text, data)
             escalation.status = Status.CLOSED
             escalation.closed_at = timezone.now()
             escalation.closed_by_id = request.user.pk
+            return None
 
-        return self._change(request, pk, apply)
+        response = self._change(request, pk, apply)
+        if sent and response.status_code == 200:
+            help_requests.notify_customers(sent["escalation"], "closed", sent["text"])
+        return response
 
     @action(detail=False, url_path="staff", methods=["GET"])
     def staff(self, request, *args, **kwargs):

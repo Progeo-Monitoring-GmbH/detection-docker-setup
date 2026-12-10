@@ -10,7 +10,8 @@ import {
   showSuccessBar,
 } from '../components/ui/Snackbar.jsx';
 import { QuestionCircle } from 'react-bootstrap-icons';
-import HelpRequestModal, { useHelpRequestOpen } from './HelpRequestModal';
+import HelpRequestModal, { useHelpRequestState } from './HelpRequestModal';
+import HelpRequestStatus from './HelpRequestStatus';
 import type { DeviceKind } from './locationTypes';
 import {
   deviceLabelOf,
@@ -93,13 +94,17 @@ const useMeasurementRequest = (locationId: number) => {
 const HelpRequestButton = ({
   locationId,
   objectLabel,
+  open,
+  onSent,
 }: {
   locationId: number;
   objectLabel: string;
+  /** ProGeo already works on the project: the message is added to it. */
+  open: boolean;
+  onSent: () => void;
 }) => {
   const { t } = useTranslation();
   const [dialog, setDialog] = useState(false);
-  const { open, markOpen } = useHelpRequestOpen(locationId, true);
   return (
     <>
       <button
@@ -121,7 +126,7 @@ const HelpRequestButton = ({
           onClose={() => setDialog(false)}
           onSent={() => {
             setDialog(false);
-            markOpen();
+            onSent();
           }}
         />
       )}
@@ -133,12 +138,15 @@ const HelpRequestButton = ({
  * admin links for staff, are in the portal's header, LocationPortalLayout).
  * It asks the devices of the shown tab ("Leckage" / "Klima") - the tabs pick
  * them, there is no device picker; its tooltip names them. Hidden while the
- * tab has no device to ask. Beside it, while Verdachtsstellen are open
- * (`canRequestHelp`), "Analyse durch ProGeo anfordern". */
+ * tab has no device to ask. Beside it "Analyse durch ProGeo anfordern" -
+ * while Verdachtsstellen are open (`canRequestHelp`) or the customer's
+ * request is still being worked on (they answer with it) - and the
+ * request's state (HelpRequestStatus). */
 const LocationStatusHeader = ({
   locationId,
   kind,
   canRequestMeasurement,
+  helpEnabled = false,
   canRequestHelp = false,
   objectLabel = '',
 }: {
@@ -146,7 +154,9 @@ const LocationStatusHeader = ({
   /** The shown tab's kind of devices. */
   kind: DeviceKind;
   canRequestMeasurement: boolean;
-  /** Open Verdachtsstellen (not in the demo): the customer can ask ProGeo. */
+  /** A leak object, not the demo: the help request and its state are asked for. */
+  helpEnabled?: boolean;
+  /** Open Verdachtsstellen: the customer can ask ProGeo. */
   canRequestHelp?: boolean;
   /** The object as the help dialog names it: "#7011 Hospitalquartier". */
   objectLabel?: string;
@@ -157,16 +167,26 @@ const LocationStatusHeader = ({
     kind,
   );
   const { requesting, requestMeasurement } = useMeasurementRequest(locationId);
+  const help = useHelpRequestState(locationId, helpEnabled);
   const withMeasurement = canRequestMeasurement && devices.length > 0;
-  if (!withMeasurement && !canRequestHelp) {
+  const withHelp =
+    helpEnabled &&
+    (canRequestHelp || (help.request != null && help.request.status !== 'closed'));
+  if (!withMeasurement && !withHelp && !help.request) {
     return null;
   }
 
   return (
     <div className="status-header" data-testid="status-header">
+      {help.request && <HelpRequestStatus request={help.request} />}
       <div className="status-request" data-testid="status-request">
-        {canRequestHelp && (
-          <HelpRequestButton locationId={locationId} objectLabel={objectLabel} />
+        {withHelp && (
+          <HelpRequestButton
+            locationId={locationId}
+            objectLabel={objectLabel}
+            open={help.open}
+            onSent={help.reload}
+          />
         )}
         {withMeasurement && (
           <button
