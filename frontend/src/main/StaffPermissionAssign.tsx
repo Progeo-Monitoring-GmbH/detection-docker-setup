@@ -1,10 +1,18 @@
 import { useMemo, useState } from 'react';
 import { Badge, Button, Card, Form, Spinner } from 'react-bootstrap';
+import { PeopleFill } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
 
-import SearchableDataTable, { ROW_CLICK, type SearchableColumn } from '../components/ui/kit/SearchableDataTable';
+import SearchableDataTable, {
+  ROW_CLICK,
+  type SearchableColumn,
+} from '../components/ui/kit/SearchableDataTable';
 import { childTestId } from '../testIds';
-import { AccountBoxes, AccountLegend, type AccountLegendEntry } from './staffAccounts';
+import {
+  AccountBoxes,
+  AccountLegend,
+  type AccountLegendEntry,
+} from './staffAccounts';
 import type { PermissionDef, StaffUser } from './staffAdminData';
 import {
   assignableUsers,
@@ -28,8 +36,8 @@ import {
 import { grantablePermissionGroups } from './staffPermissions';
 import {
   CellToggle,
-  PermissionChips,
   PermissionHeader,
+  PermissionPicker,
   StateLegend,
   type CellState,
   type PickerSection,
@@ -38,7 +46,7 @@ import { useAssignPermission } from './useStaffUsers';
 import './StaffPermissionAssign.css';
 
 /*
- * "Rechte vergeben" of /staff/ (superusers): the permissions picked as chips
+ * "Rechte vergeben" of /staff/ (superusers): the permissions ticked above
  * become the columns of a matrix of users. A click on a cell switches one
  * user's permission, a column's buttons all target users' at once - every
  * change is collected and all of them saved together.
@@ -61,19 +69,43 @@ type Props = {
 
 type MatrixRow = { id: number; user: StaffUser };
 
-/** The chip groups, "Other" last - like the permission editor. */
-const usePickerSections = (permissionDefs: PermissionDef[], grantableCodes: string[]): PickerSection[] => {
+/** The permission groups, "Other" last - like the permission editor; each its own colour. */
+const usePickerSections = (
+  permissionDefs: PermissionDef[],
+  grantableCodes: string[],
+): PickerSection[] => {
   const { t } = useTranslation();
   return useMemo(() => {
-    const { groups, ungrouped } = grantablePermissionGroups(permissionDefs, grantableCodes);
+    const { groups, ungrouped } = grantablePermissionGroups(
+      permissionDefs,
+      grantableCodes,
+    );
     return [
-      ...groups.map((group) => ({ id: group.id, label: t(group.labelKey), definitions: group.definitions })),
-      ...(ungrouped.length ? [{ id: 'ungrouped', label: t('staff_permission_group_other'), definitions: ungrouped }] : []),
+      ...groups.map((group, index) => ({
+        id: group.id,
+        label: t(group.labelKey),
+        definitions: group.definitions,
+        tone: index,
+      })),
+      ...(ungrouped.length
+        ? [
+            {
+              id: 'ungrouped',
+              label: t('staff_permission_group_other'),
+              definitions: ungrouped,
+              tone: groups.length,
+            },
+          ]
+        : []),
     ];
   }, [permissionDefs, grantableCodes, t]);
 };
 
-const cellState = (user: StaffUser, code: string, changes: PendingChanges): CellState => {
+const cellState = (
+  user: StaffUser,
+  code: string,
+  changes: PendingChanges,
+): CellState => {
   const change = changeOf(changes, user.id, code);
   if (change) {
     return change;
@@ -105,14 +137,21 @@ const AssignFilterBar = ({
           placeholder={t('staff_filter_text')}
           aria-label={t('staff_filter_text')}
           value={filters.text}
-          onChange={(event) => onChange({ ...filters, text: event.target.value })}
+          onChange={(event) =>
+            onChange({ ...filters, text: event.target.value })
+          }
           data-testid={childTestId(TEST_ID, 'filter-text')}
         />
         <Form.Select
           size="sm"
           aria-label={t('staff_filter_all_roles')}
           value={filters.role}
-          onChange={(event) => onChange({ ...filters, role: event.target.value as AssignFilters['role'] })}
+          onChange={(event) =>
+            onChange({
+              ...filters,
+              role: event.target.value as AssignFilters['role'],
+            })
+          }
           data-testid={childTestId(TEST_ID, 'filter-role')}
         >
           <option value="">{t('staff_filter_all_roles')}</option>
@@ -125,7 +164,9 @@ const AssignFilterBar = ({
           className="staff-assign-changed-only"
           label={t('staff_assign_changed_only', { count: changedUsers })}
           checked={filters.changedOnly}
-          onChange={(event) => onChange({ ...filters, changedOnly: event.target.checked })}
+          onChange={(event) =>
+            onChange({ ...filters, changedOnly: event.target.checked })
+          }
           data-testid={childTestId(TEST_ID, 'filter-changed')}
         />
       </div>
@@ -142,6 +183,7 @@ const AssignFilterBar = ({
 /** The matrix's columns: the user, their accounts, one per picked permission. */
 const useMatrixColumns = ({
   definitions,
+  toneOf,
   changes,
   total,
   holdersAfter,
@@ -150,6 +192,8 @@ const useMatrixColumns = ({
   accountColorOf,
 }: {
   definitions: PermissionDef[];
+  /** The colour of a permission's group. */
+  toneOf: (code: string) => number;
   changes: PendingChanges;
   total: number;
   holdersAfter: (code: string) => number;
@@ -168,7 +212,10 @@ const useMatrixColumns = ({
         minWidth: '200px',
         cell: (row) => (
           <span className="staff-assign-user" {...ROW_CLICK}>
-            <span className={changes.has(row.id) ? 'fw-bold' : undefined} {...ROW_CLICK}>
+            <span
+              className={changes.has(row.id) ? 'fw-bold' : undefined}
+              {...ROW_CLICK}
+            >
               {row.user.username}
             </span>
             {changes.has(row.id) && (
@@ -194,34 +241,44 @@ const useMatrixColumns = ({
           />
         ),
       },
-      ...definitions.map(
-        (definition): SearchableColumn<MatrixRow> => ({
-          id: definition.code,
-          name: (
-            <PermissionHeader
-              definition={definition}
-              holders={holdersAfter(definition.code)}
-              total={total}
-              onAll={(wanted) => onAll(definition.code, wanted)}
-            />
-          ),
-          // Sorted: the holders (once saved) first or last.
-          selector: (row) => (holdsAfter(row.user, definition.code, changes) ? 1 : 0),
-          sortable: true,
-          center: true,
-          width: '128px',
-          cell: (row) => (
-            <CellToggle
-              state={cellState(row.user, definition.code, changes)}
-              label={`${row.user.username}: ${definition.label}`}
-              onToggle={() => onToggle(row.user, definition.code)}
-              testKey={`${row.id}-${definition.code}`}
-            />
-          ),
-        }),
-      ),
+      ...definitions.map((definition): SearchableColumn<MatrixRow> => ({
+        id: definition.code,
+        name: (
+          <PermissionHeader
+            definition={definition}
+            tone={toneOf(definition.code)}
+            holders={holdersAfter(definition.code)}
+            total={total}
+            onAll={(wanted) => onAll(definition.code, wanted)}
+          />
+        ),
+        // Sorted: the holders (once saved) first or last.
+        selector: (row) =>
+          holdsAfter(row.user, definition.code, changes) ? 1 : 0,
+        sortable: true,
+        center: true,
+        width: '128px',
+        cell: (row) => (
+          <CellToggle
+            state={cellState(row.user, definition.code, changes)}
+            label={`${row.user.username}: ${definition.label}`}
+            onToggle={() => onToggle(row.user, definition.code)}
+            testKey={`${row.id}-${definition.code}`}
+          />
+        ),
+      })),
     ],
-    [t, definitions, changes, total, holdersAfter, onToggle, onAll, accountColorOf],
+    [
+      t,
+      definitions,
+      toneOf,
+      changes,
+      total,
+      holdersAfter,
+      onToggle,
+      onAll,
+      accountColorOf,
+    ],
   );
 };
 
@@ -243,7 +300,9 @@ const AssignFooter = ({
   return (
     <footer className="staff-assign-footer">
       <span className="me-auto" data-testid={childTestId(TEST_ID, 'summary')}>
-        {hasChanges(changes) ? t('staff_assign_summary', counts) : t('staff_assign_nothing_pending')}
+        {hasChanges(changes)
+          ? t('staff_assign_summary', counts)
+          : t('staff_assign_nothing_pending')}
       </span>
       <Button
         variant="outline-secondary"
@@ -253,7 +312,12 @@ const AssignFooter = ({
       >
         {t('staff_assign_discard')}
       </Button>
-      <Button variant="primary" onClick={onSave} disabled={disabled} data-testid={childTestId(TEST_ID, 'save')}>
+      <Button
+        variant="primary"
+        onClick={onSave}
+        disabled={disabled}
+        data-testid={childTestId(TEST_ID, 'save')}
+      >
         {busy && <Spinner size="sm" animation="border" className="me-1" />}
         {t('staff_assign_save', { count: counts.grant + counts.revoke })}
       </Button>
@@ -278,35 +342,59 @@ const StaffPermissionAssign = ({
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [rawChanges, setChanges] = useState<PendingChanges>(NO_CHANGES);
   // A reload (after saving, or changed elsewhere) drops what is already so.
-  const changes = useMemo(() => pruneChanges(assignable, rawChanges), [assignable, rawChanges]);
+  const changes = useMemo(
+    () => pruneChanges(assignable, rawChanges),
+    [assignable, rawChanges],
+  );
   const [filters, setFilters] = useState<AssignFilters>(NO_ASSIGN_FILTERS);
   const [ticked, setTicked] = useState<Set<number>>(new Set());
 
-  // The columns in the chips' order.
+  // The columns in the picker's order.
   const definitions = useMemo(
-    () => sections.flatMap((section) => section.definitions).filter((def) => chosen.has(def.code)),
+    () =>
+      sections
+        .flatMap((section) => section.definitions)
+        .filter((def) => chosen.has(def.code)),
     [sections, chosen],
   );
+  const toneOf = useMemo(() => {
+    const tones = new Map(
+      sections.flatMap((section) =>
+        section.definitions.map((def) => [def.code, section.tone] as const),
+      ),
+    );
+    return (code: string) => tones.get(code) ?? 0;
+  }, [sections]);
   const rows = useMemo<MatrixRow[]>(
-    () => filterAssignable(assignable, filters, changes).map((user) => ({ id: user.id, user })),
+    () =>
+      filterAssignable(assignable, filters, changes).map((user) => ({
+        id: user.id,
+        user,
+      })),
     [assignable, filters, changes],
   );
   const pending = useMemo(() => changesPerCode(changes), [changes]);
   // A column's buttons: the ticked rows shown, else every row shown.
-  const tickedShown = rows.filter((row) => ticked.has(row.id)).map((row) => row.id);
+  const tickedShown = rows
+    .filter((row) => ticked.has(row.id))
+    .map((row) => row.id);
   const targets = tickedShown.length ? tickedShown : rows.map((row) => row.id);
 
   const holdersAfter = useMemo(
-    () => (code: string) => assignable.filter((user) => holdsAfter(user, code, changes)).length,
+    () => (code: string) =>
+      assignable.filter((user) => holdsAfter(user, code, changes)).length,
     [assignable, changes],
   );
   const columns = useMatrixColumns({
     definitions,
+    toneOf,
     changes,
     total: assignable.length,
     holdersAfter,
-    onToggle: (user, code) => setChanges(toggleHolding(assignable, changes, user, code)),
-    onAll: (code, wanted) => setChanges(setHolding(assignable, changes, targets, code, wanted)),
+    onToggle: (user, code) =>
+      setChanges(toggleHolding(assignable, changes, user, code)),
+    onAll: (code, wanted) =>
+      setChanges(setHolding(assignable, changes, targets, code, wanted)),
     accountColorOf,
   });
 
@@ -319,75 +407,108 @@ const StaffPermissionAssign = ({
   };
 
   return (
-    <Card className="border-0 shadow-sm my-4" data-testid={TEST_ID}>
-      <Card.Body className="staff-assign">
-        <PermissionChips
-          sections={sections}
-          chosen={chosen}
-          onChange={setChosen}
-          holdersOf={(code) => holderCount(assignable, code)}
-          total={assignable.length}
-          pendingOf={(code) => pending.get(code) ?? 0}
-          testId={childTestId(TEST_ID, 'chips') ?? ''}
-        />
+    <div data-testid={TEST_ID}>
+      <PermissionPicker
+        sections={sections}
+        chosen={chosen}
+        onChange={setChosen}
+        holdersOf={(code) => holderCount(assignable, code)}
+        total={assignable.length}
+        pendingOf={(code) => pending.get(code) ?? 0}
+        testId={childTestId(TEST_ID, 'picker') ?? ''}
+      />
 
-        <AssignFilterBar
-          filters={filters}
-          onChange={setFilters}
-          changedUsers={changes.size}
-          legend={legend}
-          withoutAccount={withoutAccount}
-        />
+      <Card
+        className="border-0 shadow-sm my-4 p-3"
+        data-testid={childTestId(TEST_ID, 'panel')}
+      >
+        <Card.Body className="staff-assign">
+          <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <h5 className="mb-0">
+              <PeopleFill className="me-2 text-warning" aria-hidden="true" />
+              {t('staff_assign_users_title', {
+                count: rows.length,
+                total: assignable.length,
+              })}
+            </h5>
+            <StateLegend />
+          </div>
 
-        <div className="staff-assign-info">
-          <StateLegend />
-          <small className="text-muted" data-testid={childTestId(TEST_ID, 'target-hint')}>
+          <AssignFilterBar
+            filters={filters}
+            onChange={setFilters}
+            changedUsers={changes.size}
+            legend={legend}
+            withoutAccount={withoutAccount}
+          />
+
+          <small
+            className="text-muted"
+            data-testid={childTestId(TEST_ID, 'target-hint')}
+          >
             {tickedShown.length
               ? t('staff_assign_target_ticked', { count: tickedShown.length })
               : t('staff_assign_target_shown', { count: rows.length })}
           </small>
-        </div>
 
-        {loading && (
-          <div className="d-flex align-items-center gap-2 text-muted py-4">
-            <Spinner size="sm" animation="border" />
-            {t('staff_loading')}
-          </div>
-        )}
-        {!loading && definitions.length === 0 && (
-          <div className="staff-assign-empty" data-testid={childTestId(TEST_ID, 'no-columns')}>
-            {t('staff_assign_pick_hint')}
-          </div>
-        )}
-        {!loading && definitions.length > 0 && (
-          <SearchableDataTable
-            columns={columns}
-            data={rows}
-            hideSearch
-            selection={{ rowKey: (row: MatrixRow) => row.id, selected: ticked, onChange: setTicked }}
-            labels={{ selectAll: t('staff_assign_select_all'), selectRow: t('staff_assign_select_row') }}
-            noDataComponent={<small className="text-muted py-3">{t('staff_assign_empty')}</small>}
-            defaultSortFieldId="username"
-            // Phones: the login name and the permissions in the row, the accounts in its expander.
-            mobileColumns={['username', ...definitions.map((def) => def.code)]}
-            fixedHeader
-            fixedHeaderScrollHeight="60vh"
-            testId={childTestId(TEST_ID, 'matrix')}
-            highlightOnHover
-            dense
+          {loading && (
+            <div className="d-flex align-items-center gap-2 text-muted py-4">
+              <Spinner size="sm" animation="border" />
+              {t('staff_loading')}
+            </div>
+          )}
+          {!loading && definitions.length === 0 && (
+            <div
+              className="staff-assign-empty"
+              data-testid={childTestId(TEST_ID, 'no-columns')}
+            >
+              {t('staff_assign_pick_hint')}
+            </div>
+          )}
+          {!loading && definitions.length > 0 && (
+            <SearchableDataTable
+              columns={columns}
+              data={rows}
+              hideSearch
+              selection={{
+                rowKey: (row: MatrixRow) => row.id,
+                selected: ticked,
+                onChange: setTicked,
+              }}
+              labels={{
+                selectAll: t('staff_assign_select_all'),
+                selectRow: t('staff_assign_select_row'),
+              }}
+              noDataComponent={
+                <small className="text-muted py-3">
+                  {t('staff_assign_empty')}
+                </small>
+              }
+              defaultSortFieldId="username"
+              // Phones: the login name and the permissions in the row, the accounts in its expander.
+              mobileColumns={[
+                'username',
+                ...definitions.map((def) => def.code),
+              ]}
+              fixedHeader
+              fixedHeaderScrollHeight="60vh"
+              testId={childTestId(TEST_ID, 'matrix')}
+              highlightOnHover
+              dense
+            />
+          )}
+
+          <small className="text-muted">{t('staff_assign_hint')}</small>
+
+          <AssignFooter
+            changes={changes}
+            busy={assignBusy}
+            onDiscard={() => setChanges(NO_CHANGES)}
+            onSave={save}
           />
-        )}
-
-        <small className="text-muted">{t('staff_assign_hint')}</small>
-
-        <AssignFooter
-          changes={changes}
-          busy={assignBusy}
-          onDiscard={() => setChanges(NO_CHANGES)}
-          onSave={save}
-        />
-      </Card.Body>
-    </Card>
+        </Card.Body>
+      </Card>
+    </div>
   );
 };
 

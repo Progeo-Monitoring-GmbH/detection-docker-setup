@@ -115,7 +115,8 @@ const byKey = (id: string, key: string) =>
 
 const click = (element: Element | null) => act(() => (element as HTMLElement).click());
 
-const chip = (code: string) => byKey('staff-assign-chips-chip', code);
+const pick = (code: string) => byKey('staff-assign-picker-pick', code);
+const pickerCell = (column: string, code: string) => byKey(`staff-assign-picker-${column}`, code);
 const cell = (userId: number, code: string) => byKey('staff-assign-cell', `${userId}-${code}`);
 const markOf = (userId: number, code: string) =>
   cell(userId, code)?.querySelector('.staff-assign-mark')?.classList[1];
@@ -134,25 +135,39 @@ const typeText = (element: HTMLElement | null, value: string) =>
   });
 
 describe('StaffPermissionAssign', () => {
-  it('offers the grantable permissions as chips and shows picked ones as columns', () => {
+  it('lists the grantable permissions by group and shows ticked ones as columns', () => {
     render();
 
-    expect(chip(VAULT)?.textContent).toContain('2/3');
-    expect(chip('module_docker_enabled')).toBeNull();
+    expect(pickerCell('holders', VAULT)?.textContent).toBe('2/3');
+    expect(pick('module_docker_enabled')).toBeNull();
     expect(byTestId('staff-assign-no-columns')).not.toBeNull();
 
-    click(chip(VAULT));
+    click(pick(VAULT));
     expect(byTestId('staff-assign-no-columns')).toBeNull();
     // Superusers hold everything anyway - not in the matrix.
     expect(rows()).toEqual(['nutzer1@progeo.com', 'nutzer2@progeo.com', 'nutzer3@progeo.com']);
     expect(markOf(1, VAULT)).toBe('none');
     expect(markOf(2, VAULT)).toBe('held');
+
+    // A click on the name (the row) unticks it as well.
+    click(pick(VAULT)?.nextElementSibling ?? null);
+    expect(byTestId('staff-assign-no-columns')).not.toBeNull();
+  });
+
+  it('takes a whole group with the box in its head', () => {
+    render();
+    const group = byTestId('staff-assign-picker-group') as HTMLInputElement;
+    click(group);
+    expect(group.checked).toBe(true);
+    expect(byTestId('staff-assign-no-columns')).toBeNull();
+    click(group);
+    expect(byTestId('staff-assign-no-columns')).not.toBeNull();
   });
 
   it('collects clicks on several permissions and saves them together', () => {
     render();
-    click(chip(VAULT));
-    click(chip(BUG));
+    click(pick(VAULT));
+    click(pick(BUG));
     const save = byTestId('staff-assign-save') as HTMLButtonElement;
     expect(save.disabled).toBe(true);
 
@@ -164,8 +179,8 @@ describe('StaffPermissionAssign', () => {
     expect(byTestId('staff-assign-summary')?.textContent).toBe(
       'staff_assign_summary {"grant":2,"revoke":1,"users":3}',
     );
-    // The chips count what is pending.
-    expect(chip(BUG)?.querySelector('.badge')?.textContent).toBe('2');
+    // The picker counts what is pending.
+    expect(pickerCell('pending', BUG)?.textContent).toBe('2');
 
     click(save);
     expect(saved.calls).toEqual([
@@ -183,9 +198,9 @@ describe('StaffPermissionAssign', () => {
 
   it('keeps changes of a permission whose column is hidden again', () => {
     render();
-    click(chip(VAULT));
+    click(pick(VAULT));
     click(cell(1, VAULT));
-    click(chip(VAULT));
+    click(pick(VAULT));
 
     expect(cell(1, VAULT)).toBeNull();
     expect(byTestId('staff-assign-summary')?.textContent).toContain('"grant":1');
@@ -193,7 +208,7 @@ describe('StaffPermissionAssign', () => {
 
   it('sets a column for every user shown - the filter decides, not who holds it', () => {
     render();
-    click(chip(BUG));
+    click(pick(BUG));
     typeText(byTestId('staff-assign-filter-text'), 'nutzer1');
     expect(rows()).toEqual(['nutzer1@progeo.com']);
     expect(byTestId('staff-assign-target-hint')?.textContent).toBe('staff_assign_target_shown {"count":1}');
@@ -208,7 +223,7 @@ describe('StaffPermissionAssign', () => {
 
   it('shows only the changed users on request and discards everything', () => {
     render();
-    click(chip(VAULT));
+    click(pick(VAULT));
     click(cell(2, VAULT));
 
     const changedOnly = byTestId('staff-assign-filter-changed');

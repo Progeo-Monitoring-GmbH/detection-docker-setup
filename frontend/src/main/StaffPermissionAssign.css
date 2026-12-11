@@ -1,28 +1,16 @@
-/* "Rechte vergeben" of /staff/ (StaffPermissionAssign.tsx): permission chips above, the user x permission matrix below. */
+/* "Rechte vergeben" of /staff/ (StaffPermissionAssign.tsx): the permission
+   panel (one coloured card with a small table per group) above, the user x permission matrix panel below -
+   both padded like the other /staff/ panels (Card p-3). */
 
-.card-body.staff-assign {
+.card-body.staff-assign,
+.card-body.staff-assign-picker {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
   min-width: 0;
 }
 
-/* -- the chips ---------------------------------------------------------- */
-
-.staff-assign-chips {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  padding-bottom: 0.75rem;
-  border-bottom: 1px solid var(--bs-border-color);
-}
-
-.staff-assign-chips-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 0.75rem;
-}
+/* -- the permission panel ----------------------------------------------- */
 
 .staff-assign-search {
   display: flex;
@@ -33,73 +21,107 @@
 }
 
 .staff-assign-search .form-control {
-  width: 220px;
+  width: 200px;
 }
 
+/* The group colours: a group's card head and its matrix columns. White text
+   on each passes WCAG AA; none is the cells' green or red. */
+.staff-assign-tone-0 { --assign-tone: #2b6cb0; }
+.staff-assign-tone-1 { --assign-tone: #0b7476; }
+.staff-assign-tone-2 { --assign-tone: #7c4dcc; }
+.staff-assign-tone-3 { --assign-tone: #b45309; }
+.staff-assign-tone-4 { --assign-tone: #c0367a; }
+.staff-assign-tone-5 { --assign-tone: #50657a; }
+.staff-assign-tone-6 { --assign-tone: #8d6236; }
+.staff-assign-tone-7 { --assign-tone: #6b7d1a; }
+
+/* The group cards flow in columns (masonry): no row as tall as its tallest card. */
 .staff-assign-groups {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 0.5rem 1rem;
-  max-height: 40vh;
-  overflow-y: auto;
+  column-width: 300px;
+  column-gap: 0.75rem;
 }
 
-.staff-assign-group {
+.card.staff-assign-group {
+  display: inline-flex;
+  width: 100%;
+  margin-bottom: 0.75rem;
+  overflow: hidden;
+  border-color: color-mix(in srgb, var(--assign-tone) 40%, transparent);
+  break-inside: avoid;
+}
+
+.card-header.staff-assign-group-head {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.staff-assign-group-name {
-  align-self: flex-start;
-  padding: 2px 0;
-  border: 0;
-  background: none;
-  color: var(--bs-secondary-color);
-  font-size: 0.7rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.75rem;
+  border-bottom: 0;
+  background: var(--assign-tone);
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
 }
 
-.staff-assign-group-name:hover {
-  color: var(--bs-primary);
-  text-decoration: underline;
+.staff-assign-group-name {
+  flex: 1;
+  min-width: 0;
 }
 
-.staff-assign-group-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.staff-assign-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
-  border: 1px solid var(--bs-border-color);
+.staff-assign-group-count {
+  padding: 0 0.5rem;
   border-radius: 999px;
-  background: var(--bs-body-bg);
-  color: var(--bs-body-color);
-  font-size: 0.8rem;
-  line-height: 1.4;
+  background: rgba(255, 255, 255, 0.22);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
 }
 
-.staff-assign-chip:hover {
-  border-color: var(--bs-primary);
+/* The group's box on the coloured head: white. */
+.staff-assign-group-head .form-check-input {
+  border-color: #fff;
+  background-color: transparent;
 }
 
-.staff-assign-chip.active {
-  border-color: var(--bs-primary);
-  background: var(--bs-primary);
-  color: #fff;
+.staff-assign-group-head .form-check-input:checked,
+.staff-assign-group-head .form-check-input:indeterminate {
+  border-color: #fff;
+  background-color: rgba(255, 255, 255, 0.3);
+}
+
+.staff-assign-group-head .form-check-input:focus {
+  box-shadow: 0 0 0 0.2rem rgba(255, 255, 255, 0.5);
+}
+
+/* The table head in the group's colour, a tint under it. */
+.staff-assign-group .rdt_TableHeadRow {
+  background: color-mix(in srgb, var(--assign-tone) 8%, transparent);
+}
+
+.staff-assign-group .rdt_TableCol {
+  color: var(--assign-tone);
+}
+
+.staff-assign-group .staff-assign-pick-row {
+  background: color-mix(in srgb, var(--assign-tone) 10%, transparent);
   font-weight: 600;
 }
 
-.staff-assign-chip-count {
+.staff-assign-group .staff-assign-pick .form-check-input:checked {
+  border-color: var(--assign-tone);
+  background-color: var(--assign-tone);
+}
+
+.staff-assign-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.staff-assign-pick-count {
+  color: var(--bs-secondary-color);
   font-variant-numeric: tabular-nums;
-  opacity: 0.75;
 }
 
 /* -- filters, legend ---------------------------------------------------- */
@@ -132,14 +154,6 @@
   white-space: nowrap;
 }
 
-.staff-assign-info {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem 1rem;
-}
-
 .staff-assign-legend {
   display: flex;
   flex-wrap: wrap;
@@ -165,12 +179,15 @@
   gap: 6px;
 }
 
+/* A permission column's head: a bar and the name in its group's colour. */
 .staff-assign-head {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 2px;
+  width: 100%;
   padding: 4px 0;
+  border-top: 3px solid var(--assign-tone);
   text-align: center;
   white-space: normal;
 }
@@ -181,6 +198,7 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
+  color: var(--assign-tone);
   font-size: 0.78rem;
   font-weight: 600;
   line-height: 1.2;
@@ -248,7 +266,7 @@
 }
 
 .staff-assign-empty {
-  padding: 2rem 1rem;
+  padding: 1.25rem 1rem;
   border: 2px dashed var(--bs-border-color);
   border-radius: 8px;
   color: var(--bs-secondary-color);
@@ -263,17 +281,14 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.75rem 0 0.25rem;
+  padding-top: 0.75rem;
   border-top: 1px solid var(--bs-border-color);
   background: var(--bs-body-bg);
 }
 
 @media (max-width: 767.98px) {
-  .staff-assign-groups {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
+  .staff-assign-search,
   .staff-assign-search .form-control {
-    width: 160px;
+    width: 100%;
   }
 }
