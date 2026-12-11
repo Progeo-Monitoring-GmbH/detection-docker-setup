@@ -657,13 +657,21 @@ def _legacy_tokens(data):
     return [str(item).strip() for item in items]
 
 
+# What the controllers' length counts beyond the values: nothing, the comma
+# before it, or "Y=" and that comma (see length_check).
+LENGTH_CHECK_OFFSETS = (0, 1, 3)
+
+
 def length_check(tokens):
     """The controllers end a transmission with its own length: the last value
     is the number of characters of the string before it - verified on all
     393,715 lines of the legacy gprs<project>.txt files. The 4-point
     controllers put a 0 in between, so the length may also exclude that.
     Others (e.g. the 424-point controller of project 4091) count the comma
-    in front of the length as well, i.e. one more.
+    in front of the length as well, i.e. one more. The controllers that POST
+    their form body "Y=<values>,<length>" (/v1/device/sample/query/) count
+    the "Y=" too, i.e. three more: every one of their transmissions failed
+    the check (~5,000 warnings a day, LEGACY_SAMPLE_Y: 593 = 590 + 3).
     True if it matches, False if not (truncated or garbled transmission),
     None without a value to check."""
     if len(tokens) < 2:
@@ -672,7 +680,7 @@ def length_check(tokens):
         expected = int(tokens[-1])
     except ValueError:
         return False
-    return any(expected - len(",".join(tokens[:-cut])) in (0, 1) for cut in (1, 2))
+    return any(expected - len(",".join(tokens[:-cut])) in LENGTH_CHECK_OFFSETS for cut in (1, 2))
 
 
 def cut_to_points(values, m_points):

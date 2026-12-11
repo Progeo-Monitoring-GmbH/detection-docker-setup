@@ -40,8 +40,7 @@ def _production_settings(**env):
     )
     result = subprocess.run(
         [sys.executable, "-c", script], cwd=ROOT, capture_output=True, text=True, timeout=120, check=True,
-        # No error reports from a settings import.
-        env={**os.environ, "SENTRY_DSN": "", **env},
+        env={**os.environ, **env},
     )
     return json.loads(result.stdout.strip().splitlines()[-1])
 

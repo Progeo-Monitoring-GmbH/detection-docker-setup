@@ -137,12 +137,6 @@ services:
       CELERY_DISABLED_TASKS: ${CELERY_DISABLED_TASKS:-}
       # Cron jobs that must not run (docker/backend/start-supervisord.sh), e.g. "all".
       CRON_DISABLED_JOBS: ${CRON_DISABLED_JOBS:-}
-      # Error tracking (progeo/sentry.py); disabled while SENTRY_DSN is empty.
-      SENTRY_DSN: ${SENTRY_DSN:-}
-      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
-      SENTRY_RELEASE: ${IMAGE_VERSION:-latest}
-      SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.0}
-      SENTRY_SERVER_NAME: ${SENTRY_SERVER_NAME:-}
       # Bearer token of GET /metrics (progeo/metrics.py); empty = endpoint off.
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       # Web processes (docker/backend/run-server.sh): 1 = Daphne, more = uvicorn workers.

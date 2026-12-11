@@ -479,8 +479,7 @@ hängen an keinem Server-Schlüssel und sind von keiner Rotation betroffen.
 Schlüsselversionen zurück: danach `vault_audit_verify` laufen lassen und den Kopf-Hash mit dem
 extern notierten vergleichen.
 
-**Sentry und Logs:** Anfragekörper unter `/v1/vault/` werden nicht an Sentry gesendet
-(`sentry.SECRET_BODY_PATHS`); das Modul loggt keine Werte.
+**Logs:** Das Modul loggt keine Werte, Anfragekörper landen in keinem Log.
 
 **Django-Admin:** Schlüsselsätze, Tresore, bekannte Geräte und Audit-Log nur lesend, ohne
 Chiffrat-Felder, ohne den Hash einer Gerätekennung und ohne die Markierung der Köder.

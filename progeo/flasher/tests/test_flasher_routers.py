@@ -13,7 +13,6 @@ from django.test import override_settings
 
 from progeo.flasher import crypto
 from progeo.flasher.models import FlasherAudit, RouterBackup, RouterCredentials, RouterRecord, RouterReport
-from progeo.sentry import _before_send
 from progeo.tests import factories as f
 
 pytestmark = pytest.mark.django_db
@@ -398,18 +397,6 @@ def test_every_write_and_every_handing_out_is_logged(api_client, reader):
             "router_saved", "credentials_stored", "report_stored", "backup_stored", "credentials_read",
         )
     ]
-
-
-def test_sentry_events_of_the_flasher_carry_no_body_and_no_frame_variables():
-    event = {
-        "request": {"url": f"https://example.org{URL}credentials/", "data": {"password": PASSWORD}},
-        "exception": {"values": [{"stacktrace": {"frames": [{"function": "post", "vars": {"data": PASSWORD}}]}}]},
-    }
-    cleaned = _before_send(copy.deepcopy(event), None)
-
-    assert PASSWORD not in str(cleaned)
-    other = {"request": {"url": "https://example.org/v1/location/", "data": {"name": "x"}}}
-    assert _before_send(copy.deepcopy(other), None)["request"]["data"] == {"name": "x"}
 
 
 # ============================================================================== key rotation

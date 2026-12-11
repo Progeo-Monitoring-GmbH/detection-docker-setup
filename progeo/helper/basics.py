@@ -80,9 +80,8 @@ def _cleaned_msg(*msg):
 
 
 # The log helpers only create records; LOGGING in settings decides where they go:
-# DEBUG/INFO to stdout, WARNING+ to stderr and errors.jsonl, ERROR+ to Sentry (INFO+ as
-# breadcrumbs). The record's logger is the calling module's (e.g. "progeo.helper.cacher"),
-# its message "[TAG] text" - Grafana/Loki queries and greps match on the tag.
+# DEBUG/INFO to stdout, WARNING+ to stderr and errors.jsonl (Loki/Grafana). The record's
+# logger is the calling module's (e.g. "progeo.helper.cacher"), its message "[TAG] text" - Grafana/Loki queries and greps match on the tag.
 
 
 def _emit(level: int, msg: tuple, tag: str, logger=None):
@@ -91,9 +90,9 @@ def _emit(level: int, msg: tuple, tag: str, logger=None):
         logger = logging.getLogger(sys._getframe(2).f_globals.get("__name__") or "progeo")
     if not logger.isEnabledFor(level):
         return  # dlog's arguments are often large - don't even turn them into a string
-    # Called from inside an `except` block -> attach the traceback (Sentry groups by it).
+    # Called from inside an `except` block -> attach the traceback (errors.jsonl "exception").
     exc_info = level >= logging.ERROR and sys.exc_info()[0] is not None
-    # Pre-formatted on purpose: Sentry groups by the message template, "%s %s" would be one issue.
+    # Pre-formatted on purpose: the record's message is the text the dashboards group by.
     # stacklevel=3: module/lineno of the caller of elog/wlog/..., not of this helper.
     logger.log(level, f"{tag} {_cleaned_msg(*msg)}", exc_info=exc_info, stacklevel=3)
 

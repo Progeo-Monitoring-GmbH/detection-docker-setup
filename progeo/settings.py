@@ -12,7 +12,6 @@ from corsheaders.defaults import default_headers as cors_default_headers
 from progeo import drf_config, oauth2_bcp
 from progeo.helper.basics import flog, read_env
 from progeo.security import effective_debug
-from progeo.sentry import init_sentry
 from progeo.v1.helper import parse_boolean, parse_float, parse_int, parse_split_str
 
 BASE_DIR = Path(__file__).resolve(strict=True).parent.parent
@@ -1004,12 +1003,3 @@ LOGGING = {
         },
     },
 }
-
-# Error tracking via sentry-sdk (GlitchTip on the main online system) - no-op unless SENTRY_DSN is set.
-if PROGEO_CONFIG_IS_ROOT_SERVER:
-    _server_role = "root"
-elif PROGEO_CONFIG_IS_NODE_SERVER:
-    _server_role = "node"
-else:
-    _server_role = "standalone"
-init_sentry(server_role=_server_role)

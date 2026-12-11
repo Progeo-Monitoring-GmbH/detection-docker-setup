@@ -213,7 +213,7 @@ The databases hold real customers. In `django.env` and `.env` of the staging ser
 | `DEVICE_SAMPLE_BASE_URL` | `https://staging.api.progeo.com` | Device configs made on staging must not point at live. |
 | `ALLOWED_ORIGINS` | the `staging.` origins | CORS / CSRF. |
 | `CERT_PATH` | `/etc/letsencrypt/live/staging.api.progeo.com` | See below. |
-| `SENTRY_ENVIRONMENT`, `ALERT_SERVER_NAME` | `staging` | Errors and alerts must not look like live. |
+| `ALERT_SERVER_NAME` | `staging` | Alerts must not look like live. |
 
 Also check the jobs that talk to the outside world, e.g. the Airtable sync (`AIRTABLE_*`). Switch them off with `CELERY_DISABLED_TASKS` / `CRON_DISABLED_JOBS` where staging must not write.
 

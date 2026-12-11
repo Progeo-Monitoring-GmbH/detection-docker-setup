@@ -23,7 +23,6 @@ from django.db import connection
 from rest_framework.test import APIClient
 
 from progeo.router import ProjectRouter
-from progeo.sentry import _before_send
 from progeo.tests import factories as f
 from progeo.vault import audit, protocol, urls, views
 from progeo.vault.models import Vault, VaultAudit, VaultItem, VaultKeyset, VaultMember, VaultSession
@@ -164,19 +163,6 @@ def test_an_error_never_repeats_what_was_sent():
         assert SECRET["password"] not in response.content.decode()
     response = alice.call("post", "keys/unlock/", {"auth_key": ALICE_MASTER})
     assert response.status_code == 400 and ALICE_MASTER not in response.content.decode()
-
-
-def test_error_reports_carry_no_body_and_no_local_variables():
-    """Sentry (progeo/sentry.py): an exception in a vault request reports the
-    stack, not the request's keys and ciphertexts."""
-    event = {
-        "request": {"url": "https://portal.example.com/v1/vault/keys/unlock/", "data": {"auth_key": "the-auth-key"}},
-        "exception": {"values": [{"stacktrace": {"frames": [{"vars": {"auth_key": "the-auth-key"}}]}}]},
-        "threads": {"values": [{"stacktrace": {"frames": [{"vars": {"token": "the-session-token"}}]}}]},
-    }
-    cleaned = json.dumps(_before_send(event, {}))
-    assert "the-auth-key" not in cleaned and "the-session-token" not in cleaned
-    assert "/v1/vault/keys/unlock/" in cleaned
 
 
 def test_no_admin_page_shows_key_material():

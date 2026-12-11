@@ -47,8 +47,10 @@ def start_in_language(user, language) -> None:
 
     if not language:
         return
-    profile, _ = UserProfile.objects.using(DB).get_or_create(user_id=user.pk)
-    if not profile.language:
+    # One write for a new profile: outside a transaction every save is its own
+    # mirror batch, copied into each of ~1000 project databases.
+    profile, created = UserProfile.objects.using(DB).get_or_create(user_id=user.pk, defaults={"language": language})
+    if not created and not profile.language:
         profile.language = language
         profile.save(using=DB, update_fields=["language"])
 

@@ -105,8 +105,7 @@ und Geräte-Token) nur **verschlüsselt** speichern:
 - **Unlesbare Werte:** Anders als `device_commands.decrypt` darf ein nicht entschlüsselbarer Wert **nie
   als „leer“ an die App gehen und nie überschrieben werden**. Sonst hält die App „kein Passwort“ für
   den Stand und sperrt sich aus. Stattdessen HTTP 500 mit Log-Eintrag.
-- **Nicht ins Log und nicht in Fehlertexte:** keine Passwörter, Schlüssel oder Konfigurationen (auch
-  nicht in Sentry-Breadcrumbs).
+- **Nicht ins Log und nicht in Fehlertexte:** keine Passwörter, Schlüssel oder Konfigurationen.
 
 **Audit.** Jeder Schreibzugriff und **jedes Ausliefern von Zugangsdaten** wird protokolliert: Nutzer,
 Zeit, Seriennummer bzw. Profil, Aktion. Werte werden nicht protokolliert.

@@ -51,7 +51,6 @@ env:
   REDIS_HOST: localhost
   REDIS_PORT: '6379'
   REDIS_PASSWORD: ''
-  SENTRY_DSN: ''
   # The versions of the images (docker/backend-base/Dockerfile:
   # python:3.15-alpine3.24, docker/frontend/Dockerfile).
   PYTHON_VERSION: '3.15'

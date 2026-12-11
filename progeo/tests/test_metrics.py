@@ -186,7 +186,7 @@ def test_several_workers_are_added_up_in_one_scrape(tmp_path):
 
     from prometheus_client.parser import text_string_to_metric_families
 
-    env = {**os.environ, "PROMETHEUS_MULTIPROC_DIR": str(tmp_path), "SENTRY_DSN": ""}
+    env = {**os.environ, "PROMETHEUS_MULTIPROC_DIR": str(tmp_path)}
     count = "from progeo import metrics; metrics.HTTP_REQUESTS.labels('device-list', 'GET', '200').inc()"
     for _worker in range(2):
         _run_python(count, env)

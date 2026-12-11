@@ -767,6 +767,86 @@ def test_a_rolled_back_savepoint_does_not_swallow_later_mirrors(django_capture_o
 
 
 @WITH_PROJECT_DBS
+@pytest.mark.usefixtures("project_dbs", "mirror_into_project_dbs")
+def test_a_profile_batch_takes_its_user_along():
+    """Regression (invitation on the server): the new user's profile was saved
+    after the user's transaction - a batch of its own, whose celery task ran
+    before the user's: "Key (user_id)=(52) is not present in table auth_user"."""
+    from progeo.helper.project_db_signals import _MirrorBatch
+
+    with override_settings(PROJECT_DB_SPLIT=False):  # in "default" only
+        user = User.objects.using(DEFAULT_DB_ALIAS).create(username="mirror-profile-first")
+        profile = UserProfile.objects.using(DEFAULT_DB_ALIAS).create(user_id=user.pk, language="nl")
+    batch = _MirrorBatch()
+    batch.add(UserProfile, profile.pk)
+
+    batch.flush()
+
+    for alias in (ALIAS, UNKNOWN):
+        assert User.objects.using(alias).filter(pk=user.pk).exists()
+        assert UserProfile.objects.using(alias).filter(pk=profile.pk, user_id=user.pk, language="nl").exists()
+
+
+@WITH_PROJECT_DBS
+@pytest.mark.usefixtures("project_dbs", "mirror_into_project_dbs")
+def test_mirror_writes_into_a_project_database_take_turns():
+    """Regression: the batches of one invitation ran as parallel celery tasks;
+    two copies of the same profile into one database at once failed with
+    UniqueViolation on user_id (ON CONFLICT covers only the pk). Every mirror
+    write holds the database's advisory lock until its transaction ends."""
+    from progeo.helper.project_db_signals import MIRROR_LOCK_KEY, _MirrorBatch, ensure_users_in
+
+    def holds_lock(alias):
+        with connections[alias].cursor() as cursor:
+            cursor.execute(
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()"
+                " AND classid = 0 AND objid = %s AND granted",
+                [MIRROR_LOCK_KEY],
+            )
+            return cursor.fetchone()[0] > 0
+
+    with override_settings(PROJECT_DB_SPLIT=False):
+        user = User.objects.using(DEFAULT_DB_ALIAS).create(username="mirror-lock")
+        other = User.objects.using(DEFAULT_DB_ALIAS).create(username="mirror-lock-ensure")
+    assert not holds_lock(ALIAS) and not holds_lock(UNKNOWN)
+    batch = _MirrorBatch()
+    batch.add(User, user.pk, [ALIAS])
+
+    batch.flush()
+
+    # Transaction-scoped: the savepoints of the test transaction keep it.
+    assert holds_lock(ALIAS) and not holds_lock(UNKNOWN)
+    ensure_users_in(UNKNOWN, [other.pk])
+    assert holds_lock(UNKNOWN)
+
+
+@pytest.mark.django_db
+def test_a_new_users_language_is_one_profile_write(monkeypatch):
+    # Outside a transaction every profile save is a mirror batch of its own,
+    # copied into each of ~1000 project databases: create it with the language.
+    from django.db.models.signals import post_save
+
+    from progeo.helper.user_provisioning import start_in_language
+
+    user = f.make_user(email="sprache@progeo.com")
+    UserProfile.objects.using(f.DB).filter(user=user).delete()
+    saves = []
+
+    def count(sender, instance, **kwargs):
+        saves.append(instance.pk)
+
+    post_save.connect(count, sender=UserProfile, dispatch_uid="test-profile-writes")
+    try:
+        start_in_language(user, "nl")
+        start_in_language(user, "de")  # a language it has is kept
+    finally:
+        post_save.disconnect(dispatch_uid="test-profile-writes", sender=UserProfile)
+
+    assert len(saves) == 1
+    assert UserProfile.objects.using(f.DB).get(user=user).language == "nl"
+
+
+@WITH_PROJECT_DBS
 @LOCMEM_CACHE
 def test_locate_device_finds_the_database_of_a_raw_hash(project_dbs):
     s = _scenario()

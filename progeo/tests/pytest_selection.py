@@ -71,7 +71,7 @@ AREA_MODULES = {
     "operations": """
         activity activity_sessions celery_schedule clear_logs debug_guard debug_toolbar logout_everyone rotate_secrets config_secrets
         encryption deployment_settings docker_agent docker_api health logging_handler log_stream metrics
-        periodic_task_skipping request_params numeric_pk_routes sentry_shutdown task_config_errors storage_info
+        periodic_task_skipping request_params numeric_pk_routes task_config_errors storage_info
     """,
 }
 

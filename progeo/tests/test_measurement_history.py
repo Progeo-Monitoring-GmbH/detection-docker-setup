@@ -60,6 +60,22 @@ def test_a_length_that_counts_the_comma_before_it_matches_too():
     assert parse_legacy_data_measurement(f"{body},{len(body) + 2}", broadcast=False).length_check is False
 
 
+def test_a_posted_payload_counts_its_y_and_the_comma(monkeypatch):
+    """Regression: the controllers POSTing "Y=<values>,<length>" count the
+    "Y=" as well - every transmission of 37 projects failed the check
+    (~5,000 warnings a day). LEGACY_SAMPLE_Y is one of theirs (593 = 590 + 3)."""
+    from progeo.v1.legacy import executor
+
+    warnings = []
+    monkeypatch.setattr(executor, "wlog", lambda *msg, **kwargs: warnings.append(" ".join(map(str, msg))))
+    body = _payload(4, [0, 10, 0, 20, 0, 30, 0, 40])
+
+    assert parse_legacy_data_measurement(LEGACY_SAMPLE_Y, broadcast=False).length_check is True
+    assert parse_legacy_data_measurement(f"{body},{len(body) + 3}", broadcast=False).length_check is True
+    assert not [warning for warning in warnings if "length check" in warning]
+    assert parse_legacy_data_measurement(f"{body},{len(body) + 4}", broadcast=False).length_check is False
+
+
 def test_a_wrong_length_check_is_flagged_but_still_dropped():
     payload = _payload(4, [0, 10, 0, 20, 0, 30, 0, 40]) + ",0,95"
 

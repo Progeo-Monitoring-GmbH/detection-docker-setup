@@ -131,7 +131,6 @@ class _MirrorBatch:
 
     def flush(self):
         through = Account.users.through
-        targets = self._targets()
         # Profiles are unique per user: rows of the same user under another
         # pk would clash. Read from "default" after the commit, so profiles
         # that are gone (deleted, rolled back) neither delete nor copy anything.
@@ -140,11 +139,20 @@ class _MirrorBatch:
             .filter(pk__in=list(self.rows.get(UserProfile, ())))
             .values_list("pk", "user_id")
         )
+        # Each profile's user along (parents first): a profile saved outside the
+        # transaction that created its user (an invitation's start_in_language)
+        # is a batch of its own, and its celery task ran before the user's -
+        # "Key (user_id)=(52) is not present in table auth_user" in ~400 databases.
+        for pk, aliases in list(self.rows.get(UserProfile, {}).items()):
+            if pk in profiles:
+                self.add(User, profiles[pk], aliases)
+        targets = self._targets()
 
         def mirror(alias):
             rows, deletes = targets[alias]["rows"], targets[alias]["deletes"]
             try:
                 with transaction.atomic(using=alias):
+                    _lock_mirror(alias)
                     for model in reversed(mirrored_models()):  # children first
                         pks = sorted(deletes.get(model, ()))
                         if pks:
@@ -198,6 +206,21 @@ def _delete_in_project_db(model, pks, alias):
         collector.delete()
 
 
+# pg advisory lock key of the mirror writes ("PMIR").
+MIRROR_LOCK_KEY = 0x504D4952
+
+
+def _lock_mirror(alias):
+    """Wait for the other mirror writes into `alias`; held until this
+    transaction ends. The batches of one invitation (the user, its profile)
+    are separate celery tasks running at the same time: ON CONFLICT (id)
+    does not cover the profile's user_id unique index, so two concurrent
+    copies of the same profile failed with UniqueViolation.
+    Raw SQL: the ORM has no advisory locks; constant key, no input."""
+    with connections[alias].cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [MIRROR_LOCK_KEY])
+
+
 def _drop_clashing_profiles(alias, profiles):
     """Delete the profiles of `profiles`' users ({pk: user_id}) that have another pk in `alias`."""
     if not profiles:
@@ -231,6 +254,7 @@ def ensure_users_in(alias, user_ids):
         UserProfile.objects.using(DEFAULT_DB_ALIAS).filter(user_id__in=missing).values_list("pk", "user_id")
     )
     with transaction.atomic(using=alias):
+        _lock_mirror(alias)
         transfer_rows(User, sql.SQL("{} = ANY(%s)").format(sql.Identifier(User._meta.pk.column)),
                       [missing], alias, upsert=True)
         if profiles:

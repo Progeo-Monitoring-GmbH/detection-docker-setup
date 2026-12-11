@@ -127,7 +127,7 @@ def test_sms_dry_run_logs_but_never_calls_esendex():
 
 
 def test_dry_runs_are_on_unless_the_env_switches_them_off_and_mail_test_mode_is_gone():
-    # Static check - re-importing progeo.settings would re-init Sentry.
+    # Static check - re-importing progeo.settings has side effects.
     from pathlib import Path
 
     source = (Path(emailhelper.__file__).resolve().parent.parent / "settings.py").read_text(encoding="utf-8")
