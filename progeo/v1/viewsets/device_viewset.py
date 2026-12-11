@@ -57,6 +57,7 @@ from progeo.management.commands.patch_live import fetch_device_locations
 from progeo.tasks import download_device_config as download_device_config_task
 from progeo.tasks import upload_device_config as upload_device_config_task
 from progeo.v1.creator import create_progeo_measurement_safe
+from progeo.v1.legacy import query_guard
 from progeo.v1.legacy.executor import (
     SafeLuaUploadParser,
     fetch_and_import_legacy_project,
@@ -510,8 +511,12 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
     def catch_legacy_data_query(self, request, *args, **kwargs):
         """A legacy controller payload: the "Y" CSV, the transfer token in the
         body field "token" (or "Authorization: Token"; ?token= only while
-        settings.LEGACY_QUERY_URL_TOKEN is on)."""
+        settings.LEGACY_QUERY_URL_TOKEN is on). Without the pseudo password
+        4711 as its second value: refused, superusers notified (query_guard)."""
         data = request.data.get("Y")
+        if not query_guard.check(request, data):
+            # Answered like any unusable payload: the sender learns nothing about the check.
+            return RequestFailed({"reason": "Invalid legacy data"})
         try:
             measurement = ingest_legacy_query(data)
         except (TypeError, ValueError) as exc:

@@ -76,6 +76,92 @@ def test_a_posted_payload_counts_its_y_and_the_comma(monkeypatch):
     assert parse_legacy_data_measurement(f"{body},{len(body) + 4}", broadcast=False).length_check is False
 
 
+@pytest.fixture
+def legacy_warnings(monkeypatch, settings):
+    """The [LEGACY] warnings of the parser, with a cache of its own."""
+    from django.core.cache import cache
+
+    from progeo.v1.legacy import executor
+
+    settings.CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+                                   "LOCATION": "legacy-warnings"}}
+    cache.clear()
+    warnings = []
+    monkeypatch.setattr(executor, "wlog", lambda *msg, **kwargs: warnings.append(" ".join(map(str, msg))))
+    return warnings
+
+
+def test_a_whole_transmission_with_fewer_points_than_declared_is_no_warning(legacy_warnings):
+    """Regression: controllers declare more points than they have and send
+    their own - LEGACY_SAMPLE_Y declares 118 for 72 (5700: 118 for 32).
+    The firmware cannot be changed; ~2,400 warnings a day said nothing."""
+    measurement = parse_legacy_data_measurement(LEGACY_SAMPLE_Y, broadcast=False)
+
+    assert measurement.length_check is True
+    assert len(measurement.samples) // 2 == 72
+    assert legacy_warnings == []
+
+
+def test_a_trailing_comma_is_no_value_and_no_length(legacy_warnings):
+    """Regression (5802, 5846, ...): the transmission ends with "," instead of
+    a length. The empty value counted as a 0 - odd, so a failed length check."""
+    measurement = parse_legacy_data_measurement(_payload(4, [0, 10, 0, 20, 0, 30, 0, 40]) + ",", broadcast=False)
+
+    assert measurement.length_check is None
+    assert measurement.samples == [0, 10, 0, 20, 0, 30, 0, 40]
+    assert legacy_warnings == []
+
+
+def test_without_a_length_only_fewer_pairs_than_last_time_are_missing(legacy_warnings):
+    # 5802 declares 48 points and always sends its 32 (and no length): only a
+    # transmission with fewer pairs than the one before lost values.
+    def send(pairs):
+        legacy_warnings.clear()
+        parse_legacy_data_measurement(_payload(48, [0, 10] * pairs) + ",", broadcast=False)
+        return legacy_warnings
+
+    assert send(32) == []  # the first one: nothing to compare with
+    assert send(32) == []
+    assert send(20) == ["project 5709: 56 values missing for the 48 declared points"]
+    assert send(32) == []
+
+
+def test_a_short_transmission_with_a_wrong_length_is_still_reported(legacy_warnings):
+    body = _payload(48, [0, 10] * 32)
+
+    parse_legacy_data_measurement(f"{body},{len(body) + 7}", broadcast=False)
+
+    assert legacy_warnings == [
+        "project 5709: 31 values missing for the 48 declared points",
+        "project 5709: length check failed - transmission may be truncated (65 values for 48 points)",
+    ]
+
+
+def test_a_whole_transmission_with_more_channels_than_declared_is_cut_without_a_warning(legacy_warnings):
+    """Regression: controllers send more channels than are installed (5681:
+    32 for 28, 5725: 941 for 591). Like script.php the surplus is cut; with a
+    matching length the transmission is whole - ~5,300 warnings a week."""
+    body = _payload(28, [0, 10] * 32)
+
+    measurement = parse_legacy_data_measurement(f"{body},{len(body) + 3}", broadcast=False)
+
+    assert measurement.length_check is True
+    assert measurement.samples == [0, 10] * 28
+    assert legacy_warnings == []
+
+
+def test_more_channels_with_a_wrong_length_are_still_reported(legacy_warnings):
+    body = _payload(28, [0, 10] * 32)
+
+    measurement = parse_legacy_data_measurement(f"{body},{len(body) + 7}", broadcast=False)
+
+    assert measurement.samples == [0, 10] * 28
+    assert legacy_warnings == [
+        "project 5709: 9 values after the 28 declared points (cut)",
+        "project 5709: length check failed - transmission may be truncated (65 values for 28 points)",
+    ]
+
+
 def test_a_wrong_length_check_is_flagged_but_still_dropped():
     payload = _payload(4, [0, 10, 0, 20, 0, 30, 0, 40]) + ",0,95"
 

@@ -23,7 +23,7 @@ from progeo.v1.legacy.helper_resistance import calc_resistances
 from progeo.v1.models import ProgeoDevice, ProgeoMeasurement
 
 LEGACY_SAMPLE_Y = (
-    "5709,4777,25,1000,118,21,0,1781790681,1,403,1074,958,2828,3958,0,8,3437,100,100,100,2,1,66,128,"
+    "5709,4711,25,1000,118,21,0,1781790681,1,403,1074,958,2828,3958,0,8,3437,100,100,100,2,1,66,128,"
     "12905083,32,59,32,68,47,431,49,103,51,363,51,448,60,111,51,393,51,299,49,294,49,445,51,448,50,"
     "449,55,263,62,117,59,151,50,103,92,190,78,155,49,96,51,421,50,448,71,79,72,77,49,50,72,352,97,"
     "219,58,435,53,449,51,243,33,58,48,448,84,84,96,131,87,143,73,431,79,144,53,435,96,142,81,97,76,"
@@ -292,7 +292,8 @@ def test_catch_legacy_data_query_returns_request_failed_on_parse_error(api_clien
 
     before_count = ProgeoMeasurement.objects.using("default").count()
 
-    response = api_client.post("/v1/device/sample/query/", {"Y": "1,2,3"})
+    # With the pseudo password (query_guard), so it reaches the parser.
+    response = api_client.post("/v1/device/sample/query/", {"Y": "1,4711,3"})
 
     assert response.status_code == 400, response.content
     payload = response.json()

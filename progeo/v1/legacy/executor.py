@@ -701,7 +701,34 @@ def cut_to_points(values, m_points):
     return values[:expected], None
 
 
+# Pairs of the last transmission per project, for transmissions without a
+# length to check (see _complete_but_short).
+_PAIRS_CACHE_KEY = "legacy_pairs:{}"
+_PAIRS_CACHE_SECONDS = 30 * 24 * 3600
+
+
+def _complete_but_short(project_id, pairs, checked):
+    """A transmission with fewer values than its header declares: is it whole?
+    Many controllers declare more points than they have and always send their
+    own - the default 118 (5700: 32 sensors), or 16 more than they have
+    (5802: 48 for 32) - and the firmware cannot be changed. Whole if its
+    length matches; without a length, if it has no fewer pairs than the
+    project's last transmission (a truncated one drops values). The first
+    one of a project, with nothing to compare, counts as whole."""
+    if checked is not None:
+        return checked
+    key = _PAIRS_CACHE_KEY.format(project_id)
+    previous = cache_get(key)
+    cache_set(key, pairs, _PAIRS_CACHE_SECONDS)
+    return previous is None or pairs >= previous
+
+
 def parse_legacy_data_measurement(data, broadcast=True, log=True):
+    if isinstance(data, str):
+        # Some controllers end with a comma instead of their length (5802,
+        # 5846, ...): no value, and nothing to check - counted as a 0 it made
+        # every transmission look odd and fail the length check.
+        data = data.strip().rstrip(";").rstrip(",")
     values = _normalize_legacy_payload_to_int_list(data)
     if len(values) < 25:
         raise ValueError("Legacy data requires at least 25 indexed values")
@@ -709,17 +736,23 @@ def parse_legacy_data_measurement(data, broadcast=True, log=True):
     headerlines = values[2] if 25 <= values[2] <= len(values) else 25
     pair_values = values[headerlines:]
     samples, issue = cut_to_points(pair_values, values[4])
-    if issue and log:
-        wlog(f"project {values[0]}: {issue}", tag="[LEGACY]")
     # Values after the pairs (or an unpaired last value of a chunk) end in
     # the length check; they are dropped either way.
     checked = None
     if len(pair_values) > len(samples) or len(pair_values) % 2:
         checked = length_check(_legacy_tokens(data))
-        if checked is False and log:
-            # Counts only: the values made up most of errors.jsonl (thousands a day).
-            wlog(f"project {values[0]}: length check failed - transmission may be truncated "
-                 f"({len(pair_values)} values for {values[4]} points)", tag="[LEGACY]")
+    # Controllers send more channels than are installed (5681: 32 for 28,
+    # 5696: 192 for 188, 5725: 941 for 591) - like script.php, the surplus
+    # is cut; with a matching length the transmission is whole, no warning.
+    surplus = len(pair_values) > 2 * values[4] > 0
+    short = 0 < len(pair_values) < 2 * values[4]
+    whole = (surplus and checked) or (short and _complete_but_short(values[0], len(pair_values) // 2, checked))
+    if issue and log and not whole:
+        wlog(f"project {values[0]}: {issue}", tag="[LEGACY]")
+    if checked is False and log:
+        # Counts only: the values made up most of errors.jsonl (thousands a day).
+        wlog(f"project {values[0]}: length check failed - transmission may be truncated "
+             f"({len(pair_values)} values for {values[4]} points)", tag="[LEGACY]")
     measurement = DataMeasurement(
         project_id=values[0],
         m_headerlines=values[2],
