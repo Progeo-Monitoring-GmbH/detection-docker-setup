@@ -62,8 +62,9 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
-  // DataTable asks for the colour scheme; jsdom has no matchMedia.
-  window.matchMedia ??= ((query: string) => ({
+  // DataTable asks for the colour scheme. Always our own stub: jsdom 31 has a
+  // matchMedia whose methods sit on the prototype - the phone test spreads it.
+  window.matchMedia = ((query: string) => ({
     matches: false,
     media: query,
     onchange: null,

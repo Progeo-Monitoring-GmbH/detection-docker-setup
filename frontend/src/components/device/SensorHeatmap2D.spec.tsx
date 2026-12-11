@@ -32,17 +32,15 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(WIDTH);
   // jsdom has no canvas: drawing is skipped (sizedContext gets no context).
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  // Always stubbed: jsdom 31 has pointer capture and throws for the synthetic
+  // pointer (id 0) of these MouseEvents, which never had a real pointerdown.
   for (const name of ['setPointerCapture', 'releasePointerCapture'] as const) {
-    if (!(name in HTMLElement.prototype)) {
-      (HTMLElement.prototype as unknown as Record<string, () => void>)[name] =
-        () => {};
-    }
+    (HTMLElement.prototype as unknown as Record<string, () => void>)[name] =
+      () => {};
   }
-  if (!('hasPointerCapture' in HTMLElement.prototype)) {
-    (
-      HTMLElement.prototype as unknown as Record<string, () => boolean>
-    ).hasPointerCapture = () => false;
-  }
+  (
+    HTMLElement.prototype as unknown as Record<string, () => boolean>
+  ).hasPointerCapture = () => false;
   hooks.auth = {};
   container = document.createElement('div');
   document.body.appendChild(container);
