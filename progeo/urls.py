@@ -140,8 +140,9 @@ urlpatterns = [
     re_path(r"^favicon.ico", empty_favicon),
 
     # Legacy GPRS controllers: the old PHP endpoint of data-progeo.net (see
-    # progeo/v1/legacy/gprs.py; nginx passes it through on plain http).
-    re_path(r"^gprs_(?P<script>\d+(?:_h)?)\.php$", gprs_php, name="legacy_gprs"),
+    # progeo/v1/legacy/gprs.py; nginx passes it through on plain http). The
+    # ATOM DTU bridges (legacy/atom_bridge.py) send to /DB/gprs_<project>.php.
+    re_path(r"^(?:DB/)?gprs_(?P<script>\d+(?:_h)?)\.php$", gprs_php, name="legacy_gprs"),
 
     # The GeobaseWEB folders of the old www.progeo.com (geologger, smartex):
     # progeo/v1/legacy/geobase (nginx: docker/nginx/snippets/geobase.conf,

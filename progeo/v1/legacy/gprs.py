@@ -2,6 +2,7 @@
 scripts of data-progeo.net:
 
     GET  /gprs_<project>.php?data=<v0,v1,...>;;Messung ok;<chipid>;<volt>,<%>,<csq>
+         (also /DB/gprs_<project>.php: ATOM DTU bridge, see atom_bridge.py)
     GET  /gprs_<project>_h.php?data=<p1>;<p2>;<n1>;<n2>;<values>;...   (hybrid)
     POST /gprs_<project>.php  data=...                                 (57xx firmware)
     POST /gprs_<project>.php  <anz>:<part>:<parts>:<payload>           (chunked)
@@ -34,6 +35,7 @@ from django.views.decorators.http import require_http_methods
 
 from progeo.helper.basics import elog, ilog, wlog
 from progeo.v1.legacy import gprs_state
+from progeo.v1.legacy.atom_bridge import parse_modem_status
 from progeo.v1.legacy.executor import ingest_legacy_query
 from progeo.v1.legacy.gprs_port import GprsScript, prepare, render_reply, y_points
 from progeo.v1.legacy.gprs_table import SCRIPTS
@@ -126,13 +128,22 @@ def _warn_unconfigured(name, project, script):
          f"of the legacy device of project {projects}", tag="[GPRS]")
 
 
-def _import(script_name, y_strings):
+def _modem_status(config, data):
+    """The ATOM DTU bridge's battery voltage, provider and CSQ (atom_bridge.py),
+    None for other firmware. Only plain one-measurement requests carry it
+    in val[4] - not hybrid, chunked or two-part ones."""
+    if config.transport != "plain" or config.transform not in ("standard", "master"):
+        return None
+    return parse_modem_status(data)
+
+
+def _import(script_name, y_strings, modem=None):
     for y in y_strings:
         if y_points(y) < 1:  # an empty request gives "0.5" points (count([""])/2)
             wlog(f"gprs_{script_name}.php: no values, not imported: {y}", tag="[GPRS]")
             continue
         try:
-            ingest_legacy_query(y[len("Y="):])
+            ingest_legacy_query(y[len("Y="):], modem=modem)
         except (TypeError, ValueError) as exc:
             elog(f"gprs_{script_name}.php: invalid data ({exc}): {y}", tag="[GPRS]")
 
@@ -172,5 +183,5 @@ def gprs_php(request, script):
     if prepared.reply is not None:
         return _text(prepared.reply)
 
-    _import(script, prepared.y_strings)
+    _import(script, prepared.y_strings, _modem_status(config, data or ""))
     return _text(_reply(script, project, config, prepared.context))

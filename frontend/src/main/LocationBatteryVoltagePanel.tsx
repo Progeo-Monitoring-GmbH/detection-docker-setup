@@ -15,7 +15,8 @@ type LocationBatteryVoltagePanelProps = {
 
 /**
  * Battery voltage per device (ProgeoMeasurement.battery_v, sent by IMEI
- * devices), from GET /v1/location/<pk>/climate/. Renders nothing for
+ * devices and legacy GPRS controllers behind an ATOM DTU bridge), from
+ * GET /v1/location/<pk>/climate/. Renders nothing for
  * locations without voltage readings.
  */
 const LocationBatteryVoltagePanel = ({

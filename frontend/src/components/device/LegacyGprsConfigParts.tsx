@@ -4,6 +4,7 @@ import LabeledInput from '../ui/kit/LabeledInput';
 import SegmentedControl from '../ui/kit/SegmentedControl';
 import { RESISTANCE_OPTIONS } from './deviceParams';
 import { childTestId } from '../../testIds';
+import { formatDate } from '../../main/dateFormat';
 import {
   type LegacyConfig,
   type LegacyForm,
@@ -215,6 +216,55 @@ export const LegacyConfigActions = ({
           testId={childTestId(testId, 'save')}
         />
       )}
+    </div>
+  );
+};
+
+/**
+ * Battery voltage, network and signal the ATOM DTU bridge sent with the
+ * latest measurement - nothing for controllers without such a bridge.
+ */
+export const LegacyConfigModem = ({ config, testId }: ConfigProps) => {
+  const { t } = useTranslation();
+  const modem = config.modem;
+  if (!modem) {
+    return null;
+  }
+  const provider =
+    modem.provider == null
+      ? '–'
+      : (modem.provider_name ?? t('legacycfg_modem_provider_other'));
+  let signal = '–';
+  if (modem.csq === 99) {
+    signal = t('legacycfg_modem_no_signal');
+  } else if (modem.csq != null) {
+    signal = `CSQ ${modem.csq} (${modem.rssi_dbm} dBm)`;
+  }
+
+  return (
+    <div className="legacy-config-modem" data-testid={childTestId(testId, 'modem')}>
+      <span className="progeo-field-label">{t('legacycfg_modem')}</span>
+      <div className="legacy-config-modem-values">
+        <span>
+          {t('legacycfg_modem_battery')}{' '}
+          <strong data-testid={childTestId(testId, 'modem-battery')}>
+            {modem.battery_v == null
+              ? t('legacycfg_modem_battery_none')
+              : `${modem.battery_v.toFixed(2)} V`}
+          </strong>
+        </span>
+        <span>
+          {t('legacycfg_modem_provider')}{' '}
+          <strong data-testid={childTestId(testId, 'modem-provider')}>{provider}</strong>
+        </span>
+        <span>
+          {t('legacycfg_modem_signal')}{' '}
+          <strong data-testid={childTestId(testId, 'modem-signal')}>{signal}</strong>
+        </span>
+      </div>
+      <span className="legacy-config-note">
+        {t('legacycfg_modem_measured', { date: formatDate(modem.measured_at) })}
+      </span>
     </div>
   );
 };

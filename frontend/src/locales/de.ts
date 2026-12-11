@@ -2462,6 +2462,14 @@ const de: Record<keyof typeof en, string> = {
     'Der Controller liest: Pulldown {{pd}}, Intervall {{interval}} s, Sensoren {{sensors}}, PE {{earth}}',
   legacycfg_reply_hint:
     'Der Controller übernimmt Änderungen mit seiner nächsten Übertragung und startet mit der neuen Konfiguration neu.',
+  legacycfg_modem: 'Modem (ATOM DTU)',
+  legacycfg_modem_battery: 'Spannung',
+  legacycfg_modem_battery_none: 'nicht gemessen',
+  legacycfg_modem_provider: 'Netz',
+  legacycfg_modem_provider_other: 'anderes Netz',
+  legacycfg_modem_signal: 'Signal',
+  legacycfg_modem_no_signal: 'kein Signal',
+  legacycfg_modem_measured: 'Letzte Messung: {{date}}',
   legacycfg_not_answered:
     'Keine Antwort: die Konfiguration ist unvollständig ({{fields}}). Der Controller behält seine aktuelle Konfiguration.',
   legacycfg_field_device: 'kein Gerät',

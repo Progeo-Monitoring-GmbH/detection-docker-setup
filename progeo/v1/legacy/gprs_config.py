@@ -16,6 +16,7 @@ gprs_5723 / gprs_5787 answer with fixed texts - nothing to configure.
 from django.db import DEFAULT_DB_ALIAS
 
 from progeo.v1.legacy import gprs_state
+from progeo.v1.legacy.atom_bridge import PROVIDERS
 from progeo.v1.legacy.gprs_port import firmware_fields, render_reply
 from progeo.v1.legacy.gprs_table import SCRIPTS
 
@@ -105,6 +106,34 @@ def describe(device):
         "fields": firmware_fields(reply) if reply else None,
         "answered": bool(reply),
         "missing": {str(project): fields for project, fields in missing.items() if fields},
+        "modem": modem_status(device),
+    }
+
+
+def modem_status(device):
+    """Battery voltage, provider and signal of the device's latest
+    measurement as the ATOM DTU bridge sent them (atom_bridge.py, stored in
+    raw_data["modem"]), None if that measurement has none."""
+    from progeo.v1.models import ProgeoMeasurement
+
+    latest = (
+        ProgeoMeasurement.objects.using(device._state.db or DEFAULT_DB_ALIAS)
+        .filter(device=device)
+        .order_by("-pk")  # pk is chronological
+        .only("raw_data", "last_fetched")
+        .first()
+    )
+    modem = (latest.raw_data or {}).get("modem") if latest else None
+    if not isinstance(modem, dict):
+        return None
+    provider = modem.get("provider")
+    return {
+        "battery_v": modem.get("battery_v"),
+        "provider": provider,
+        "provider_name": PROVIDERS.get(provider) if provider is not None else None,
+        "csq": modem.get("csq"),
+        "rssi_dbm": modem.get("rssi_dbm"),
+        "measured_at": latest.last_fetched.isoformat() if latest.last_fetched else None,
     }
 
 

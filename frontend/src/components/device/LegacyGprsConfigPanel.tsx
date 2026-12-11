@@ -5,6 +5,7 @@ import {
   LegacyConfigActions,
   LegacyConfigFields,
   LegacyConfigHead,
+  LegacyConfigModem,
   LegacyConfigReply,
 } from './LegacyGprsConfigParts';
 import './LegacyGprsConfigPanel.css';
@@ -72,6 +73,7 @@ const LegacyGprsConfigPanel = ({
         testId={testId}
       />
       <LegacyConfigReply config={config} testId={testId} />
+      <LegacyConfigModem config={config} testId={testId} />
       <LegacyConfigActions
         canEdit={canEdit}
         saving={saving}

@@ -72,6 +72,25 @@ def test_get_describes_the_next_answer(controllers, staff):
     assert body["values"]["sensor_count"] == 89
 
 
+def test_get_shows_the_atom_bridge_status_of_the_latest_measurement(controllers, staff):
+    device = controllers[4033]
+    assert staff.get(_url(device)).json()["modem"] is None
+
+    measurement = f.make_measurement(device)
+    measurement.raw_data = {"modem": {
+        "battery_v": 3.31, "provider": 2, "csq": 21, "rssi_dbm": -71, "text": "3.31,2,21",
+    }}
+    measurement.save(using=f.DB)
+    modem = staff.get(_url(device)).json()["modem"]
+
+    assert modem["battery_v"] == 3.31
+    assert modem["provider"] == 2
+    assert modem["provider_name"] == "Vodafone DE"
+    assert modem["csq"] == 21
+    assert modem["rssi_dbm"] == -71
+    assert modem["measured_at"]
+
+
 def test_save_changes_the_device_and_the_answer(controllers, staff):
     gprs_state.refresh()
 

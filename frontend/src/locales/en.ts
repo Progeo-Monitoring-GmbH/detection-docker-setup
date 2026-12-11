@@ -2369,6 +2369,14 @@ const en = {
     'The controller reads: pulldown {{pd}}, interval {{interval}} s, sensors {{sensors}}, PE {{earth}}',
   legacycfg_reply_hint:
     'The controller takes changes with its next transmission and restarts with the new configuration.',
+  legacycfg_modem: 'Modem (ATOM DTU)',
+  legacycfg_modem_battery: 'Voltage',
+  legacycfg_modem_battery_none: 'not measured',
+  legacycfg_modem_provider: 'Network',
+  legacycfg_modem_provider_other: 'other network',
+  legacycfg_modem_signal: 'Signal',
+  legacycfg_modem_no_signal: 'no signal',
+  legacycfg_modem_measured: 'Latest measurement: {{date}}',
   legacycfg_not_answered:
     'No answer: the configuration is incomplete ({{fields}}). The controller keeps its current configuration.',
   legacycfg_field_device: 'no device',

@@ -45,6 +45,7 @@ AREA_MODULES = {
         airtable_dm_sensors airtable_device_configs airtable_locations airtable_fill_missing airtable_flag
         cad_import data_transfer_api interface_api
         legacy_gprs legacy_climate_null legacy_gprs_port gprs_state sensor_count_from_samples legacy_gprs_config dragino
+        atom_bridge
         geobase_endpoints geobase_import
         hardware_from_project_type
         klemmliste klemmliste_import klemmliste_lists

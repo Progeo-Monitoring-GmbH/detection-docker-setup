@@ -33,6 +33,20 @@ export type LegacyConfig = {
   } | null;
   answered: boolean;
   missing: Record<string, string[]>;
+  /** ATOM DTU bridge status of the latest measurement (null: none sent). */
+  modem?: LegacyModem | null;
+};
+
+/** Battery voltage and radio of an ATOM DTU bridge (backend: legacy/atom_bridge.py). */
+export type LegacyModem = {
+  battery_v: number | null;
+  /** 1 Telekom, 2 Vodafone, 3 o2, 4 1&1, 9 other network. */
+  provider: number | null;
+  provider_name: string | null;
+  /** 0-31, 99 = no signal. */
+  csq: number | null;
+  rssi_dbm: number | null;
+  measured_at: string | null;
 };
 
 export type LegacyForm = {

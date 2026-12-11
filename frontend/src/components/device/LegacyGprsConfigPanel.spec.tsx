@@ -130,6 +130,54 @@ describe('LegacyGprsConfigPanel', () => {
     expect(byTestId('lc-reply')?.textContent).toBe('xx0x2809000020081');
   });
 
+  it('shows no modem status without an ATOM DTU bridge', async () => {
+    await render();
+
+    expect(byTestId('lc-modem')).toBeNull();
+  });
+
+  it('shows voltage, network and signal of the ATOM DTU bridge', async () => {
+    await render({
+      ...CONFIG,
+      modem: {
+        battery_v: 3.31,
+        provider: 2,
+        provider_name: 'Vodafone DE',
+        csq: 21,
+        rssi_dbm: -71,
+        measured_at: '2026-12-11T08:30:00+00:00',
+      },
+    });
+
+    expect(byTestId('lc-modem-battery')?.textContent).toBe('3.31 V');
+    expect(byTestId('lc-modem-provider')?.textContent).toBe('Vodafone DE');
+    expect(byTestId('lc-modem-signal')?.textContent).toBe('CSQ 21 (-71 dBm)');
+  });
+
+  it('names missing voltage, other networks and no signal', async () => {
+    await render({
+      ...CONFIG,
+      modem: {
+        battery_v: null,
+        provider: 9,
+        provider_name: null,
+        csq: 99,
+        rssi_dbm: null,
+        measured_at: null,
+      },
+    });
+
+    expect(byTestId('lc-modem-battery')?.textContent).toBe(
+      'legacycfg_modem_battery_none',
+    );
+    expect(byTestId('lc-modem-provider')?.textContent).toBe(
+      'legacycfg_modem_provider_other',
+    );
+    expect(byTestId('lc-modem-signal')?.textContent).toBe(
+      'legacycfg_modem_no_signal',
+    );
+  });
+
   it('cannot save without a change', async () => {
     await render();
 

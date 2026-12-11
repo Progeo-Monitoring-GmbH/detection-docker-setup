@@ -848,7 +848,7 @@ DBBACKUP_CONNECTORS = {
 # Nor the health probe: scripts ask http://127.0.0.1:8383/api/health/ inside
 # the container, where nothing answers https (scripts/rotate_secrets.sh).
 # Neither do the geologger PCs of the GeobaseWEB folders (progeo/v1/legacy/geobase).
-SECURE_REDIRECT_EXEMPT = [r"^gprs_\d+(_h)?\.php$", r"^api/health/$", r"^GeobaseWEB/"]
+SECURE_REDIRECT_EXEMPT = [r"^(DB/)?gprs_\d+(_h)?\.php$", r"^api/health/$", r"^GeobaseWEB/"]
 
 # GeobaseWEB (progeo/v1/legacy/geobase): uploads, station config and address
 # files (default media/geobase); ProGeo's recipient of the geologger mails

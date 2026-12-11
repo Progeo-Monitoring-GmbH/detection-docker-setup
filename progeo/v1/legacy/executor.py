@@ -52,6 +52,10 @@ class DataMeasurement:
     samples: list[int]
     # The controller's length check: True/False, None when nothing to check.
     length_check: bool | None = None
+    # ATOM DTU bridge status (legacy/atom_bridge.py ModemStatus): battery
+    # voltage, provider and CSQ, which the Y string carries unusable as
+    # m_u/m_aux/m_temp. None for every other controller.
+    modem: object | None = None
 
     def get_relevant_info(self):
         m_i = _to_12bit(self.m_i)
@@ -200,7 +204,8 @@ def legacy_measurement_fields(measurement):
     data = measurement.get_relevant_info()
     potentials = ProgeoMeasurement()
     potentials.set_potentials(data.get("samples"))
-    return {
+    modem = getattr(measurement, "modem", None)
+    fields = {
         "project_id": data.get("project_id"),
         "humidity": plausible_climate(data.get("m_hum"), PLAUSIBLE_HUMIDITY),
         "temperature": plausible_climate(data.get("m_temp"), PLAUSIBLE_TEMPERATURE),
@@ -222,6 +227,10 @@ def legacy_measurement_fields(measurement):
             "voltage_raw": data.get("voltage_raw"),
         },
     }
+    if modem is not None:
+        fields["battery_v"] = modem.battery_v
+        fields["raw_data"]["modem"] = modem.as_raw()
+    return fields
 
 
 def get_device_type(measurement, device_id) -> ProgeoDevice.DeviceType:
@@ -737,14 +746,16 @@ def parse_legacy_data_measurement(data, broadcast=True, log=True):
     return measurement
 
 
-def ingest_legacy_query(data):
+def ingest_legacy_query(data, modem=None):
     """Parse one legacy controller payload (the "Y" CSV: project id first, at
     least 25 values) and store it as a measurement. Shared by
     POST /v1/device/sample/query/ and the controllers' GET /gprs_<project>.php
-    (see legacy/gprs.py). The measurement is stored before the live
-    broadcast, so a broken channel layer (Redis) never loses data.
+    (see legacy/gprs.py; `modem`: the ATOM DTU bridge's status of that
+    request, atom_bridge.ModemStatus). The measurement is stored before the
+    live broadcast, so a broken channel layer (Redis) never loses data.
     Raises ValueError/TypeError for unusable payloads."""
     measurement = parse_legacy_data_measurement(data, broadcast=False)
+    measurement.modem = modem
     save_measurement_from_legacy_data(measurement=measurement, project_id=measurement.project_id)
     try:
         _broadcast_legacy_location(measurement.project_id)

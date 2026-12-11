@@ -460,7 +460,7 @@ if os.getenv("SECURE_PROXY_SSL_HEADER"):
 
 # Same as progeo/settings.py: the legacy GPRS controllers and the health
 # probe inside the container speak plain http - and the GeobaseWEB geologgers.
-SECURE_REDIRECT_EXEMPT = [r"^gprs_\d+(_h)?\.php$", r"^api/health/$", r"^GeobaseWEB/"]
+SECURE_REDIRECT_EXEMPT = [r"^(DB/)?gprs_\d+(_h)?\.php$", r"^api/health/$", r"^GeobaseWEB/"]
 
 # GeobaseWEB (progeo/v1/legacy/geobase): the tests point GEOBASE_DIR at a tmp
 # folder; imports run in the request; the address is the one the oracle

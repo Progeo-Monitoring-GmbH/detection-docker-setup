@@ -263,10 +263,65 @@ def test_the_live_broadcast_is_sent_in_batches(client, sent, settings):
 def test_only_the_legacy_endpoints_are_exempt_from_the_https_redirect(client):
     assert _get(client, "4070", _case("4070")["data"]).status_code == 200
     assert _get(client, "4060_h", _case("4060_h")["data"]).status_code == 200
+    assert client.get(f"/DB/gprs_4070.php?data={_case('4070')['data']}").status_code == 200
     assert client.get("/v1/location/").status_code == 301
 
 
-@pytest.mark.parametrize("path", ["/gprs_abc.php?data=1", "/x/gprs_1.php?data=1", "/gprs_1_x.php?data=1"])
+def _bridge_data(status, script="4070"):
+    """A recorded request with the ATOM DTU bridge's status part."""
+    head = _case(script)["data"].rsplit(";", 1)[0]
+    return f"{head};{status}"
+
+
+def test_atom_bridge_is_recognised_for_any_project(client):
+    # Not tied to a project: 4033 uses the old template and the plain path.
+    _get(client, "4033", _bridge_data("4.12,3,17", "4033"))
+
+    stored = _measurements(4033).order_by("-id").first()
+    assert stored.battery_v == 4.12
+    assert stored.raw_data["modem"]["provider"] == 3
+    assert stored.raw_data["modem"]["csq"] == 17
+
+
+def test_atom_bridge_request_on_the_db_path_stores_voltage_provider_and_csq(client):
+    case = _case("4070")
+
+    # The bridge URL-encodes ' ' and ';' in the data= value.
+    data = _bridge_data("3.31,2,21").replace(" ", "%20").replace(";", "%3B")
+    response = client.get(f"/DB/gprs_4070.php?data={data}")
+
+    assert response.content == _reply(case)  # answered like the plain path
+    stored = _measurements(4070).order_by("-id").first()
+    assert stored.battery_v == 3.31
+    assert stored.raw_data["modem"] == {
+        "battery_v": 3.31, "provider": 2, "csq": 21, "rssi_dbm": -71, "text": "3.31,2,21",
+    }
+    pairs = [int(v) for v in case["data"].split(";")[0].split(",")]
+    assert list(stored.wirkpotenzial) == pairs[1::2]
+
+
+def test_atom_bridge_without_a_connected_divider_keeps_provider_and_csq(client):
+    _get(client, "4070", _bridge_data("0.00,1,99"))
+
+    stored = _measurements(4070).order_by("-id").first()
+    assert stored.battery_v is None
+    assert stored.raw_data["modem"]["provider"] == 1
+    assert stored.raw_data["modem"]["csq"] == 99
+    assert stored.raw_data["modem"]["rssi_dbm"] is None
+
+
+def test_requests_without_the_bridge_store_no_battery_voltage(client):
+    _get(client, "4070", _case("4070")["data"])  # "10,34,11": NodeMCU's own values
+
+    stored = _measurements(4070).order_by("-id").first()
+    assert stored.battery_v is None
+    assert "modem" not in stored.raw_data
+
+
+@pytest.mark.parametrize("path", [
+    "/gprs_abc.php?data=1", "/x/gprs_1.php?data=1", "/gprs_1_x.php?data=1",
+    "/DB/gprs_abc.php?data=1", "/DB/x/gprs_1.php?data=1", "/x/DB/gprs_1.php?data=1",
+])
 def test_other_paths_are_not_taken_for_the_legacy_endpoint(client, path):
     assert client.get(path).status_code == 404
 
