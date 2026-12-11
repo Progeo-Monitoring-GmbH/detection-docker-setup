@@ -503,7 +503,7 @@ def collect_facts(location, account=None, now=None, parts=None) -> Facts:
             last_seen = max(filter(None, (device.last_measurement_at, device.last_command_poll)), default=None)
             facts.devices.append({
                 "id": device.pk, "label": device_label(device),
-                "online": is_online(last_seen, device.data_interval, now),
+                "online": is_online(last_seen, device.data_interval, now, device.hardware),
                 "first": device.first_sensor_order, "count": device.sensor_count,
             })
         facts.accesses = list(

@@ -687,11 +687,14 @@ def _device_rows(db):
     )
 
 
-def offline_after(data_interval) -> timedelta:
-    from progeo.helper.device_overview import DEFAULT_INTERVAL, ONLINE_GRACE
+def offline_after(data_interval, hardware=None) -> timedelta:
+    """How long a device may be silent before it joins an offline case (a
+    Dragino longer: it often skips a message, helper/dragino_alarms.py)."""
+    from progeo.helper.device_overview import online_limit
+    from progeo.helper.dragino_alarms import silent_alarm_after
 
-    interval = data_interval if data_interval and data_interval > 0 else DEFAULT_INTERVAL
-    return max(timedelta(seconds=2 * interval) + ONLINE_GRACE, timedelta(hours=settings.NOTIFY_OFFLINE_AFTER_HOURS))
+    after = max(online_limit(data_interval, hardware), timedelta(hours=settings.NOTIFY_OFFLINE_AFTER_HOURS))
+    return max(after, silent_alarm_after(hardware) or after)
 
 
 def baseline_done() -> bool:
@@ -721,7 +724,7 @@ def detect_offline(db, now=None, baseline=False) -> dict:
         if last_seen is None:
             continue  # never sent anything ("dead"): installation, not an outage
         info = {"label": device_label(SimpleNamespace(**row)), "last_seen": last_seen}
-        if now - last_seen > offline_after(row["data_interval"]):
+        if now - last_seen > offline_after(row["data_interval"], row["hardware"]):
             offline.setdefault(row["location_id"], {})[str(row["id"])] = info
         else:
             online.setdefault(row["location_id"], {})[str(row["id"])] = info

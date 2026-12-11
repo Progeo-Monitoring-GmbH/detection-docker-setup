@@ -12,9 +12,9 @@ import { currentStatusView } from './statusViewState';
 import './HelpRequestModal.css';
 
 /** As the backend's help_requests.MESSAGE_MAX. */
-export const HELP_MESSAGE_MAX = 2000;
+const HELP_MESSAGE_MAX = 2000;
 
-export const helpRequestUrl = (locationId: number) =>
+const helpRequestUrl = (locationId: number) =>
   `/v1/location/${locationId}/help-request/`;
 
 /**

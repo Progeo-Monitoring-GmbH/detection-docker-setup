@@ -1,16 +1,14 @@
 """Dragino PS-NB sensors (NB-IoT, voltage/current input - the dm sensors read
 through helper_resistance): the telemetry payload the IMEI endpoint stores
-(POST /v1/device/sample/imei/), the sensors taken over from the old system
-and the import of its packet log dragino.txt (patch_live --patch
-dragino_import).
+(POST /v1/device/sample/imei/) and the unconverted import of the packet log
+dragino.txt - what an IMEI that is not registered gets. Registered sensors:
+helper/dragino_registry.py, helper/dragino_ingest.py.
 
 The old system's receiver (legacyPro dragino/dragino.php) logs every packet
 of the 1NCE platform to dragino.txt and forwards the sensors of a project
 (and a few without one) to the IMEI endpoint."""
 
-import json
 import math
-import re
 from collections import Counter, defaultdict
 from datetime import UTC, datetime, timedelta
 
@@ -23,29 +21,6 @@ from progeo.helper.basics import elog, ilog
 DRAGINO_LOG_URL = "https://data-progeo.net/dragino/dragino.txt"
 DRAGINO_HARDWARE = "Dragino PS-NB"
 
-# The Dragino sensors taken over from the old system (its table_dragino,
-# media/setup/migration/bad_dragino.php.json of 2026-12): IMEI -> project.
-# None: no project - filed under a location named after the IMEI in the
-# "unknown" database, like the four the old receiver forwarded so far.
-# Left out: the 29 IMEIs 865260083... / 865260084... of that table - no
-# project, input always 0 V, only sent while being commissioned (2026-07/08).
-DRAGINO_DEVICES = {
-    "860631079035490": 7010,
-    "860631079035599": 7010,
-    "860631079044047": 7010,
-    "860631079046190": 7010,
-    "860631079046315": 7010,
-    "860631079046356": 7010,
-    "863663069840222": 7010,
-    "863663069840404": 7010,
-    "863663069883305": 7010,
-    # No project yet (forwarded by the old receiver since 2026-07).
-    "860631079044187": None,
-    "863663069826155": None,
-    "863663069840008": None,
-    "863663069840180": None,
-}
-
 # Before this the sensor's clock was not set (it sends "1970/01/01 00:00:00").
 _CLOCK_SET_SINCE = datetime(2020, 1, 1, tzinfo=UTC)
 
@@ -53,10 +28,6 @@ _CLOCK_SET_SINCE = datetime(2020, 1, 1, tzinfo=UTC)
 # forwarding of 2026-07-03 stored months of packets with its own time).
 _RECEIVED_TOLERANCE = timedelta(hours=1)
 _TIME_TOLERANCE = timedelta(seconds=1)
-
-# Separator of the log's requests: dashed lines, optionally in markdown fences.
-_BLOCK_SEPARATOR = re.compile(r"\s*`{0,3}\s*-{10,}\s*`{0,3}\s*", re.MULTILINE)
-
 
 # ---------------------------------------------------------------------------- payload
 
@@ -160,65 +131,12 @@ def fetch_dragino_log(url=DRAGINO_LOG_URL, timeout=30) -> str:
     return _fetch_text_with_ssl_fallback(url, timeout=timeout)
 
 
-def extract_trailing_json(block):
-    """The JSON object a log block ends with (its request body), or None."""
-    decoder = json.JSONDecoder()
-    candidate = None
-    for index, char in enumerate(block):
-        if char != "{":
-            continue
-        try:
-            value, consumed = decoder.raw_decode(block[index:])
-        except ValueError:
-            continue
-        if isinstance(value, dict) and block[index + consumed:].strip() == "":
-            candidate = value
-    return candidate
-
-
-def extract_imei(payload):
-    """The IMEI of a request body (top level or payload.value), "" if none."""
-    direct = payload.get("IMEI")
-    if direct is not None:
-        return str(direct).strip()
-    nested = ((payload.get("payload") or {}).get("value") or {}).get("IMEI")
-    return str(nested).strip() if nested is not None else ""
-
-
-def log_blocks(text):
-    """The request bodies of a dragino.txt that carry an IMEI: [(imei, body)]."""
-    blocks = []
-    for block in _BLOCK_SEPARATOR.split(text or ""):
-        if not block.strip():
-            continue
-        body = extract_trailing_json(block)
-        if body and extract_imei(body):
-            blocks.append((extract_imei(body), body))
-    return blocks
-
-
 def received_at(packet):
     """The platform's receive time of a packet (ms epoch "received"), aware."""
     try:
         return datetime.fromtimestamp(int(packet.get("received")) / 1000, UTC)
     except (TypeError, ValueError, OverflowError, OSError):
         return None
-
-
-def log_packets(text):
-    """The telemetry packets of a dragino.txt by IMEI: {imei: [packet]} in log
-    order, each platform message id once (some requests were logged twice)."""
-    packets, seen = defaultdict(list), set()
-    for imei, body in log_blocks(text):
-        value = (body.get("payload") or {}).get("value") if isinstance(body.get("payload"), dict) else None
-        if not isinstance(value, dict):
-            continue
-        message_id = body.get("id")
-        if message_id and message_id in seen:
-            continue
-        seen.add(message_id)
-        packets[imei].append(body)
-    return packets
 
 
 # ---------------------------------------------------------------------------- import
@@ -428,28 +346,3 @@ def import_dragino_sensor(imei, project_id, packets, database=None, apply=False)
         return report
     finally:
         release_connection(database)
-
-
-def import_dragino_log(text, apply=False, devices=None):
-    """Import the packets of a dragino.txt for the sensors in `devices`
-    (default DRAGINO_DEVICES, IMEI -> project or None): see
-    import_dragino_sensor. Read only unless `apply`."""
-    devices = DRAGINO_DEVICES if devices is None else devices
-    packets = log_packets(text)
-    databases = sensor_databases(devices)
-    reports = []
-    for imei, project_id in devices.items():
-        try:
-            reports.append(import_dragino_sensor(imei, project_id, packets.get(imei, []),
-                                                 database=databases.get(imei), apply=apply))
-        except Exception as exc:  # noqa: BLE001 - one sensor must not stop the others
-            elog(f"{imei}: not imported: {exc!r}", tag="[DRAGINO]")
-            reports.append({"imei": imei, "error": repr(exc)})
-    others = {imei: len(rows) for imei, rows in packets.items() if imei not in devices}
-    done = [report for report in reports if "error" not in report]
-    ilog(f"{len(devices)} Dragino sensors: {sum(r['created'] for r in done)} "
-         f"{'created' if apply else 'to create'}, {sum(r['new'] for r in done)} measurements "
-         f"{'imported' if apply else 'to import'}, {sum(r['corrected'] for r in done)} "
-         f"{'corrected' if apply else 'to correct'}{'' if apply else ' (dry run, use --apply)'}; "
-         f"{len(others)} other IMEIs in the log left out ({sum(others.values())} packets)", tag="[DRAGINO]")
-    return {"sensors": reports, "left_out": others}

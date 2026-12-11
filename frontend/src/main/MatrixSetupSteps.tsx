@@ -57,7 +57,7 @@ export const StepNav = ({ step, onStep }: { step: SetupStep; onStep: (step: Setu
  * matrix.org and "Create account" first; an account made there is not ours
  * and never gets a message.
  */
-export const MatrixAddress = ({ userId, homeserver }: { userId: string; homeserver: string }) => {
+const MatrixAddress = ({ userId, homeserver }: { userId: string; homeserver: string }) => {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const copy = () => {

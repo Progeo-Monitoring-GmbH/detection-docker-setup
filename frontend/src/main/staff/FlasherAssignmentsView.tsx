@@ -18,7 +18,7 @@ import './FlasherAssignmentsView.css';
 export type FlasherTab = 'assignments' | 'photos';
 
 /** The tab of the URL (?tab=photos) - the assignments by default. */
-export const flasherTabOf = (params: URLSearchParams): FlasherTab =>
+const flasherTabOf = (params: URLSearchParams): FlasherTab =>
   params.get('tab') === 'photos' ? 'photos' : 'assignments';
 
 /**

@@ -118,6 +118,9 @@ const StaffAdmin = React.lazy(() => import('./main/StaffAdmin.tsx'));
 const DatabaseUsageView = React.lazy(
   () => import('./main/staff/DatabaseUsageView.tsx'),
 );
+const DraginoSensorsView = React.lazy(
+  () => import('./main/staff/DraginoSensorsView.tsx'),
+);
 const UserActivityView = React.lazy(
   () => import('./main/staff/UserActivityView.tsx'),
 );
@@ -321,6 +324,11 @@ const CoreRoutes = () => {
           <Route
             path="/insights/activity/"
             element={guard('/insights/activity/', <UserActivityView />)}
+          />
+          {/* The Dragino NB-IoT sensors of all projects and the unassigned IMEIs. */}
+          <Route
+            path="/staff/dragino/"
+            element={guard('/staff/dragino/', <DraginoSensorsView />)}
           />
           {/* System-wide SMTP/Modbus/SMS/messenger config - not per location. */}
           <Route

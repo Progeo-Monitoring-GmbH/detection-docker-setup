@@ -57,6 +57,7 @@ def evaluate_measurements_db(db: str, start, end, project_id: int | None = None)
 
     from progeo.helper.alarm_thresholds import load_sensor_thresholds
     from progeo.helper.basics import dlog
+    from progeo.helper.dragino_alarms import evaluates_own_alarms
     from progeo.v1.legacy.geobase.imports import is_geobase_device
     from progeo.v1.models import ProgeoMeasurement
 
@@ -109,6 +110,10 @@ def evaluate_measurements_db(db: str, start, end, project_id: int | None = None)
         if is_geobase_device(rows[0].device):
             # Geologger runs in µV (GeobaseWEB import): the smartex thresholds
             # don't apply - the geologger evaluates its runs itself.
+            continue
+        if evaluates_own_alarms(rows[0].device):
+            # Dragino point sensors: wetness in mA, their import raises and
+            # ends the alarms (helper/dragino_alarms.py).
             continue
         if location.project_id is not None:
             project_ids.add(location.project_id)
@@ -410,9 +415,11 @@ def _evaluate_measurement(measurement, location, db: str, alarmed_devices=None,
     pass the result in (None = compute it here).
     Returns True if the measurement triggered (or prolonged) an alarm.
     """
+    from progeo.helper.dragino_alarms import evaluates_own_alarms
     from progeo.v1.creator import create_progeo_alarm_safe
-    from progeo.v1.models import ProgeoAlarm
 
+    if evaluates_own_alarms(measurement.device):
+        return False  # its import evaluates it (helper/dragino_alarms.py)
     threshold = location.alarm_threshold
     # All sensors above the threshold - the alarm records every
     # over-threshold sensor as a (sensor_id, max_value) pair.
@@ -431,24 +438,8 @@ def _evaluate_measurement(measurement, location, db: str, alarmed_devices=None,
             alarmed_devices.discard(measurement.device_id)  # normalized below
         if alarms is not None:
             alarms.flush()  # the update below must see the batch's pending alarms
-        active_alarms = ProgeoAlarm.objects.using(db).filter(
-            measurement__device=measurement.device, normalized_at__isnull=True
-        )
-        if active_alarms.exists():
-            # Normalize every still-active alarm of this device (rain is
-            # fetched per location by the fetch_rain_events task, not here).
-            # Alarms nobody ever acknowledged (still NEU) become GELOEST
-            # (resolved) here; already-acknowledged/stoerung alarms keep
-            # their status - only normalized_at changes for those.
-            active_alarms.filter(status=ProgeoAlarm.Status.NEU).update(
-                normalized_at=measurement.last_fetched,
-                status=ProgeoAlarm.Status.GELOEST,
-            )
-            active_alarms.exclude(status=ProgeoAlarm.Status.NEU).update(
-                normalized_at=measurement.last_fetched,
-            )
-            if alarms is not None:
-                alarms.reload(measurement.device_id)
+        if normalize_active_alarms(db, measurement.device, measurement.last_fetched) and alarms is not None:
+            alarms.reload(measurement.device_id)
         return False
 
     # Pair index -> sensor_order (1-based; a device can start at a later sensor,
@@ -491,3 +482,20 @@ def _evaluate_measurement(measurement, location, db: str, alarmed_devices=None,
     if alarmed_devices is not None:
         alarmed_devices.add(measurement.device_id)
     return True
+
+
+def normalize_active_alarms(db: str, device, when) -> int:
+    """End every still-active alarm of `device` at `when` (a calm
+    measurement). Alarms nobody ever acknowledged (still NEU) become GELOEST
+    (resolved); acknowledged/stoerung ones keep their status - only
+    normalized_at changes for those. Returns how many were active. (Rain is
+    fetched per location by the fetch_rain_events task, not here.)"""
+    from progeo.v1.models import ProgeoAlarm
+
+    active_alarms = ProgeoAlarm.objects.using(db).filter(measurement__device=device, normalized_at__isnull=True)
+    if not active_alarms.exists():
+        return 0
+    resolved = active_alarms.filter(status=ProgeoAlarm.Status.NEU).update(
+        normalized_at=when, status=ProgeoAlarm.Status.GELOEST,
+    )
+    return resolved + active_alarms.exclude(status=ProgeoAlarm.Status.NEU).update(normalized_at=when)

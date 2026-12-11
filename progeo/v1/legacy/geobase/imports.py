@@ -247,8 +247,8 @@ def _device(station: Station, key: str, label: str, sensor_count: int | None = N
         changes["sensor_count"] = sensor_count
     if changes:
         ProgeoDevice.objects.using(db_name).filter(pk=device.pk).update(**changes)
-        for field, value in changes.items():
-            setattr(device, field, value)
+        for name, value in changes.items():
+            setattr(device, name, value)
     return device, db_name
 
 

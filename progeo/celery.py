@@ -75,6 +75,18 @@ celery_instance.conf.beat_schedule = {
         # MIGRATION_INVITES_PER_HOUR per hour. Otherwise it does nothing.
         "schedule": crontab(minute="3-59/10"),
     },
+    "import-dragino-log-ten-minutely": {
+        "task": "progeo.tasks.import_dragino_log",
+        # The Dragino NB-IoT packets the old receiver appended to dragino.txt
+        # (helper/dragino_ingest.py) - only while DRAGINO_IMPORT_ENABLED.
+        "schedule": crontab(minute="6-59/10"),
+    },
+    "dragino-health-report-daily": {
+        "task": "progeo.tasks.dragino_health_report",
+        # Low battery / silent Dragino sensors to the staff, new ones only
+        # (helper/dragino_alarms.py) - morning, inside the mail window.
+        "schedule": crontab(hour=9, minute=20),
+    },
     "process-notification-cases-quarter-hourly": {
         "task": "progeo.tasks.process_notification_cases",
         # Sends what is due: alarm stages at any time, offline mails only

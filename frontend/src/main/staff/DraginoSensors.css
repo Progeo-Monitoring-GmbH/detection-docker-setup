@@ -1,0 +1,102 @@
+/* The Dragino sensor page (DraginoSensorsView.tsx). */
+
+.dragino-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.dragino-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 16px;
+}
+
+.dragino-head-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* Modals take at most half the screen (wider on phones). */
+.modal-dialog.dragino-modal {
+  max-width: min(50vw, 720px);
+}
+
+@media (max-width: 640px) {
+  .modal-dialog.dragino-modal {
+    max-width: calc(100vw - 16px);
+  }
+}
+
+.dragino-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px 14px;
+}
+
+.dragino-form .dragino-form-hint {
+  grid-column: 1 / -1;
+  margin-bottom: 0;
+}
+
+/* The production list import: its preview table needs the full half screen. */
+.modal-dialog.dragino-modal.dragino-list-modal {
+  max-width: 50vw;
+}
+
+@media (max-width: 640px) {
+  .modal-dialog.dragino-modal.dragino-list-modal {
+    max-width: calc(100vw - 16px);
+  }
+}
+
+.dragino-list-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dragino-list-count {
+  margin-left: 12px;
+  white-space: nowrap;
+}
+
+.dragino-list-status {
+  padding: 4px 0;
+}
+
+/* The swap of a registered sensor, below its fields. */
+.dragino-form .dragino-replace {
+  border-top: 1px solid var(--bs-border-color);
+  padding-top: 10px;
+}
+
+/* A swap in the production list: which row is new, since when. */
+.dragino-swap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.dragino-swap .form-select {
+  width: auto;
+}
+
+.dragino-swap input[type='date'] {
+  width: 160px;
+}
+
+.dragino-swap .dragino-swap-error {
+  flex-basis: 100%;
+}
+
+/* State and warnings of a sensor (warnings wrap below on narrow columns). */
+.dragino-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}

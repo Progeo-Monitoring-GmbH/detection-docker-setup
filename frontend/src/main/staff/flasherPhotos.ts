@@ -4,9 +4,9 @@
  * docs/specs/lua_flasher.md 3.8). Staff only, as the endpoints.
  */
 
-export const PHOTOS_URL = '/v1/flasher/photos/';
+const PHOTOS_URL = '/v1/flasher/photos/';
 /** One page of the list ("Mehr laden" asks for the next). */
-export const PHOTOS_PAGE = 48;
+const PHOTOS_PAGE = 48;
 
 /** The file of a photo - `thumb`: a JPEG of at most 480 px (the tiles). */
 export const photoImageUrl = (id: string, thumb = false) =>

@@ -16,6 +16,7 @@ and where the open rest went. Update the links in code comments (`grep -rn "docs
 - [ROUTES.md](ROUTES.md) - the frontend's routes.
 - [location_access.md](location_access.md) - who sees an object, roles in the Rechte tab, invitations, demo users per role.
 - [notifications.md](notifications.md) - staged offline/alarm notifications, links in mails, rollout, settings.
+- [dragino.md](dragino.md) - Dragino NB-IoT sensors: registry, import, production list, alarms, parallel-run checks, switching off the old script.
 - [mx_peel_suspicion_points.md](mx_peel_suspicion_points.md) - computed suspicion points (all products), automatic heat limitations, Lageplan resolution score.
 - [migration_invites.md](migration_invites.md) - runbook of the one-time migration info mail.
 - [SECURITY.md](SECURITY.md) - how the backend base image was chosen and hardened.

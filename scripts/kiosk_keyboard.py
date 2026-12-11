@@ -15,6 +15,7 @@ import sys
 
 from Onboard.Exceptions import chain_handler
 from Onboard.OnboardGtk import OnboardGtk
+
 from Onboard import Keyboard  # isort: skip - after OnboardGtk, as in /usr/bin/onboard
 
 

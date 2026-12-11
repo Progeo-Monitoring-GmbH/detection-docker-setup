@@ -58,6 +58,7 @@ from progeo.helper.device_overview import (
     hash_kind,
     is_online,
 )
+from progeo.helper.dragino_alarms import battery_low
 from progeo.helper.lageplan_export import (
     archive_name,
     recent_lageplans,
@@ -2273,6 +2274,8 @@ class StatusViewSet(ProgeoModalViewSet):
                 last_measurement_at=Subquery(latest.values("last_fetched")[:1]),
                 # raw_data has no key lookups - the IP is read below.
                 last_raw_data=Subquery(latest.values("raw_data")[:1]),
+                # A Dragino's battery is on its packet's newest value: the newest row.
+                last_battery_v=Subquery(latest.values("battery_v")[:1]),
             )
             .order_by("id")
         )
@@ -2316,7 +2319,9 @@ class StatusViewSet(ProgeoModalViewSet):
                 **data,
                 "last_measurement_at": device.last_measurement_at,
                 "last_seen_at": last_seen,
-                "online": is_online(last_seen, device.data_interval, now),
+                "online": is_online(last_seen, device.data_interval, now, device.hardware),
+                "battery_v": device.last_battery_v,
+                "battery_low": battery_low(device.hardware, device.last_battery_v),
                 "hash_kind": hash_kind(device.raw_hash),
                 "model": device_model_of(device),
                 "is_m5": is_m5(device),

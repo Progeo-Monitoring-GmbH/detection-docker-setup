@@ -13,7 +13,7 @@ from progeo import drf_config, oauth2_bcp
 from progeo.helper.basics import flog, read_env
 from progeo.security import effective_debug
 from progeo.sentry import init_sentry
-from progeo.v1.helper import parse_boolean, parse_int, parse_split_str
+from progeo.v1.helper import parse_boolean, parse_float, parse_int, parse_split_str
 
 BASE_DIR = Path(__file__).resolve(strict=True).parent.parent
 
@@ -191,6 +191,21 @@ MIGRATION_INVITES_ENABLED = parse_boolean(os.getenv("MIGRATION_INVITES_ENABLED",
 MIGRATION_INVITE_DAYS = parse_int(os.getenv("MIGRATION_INVITE_DAYS"), 21)
 # Leaves room in the global mail limit (MAIL_LIMIT_GLOBAL_HOUR) for alarms.
 MIGRATION_INVITES_PER_HOUR = parse_int(os.getenv("MIGRATION_INVITES_PER_HOUR"), 40)
+# The Dragino NB-IoT import (helper/dragino_ingest.py sync, every 10 min):
+# reads what the old receiver appended to dragino.txt. Off until the sensors
+# are registered (manage.py dragino), so nothing lands in placeholders first.
+DRAGINO_IMPORT_ENABLED = parse_boolean(os.getenv("DRAGINO_IMPORT_ENABLED", "0"))
+# Their alarms (helper/dragino_alarms.py), from ten months of real data:
+# wetness (IDC) above this - dry sensors leak up to 0.5 mA, a wet one sent
+# 4-21 mA; the default of sensors without their own (registry
+# wet_threshold_ma). Battery low below this (normal 3.45-3.67 V, a failing
+# one 3.36 V). They send every 12 h and often skip one or two: shown as
+# offline after SILENT_HINT_HOURS, an offline case (mails) after
+# SILENT_ALARM_HOURS.
+DRAGINO_WET_THRESHOLD_MA = parse_float(os.getenv("DRAGINO_WET_THRESHOLD_MA"), 1.0)
+DRAGINO_BATTERY_LOW_V = parse_float(os.getenv("DRAGINO_BATTERY_LOW_V"), 3.40)
+DRAGINO_SILENT_HINT_HOURS = parse_int(os.getenv("DRAGINO_SILENT_HINT_HOURS"), 48)
+DRAGINO_SILENT_ALARM_HOURS = parse_int(os.getenv("DRAGINO_SILENT_ALARM_HOURS"), 72)
 ACCESS_REQUEST_VERIFY_HOURS = parse_int(os.getenv("ACCESS_REQUEST_VERIFY_HOURS"), 48)
 # Login links for staff/superusers: off - a mailbox must not be an admin login.
 MAGIC_LINK_ALLOW_STAFF = parse_boolean(os.getenv("MAGIC_LINK_ALLOW_STAFF", "0"))

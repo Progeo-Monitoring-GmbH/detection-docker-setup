@@ -115,7 +115,7 @@ def main():
         receiver.settimeout(remaining)
         try:
             packet = receiver.recv(65535)
-        except (TimeoutError, socket.timeout):
+        except TimeoutError:
             # socket.timeout: its own class before Python 3.10 (Bullseye).
             continue
         offer = parse_offer(packet, xid)

@@ -1,0 +1,12 @@
+{% extends "emails/base.html" %}
+{# Daily, to NOTIFY_STAFF_ADDRESS, when a Dragino sensor has a new warning (helper/dragino_alarms.health_report). #}
+{% block subject %}Dragino-Sensoren: {{ new }} neue Warnung(en){% endblock %}
+{% block preheader %}Batterie schwach oder seit {{ silent_hours }} h nichts gesendet{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 12px; font-size:20px;">Dragino-Sensoren mit Warnung</h1>
+<p style="margin:0 0 12px;">Batterie unter {{ battery_low_v }} V oder seit mehr als {{ silent_hours }} Stunden nichts gesendet. Alle Sensoren mit Warnung, {{ new }} davon neu:</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 12px; font-size:13px;">
+{% for row in rows %}  <tr><td style="padding:2px 12px 2px 0;"><strong>{{ row.label }}</strong></td><td style="padding:2px 12px 2px 0; color:#6E6868;">{{ row.project }}</td><td style="padding:2px 0;">{% if "battery_low" in row.warnings %}Batterie <strong>{{ row.battery_text }}</strong>{% endif %}{% if "battery_low" in row.warnings and "silent" in row.warnings %} · {% endif %}{% if "silent" in row.warnings %}zuletzt <strong>{{ row.last_seen_text }}</strong>{% endif %}</td></tr>
+{% endfor %}</table>
+{% include "emails/_button.html" with url=staff_url label="Zu den Dragino-Sensoren" %}
+{% endblock %}

@@ -10,7 +10,7 @@ import { deviceStatus, type OverviewDevice, STATUS_KEY } from './deviceListModel
 /** The cells of the device overview's table (DeviceListView). */
 
 /** The colours per tone: .device-list-chip--<tone> in DeviceListView.css. */
-type ChipTone = 'neutral' | 'ok' | 'danger' | 'info';
+type ChipTone = 'neutral' | 'ok' | 'warn' | 'danger' | 'info';
 
 const Chip = ({
   children,
@@ -42,10 +42,22 @@ export const StatusChip = ({ device }: { device: OverviewDevice }) => {
   const { t } = useTranslation();
   const status = deviceStatus(device);
   return (
-    <Chip tone={STATUS_TONE[status]} testId="device-list-status" testKey={device.id}>
-      <Dot />
-      {t(STATUS_KEY[status])}
-    </Chip>
+    <span className="device-list-status">
+      <Chip tone={STATUS_TONE[status]} testId="device-list-status" testKey={device.id}>
+        <Dot />
+        {t(STATUS_KEY[status])}
+      </Chip>
+      {device.battery_low && (
+        <Chip
+          tone="warn"
+          title={device.battery_v != null ? `${device.battery_v.toFixed(2)} V` : undefined}
+          testId="device-list-battery-low"
+          testKey={device.id}
+        >
+          {t('devices_battery_low')}
+        </Chip>
+      )}
+    </span>
   );
 };
 

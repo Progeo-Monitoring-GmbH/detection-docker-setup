@@ -1072,10 +1072,9 @@ class Command(BaseCommand):
         '  enable_rain_check         switch the rain check on for every location with a valid position\n'
         '                            (not 0/0, on the globe), then read the rain of the last 30 days for\n'
         '                            all rain-check locations - read only unless --apply\n'
-        '  dragino_import            create the Dragino PS-NB sensors taken over from the old system\n'
-        '                            (helper/dragino.py DRAGINO_DEVICES) and import their packets from its\n'
-        '                            log dragino.txt (downloaded, or --source <file>); corrects the times\n'
-        '                            of the stored ones - read only unless --apply\n\n'
+        '  dragino_import            import the whole log dragino.txt (downloaded, or --source <file>)\n'
+        '                            like manage.py dragino sync: registered sensors to their measuring\n'
+        '                            points, others unconverted - read only unless --apply\n\n'
         'Examples:\n'
         '  python manage.py patch_live --patch fix_dragino_usage\n'
         '  python manage.py patch_live --patch fetch_legacy_data\n'
@@ -1162,23 +1161,20 @@ class Command(BaseCommand):
             enable_rain_check(apply=options["apply"])
 
         if patch == "dragino_import":
-            from progeo.helper.dragino import (
-                DRAGINO_LOG_URL,
-                fetch_dragino_log,
-                import_dragino_log,
-            )
+            from progeo.helper.dragino import DRAGINO_LOG_URL, fetch_dragino_log
+            from progeo.helper.dragino_ingest import sync
 
             source = options.get("source")
             try:
                 if source:
-                    with open(source, encoding="utf-8", errors="replace") as log_file:
-                        text = log_file.read()
+                    with open(source, "rb") as log_file:
+                        data = log_file.read()
                 else:
-                    text = fetch_dragino_log()
+                    data = fetch_dragino_log().encode("utf-8")
             except (OSError, HTTPError, URLError) as exc:
                 elog(f"dragino_import: cannot read {source or DRAGINO_LOG_URL}: {exc}")
             else:
-                import_dragino_log(text, apply=options["apply"])
+                sync(apply=options["apply"], sources=[("dragino.txt", data)])
 
         if patch == "fetch_koords":
             fetch_koords()

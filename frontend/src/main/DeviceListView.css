@@ -66,9 +66,21 @@
   background: #ebf4e3;
 }
 
+.device-list-chip--warn {
+  color: #8a5a00;
+  background: #fdf1d6;
+}
+
 .device-list-chip--danger {
   color: #c44d26;
   background: #fbe9e3;
+}
+
+/* The status chip and, below it if need be, the low battery chip. */
+.device-list-status {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 .device-list-chip--info {

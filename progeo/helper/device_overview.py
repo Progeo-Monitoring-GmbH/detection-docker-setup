@@ -83,11 +83,21 @@ def device_label(device) -> str:
     return " · ".join(parts) or f"#{device.pk}"
 
 
-def is_online(last_seen, data_interval, now) -> bool:
+def online_limit(data_interval, hardware=None) -> timedelta:
+    """How old a device's last sign of life may be while it is online: two
+    send intervals plus ONLINE_GRACE - longer for sensors that often skip a
+    message (a Dragino: helper/dragino_alarms.py)."""
+    from progeo.helper.dragino_alarms import silent_hint_after
+
+    interval = data_interval if data_interval and data_interval > 0 else DEFAULT_INTERVAL
+    limit = timedelta(seconds=2 * interval) + ONLINE_GRACE
+    return max(limit, silent_hint_after(hardware) or limit)
+
+
+def is_online(last_seen, data_interval, now, hardware=None) -> bool:
     if last_seen is None:
         return False
-    interval = data_interval if data_interval and data_interval > 0 else DEFAULT_INTERVAL
-    return now - last_seen <= timedelta(seconds=2 * interval) + ONLINE_GRACE
+    return now - last_seen <= online_limit(data_interval, hardware)
 
 
 def device_stats(rows, pinged) -> dict:

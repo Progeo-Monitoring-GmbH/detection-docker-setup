@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next';
 import {
   Activity,
   Bell,
+  Broadcast,
   Buildings,
   Calendar3,
   ClipboardCheck,
@@ -164,6 +165,14 @@ const HUB_GROUPS: HubGroupDef[] = [
             tabLabelKey: 'sidebar_tab_statistics',
             icon: GraphUp,
             to: '/device/statistics/',
+          },
+          {
+            // The Dragino NB-IoT sensors of all projects, unassigned IMEIs.
+            key: 'dragino-sensors',
+            labelKey: 'sidebar_dragino_sensors',
+            tabLabelKey: 'sidebar_tab_dragino',
+            icon: Broadcast,
+            to: '/staff/dragino/',
           },
         ],
       },

@@ -22,6 +22,10 @@ export type OverviewDevice = {
   last_measurement_at: string | null;
   last_seen_at: string | null;
   online: boolean;
+  /** Newest battery reading (V) - a Dragino's, for one. */
+  battery_v?: number | null;
+  /** Below its sensor's limit (a Dragino: DRAGINO_BATTERY_LOW_V). */
+  battery_low?: boolean;
   hash_kind: HashKind;
   ip: string | null;
   /** null: not pinged, or no private IPv4 to ping. */

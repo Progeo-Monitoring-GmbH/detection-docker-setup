@@ -86,6 +86,8 @@ export const APP_ROUTE_ACCESS = {
   '/staff/production/': STAFF,
   // The detected measure events, rated by staff - as /v1/measure-events/ (staff or superuser).
   '/staff/measure-events/': STAFF,
+  // The Dragino NB-IoT sensors - staff with the device module, as /v1/dragino/.
+  '/staff/dragino/': staffPermission('module_devices_enabled'),
   // The LUA Flasher assignments and photos - staff, as /v1/flasher/assignments/ and photos/.
   '/staff/flasher/': STAFF,
   '/escalations/:id': staffPermission('module_escalations_enabled'),

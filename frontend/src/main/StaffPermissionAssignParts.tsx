@@ -157,8 +157,8 @@ export const PermissionHeader = ({
 };
 
 /** The colour classes of the permission groups (StaffPermissionAssign.css). */
-export const TONES = 8;
-export const toneClass = (tone: number) => `staff-assign-tone-${tone % TONES}`;
+const TONES = 8;
+const toneClass = (tone: number) => `staff-assign-tone-${tone % TONES}`;
 
 /** Does the definition match the picker search (label or code)? */
 const matches = (definition: PermissionDef, needle: string) =>

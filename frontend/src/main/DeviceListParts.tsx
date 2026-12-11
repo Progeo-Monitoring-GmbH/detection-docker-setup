@@ -1,7 +1,8 @@
 import { type ComponentProps, useState } from 'react';
 import { useSnackbar } from 'notistack';
 import { useTranslation } from 'react-i18next';
-import { ArrowClockwise, Broadcast, PlusCircle } from 'react-bootstrap-icons';
+import { ArrowClockwise, Broadcast, FileEarmarkSpreadsheet, PlusCircle } from 'react-bootstrap-icons';
+import { useNavigate } from 'react-router';
 import { Spinner } from 'react-bootstrap';
 import { useAuth } from '../../hooks/CoreAuthProvider.tsx';
 import axiosConfig from '../axiosConfig';
@@ -30,26 +31,40 @@ const DeviceListToolbar = ({
   showPing,
   showRefresh,
   showAdd,
+  showDragino,
   pinging,
   loading,
   adding,
   onPing,
   onRefresh,
   onAdd,
+  onDragino,
 }: {
   showPing: boolean;
   showRefresh: boolean;
   showAdd: boolean;
+  /** Staff: import the location's Dragino sensors from the production list. */
+  showDragino: boolean;
   pinging: boolean;
   loading: boolean;
   adding: boolean;
   onPing: () => void;
   onRefresh: () => void;
   onAdd: () => void;
+  onDragino: () => void;
 }) => {
   const { t } = useTranslation();
   return (
     <div className="device-list-toolbar" data-testid="device-list-toolbar">
+      {showDragino && (
+        <PillButton
+          variant="ghost"
+          icon={<FileEarmarkSpreadsheet size={14} />}
+          label={t('devices_dragino_list')}
+          onClick={onDragino}
+          testId="device-list-dragino-list"
+        />
+      )}
       {showPing && (
         <PillButton
           variant="ghost"
@@ -114,6 +129,7 @@ export const DeviceListHeader = ({
   onAdd: () => void;
 }) => {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const located = locationId !== null;
   const listed = located && canList;
   return (
@@ -125,12 +141,14 @@ export const DeviceListHeader = ({
           showPing={listed && isStaff}
           showRefresh={listed}
           showAdd={located && canProvision}
+          showDragino={located && isStaff}
           pinging={pinging}
           loading={loading}
           adding={adding}
           onPing={() => onLoad(locationId!, true)}
           onRefresh={() => onLoad(locationId!, false)}
           onAdd={onAdd}
+          onDragino={() => navigate(`/staff/dragino/?location=${locationId}&list=1`)}
         />
       }
     >

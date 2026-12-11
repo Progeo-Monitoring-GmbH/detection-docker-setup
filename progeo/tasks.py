@@ -1122,3 +1122,30 @@ def node_sync(trigger: str = "hourly"):
     from progeo.helper.node_link import run_sync
 
     return run_sync(trigger=trigger)
+
+
+@shared_task
+def import_dragino_log():
+    """Import what the Dragino receiver appended to dragino.txt since the
+    last run (helper/dragino_ingest.sync) - while DRAGINO_IMPORT_ENABLED."""
+    from django.conf import settings
+
+    from progeo.helper.basics import elog
+    from progeo.helper.dragino_ingest import sync
+
+    if not settings.DRAGINO_IMPORT_ENABLED:
+        return {"skipped": "DRAGINO_IMPORT_ENABLED is off"}
+    try:
+        return sync(apply=True)
+    except Exception as exc:  # logged and raised; the next run reads the same part again
+        elog(f"dragino import failed: {exc!r}", tag="[DRAGINO]")
+        raise
+
+
+@shared_task
+def dragino_health_report():
+    """Mail the staff the Dragino sensors with a new warning (low battery,
+    silent) - helper/dragino_alarms.health_report; only while the import runs."""
+    from progeo.helper.dragino_alarms import health_report
+
+    return health_report()

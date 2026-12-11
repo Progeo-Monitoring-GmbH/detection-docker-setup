@@ -5,7 +5,7 @@ import './HelpRequestModal.css';
 
 /** The i18n key of the request's state: "In Bearbeitung", "ProGeo wartet
  * auf Ihre Rückmeldung", "Abgeschlossen am ...". */
-export const helpStatusKey = (status: HelpRequestState['status']) =>
+const helpStatusKey = (status: HelpRequestState['status']) =>
   `status_help_status_${status}`;
 
 /**

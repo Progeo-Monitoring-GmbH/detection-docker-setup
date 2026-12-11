@@ -79,6 +79,11 @@ MAGIC_LINK_INVITE_HOURS = 72
 MIGRATION_INVITES_ENABLED = False
 MIGRATION_INVITE_DAYS = 21
 MIGRATION_INVITES_PER_HOUR = 40
+DRAGINO_IMPORT_ENABLED = False
+DRAGINO_WET_THRESHOLD_MA = 1.0
+DRAGINO_BATTERY_LOW_V = 3.40
+DRAGINO_SILENT_HINT_HOURS = 48
+DRAGINO_SILENT_ALARM_HOURS = 72
 # helper/auto_heat_limits.py - no celery queueing from the tests; their tests switch it on.
 AUTO_HEAT_LIMITATIONS = False
 # helper/readiness_qa.py - no celery queueing of readiness checks from the tests.

@@ -38,14 +38,15 @@ AREA_MODULES = {
         device_lorawan device_overview device_provisioning device_statistics_api device_sms device_status_job m5_device
         find_shared_device_hashes
         firmware_update firmware_upload router_firmware manusensor dm_orders production production_overview server_time werk_app
-        flasher_routers flasher_profiles flasher_admin flasher_assignments flasher_language flasher_photos flasher_provisioned flasher_reports
+        flasher_routers flasher_profiles flasher_admin flasher_assignments flasher_language flasher_photos
+        flasher_provisioned flasher_reports
     """,
     "exports": "exports lageplan_export",
     "integrations": """
         airtable_dm_sensors airtable_device_configs airtable_locations airtable_fill_missing airtable_flag
         cad_import data_transfer_api interface_api
         legacy_gprs legacy_climate_null legacy_gprs_port gprs_state sensor_count_from_samples legacy_gprs_config dragino
-        atom_bridge
+        atom_bridge dragino_ingest dragino_onboarding dragino_alarms dragino_compare
         geobase_endpoints geobase_import
         hardware_from_project_type
         klemmliste klemmliste_import klemmliste_lists

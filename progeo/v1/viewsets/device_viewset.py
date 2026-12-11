@@ -566,6 +566,21 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
         if not raw_values:
             return RequestFailed({"reason": "No sample provided"})
 
+        # A registered Dragino (helper/dragino_registry.py): to its measuring
+        # point, converted - the same way the log import stores it.
+        if isinstance(raw_values, dict):
+            from progeo.helper.dragino_ingest import ingest_body
+
+            body = request.data if isinstance(request.data.get("payload"), dict) else {"payload": {"value": raw_values},
+                                                                                        "id": request.data.get("id")}
+            result = ingest_body(dict(body), apply=True)
+            if result is not None:
+                ilog(f"catch_legacy_imei_data | registered {raw_values.get('IMEI')}: "
+                     f"{[(r['device'], r['new']) for r in result['assigned']]}", tag="[IMEI]")
+                return RequestSuccess({"device_id": str(raw_values.get("IMEI")), "registered": True,
+                                       "stored": sum(r["new"] for r in result["assigned"]),
+                                       "errors": result["errors"]})
+
         project_id = request.data.get("project_id")
         if project_id is not None and isinstance(project_id, str) and project_id.strip() == "":
             project_id = None

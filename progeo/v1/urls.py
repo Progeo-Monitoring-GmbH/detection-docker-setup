@@ -10,6 +10,7 @@ from progeo.v1.viewsets.data_transfer_viewset import DataTransferViewSet
 from progeo.v1.viewsets.database_usage_viewset import DatabaseUsageViewSet
 from progeo.v1.viewsets.demo_viewset import DemoViewSet
 from progeo.v1.viewsets.device_viewset import DeviceViewSet
+from progeo.v1.viewsets.dragino_viewset import DraginoViewSet
 from progeo.v1.viewsets.e2e_viewset import E2EInfoView, E2ENotificationLinkView
 from progeo.v1.viewsets.escalation_viewset import EscalationViewSet
 from progeo.v1.viewsets.favorite_viewset import FavoriteViewSet
@@ -87,6 +88,9 @@ notification_location_router.register(r'', NotificationLocationViewSet, basename
 database_usage_router = CustomRouter()
 database_usage_router.register(r'', DatabaseUsageViewSet, basename='database-usage')
 
+dragino_router = CustomRouter()
+dragino_router.register(r'', DraginoViewSet, basename='dragino')
+
 qa_router = CustomRouter()
 qa_router.register(r'', QAViewSet, basename='qa')
 
@@ -124,6 +128,7 @@ urlpatterns = [
     re_path(r'^screen-review/', include(screen_review_router.urls)),
     re_path(r'^location-selection/', include(location_selection_router.urls)),
     re_path(r'^database-usage/', include(database_usage_router.urls)),
+    re_path(r'^dragino/', include(dragino_router.urls)),
     re_path(r'^threshold-fine-tune/', include(threshold_fine_tune_router.urls)),
     re_path(r'^measure-events/', include(measure_events_router.urls)),
     re_path(r'^node/', include(node_router.urls)),
