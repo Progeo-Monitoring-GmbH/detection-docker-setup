@@ -62,6 +62,17 @@ export type MeasurementRange = {
   /** When the installation counts as offline (ISO; three expected
    * measurements missing, see anlageStatusOf); null if unknown. */
   offline_after?: string | null;
+  /** Per device of the location (also one without a measurement) its own
+   * newest measurement, next expected one and offline time - the status
+   * page counts how many devices report (anlageStatusOf). */
+  devices?: DeviceSchedule[];
+};
+
+/** One device's entry in MeasurementRange.devices (ISO times or null). */
+export type DeviceSchedule = {
+  last: string | null;
+  next: string | null;
+  offline_after: string | null;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;

@@ -327,6 +327,8 @@ describe('anlageStatusOf', () => {
       state: 'online',
       last: Date.parse('2026-11-03T12:30:00Z'),
       next: null,
+      online: null,
+      total: null,
     });
   });
 
@@ -358,9 +360,65 @@ describe('anlageStatusOf', () => {
   });
 
   it('is unknown without measurements or when the range failed, loading before', () => {
-    expect(anlageStatusOf({ last: null }, false, now)).toEqual({ state: 'unknown', last: null, next: null });
+    expect(anlageStatusOf({ last: null }, false, now)).toEqual({
+      state: 'unknown',
+      last: null,
+      next: null,
+      online: null,
+      total: null,
+    });
     expect(anlageStatusOf(null, true, now).state).toBe('unknown');
     expect(anlageStatusOf(null, false, now).state).toBe('loading');
+  });
+
+  describe('with several devices', () => {
+    const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+    // Every 10 min: offline 30 min after its newest measurement.
+    const reporting = (minutes: number) => ({
+      last: ago(minutes),
+      next: ago(minutes - 10),
+      offline_after: ago(minutes - 30),
+    });
+    const silent = { last: ago(120), next: ago(110), offline_after: ago(90) };
+    const never = { last: null, next: null, offline_after: null };
+    const rangeOf = (devices: (typeof silent | typeof never)[]) => ({ last: ago(2), devices });
+
+    it('is online when every device reports, with the count', () => {
+      expect(anlageStatusOf(rangeOf([reporting(2), reporting(4)]), false, now)).toMatchObject({
+        state: 'online',
+        online: 2,
+        total: 2,
+      });
+    });
+
+    it('is mostly online when more than half report', () => {
+      const devices = [reporting(2), reporting(3), reporting(4), reporting(5), silent];
+      expect(anlageStatusOf(rangeOf(devices), false, now)).toMatchObject({
+        state: 'mostly',
+        online: 4,
+        total: 5,
+      });
+    });
+
+    it('is partially online when at most half report - a device that never measured counts', () => {
+      expect(anlageStatusOf(rangeOf([reporting(2), never]), false, now)).toMatchObject({
+        state: 'partial',
+        online: 1,
+        total: 2,
+      });
+    });
+
+    it('is offline when none reports', () => {
+      expect(anlageStatusOf(rangeOf([silent, never]), false, now)).toMatchObject({
+        state: 'offline',
+        online: 0,
+        total: 2,
+      });
+    });
+
+    it('expects the next measurement from a reporting device, not an overdue silent one', () => {
+      expect(anlageStatusOf(rangeOf([silent, reporting(4)]), false, now).next).toBe(now + 6 * 60_000);
+    });
   });
 });
 

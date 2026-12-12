@@ -454,36 +454,90 @@ export const sensorRowsOf = ({
 /** Without a known send interval: online with a measurement this recent. */
 const ONLINE_WITHIN_MS = 24 * 60 * 60 * 1000;
 
-export type AnlageState = 'loading' | 'online' | 'offline' | 'unknown';
+/** online: every device reports, mostly: more than half of them, partial:
+ * at least one, offline: none. */
+export type AnlageState = 'loading' | 'online' | 'mostly' | 'partial' | 'offline' | 'unknown';
+
+/** The Anlage tile: its state, the newest measurement and the expected next
+ * one (epoch ms) and - with devices - how many of them report. */
+export type AnlageStatus = {
+  state: AnlageState;
+  last: number | null;
+  next: number | null;
+  /** Reporting devices / all devices; null when not known per device. */
+  online: number | null;
+  total: number | null;
+};
+
+type Schedule = { last: string | null; next?: string | null; offline_after?: string | null };
+
+const timeOf = (iso: string | null | undefined) => (iso ? Date.parse(iso) : Number.NaN);
+
+/** Whether one schedule (a device or the whole installation) reports:
+ * offline once three expected measurements are missing (`offline_after`:
+ * its newest measurement plus three send intervals), else online; without a
+ * known interval online with a measurement in the last ONLINE_WITHIN_MS. */
+const reports = (schedule: Schedule, now: number) => {
+  const last = timeOf(schedule.last);
+  if (!Number.isFinite(last)) {
+    return false;
+  }
+  const offlineAfter = timeOf(schedule.offline_after);
+  return Number.isFinite(offlineAfter) ? now <= offlineAfter : now - last <= ONLINE_WITHIN_MS;
+};
+
+const stateOfCount = (online: number, total: number): AnlageState => {
+  if (online === total) {
+    return 'online';
+  }
+  if (online === 0) {
+    return 'offline';
+  }
+  return online * 2 > total ? 'mostly' : 'partial';
+};
 
 /**
- * Whether the installation reports: offline once three expected
- * measurements are missing (the backend's `offline_after`: per device its
- * newest measurement plus three send intervals, the latest), else online;
- * without a known interval online with a measurement in the last
- * ONLINE_WITHIN_MS. Unknown without any measurement (or when the range
- * couldn't be loaded) - and the newest measurement's time and the expected
- * next one (epoch ms), if known.
+ * Whether the installation reports - per device (`devices`; one that never
+ * measured counts as not reporting): all of them online, more than half
+ * "mostly", at least one "partial", none offline (see reports). Without the
+ * devices the installation as a whole. Unknown without any measurement (or
+ * when the range couldn't be loaded) - and the newest measurement's time and
+ * the expected next one of the reporting devices (epoch ms), if known.
  */
 export const anlageStatusOf = (
-  range: { last: string | null; next?: string | null; offline_after?: string | null } | null,
+  range: (Schedule & { devices?: Schedule[] }) | null,
   failed: boolean,
   now: number,
-): { state: AnlageState; last: number | null; next: number | null } => {
+): AnlageStatus => {
+  const none = { last: null, next: null, online: null, total: null };
   if (!range) {
-    return { state: failed ? 'unknown' : 'loading', last: null, next: null };
+    return { state: failed ? 'unknown' : 'loading', ...none };
   }
-  const last = range.last ? Date.parse(range.last) : Number.NaN;
+  const last = timeOf(range.last);
   if (!Number.isFinite(last)) {
-    return { state: 'unknown', last: null, next: null };
+    return { state: 'unknown', ...none };
   }
-  const next = range.next ? Date.parse(range.next) : Number.NaN;
-  const offlineAfter = range.offline_after ? Date.parse(range.offline_after) : Number.NaN;
-  const online = Number.isFinite(offlineAfter) ? now <= offlineAfter : now - last <= ONLINE_WITHIN_MS;
+  const devices = range.devices ?? [];
+  if (devices.length === 0) {
+    const next = timeOf(range.next);
+    return {
+      state: reports(range, now) ? 'online' : 'offline',
+      last,
+      next: Number.isFinite(next) ? next : null,
+      online: null,
+      total: null,
+    };
+  }
+  const reporting = devices.filter((device) => reports(device, now));
+  // The next measurement of a device that reports - a silent one's would
+  // stay overdue.
+  const nexts = reporting.map((device) => timeOf(device.next)).filter(Number.isFinite);
   return {
-    state: online ? 'online' : 'offline',
+    state: stateOfCount(reporting.length, devices.length),
     last,
-    next: Number.isFinite(next) ? next : null,
+    next: nexts.length ? Math.min(...nexts) : null,
+    online: reporting.length,
+    total: devices.length,
   };
 };
 

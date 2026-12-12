@@ -85,7 +85,8 @@ MISSED_FOR_OFFLINE = 3
 
 def _device_spans(location, account, user, kind=None):
     """[(first, last measurement time, send interval in s)] of the location's
-    measured devices. `kind`: only the devices of that kind (device_kinds.py).
+    devices - first and last None for a device without a measurement.
+    `kind`: only the devices of that kind (device_kinds.py).
     One query: per device its oldest and its newest measurement by time - in a
     project database two lookups in the (device_id, last_fetched) index
     instead of reading every measurement of the location."""
@@ -103,8 +104,9 @@ def _device_spans(location, account, user, kind=None):
             last=Subquery(times.order_by("-last_fetched")[:1]),
         )
         .values_list("first", "last", "data_interval")
+        .order_by("pk")
     )
-    return [span for span in devices if span[1] is not None]
+    return list(devices)
 
 
 def next_measurement_of(schedules):
@@ -146,25 +148,43 @@ def latest_measurement_id_of(location, account, user, kind=None):
     return max((newest_id for newest_id in ids if newest_id is not None), default=None)
 
 
+def _iso(moment):
+    return moment.isoformat() if moment else None
+
+
+def _device_state(newest, interval):
+    """{"last", "next", "offline_after"} of one device (ISO or None) - the
+    status page counts its devices online from them ("4/5 online")."""
+    # Devices without a send interval (data_interval 0) have no schedule.
+    schedule = [(newest, interval)] if newest is not None and interval and interval > 0 else []
+    return {
+        "last": _iso(newest),
+        "next": _iso(next_measurement_of(schedule)),
+        "offline_after": _iso(offline_after_of(schedule)),
+    }
+
+
 def measurement_range_of(location, account, user, kind=None):
-    """{"first", "last", "next", "offline_after"} of a location's
+    """{"first", "last", "next", "offline_after", "devices"} of a location's
     measurements (measurement time); "next" is the expected next one
     (next_measurement_of), "offline_after" when the installation counts as
-    offline (offline_after_of). `kind`: only the measurements of that kind of
-    device (device_kinds.py). No count: it read every measurement of the
+    offline (offline_after_of), "devices" per device of the location (also
+    one without a measurement) its own (_device_state) - the status page
+    shows how many of them report. `kind`: only the measurements of that kind
+    of device (device_kinds.py). No count: it read every measurement of the
     location on each call, and no page shows it."""
     spans = _device_spans(location, account, user, kind)
-    first = min((first for first, _last, _interval in spans), default=None)
-    last = max((last for _first, last, _interval in spans), default=None)
+    measured = [span for span in spans if span[1] is not None]
+    first = min((first for first, _last, _interval in measured), default=None)
+    last = max((last for _first, last, _interval in measured), default=None)
     # Devices without a send interval (data_interval 0) have no schedule.
-    schedules = [(newest, interval) for _first, newest, interval in spans if interval and interval > 0]
-    upcoming = next_measurement_of(schedules)
-    offline_after = offline_after_of(schedules)
+    schedules = [(newest, interval) for _first, newest, interval in measured if interval and interval > 0]
     return {
-        "first": first.isoformat() if first else None,
-        "last": last.isoformat() if last else None,
-        "next": upcoming.isoformat() if upcoming else None,
-        "offline_after": offline_after.isoformat() if offline_after else None,
+        "first": _iso(first),
+        "last": _iso(last),
+        "next": _iso(next_measurement_of(schedules)),
+        "offline_after": _iso(offline_after_of(schedules)),
+        "devices": [_device_state(newest, interval) for _first, newest, interval in spans],
     }
 
 

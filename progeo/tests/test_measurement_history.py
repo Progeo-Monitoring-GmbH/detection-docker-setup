@@ -480,6 +480,25 @@ def test_the_installation_is_offline_after_three_missed_measurements(api_client)
     assert datetime.datetime.fromisoformat(body["offline_after"]) == now - timedelta(hours=17)
 
 
+def test_the_range_lists_each_device_for_the_online_count(api_client):
+    """"devices": per device of the location its newest measurement and own
+    offline time - also a device that never measured (the status page's
+    "4/5 online")."""
+    account = f.make_account()
+    location = f.make_location(account, project_id=4350)
+    now = timezone.now().replace(microsecond=0)
+    reporting = f.make_device(location, raw_hash=f.unique("reporting"), data_interval=600)
+    f.make_device(location, raw_hash=f.unique("silent"), data_interval=600)
+    f.make_measurement(reporting, pairs=[1], fetched_at=now - timedelta(minutes=5))
+    api_client.force_authenticate(user=f.make_user(perms=PERMS, accounts=[account]))
+
+    devices = api_client.get(f"/v1/location/{location.id}/measurement-range/").json()["devices"]
+
+    assert devices[0]["last"] is not None
+    assert datetime.datetime.fromisoformat(devices[0]["offline_after"]) == now + timedelta(minutes=25)
+    assert devices[1] == {"last": None, "next": None, "offline_after": None}
+
+
 def test_no_offline_time_without_a_send_interval(api_client):
     account = f.make_account()
     location = f.make_location(account, project_id=4349)

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import KpiStrip from '../components/ui/kit/KpiStrip';
 import { formatRelativeTime, formatTimeUntil } from './dateFormat';
 import {
-  type AnlageState,
+  type AnlageStatus,
   severityColor,
   type VerdachtsstelleCluster,
 } from './locationStatusData';
@@ -12,7 +12,10 @@ import { anlageColor, kpiSummaryOf, objektstatusOf } from './locationStatusViewD
 import { formatRatio, formatReading, formatThreshold } from '../components/device/readingUnit';
 import useReadingUnit from '../components/device/useReadingUnit';
 
-type Anlage = { state: AnlageState; last: number | null; next: number | null };
+type Anlage = AnlageStatus;
+
+/** Reporting: the next measurement is expected (and counted down). */
+const REPORTING = new Set<Anlage['state']>(['online', 'mostly', 'partial']);
 
 const Loading = () => {
   const { t } = useTranslation();
@@ -43,7 +46,7 @@ const useTileClock = (ticking: boolean, now: number) => {
  * next one is expected - or how long it is overdue. */
 const useAnlageNote = (anlage: Anlage, tileNow: number) => {
   const { t } = useTranslation();
-  const next = anlage.state === 'online' ? anlage.next : null;
+  const next = REPORTING.has(anlage.state) ? anlage.next : null;
   const last =
     anlage.last != null
       ? t('status_kpi_anlage_last', {
@@ -83,7 +86,7 @@ const StatusKpis = ({
   // The Anlage tile counts down to the next measurement: its own clock,
   // so the rest of the page doesn't re-render every 30 s.
   const tileNow = useTileClock(
-    anlage.state === 'online' && anlage.next != null,
+    REPORTING.has(anlage.state) && anlage.next != null,
     now,
   );
   const anlageNote = useAnlageNote(anlage, tileNow);
@@ -136,6 +139,11 @@ const StatusKpis = ({
           value: anlageLoading
             ? '–'
             : t(`status_kpi_anlage_${anlage.state}` as const),
+          // Several devices: how many of them report ("4/5").
+          unit:
+            !anlageLoading && anlage.total != null && anlage.total > 1
+              ? t('status_kpi_anlage_devices', { online: anlage.online, total: anlage.total })
+              : undefined,
           note: anlageLoading ? undefined : anlageNote,
           valueColor: anlageColor(anlage.state),
         },

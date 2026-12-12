@@ -191,9 +191,11 @@ describe('openCountOf', () => {
 });
 
 describe('anlageColor', () => {
-  it('is green online, red offline, grey otherwise', () => {
+  it('is green online, yellow partly, red offline, grey otherwise', () => {
     expect(anlageColor('online')).toBe('#3F7A1C');
     expect(anlageColor('offline')).toBe('#C44D26');
+    expect(anlageColor('mostly')).toBe('#9A7208');
+    expect(anlageColor('partial')).toBe('#9A7208');
     expect(anlageColor('unknown')).toBe('#8B8383');
     expect(anlageColor('loading')).toBe('#8B8383');
   });

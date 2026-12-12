@@ -23,6 +23,7 @@ const rangeOf = (data: Partial<MeasurementRange> | undefined): MeasurementRange 
   last: data?.last ?? null,
   next: data?.next ?? null,
   offline_after: data?.offline_after ?? null,
+  devices: data?.devices ?? [],
 });
 
 export const useMeasurementRangeState = (

@@ -139,6 +139,8 @@ export const openCountOf = (points: readonly { state: string }[]) =>
 
 const ANLAGE_COLOR: Record<AnlageState, string> = {
   online: '#3F7A1C',
+  mostly: '#9A7208',
+  partial: '#9A7208',
   offline: '#C44D26',
   unknown: '#8B8383',
   loading: '#8B8383',
