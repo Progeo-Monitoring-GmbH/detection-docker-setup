@@ -1,7 +1,6 @@
 import { Spinner } from 'react-bootstrap';
 import { useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import ManuSensorTabs from './ManuSensorTabs';
 import OrderSheet from './OrderSheet';
 import OrdersList from './OrdersList';
 import { useWerkMe } from './useWerkMe';
@@ -49,16 +48,12 @@ const ProductionView = () => {
           <span>{werk.meldung}</span>
         </div>
       )}
-      {werk.phase === 'ok' && (
-        <>
-          <ManuSensorTabs active="produktion" />
-          {orderId ? (
-            <OrderSheet key={orderId} orderId={orderId} me={werk.me} onBack={() => open(null)} />
-          ) : (
-            <OrdersList onOpen={(order) => open(order.id)} />
-          )}
-        </>
-      )}
+      {werk.phase === 'ok' &&
+        (orderId ? (
+          <OrderSheet key={orderId} orderId={orderId} me={werk.me} onBack={() => open(null)} />
+        ) : (
+          <OrdersList onOpen={(order) => open(order.id)} />
+        ))}
     </div>
   );
 };

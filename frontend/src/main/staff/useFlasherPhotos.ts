@@ -6,6 +6,7 @@ import axiosConfig from '../../axiosConfig';
 import { showRequestError } from '../../components/ui/Snackbar.jsx';
 import { useLatestRef } from '../../components/ui/useLatestRef';
 import {
+  photoDeleteUrl,
   photoImageUrl,
   photosListUrl,
   type FlasherPhoto,
@@ -78,7 +79,46 @@ export const useFlasherPhotos = () => {
     load(photos?.length ?? 0);
   }, [load, photos]);
 
-  return { search, setSearch, query, photos, total, loading, more };
+  // `deleting`: the id whose deletion is on its way. Gone from the list once
+  // the server confirms - "Mehr laden" then starts one earlier, as the server's list.
+  const authRef = useLatestRef(auth);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const remove = useCallback(
+    (id: string, onDeleted?: () => void) => {
+      setDeleting(id);
+      void axiosConfig.perform_post(
+        authRef.current,
+        photoDeleteUrl(id),
+        {},
+        () => {
+          setDeleting(null);
+          setPhotos((current) =>
+            current ? current.filter((photo) => photo.id !== id) : current,
+          );
+          setTotal((count) => Math.max(0, count - 1));
+          enqueueSnackbar(t('fp_deleted'), { variant: 'success' });
+          onDeleted?.();
+        },
+        (error: unknown) => {
+          setDeleting(null);
+          showRequestError(enqueueSnackbar, t('fp_delete_failed'), error);
+        },
+      );
+    },
+    [authRef, enqueueSnackbar, t],
+  );
+
+  return {
+    search,
+    setSearch,
+    query,
+    photos,
+    total,
+    loading,
+    more,
+    remove,
+    deleting,
+  };
 };
 
 /**

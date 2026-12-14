@@ -134,6 +134,9 @@ const ThresholdFineTuneView = React.lazy(
 const FactorySensorsView = React.lazy(
   () => import('./main/staff/FactorySensorsView.tsx'),
 );
+const MeasuringModulesView = React.lazy(
+  () => import('./main/staff/MeasuringModulesView.tsx'),
+);
 const ManuSensorView = React.lazy(
   () => import('./main/manusensor/ManuSensorView.tsx'),
 );
@@ -362,6 +365,11 @@ const CoreRoutes = () => {
           <Route
             path="/staff/sensors/"
             element={guard('/staff/sensors/', <FactorySensorsView />)}
+          />
+          {/* The measuring modules: their inventory and QR codes. */}
+          <Route
+            path="/staff/messmodule/"
+            element={guard('/staff/messmodule/', <MeasuringModulesView />)}
           />
           {/* The manuSensor app's Kontrollmessung in the browser (Web Bluetooth). */}
           <Route

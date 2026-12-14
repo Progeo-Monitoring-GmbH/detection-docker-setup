@@ -22,7 +22,7 @@ app reads it - not the {"success", "reason"} of the other views.
 - GET/POST /v1/werk/module/<modul>/reservierung/   who holds the module;
   reserve (renew), take over, give back - the app's permission.
 - GET/POST /v1/werk/modul-codes/, POST .../<pk>/widerrufen/   the modules'
-  QR codes (staff page /staff/sensors/) - staff.
+  QR codes (staff page /staff/messmodule/) - staff.
 Factory accounts: staff, superuser or group "Werk" (werk/werk_users.py).
 """
 
@@ -308,7 +308,7 @@ class ModuleReservationView(_ManuSensorView):
 
 
 class ModuleCodesView(_ManuSensorView):
-    """The staff page's QR codes of the modules (/staff/sensors/).
+    """The staff page's QR codes of the modules (/staff/messmodule/).
     GET - the active codes and who may get one. POST {benutzer (user id),
     modul, bezeichnung} - a new code (the module's old one is revoked): its
     row with the URL and the QR image - the only time the token is shown."""
@@ -336,7 +336,7 @@ class ModuleCodesView(_ManuSensorView):
 
 class MeasuringModulesView(_ManuSensorView):
     """The inventory of the measuring modules (werk/modules.py), staff page
-    /staff/sensors/. GET - every module with its use. POST {modul, name,
+    /staff/messmodule/. GET - every module with its use. POST {modul, name,
     hardware, einsatz, notizen} - a module added before its first use."""
 
     def get(self, request):

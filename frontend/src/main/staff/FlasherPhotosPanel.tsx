@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Download,
   ExclamationTriangle,
+  Trash,
 } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
 import PanelCard from '../../components/ui/kit/PanelCard';
@@ -118,14 +119,21 @@ const PhotoModal = ({
   index,
   onIndex,
   onHide,
+  onDelete,
+  deleting,
 }: {
   photos: FlasherPhoto[];
   index: number;
   onIndex: (index: number) => void;
   onHide: () => void;
+  onDelete: (photo: FlasherPhoto) => void;
+  deleting: boolean;
 }) => {
   const { t } = useTranslation();
   const photo = photos[index];
+  // The photo whose "Löschen" was clicked - another photo asks again.
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const confirming = confirmId === photo.id;
   const { src } = usePhotoSrc(photo.id, false, true);
   const subjects = subjectsOf(photo, t);
   const previous = index > 0 ? () => onIndex(index - 1) : null;
@@ -225,6 +233,43 @@ const PhotoModal = ({
             {t('fp_download')}
           </a>
         )}
+        {confirming ? (
+          <span
+            className="fp-delete-confirm"
+            data-testid="flasher-photo-delete-confirm"
+          >
+            <strong>{t('fp_delete_confirm')}</strong>
+            <Button
+              variant="outline-secondary"
+              size="sm"
+              disabled={deleting}
+              onClick={() => setConfirmId(null)}
+              data-testid="flasher-photo-delete-cancel"
+            >
+              {t('fp_delete_cancel')}
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              disabled={deleting}
+              onClick={() => onDelete(photo)}
+              data-testid="flasher-photo-delete-yes"
+            >
+              {deleting && <Spinner size="sm" className="me-1" />}
+              {t('fp_delete_yes')}
+            </Button>
+          </span>
+        ) : (
+          <Button
+            variant="outline-danger"
+            size="sm"
+            onClick={() => setConfirmId(photo.id)}
+            data-testid="flasher-photo-delete"
+          >
+            <Trash className="me-1" />
+            {t('fp_delete')}
+          </Button>
+        )}
       </Modal.Footer>
     </Modal>
   );
@@ -237,9 +282,29 @@ const PhotoModal = ({
  */
 const FlasherPhotosPanel = () => {
   const { t } = useTranslation();
-  const { search, setSearch, query, photos, total, loading, more } =
-    useFlasherPhotos();
+  const {
+    search,
+    setSearch,
+    query,
+    photos,
+    total,
+    loading,
+    more,
+    remove,
+    deleting,
+  } = useFlasherPhotos();
   const [open, setOpen] = useState<number | null>(null);
+
+  // Deleted: the modal shows the next photo (the previous at the end), none left - it closes.
+  const onDelete = (photo: FlasherPhoto) =>
+    remove(photo.id, () =>
+      setOpen((current) => {
+        const left = (photos?.length ?? 1) - 1;
+        return current === null || left === 0
+          ? null
+          : Math.min(current, left - 1);
+      }),
+    );
 
   return (
     <PanelCard
@@ -300,6 +365,8 @@ const FlasherPhotosPanel = () => {
           index={open}
           onIndex={setOpen}
           onHide={() => setOpen(null)}
+          onDelete={onDelete}
+          deleting={deleting === photos[open].id}
         />
       )}
     </PanelCard>

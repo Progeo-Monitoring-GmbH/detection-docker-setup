@@ -99,20 +99,24 @@ export const isBlank = (entry: Entry | null | undefined) =>
 /**
  * One row as the Metrierung needs it. `leadStartM`: a lead roll was put in
  * before this row with that marking (null: unknown - the value must be typed);
- * `fixedM`: the value of a band already made (complete), which never moves.
+ * `fixedM`: the value of a band already made (complete), which never moves;
+ * `storedM`: the counted value stored with its entry (by the tablet or another
+ * browser) - used only where nothing can be counted here.
  */
 export type MeteringRow = {
   manualM: number | null;
   fixedM: number | null;
   leadTotalM: number | null;
   leadStart?: { startM: number | null };
+  storedM?: number | null;
 };
 
 /**
  * The Metrierung (marking at the lead's end) of each row: a typed value
  * stays, a made band keeps its value; otherwise the previous row's value plus
  * this row's total lead length (the marking counts upwards). After a lead
- * roll was put in, counting starts again from its marking.
+ * roll was put in, counting starts again from its marking. Where no start is
+ * known here, a value stored with the entry stands in (and is counted on).
  */
 export const meteringOf = (rows: MeteringRow[]): (number | null)[] => {
   let previous: number | null = null;
@@ -125,6 +129,8 @@ export const meteringOf = (rows: MeteringRow[]): (number | null)[] => {
       value = row.fixedM;
     } else if (base != null && row.leadTotalM != null) {
       value = round2(base + row.leadTotalM);
+    } else if (row.storedM != null) {
+      value = row.storedM;
     }
     previous = value;
     return value;

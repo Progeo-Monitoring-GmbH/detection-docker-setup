@@ -12,6 +12,10 @@ const PHOTOS_PAGE = 48;
 export const photoImageUrl = (id: string, thumb = false) =>
   `${PHOTOS_URL}${encodeURIComponent(id)}/image/${thumb ? '?thumb=1' : ''}`;
 
+/** POST: removes the photo and its file (staff). */
+export const photoDeleteUrl = (id: string) =>
+  `${PHOTOS_URL}${encodeURIComponent(id)}/delete/`;
+
 /** The list's URL for a search and the photos already shown. */
 export const photosListUrl = (query: string, offset: number) => {
   const params = new URLSearchParams({

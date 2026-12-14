@@ -409,6 +409,11 @@ const OrderSheet = ({ orderId, me, onBack }: OrderSheetProps) => {
             register={register}
             advance={advance}
           />
+          {session.meteringStartMissing && (
+            <p className="mp-hint mp-hint--warn" data-testid="production-metering-start-missing">
+              {t('mp_metering_start_missing', { roll: session.lead?.nummer })}
+            </p>
+          )}
           <p className="mp-hint">{t('mp_input_hint')}</p>
         </PanelCard>
 

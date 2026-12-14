@@ -39,7 +39,7 @@ Datei-Sicherung, aber das ist kein Ersatz für den Server.
 | 3.5 | `POST /v1/flasher/routers/<serial>/backups/` | Konfig-Sicherung des Routers (Datei) | mittel |
 | 3.6 | `GET /v1/flasher/routers/` | Liste ohne Geheimnisse (neues Handy, Übersicht) | niedrig |
 | 3.7 | `POST /v1/flasher/photos/` | Foto einer Installation (Router und/oder Profil) | mittel |
-| 3.8 | `GET /v1/flasher/photos/`, `GET /v1/flasher/photos/<id>/image/` | Fotos auf der Staff-Seite (nur Staff) | mittel |
+| 3.8 | `GET /v1/flasher/photos/`, `GET /v1/flasher/photos/<id>/image/`, `POST /v1/flasher/photos/<id>/delete/` | Fotos auf der Staff-Seite (nur Staff) | mittel |
 | 4.1 | `GET /v1/flasher/profiles/` | Profile, gefiltert nach Projekt / Änderungsdatum | **hoch** |
 | 4.2 | `GET /v1/flasher/profiles/<id>/` | ein Profil | **hoch** |
 | 4.3 | `PUT /v1/flasher/profiles/<id>/` | Profil anlegen/ändern (mit Versionsprüfung) | **hoch** |
@@ -353,6 +353,9 @@ Die Fotos auf der Staff-Seite `/staff/flasher/` (Tab „Fotos“). Nur Staff (`i
   received_by {username, name} | null, content_type, size, width, height` – ohne die Datei.
 - `GET photos/<id>/image/`: die Datei (JPEG/PNG); mit `?thumb=1` ein JPEG von höchstens 480 px für
   die Kacheln. Unbekannte ID oder fehlende Datei: 404. `Cache-Control: private`.
+- `POST photos/<id>/delete/`: löscht das Foto samt Datei (Audit `photo_deleted`), Antwort
+  `{"deleted": true, "id": "<id>"}`; unbekannte ID: 404. Auf der Seite: „Löschen“ in der großen
+  Ansicht, mit Rückfrage.
 
 ## 4. Profile
 

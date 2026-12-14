@@ -93,6 +93,8 @@ describe('APP_ROUTE_ACCESS', () => {
         '/manusensor/produktion/',
         // Any staff, as its endpoints (/v1/werk/sensoren/).
         '/staff/sensors/',
+        // Any staff, as /v1/werk/messmodule/ and /v1/werk/modul-codes/.
+        '/staff/messmodule/',
         // Any staff, as /v1/werk/produktion/.
         '/staff/production/',
         // Any staff, as /v1/measure-events/.

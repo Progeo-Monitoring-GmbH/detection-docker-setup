@@ -95,7 +95,7 @@ export const userColumns = (
     selector: (row) => counts.get(row.id) ?? 0,
     sortable: true,
     right: true,
-    width: '110px',
+    width: '135px',
   },
 ];
 
@@ -169,7 +169,7 @@ export const assignmentColumns = (
         '–'
       ),
     sortable: true,
-    width: '130px',
+    width: '150px',
   },
   {
     id: 'assigned',
@@ -199,7 +199,7 @@ export const assignmentColumns = (
         testKey={String(row.id)}
       />
     ),
-    width: '130px',
+    width: '200px',
     ignoreRowClick: true,
   },
 ];

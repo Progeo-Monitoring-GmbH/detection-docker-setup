@@ -335,3 +335,44 @@ def test_an_unknown_photo_or_missing_file_is_404(api_client, staff, media):
     (media / FlasherPhoto.objects.using(f.DB).get(pk=data["id"]).image.name).unlink()
     api_client.force_authenticate(user=staff)
     assert api_client.get(image_url(data["id"])).status_code == 404
+
+
+def delete_url(photo_id):
+    return f"{URL}{photo_id}/delete/"
+
+
+def test_staff_delete_a_photo_with_its_file(api_client, staff, media):
+    data = upload(api_client)
+    path = media / FlasherPhoto.objects.using(f.DB).get(pk=data["id"]).image.name
+    api_client.force_authenticate(user=staff)
+
+    response = api_client.post(delete_url(data["id"]))
+    assert response.status_code == 200
+    assert response.json() == {"deleted": True, "id": data["id"]}
+    assert not FlasherPhoto.objects.using(f.DB).filter(pk=data["id"]).exists()
+    assert not path.exists()
+    entry = FlasherAudit.objects.using(f.DB).get(action=FlasherAudit.Action.PHOTO_DELETED)
+    assert (entry.username, entry.serial, entry.detail["photo"]) == (staff.username, SERIAL, data["id"])
+    assert api_client.get(URL).json()["total"] == 0
+
+
+def test_only_staff_delete_photos(api_client, installer):
+    data = upload(api_client)
+    api_client.force_authenticate(user=installer)  # module_flasher_enabled, but no staff
+    assert api_client.post(delete_url(data["id"])).status_code == 403
+    api_client.force_authenticate(user=None)
+    assert api_client.post(delete_url(data["id"])).status_code == 401
+    assert FlasherPhoto.objects.using(f.DB).filter(pk=data["id"]).exists()
+
+
+def test_deleting_an_unknown_photo_is_404(api_client, staff):
+    assert api_client.post(delete_url(uuid.uuid4())).status_code == 404
+    assert api_client.post(delete_url("kein-foto")).status_code == 404
+
+
+def test_a_photo_without_its_file_can_still_be_deleted(api_client, staff, media):
+    data = upload(api_client)
+    (media / FlasherPhoto.objects.using(f.DB).get(pk=data["id"]).image.name).unlink()
+    api_client.force_authenticate(user=staff)
+    assert api_client.post(delete_url(data["id"])).status_code == 200
+    assert not FlasherPhoto.objects.using(f.DB).filter(pk=data["id"]).exists()

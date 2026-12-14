@@ -84,7 +84,7 @@ const columns = (t: TFunction, onRevoke: (code: ModuleCode) => void): Searchable
 ];
 
 /**
- * /staff/sensors/: the QR codes of the measuring modules - one per module,
+ * /staff/messmodule/: the QR codes of the measuring modules - one per module,
  * it logs its account in to /manusensor/ and reserves the module (backend
  * werk/module_access.py). Make one, print it, revoke a lost one.
  */

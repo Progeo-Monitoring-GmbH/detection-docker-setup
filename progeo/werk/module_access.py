@@ -1,7 +1,7 @@
 """The measuring modules on site: a QR code per module that logs its user in
 and reserves the module for them, and who uses which module right now.
 
-QR code (ModuleLoginCode): staff make it on /staff/sensors/ for a user and a
+QR code (ModuleLoginCode): staff make it on /staff/messmodule/ for a user and a
 module (create_code) and print it onto the module. It holds the URL
 /manusensor/qr/#<token> - in the fragment, which the browser never sends: a
 reusable token stays out of every access log. The page POSTs the token

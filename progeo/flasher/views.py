@@ -15,7 +15,8 @@ credentials), module_routers_credentials to READ them (GET routers/<serial>/
 then has "credentials") and to download backups (admin). Assignments
 (assignments.py): GET assigned/ - what staff assigned to the user - needs
 only a login; assignments/ is for staff (is_staff or is_superuser), as are
-GET photos/ and photos/<id>/image/ (the photos on the staff page)."""
+GET photos/, photos/<id>/image/ and POST photos/<id>/delete/ (the photos
+on the staff page)."""
 
 import uuid
 
@@ -171,6 +172,16 @@ class PhotoImageView(_FlasherView):
         response["Cache-Control"] = "private, max-age=86400"
         response["X-Content-Type-Options"] = "nosniff"
         return response
+
+
+class PhotoDeleteView(_FlasherView):
+    """POST photos/<id>/delete/: removes the photo and its file - staff only."""
+
+    def check_flasher_permission(self, user):
+        assignments.check_staff(user)
+
+    def post(self, request, photo_id):
+        return Response(photos.delete_photo(photo_id, request.user))
 
 
 # ---------------------------------------------------------------------------- profiles

@@ -173,6 +173,12 @@
   gap: 6px;
 }
 
+.fp-delete-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 @media (max-width: 991px) {
   .fp-modal-body {
     grid-template-columns: minmax(0, 1fr);

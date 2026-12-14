@@ -5,8 +5,6 @@ import { bluetoothSupport } from './bleModule';
 import { todaysEntries } from './measurementLog';
 import { normalizeModuleId } from './moduleAccess';
 import ModuleReservationNotice from './ModuleReservationNotice';
-import ManuSensorTabs from './production/ManuSensorTabs';
-import { useWerkMe } from './production/useWerkMe';
 import {
   MeasurePanel,
   ModulePanel,
@@ -38,8 +36,6 @@ import './ManuSensorView.css';
  */
 const ManuSensorView = () => {
   const { t } = useTranslation();
-  // Factory accounts also have the Produktion (as in the app).
-  const werk = useWerkMe();
   const support = useMemo(() => bluetoothSupport(), []);
   const k = useKontrollmessung();
   const { module, catalog, log } = k;
@@ -77,7 +73,6 @@ const ManuSensorView = () => {
         <h1>{t('ms_title')}</h1>
         <p className="ms-muted">{t('ms_subtitle')}</p>
       </header>
-      {werk.phase === 'ok' && <ManuSensorTabs active="kontrolle" />}
       <SupportNotice support={support} />
       <ModulePanel
         state={module.state}

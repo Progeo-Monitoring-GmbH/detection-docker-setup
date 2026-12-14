@@ -301,7 +301,7 @@ ihrem Template oder der Demo (`progeo/router.py` `DEFAULT_ONLY_APPS`). Dort lieg
 - `MeasuringModule` – Inventar der Messmodule (`device_id` = Modul-ID, unique): Name, Hardware, Einsatz
   (werk/baustelle), Notizen, Firmware/Akku/zuerst/zuletzt gesehen (vom Backend nachgeführt), ausgemustert.
   Jede `SiteMeasurement` gehört zu einem Modul (FK, Pflicht); QR-Codes und Reservierungen ebenso.
-  Pflege durch Personal auf `/staff/sensors/` (`GET/POST /v1/werk/messmodule/`, `PATCH …/<modul>/`).
+  Pflege durch Personal auf `/staff/messmodule/` (`GET/POST /v1/werk/messmodule/`, `PATCH …/<modul>/`).
 - `ProductionSheet` – (auftrag_record_id, blatt) unique: sensor_record_ids, freigegeben_von,
   freigegeben_am, auffaellig_bestaetigt.
 - `ProductionProgress` – je Auftrag der letzte Stand aus 3.4.

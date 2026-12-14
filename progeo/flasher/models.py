@@ -333,6 +333,7 @@ class FlasherAudit(models.Model):
         ASSIGNMENT_ADDED = "assignment_added", "Zuweisung angelegt"
         ASSIGNMENT_REMOVED = "assignment_removed", "Zuweisung entfernt"
         PHOTO_STORED = "photo_stored", "Foto gespeichert"
+        PHOTO_DELETED = "photo_deleted", "Foto gelöscht"
 
     at = models.DateTimeField(auto_now_add=True, db_index=True)
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")

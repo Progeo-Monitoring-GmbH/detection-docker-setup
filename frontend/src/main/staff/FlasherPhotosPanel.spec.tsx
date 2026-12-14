@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  photoDeleteUrl,
   photoImageUrl,
   photoSender,
   photosListUrl,
@@ -22,6 +23,7 @@ type Fail = (error: unknown) => void;
 
 const api = vi.hoisted(() => ({
   get: vi.fn(),
+  post: vi.fn(),
   snackbar: vi.fn(),
   translation: {
     t: (key: string, options?: Record<string, unknown>) =>
@@ -34,6 +36,18 @@ vi.mock('../../axiosConfig', () => ({
   default: {
     perform_get: (_auth: unknown, url: string, ok: Ok, fail: Fail) => {
       const data = api.get(url);
+      return data && typeof data === 'object' && 'fail' in data
+        ? fail(data.fail)
+        : ok({ data });
+    },
+    perform_post: (
+      _auth: unknown,
+      url: string,
+      _data: unknown,
+      ok: Ok,
+      fail: Fail,
+    ) => {
+      const data = api.post(url);
       return data && typeof data === 'object' && 'fail' in data
         ? fail(data.fail)
         : ok({ data });
@@ -99,6 +113,7 @@ let root: Root;
 
 beforeEach(() => {
   api.get.mockReset();
+  api.post.mockReset();
   api.snackbar.mockReset();
   // The images come as blobs; jsdom has no object URLs.
   URL.createObjectURL = vi.fn(() => 'blob:photo');
@@ -304,5 +319,52 @@ describe('FlasherPhotosPanel', () => {
     await render();
     expect(api.snackbar).toHaveBeenCalled();
     expect(byTestId('flasher-photos-empty')).not.toBeNull();
+  });
+
+  it('deletes a photo after asking - the modal moves on, closes when none is left', async () => {
+    api.post.mockImplementation((url: string) => ({ deleted: true, url }));
+    await render();
+    await click('flasher-photo-tile', ROUTER.id);
+
+    await click('flasher-photo-delete');
+    expect(api.post).not.toHaveBeenCalled();
+    expect(byTestId('flasher-photo-delete-confirm')!.textContent).toContain(
+      'fp_delete_confirm',
+    );
+    await click('flasher-photo-delete-cancel');
+    expect(byTestId('flasher-photo-delete-confirm')).toBeNull();
+
+    await click('flasher-photo-delete');
+    await click('flasher-photo-delete-yes');
+
+    expect(api.post).toHaveBeenCalledWith(photoDeleteUrl(ROUTER.id));
+    expect(keysOf('flasher-photo-tile')).toEqual([PROFILE.id]);
+    expect(byTestId('flasher-photos-count')!.textContent).toContain(
+      '"total":1',
+    );
+    expect(api.snackbar).toHaveBeenCalledWith('fp_deleted', {
+      variant: 'success',
+    });
+    // The next photo, not asked yet.
+    expect(byTestId('flasher-photo-modal')!.textContent).toContain('Halle 3');
+    expect(byTestId('flasher-photo-delete-confirm')).toBeNull();
+
+    await click('flasher-photo-delete');
+    await click('flasher-photo-delete-yes');
+
+    expect(byTestId('flasher-photo-modal')).toBeNull();
+    expect(byTestId('flasher-photos-empty')!.textContent).toBe('fp_none');
+  });
+
+  it('keeps the photo when deleting fails', async () => {
+    api.post.mockImplementation(() => ({ fail: new Error('403') }));
+    await render();
+    await click('flasher-photo-tile', ROUTER.id);
+    await click('flasher-photo-delete');
+    await click('flasher-photo-delete-yes');
+
+    expect(api.snackbar).toHaveBeenCalled();
+    expect(keysOf('flasher-photo-tile')).toEqual([ROUTER.id, PROFILE.id]);
+    expect(byTestId('flasher-photo-modal')).not.toBeNull();
   });
 });

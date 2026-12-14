@@ -5,7 +5,8 @@ goes to MEDIA_ROOT/flasher/photos/ (served to staff only, AuthenticatedMediaView
 the row says what it shows and who sent it.
 
 For the staff page /staff/flasher/ (3.8): GET photos/ lists them, newest
-first, GET photos/<id>/image/ hands out the file (?thumb=1: a small JPEG)."""
+first, GET photos/<id>/image/ hands out the file (?thumb=1: a small JPEG),
+POST photos/<id>/delete/ removes a photo with its file."""
 
 import base64
 import binascii
@@ -210,6 +211,22 @@ def get_photo(photo_id):
     if photo is None or not photo.image:
         raise not_found()
     return photo
+
+
+def delete_photo(photo_id, user):
+    """POST photos/<id>/delete/ (staff): the row and its file (post_delete
+    in models.py) - audited with what it showed. An unknown id is a 404."""
+    try:
+        key = uuid.UUID(str(photo_id))
+    except ValueError:
+        raise not_found() from None
+    with transaction.atomic(using=DB):
+        photo = FlasherPhoto.objects.using(DB).select_for_update().filter(pk=key).first()
+        if photo is None:
+            raise not_found()
+        audit(user, Action.PHOTO_DELETED, serial=photo.serial, profile_id=photo.profile_id, photo=str(key))
+        photo.delete(using=DB)
+    return {"deleted": True, "id": str(key)}
 
 
 def photo_content(photo, thumb=False):

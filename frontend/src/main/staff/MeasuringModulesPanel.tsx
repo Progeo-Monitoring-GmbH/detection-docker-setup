@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { Spinner } from 'react-bootstrap';
-import { PlusLg } from 'react-bootstrap-icons';
+import { PencilSquare, PlusLg } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
 import { useSnackbar } from 'notistack';
 import { useAuth } from '../../../hooks/CoreAuthProvider';
@@ -135,10 +135,11 @@ const columns = (
     id: 'action',
     name: '',
     ignoreRowClick: true,
-    width: '120px',
+    width: '160px',
     cell: (row) => (
       <PillButton
         label={t('mm_edit')}
+        icon={<PencilSquare size={12} />}
         variant="ghost"
         onClick={() => onEdit(row)}
         testId="measuring-modules-edit"
@@ -149,7 +150,7 @@ const columns = (
 ];
 
 /**
- * /staff/sensors/: the inventory of the measuring modules (backend
+ * /staff/messmodule/: the inventory of the measuring modules (backend
  * werk/modules.py). The backend registers a module the first time it hears
  * of it; staff name it, note its hardware and use, add one before its first
  * use, and retire one. Every site measurement and production entry names its

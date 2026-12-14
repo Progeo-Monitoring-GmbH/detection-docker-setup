@@ -7,6 +7,7 @@ import {
   Buildings,
   Calendar3,
   ClipboardCheck,
+  Cpu,
   Database,
   DatabaseCheck,
   Images,
@@ -282,6 +283,14 @@ const HUB_GROUPS: HubGroupDef[] = [
             tabLabelKey: 'sidebar_tab_sensors',
             icon: Rulers,
             to: '/staff/sensors/',
+          },
+          {
+            // The measuring modules: their inventory and the QR codes on them.
+            key: 'measuring-modules',
+            labelKey: 'sidebar_measuring_modules',
+            tabLabelKey: 'sidebar_tab_measuring_modules',
+            icon: Cpu,
+            to: '/staff/messmodule/',
           },
           {
             // The manuSensor app's Kontrollmessung in the browser (Web Bluetooth).

@@ -6,7 +6,7 @@ module by itself the first time it hears of it (register: a site
 measurement, a QR code, a reservation, a production entry with
 "messmodul") - a measurement is never refused for an unknown module, it
 just brings a new one into the inventory. Staff complete it on
-/staff/sensors/ (name, hardware, use, notes) or add one before its first use
+/staff/messmodule/ (name, hardware, use, notes) or add one before its first use
 (create), and retire it (no new QR codes; its measurements stay).
 
 - GET   /v1/werk/messmodule/            (staff) module_rows()

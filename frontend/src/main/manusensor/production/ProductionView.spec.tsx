@@ -266,6 +266,10 @@ describe('ProductionView', () => {
     await click(byTestId('production-roll-confirm'));
     expect(byTestId('production-roll-dialog')).toBeNull();
     expect(byTestId('production-bar-tape')?.textContent).toContain('52,50 / 200,00 m');
+    // Counted ahead from the lead roll's marking (412 m) before anything is typed.
+    const meteringOfRow = (nr: string) => (byTestId('production-cell', `${nr}:metrierung`) as HTMLInputElement).value;
+    expect(['001130', '001131', '001132'].map(meteringOfRow)).toEqual(['438,85', '465,70', '492,55']);
+    expect(byTestId('production-metering-start-missing')).toBeNull();
 
     await typeInto('001130:r_platine', '99,87k');
     expect(focusedKey()).toBe('001130:r_aufgespult');
@@ -306,6 +310,26 @@ describe('ProductionView', () => {
     expect(reports[0]).toEqual(
       expect.objectContaining({ benutzer: 'werk.tester', aktives_blatt: 1, freigegebene_blaetter: [] }),
     );
+  });
+
+  it('counts ahead from rolls kept in the browser without a start, as the app', async () => {
+    localStorage.setItem(`progeo_werk_auftrag_${ORDER_ID}`, JSON.stringify({ tape: TAPE, lead: LEAD }));
+    await render(`/manusensor/produktion/?auftrag=${ORDER_ID}`);
+    expect((byTestId('production-cell', '001130:metrierung') as HTMLInputElement).value).toBe('438,85');
+  });
+
+  it('says so when the lead roll has no marking - and counts on from a typed Metrierung', async () => {
+    localStorage.setItem(
+      `progeo_werk_auftrag_${ORDER_ID}`,
+      JSON.stringify({ tape: TAPE, lead: { ...LEAD, start_metrierung_m: null, metrierung_m: null } }),
+    );
+    await render(`/manusensor/produktion/?auftrag=${ORDER_ID}`);
+    expect((byTestId('production-cell', '001130:metrierung') as HTMLInputElement).value).toBe('');
+    expect(byTestId('production-metering-start-missing')).not.toBeNull();
+
+    await typeInto('001130:metrierung', '500');
+    expect((byTestId('production-cell', '001131:metrierung') as HTMLInputElement).value).toBe('526,85');
+    expect(byTestId('production-metering-start-missing')).toBeNull();
   });
 
   it('marks a value it cannot read and stores "o" as open', async () => {

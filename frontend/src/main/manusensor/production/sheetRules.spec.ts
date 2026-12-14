@@ -71,6 +71,15 @@ describe('sheetRules', () => {
     expect(meteringOf(rows)).toEqual([438.85, 464.2, 500, 522.35, 600, null, null]);
     // Without any start nothing can be counted.
     expect(meteringOf([{ manualM: null, fixedM: null, leadTotalM: 10 }])).toEqual([null]);
+    // A value stored with the entry (counted on the tablet) stands in where nothing is counted - and is counted on.
+    expect(
+      meteringOf([
+        { manualM: null, fixedM: null, leadTotalM: 10, storedM: 512 },
+        { manualM: null, fixedM: null, leadTotalM: 10 },
+      ]),
+    ).toEqual([512, 522]);
+    // Counted here beats the stored value.
+    expect(meteringOf([{ manualM: null, fixedM: null, leadTotalM: 10, storedM: 1, leadStart: { startM: 100 } }])).toEqual([110]);
   });
 
   it('knows what is left on the rolls', () => {

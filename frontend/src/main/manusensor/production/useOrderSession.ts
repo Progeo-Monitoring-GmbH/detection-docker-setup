@@ -89,6 +89,7 @@ const meteringById = (sensors: WerkSensor[], entries: Record<string, Entry>, sta
         fixedM: isComplete(entry) && !entry?.metrierung_manuell ? (entry?.metrierung_m ?? null) : null,
         leadTotalM: sensor.vorlauf_gesamt_m,
         leadStart: byBefore.has(sensor.id) ? { startM: byBefore.get(sensor.id) ?? null } : undefined,
+        storedM: entry && !entry.metrierung_manuell ? (entry.metrierung_m ?? null) : null,
       };
     }),
   );
@@ -301,9 +302,27 @@ export const useOrderSession = (orderId: string, me: WerkMe) => {
         for (const entry of pending) {
           merged[entry.sensor_record_id] = entry;
         }
+        // Rolls chosen without a known start (or before there were starts): the Metrierung counts on
+        // from the lead roll's marking from the first open band on (the app's startLeadCountingIfMissing).
+        const marking = d.local.lead ? markingOf(d.local.lead) : null;
+        const first =
+          marking != null && !d.local.leadStarts.length
+            ? (loaded.order.sensoren ?? []).find(
+                (sensor) => !producedElsewhere(sensor, merged) && !isComplete(merged[sensor.id]),
+              )
+            : undefined;
+        const leadStarts =
+          first && d.local.lead
+            ? [{ before: first.id, startM: marking, roll: d.local.lead.nummer }]
+            : d.local.leadStarts;
         return {
           entries: merged,
-          local: { ...d.local, pending, released: d.local.released.filter((n) => !backendReleased.has(n)) },
+          local: {
+            ...d.local,
+            leadStarts,
+            pending,
+            released: d.local.released.filter((n) => !backendReleased.has(n)),
+          },
         };
       });
       const loadedSheets = sheetsOf(loaded.order.sensoren ?? []);
@@ -569,8 +588,10 @@ export const useOrderSession = (orderId: string, me: WerkMe) => {
           ...d.local,
           tape,
           lead,
+          // As the app: only a known marking starts the counting (else it goes on from the
+          // band before, or the first Metrierung is typed).
           leadStarts:
-            first && !d.local.leadStarts.length
+            first && !d.local.leadStarts.length && markingOf(lead) != null
               ? [{ before: first.id, startM: markingOf(lead), roll: lead.nummer }]
               : d.local.leadStarts,
         },
@@ -669,6 +690,8 @@ export const useOrderSession = (orderId: string, me: WerkMe) => {
     tape: local.tape,
     lead: local.lead,
     needsRolls: !local.tape || !local.lead,
+    /** The next band's Metrierung can't be counted (no marking of the lead roll): the first one is typed. */
+    meteringStartMissing: Boolean(local.lead && open.length && metering.get(open[0].id) == null),
     tapeLeft,
     lastTapeNr: tapeLeft ? (open[tapeLeft - 1]?.nr ?? null) : null,
     leadRest,

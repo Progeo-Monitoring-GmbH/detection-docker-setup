@@ -51,7 +51,7 @@ MEASURES = ("r_platine", "r_aufgespult", "r_kurzschluss")
 MEASURE_LABELS = {"r_platine": "①", "r_aufgespult": "②", "r_kurzschluss": "③"}
 MEASURE_FIELDS = tuple(f"{name}_{part}" for name in MEASURES for part in ("ohm", "status"))
 # What an entry stores of the app's row (erfasst_von: the account).
-# messmodul_id: the measuring module's ID (werk/modules.py), optional - the tablet app doesn't send it yet.
+# messmodul_id: the measuring module of the last measured value (werk/modules.py) - null for typed values.
 VALUE_FIELDS = (*MEASURE_FIELDS, "metrierung_m", "metrierung_manuell", "messband_rolle", "vorlauf_rolle",
                 "tag_uid", "tag_text", "erfasst_von", "erfasst_am", "quelle", "messmodul_id")
 SOURCES = ("manuell", "modul")
