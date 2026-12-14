@@ -40,7 +40,7 @@ const ManuSensorView = () => {
       <ModulePanel
         state={module.state}
         support={support}
-        onConnect={() => void module.choose()}
+        onConnect={(everyDevice) => void module.choose(everyDevice)}
         onDisconnect={module.disconnect}
       />
       <SensorPanel

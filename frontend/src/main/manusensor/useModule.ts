@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { BleModule, type ConnectionState, isChooserCancelled } from './bleModule';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { BleConnectError, BleModule, type ConnectionState, type ConnectProblem } from './bleModule';
 import {
   AVERAGE_WINDOW_MS,
   averageLive,
@@ -33,6 +33,8 @@ export type ModuleState = {
   tag: TagOnModule | null;
   measuring: boolean;
   notice: ModuleNotice | null;
+  /** Why the last try to connect failed (with the browser's message) - null once connected. */
+  problem: { kind: ConnectProblem; message: string } | null;
   /** Messages the link cut off - the browser's MTU is too small. */
   cutMessages: number;
 };
@@ -47,6 +49,7 @@ const INITIAL: ModuleState = {
   tag: null,
   measuring: false,
   notice: null,
+  problem: null,
   cutMessages: 0,
 };
 
@@ -68,12 +71,15 @@ type Handlers = {
  */
 export const useModule = ({ onMeasurement, onTag }: Handlers) => {
   const [state, setState] = useState<ModuleState>(INITIAL);
+  // The newest state and handlers for the module's events (they come outside render).
   const stateRef = useRef(state);
-  stateRef.current = state;
   const onMeasurementRef = useRef(onMeasurement);
-  onMeasurementRef.current = onMeasurement;
   const onTagRef = useRef(onTag);
-  onTagRef.current = onTag;
+  useLayoutEffect(() => {
+    stateRef.current = state;
+    onMeasurementRef.current = onMeasurement;
+    onTagRef.current = onTag;
+  });
   const measureTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Legacy firmware: the live values of the running average window. */
   const liveWindow = useRef<LiveSample[] | null>(null);
@@ -163,53 +169,59 @@ export const useModule = ({ onMeasurement, onTag }: Handlers) => {
   );
 
   const handleMessageRef = useRef(handleMessage);
-  handleMessageRef.current = handleMessage;
-  const moduleRef = useRef<BleModule | null>(null);
-  if (!moduleRef.current) {
-    moduleRef.current = new BleModule({
-      onMessage: (message) => handleMessageRef.current(message),
-      onState: (connection, name) =>
-        setState((s) => {
-          const lost = connection !== 'verbunden';
-          return {
-            ...s,
-            connection,
-            name: name ?? s.name,
-            // A new connection asks again what it is; a lost one has no live value.
-            info: connection === 'getrennt' ? EMPTY_INFO : s.info,
-            live: lost ? null : s.live,
-            tag: lost ? null : s.tag,
-            measuring: lost ? false : s.measuring,
-          };
-        }),
-      onCutMessage: () => setState((s) => ({ ...s, cutMessages: s.cutMessages + 1 })),
-    });
-  }
+  useLayoutEffect(() => {
+    handleMessageRef.current = handleMessage;
+  });
+  const [module] = useState(
+    () =>
+      new BleModule({
+        onMessage: (message) => handleMessageRef.current(message),
+        onState: (connection, name) =>
+          setState((s) => {
+            const lost = connection !== 'verbunden';
+            return {
+              ...s,
+              connection,
+              name: name ?? s.name,
+              // A new connection asks again what it is; a lost one has no live value.
+              info: connection === 'getrennt' ? EMPTY_INFO : s.info,
+              live: lost ? null : s.live,
+              tag: lost ? null : s.tag,
+              measuring: lost ? false : s.measuring,
+              problem: connection === 'verbunden' ? null : s.problem,
+            };
+          }),
+        onCutMessage: () => setState((s) => ({ ...s, cutMessages: s.cutMessages + 1 })),
+      }),
+  );
   useEffect(
     () => () => {
       if (measureTimer.current) {
         clearTimeout(measureTimer.current);
       }
-      moduleRef.current?.disconnect();
+      module.disconnect();
     },
-    [],
+    [module],
   );
 
-  const choose = useCallback(async () => {
-    setState((s) => ({ ...s, notice: null }));
-    try {
-      await moduleRef.current?.choose();
-    } catch (error) {
-      if (!isChooserCancelled(error)) {
-        setState((s) => ({
-          ...s,
-          notice: { key: 'ms_connect_failed', values: { message: String((error as Error)?.message ?? error) } },
-        }));
+  /** The browser's chooser - `everyDevice`: every Bluetooth device, not only the modules. */
+  const choose = useCallback(
+    async (everyDevice = false) => {
+      setState((s) => ({ ...s, notice: null, problem: null }));
+      try {
+        await module.choose(everyDevice);
+      } catch (error) {
+        const problem =
+          error instanceof BleConnectError
+            ? { kind: error.problem, message: error.message }
+            : { kind: 'unbekannt' as const, message: String((error as Error)?.message ?? error) };
+        setState((s) => ({ ...s, problem }));
       }
-    }
-  }, []);
+    },
+    [module],
+  );
 
-  const disconnect = useCallback(() => moduleRef.current?.disconnect(), []);
+  const disconnect = useCallback(() => module.disconnect(), [module]);
 
   /** Legacy firmware: the mean of the live values over 1.5 s. */
   const averageWindow = useCallback(() => {
@@ -251,8 +263,7 @@ export const useModule = ({ onMeasurement, onTag }: Handlers) => {
 
   /** "MESSEN": the module measures (firmware 2.x), else the page averages the live values. */
   const measure = useCallback(async () => {
-    const module = moduleRef.current;
-    if (!module?.connected || stateRef.current.measuring) {
+    if (!module.connected || stateRef.current.measuring) {
       return;
     }
     setState((s) => ({ ...s, measuring: true, notice: null }));
@@ -266,7 +277,7 @@ export const useModule = ({ onMeasurement, onTag }: Handlers) => {
     } catch (error) {
       finishMeasuring({ key: 'ms_send_failed', values: { message: String((error as Error)?.message ?? error) } });
     }
-  }, [averageWindow, finishMeasuring]);
+  }, [averageWindow, finishMeasuring, module]);
 
   const clearNotice = useCallback(() => setState((s) => ({ ...s, notice: null })), []);
 

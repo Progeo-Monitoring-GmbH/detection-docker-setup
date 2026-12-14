@@ -38,8 +38,34 @@ export const SupportNotice = ({ support }: { support: Support }) => {
 type ModuleProps = {
   state: ModuleState;
   support: Support;
-  onConnect: () => void;
+  /** `everyDevice`: the chooser lists every Bluetooth device, not only the modules. */
+  onConnect: (everyDevice?: boolean) => void;
   onDisconnect: () => void;
+};
+
+const HELP_STEPS = ['ms_help_busy', 'ms_help_pairing', 'ms_help_permission', 'ms_help_module'];
+
+/** "Modul wird nicht gefunden?" - what keeps the browser from the module (open after a failed try). */
+const ConnectHelp = ({ open, onEveryDevice }: { open: boolean; onEveryDevice: () => void }) => {
+  const { t } = useTranslation();
+  return (
+    <details className="ms-help" open={open} data-testid="manusensor-help">
+      <summary>{t('ms_help_title')}</summary>
+      <ol>
+        {HELP_STEPS.map((key) => (
+          <li key={key}>{t(key)}</li>
+        ))}
+        <li>
+          {t('ms_help_every_device')}{' '}
+          <PillButton
+            label={t('ms_help_every_device_button')}
+            onClick={onEveryDevice}
+            testId="manusensor-every-device"
+          />
+        </li>
+      </ol>
+    </details>
+  );
 };
 
 /** The measuring module: connect through the browser's chooser, its state, battery and firmware. */
@@ -58,7 +84,7 @@ export const ModulePanel = ({ state, support, onConnect, onDisconnect }: ModuleP
             variant="accent"
             icon={<Bluetooth aria-hidden />}
             label={t('ms_module_connect')}
-            onClick={onConnect}
+            onClick={() => onConnect()}
             disabled={support !== 'ok'}
             testId="manusensor-connect"
           />
@@ -78,6 +104,28 @@ export const ModulePanel = ({ state, support, onConnect, onDisconnect }: ModuleP
         {info.usb && <span>{t('ms_module_usb')}</span>}
       </div>
       {connection === 'getrennt' && support === 'ok' && <p className="ms-hint">{t('ms_module_hint')}</p>}
+      {state.problem && (
+        <div
+          className={`ms-notice ms-notice--${state.problem.kind === 'abgebrochen' ? 'info' : 'error'}`}
+          data-testid="manusensor-problem"
+          data-test-key={state.problem.kind}
+        >
+          <span>
+            {t(`ms_problem_${state.problem.kind}`)}
+            {['belegt', 'unbekannt'].includes(state.problem.kind) && (
+              <span className="ms-problem-detail"> ({state.problem.message})</span>
+            )}
+          </span>
+        </div>
+      )}
+      {connection !== 'verbunden' && support === 'ok' && (
+        // Opened anew (key) when a try fails - the user may have closed it before.
+        <ConnectHelp
+          key={state.problem?.kind ?? 'none'}
+          open={Boolean(state.problem)}
+          onEveryDevice={() => onConnect(true)}
+        />
+      )}
       {lowBattery && <div className="ms-notice ms-notice--warning">{t('ms_warning_akku')}</div>}
       {connection === 'verbunden' && !info.nfcReady && (
         <div className="ms-notice ms-notice--warning">{t('ms_module_nfc_broken')}</div>

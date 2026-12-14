@@ -93,6 +93,30 @@
   }
 }
 
+.ms-problem-detail {
+  opacity: 0.75;
+  font-size: 0.85rem;
+}
+
+.ms-help {
+  margin-top: 0.75rem;
+}
+
+.ms-help summary {
+  cursor: pointer;
+  color: #2f5d8a;
+  font-weight: 600;
+}
+
+.ms-help ol {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.ms-help li {
+  margin-bottom: 0.4rem;
+}
+
 /* The sensor */
 .ms-chosen-head {
   display: flex;

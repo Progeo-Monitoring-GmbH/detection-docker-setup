@@ -4760,7 +4760,25 @@ const en = {
   ms_measure_hint_old: 'Old module firmware: the page averages the live values over 1.5 s.',
   ms_close: 'Close',
   ms_module_said: 'The module did not measure: {{message}}',
-  ms_connect_failed: 'Connecting failed: {{message}}',
+  ms_problem_abgebrochen:
+    'No module was chosen. If it did not show up in the list, see "Module not found?" below.',
+  ms_problem_kein_adapter: 'Bluetooth is off or this device has none - switch Bluetooth on and try again.',
+  ms_problem_gesperrt:
+    'The browser may not use Bluetooth. Allow it for this site, and on Android give Chrome the permission "Nearby devices" (older Android: location, with location switched on).',
+  ms_problem_belegt:
+    'The module was found but the connection failed - is it still connected to the manuSensor app or another device, or out of range? The page keeps trying.',
+  ms_problem_kein_modul: 'The chosen device is no ProGeo measuring module (no measuring service).',
+  ms_problem_unbekannt: 'Connecting failed.',
+  ms_help_title: 'Module not found?',
+  ms_help_busy:
+    'The module takes only one connection at a time and is invisible while it has one. If the manuSensor app is connected to it (also in the background), tap "Disconnect" there under "Module" or close the app - or switch the module off and on.',
+  ms_help_pairing:
+    'The browser asks "… wants to pair": this only lets this page talk to the module, it is no Bluetooth pairing with the website. Choose "XIAO-R-…" there and confirm. Do not pair the module in the tablet’s Bluetooth settings - if it is paired there, unpair it.',
+  ms_help_permission:
+    'Bluetooth on the tablet must be on. On Android, Chrome needs the permission "Nearby devices" (older Android: location, and location switched on).',
+  ms_help_module: 'Is the module switched on, charged and close by?',
+  ms_help_every_device: 'Still not in the list? Show every Bluetooth device and choose the module there.',
+  ms_help_every_device_button: 'Show every Bluetooth device',
   ms_measure_timeout: 'The module delivered no measurement.',
   ms_send_failed: 'The command did not reach the module: {{message}}',
   ms_average_too_few: 'Too few live values - measure again.',

@@ -4898,7 +4898,25 @@ const de: Record<keyof typeof en, string> = {
   ms_measure_hint_old: 'Alte Modul-Firmware: Die Seite mittelt die Live-Werte über 1,5 s.',
   ms_close: 'Schließen',
   ms_module_said: 'Das Modul hat nicht gemessen: {{message}}',
-  ms_connect_failed: 'Verbinden fehlgeschlagen: {{message}}',
+  ms_problem_abgebrochen:
+    'Kein Modul ausgewählt. Erschien es nicht in der Liste, siehe unten „Modul wird nicht gefunden?“.',
+  ms_problem_kein_adapter: 'Bluetooth ist aus oder fehlt diesem Gerät – Bluetooth einschalten und nochmal versuchen.',
+  ms_problem_gesperrt:
+    'Der Browser darf Bluetooth nicht nutzen. Für diese Seite erlauben, und unter Android Chrome die Berechtigung „Geräte in der Nähe“ geben (ältere Android-Versionen: Standort, und Standort eingeschaltet).',
+  ms_problem_belegt:
+    'Das Modul wurde gefunden, aber die Verbindung schlug fehl – ist es noch mit der manuSensor-App oder einem anderen Gerät verbunden oder außer Reichweite? Die Seite versucht es weiter.',
+  ms_problem_kein_modul: 'Das gewählte Gerät ist kein ProGeo-Messmodul (kein Messdienst).',
+  ms_problem_unbekannt: 'Verbinden fehlgeschlagen.',
+  ms_help_title: 'Modul wird nicht gefunden?',
+  ms_help_busy:
+    'Das Modul nimmt nur eine Verbindung gleichzeitig an und ist währenddessen unsichtbar. Ist die manuSensor-App mit ihm verbunden (auch im Hintergrund), dort unter „Modul“ auf „Trennen“ tippen oder die App beenden – oder das Modul aus- und wieder einschalten.',
+  ms_help_pairing:
+    'Der Browser fragt „… möchte koppeln“: Das gibt nur dieser Seite Zugriff auf das Modul, es ist keine Bluetooth-Kopplung mit der Website. Dort „XIAO-R-…“ wählen und bestätigen. Das Modul nicht in den Bluetooth-Einstellungen des Tablets koppeln – ist es dort gekoppelt, entkoppeln.',
+  ms_help_permission:
+    'Bluetooth am Tablet muss an sein. Unter Android braucht Chrome die Berechtigung „Geräte in der Nähe“ (ältere Android-Versionen: Standort, und Standort eingeschaltet).',
+  ms_help_module: 'Ist das Modul eingeschaltet, geladen und in der Nähe?',
+  ms_help_every_device: 'Immer noch nicht in der Liste? Alle Bluetooth-Geräte anzeigen und dort das Modul wählen.',
+  ms_help_every_device_button: 'Alle Bluetooth-Geräte anzeigen',
   ms_measure_timeout: 'Das Modul hat keine Messung geliefert.',
   ms_send_failed: 'Der Befehl kam nicht beim Modul an: {{message}}',
   ms_average_too_few: 'Zu wenige Live-Werte – bitte nochmal messen.',

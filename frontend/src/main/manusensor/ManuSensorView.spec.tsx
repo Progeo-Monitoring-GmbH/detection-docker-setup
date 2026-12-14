@@ -286,4 +286,55 @@ describe('ManuSensorView', () => {
     expect(byTestId('manusensor-support')?.textContent).toContain('ms_support_browser');
     expect((byTestId('manusensor-connect') as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it('explains a closed chooser and offers every Bluetooth device', async () => {
+    // Closed - or no module in the list (still connected to the app).
+    requestDevice.mockRejectedValueOnce(
+      new DOMException('User cancelled the requestDevice() chooser.', 'NotFoundError'),
+    );
+    await render();
+    await click(byTestId('manusensor-connect'));
+    expect(byTestId('manusensor-problem', 'abgebrochen')).not.toBeNull();
+    expect((byTestId('manusensor-help') as HTMLDetailsElement).open).toBe(true);
+    expect(byTestId('manusensor-help')?.textContent).toContain('ms_help_busy');
+
+    await click(byTestId('manusensor-every-device'));
+    expect(requestDevice).toHaveBeenLastCalledWith({ acceptAllDevices: true, optionalServices: [NUS_SERVICE] });
+    expect(byTestId('manusensor-module-state')?.textContent).toContain('ms_connection_verbunden');
+    expect(byTestId('manusensor-problem')).toBeNull();
+    expect(byTestId('manusensor-help')).toBeNull();
+  });
+
+  it('says when Bluetooth is off', async () => {
+    requestDevice.mockRejectedValueOnce(new DOMException('Bluetooth adapter not available.', 'NotFoundError'));
+    await render();
+    await click(byTestId('manusensor-connect'));
+    expect(byTestId('manusensor-problem', 'kein_adapter')).not.toBeNull();
+  });
+
+  it('keeps trying a module that is busy', async () => {
+    server.connect.mockRejectedValueOnce(new DOMException('Connection failed for unknown reason.', 'NetworkError'));
+    await render();
+    await click(byTestId('manusensor-connect'));
+    expect(byTestId('manusensor-problem', 'belegt')?.textContent).toContain('Connection failed for unknown reason.');
+    expect(byTestId('manusensor-module-state')?.textContent).toContain('ms_connection_verloren');
+    // The next try (1 s later) finds it free.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1_100));
+    });
+    await flush();
+    expect(byTestId('manusensor-module-state')?.textContent).toContain('ms_connection_verbunden');
+    expect(byTestId('manusensor-problem')).toBeNull();
+  });
+
+  it('gives up on a device that is no measuring module', async () => {
+    server.getPrimaryService.mockRejectedValueOnce(
+      new DOMException(`No Services matching UUID ${NUS_SERVICE} found in Device.`, 'NotFoundError'),
+    );
+    await render();
+    await click(byTestId('manusensor-every-device'));
+    expect(byTestId('manusensor-problem', 'kein_modul')).not.toBeNull();
+    expect(byTestId('manusensor-module-state')?.textContent).toContain('ms_connection_getrennt');
+    expect(server.disconnect).toHaveBeenCalled();
+  });
 });

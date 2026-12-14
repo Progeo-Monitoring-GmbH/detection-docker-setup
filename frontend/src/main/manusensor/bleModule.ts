@@ -33,10 +33,9 @@ type GattServer = {
   getPrimaryService(uuid: string): Promise<Service>;
 };
 export type BleDevice = EventTarget & { id: string; name?: string; gatt?: GattServer };
-type RequestOptions = {
-  filters: { namePrefix?: string; services?: string[] }[];
-  optionalServices: string[];
-};
+type RequestOptions =
+  | { filters: { namePrefix?: string; services?: string[] }[]; optionalServices: string[] }
+  | { acceptAllDevices: true; optionalServices: string[] };
 type Bluetooth = { requestDevice(options: RequestOptions): Promise<BleDevice> };
 
 const bluetooth = () => (navigator as Navigator & { bluetooth?: Bluetooth }).bluetooth;
@@ -64,8 +63,57 @@ const RECONNECT_DELAYS_MS = [1_000, 2_000, 5_000, 10_000];
 /** The app asks for the status 300 ms after connecting - the firmware sends it itself too. */
 const STATUS_DELAY_MS = 300;
 
-/** The user closed the browser's chooser without picking a module. */
-export const isChooserCancelled = (error: unknown) => (error as { name?: string })?.name === 'NotFoundError';
+/**
+ * Why connecting failed, for the page's hint:
+ * - abgebrochen: the chooser was closed without a module - also when none
+ *   showed up (e.g. it is still connected to the manuSensor app: a module
+ *   takes one connection and doesn't advertise while it has one)
+ * - kein_adapter: Bluetooth is off or the device has none
+ * - gesperrt: the browser may not use Bluetooth (site setting, Android's
+ *   "Nearby devices" / location permission of Chrome)
+ * - belegt: found, but the connection failed (busy with another device, out of range)
+ * - kein_modul: the chosen device has no measuring service
+ */
+export type ConnectProblem = 'abgebrochen' | 'kein_adapter' | 'gesperrt' | 'belegt' | 'kein_modul' | 'unbekannt';
+
+export class BleConnectError extends Error {
+  constructor(
+    readonly problem: ConnectProblem,
+    readonly cause: unknown,
+  ) {
+    super(String((cause as Error)?.message ?? cause));
+    this.name = 'BleConnectError';
+  }
+}
+
+const errorName = (error: unknown) => (error as { name?: string })?.name ?? '';
+const errorText = (error: unknown) => String((error as Error)?.message ?? error);
+
+/** A failed requestDevice() (the chooser). */
+export const chooserProblem = (error: unknown): ConnectProblem => {
+  const name = errorName(error);
+  if (name === 'NotFoundError') {
+    return /adapter/i.test(errorText(error)) ? 'kein_adapter' : 'abgebrochen';
+  }
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    return 'gesperrt';
+  }
+  return 'unbekannt';
+};
+
+/** A failed connection to the chosen device. */
+export const connectionProblem = (error: unknown): ConnectProblem => {
+  const name = errorName(error);
+  if (name === 'NotFoundError') {
+    // "No Services matching UUID ... found in Device."
+    return 'kein_modul';
+  }
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    return 'gesperrt';
+  }
+  // NetworkError: "Connection failed for unknown reason", "GATT Server is disconnected", ...
+  return 'belegt';
+};
 
 export class BleModule {
   private device: BleDevice | null = null;
@@ -90,18 +138,32 @@ export class BleModule {
     return Boolean(this.device?.gatt?.connected && this.rx);
   }
 
-  /** Opens the browser's chooser (needs a click) and connects to the chosen module. */
-  async choose() {
+  /**
+   * Opens the browser's chooser (needs a click) and connects to the chosen
+   * module - BleConnectError if not. `everyDevice`: the chooser lists every
+   * Bluetooth device, not only those named XIAO-R-... (for a phone that
+   * doesn't see the name, which the module sends in its scan response).
+   */
+  async choose(everyDevice = false) {
     const api = bluetooth();
     if (!api) {
-      throw new Error('Web Bluetooth not available');
+      throw new BleConnectError('kein_adapter', new Error('Web Bluetooth not available'));
     }
-    const device = await api.requestDevice({
-      // The name is in the scan response; the service is listed for modules
-      // that advertise it.
-      filters: [{ namePrefix: NAME_PREFIX }, { services: [NUS_SERVICE] }],
-      optionalServices: [NUS_SERVICE],
-    });
+    let device: BleDevice;
+    try {
+      device = await api.requestDevice(
+        everyDevice
+          ? { acceptAllDevices: true, optionalServices: [NUS_SERVICE] }
+          : {
+              // The name is in the scan response; the service is listed for
+              // modules that advertise it.
+              filters: [{ namePrefix: NAME_PREFIX }, { services: [NUS_SERVICE] }],
+              optionalServices: [NUS_SERVICE],
+            },
+      );
+    } catch (error) {
+      throw new BleConnectError(chooserProblem(error), error);
+    }
     this.release();
     this.device = device;
     device.addEventListener('gattserverdisconnected', this.handleDisconnect);
@@ -163,10 +225,17 @@ export class BleModule {
         return;
       }
       this.rx = null;
+      const problem = connectionProblem(error);
+      if (problem === 'kein_modul') {
+        // Not a measuring module - trying again won't change that.
+        this.disconnect();
+        throw new BleConnectError(problem, error);
+      }
       this.scheduleReconnect();
       if (this.attempt === 1) {
-        // The first try failed: tell the caller (later tries only change the state).
-        throw error;
+        // The first try failed: tell the caller (later tries only change the
+        // state - a busy module connects once it is free).
+        throw new BleConnectError(problem, error);
       }
     }
   }

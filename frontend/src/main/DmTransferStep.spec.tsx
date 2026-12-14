@@ -62,6 +62,7 @@ const { default: DmTransferStep } = await import('./DmTransferStep');
 
 let container: HTMLDivElement;
 let root: Root;
+const POINTER_CAPTURE = ['setPointerCapture', 'releasePointerCapture', 'hasPointerCapture'] as const;
 
 beforeEach(() => {
   api.posts.length = 0;
@@ -79,6 +80,14 @@ beforeEach(() => {
   // Client pixels are plan pixels (jsdom has no layout).
   const identity = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0, inverse: () => identity };
   (SVGSVGElement.prototype as unknown as { getScreenCTM: () => unknown }).getScreenCTM = () => identity;
+  // jsdom 31.2 has pointer capture and throws for the synthetic pointer (id 0)
+  // of these MouseEvents, which never had a real pointerdown.
+  // Own properties of SVGElement.prototype, so deleting them restores jsdom's.
+  Object.assign(SVGElement.prototype, {
+    setPointerCapture: () => undefined,
+    releasePointerCapture: () => undefined,
+    hasPointerCapture: () => false,
+  });
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -88,6 +97,9 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   delete (SVGSVGElement.prototype as unknown as { getScreenCTM?: unknown }).getScreenCTM;
+  for (const name of POINTER_CAPTURE) {
+    delete (SVGElement.prototype as unknown as Record<string, unknown>)[name];
+  }
 });
 
 const byTestId = (id: string) => container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
