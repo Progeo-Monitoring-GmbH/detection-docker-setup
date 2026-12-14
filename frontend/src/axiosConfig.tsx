@@ -252,9 +252,9 @@ export default class axiosConfig {
     );
   }
 
-  /** POST / PATCH: the same handling, only the method differs. */
+  /** POST / PATCH / PUT: the same handling, only the method differs. */
   private static async perform_write(
-    method: 'post' | 'patch',
+    method: 'post' | 'patch' | 'put',
     auth: AuthContextType | undefined,
     url: string,
     data,
@@ -300,6 +300,25 @@ export default class axiosConfig {
   ) {
     return axiosConfig.perform_write(
       'patch',
+      auth,
+      url,
+      data,
+      callBackSuccess,
+      callBackError,
+      config,
+    );
+  }
+
+  static async perform_put(
+    auth: AuthContextType | undefined,
+    url: string,
+    data,
+    callBackSuccess,
+    callBackError = defaultErrorCallback,
+    config: IConfig = {},
+  ) {
+    return axiosConfig.perform_write(
+      'put',
       auth,
       url,
       data,

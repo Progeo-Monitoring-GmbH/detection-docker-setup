@@ -34,7 +34,7 @@ type GattServer = {
 };
 export type BleDevice = EventTarget & { id: string; name?: string; gatt?: GattServer };
 type RequestOptions =
-  | { filters: { namePrefix?: string; services?: string[] }[]; optionalServices: string[] }
+  | { filters: { name?: string; namePrefix?: string; services?: string[] }[]; optionalServices: string[] }
   | { acceptAllDevices: true; optionalServices: string[] };
 type Bluetooth = { requestDevice(options: RequestOptions): Promise<BleDevice> };
 
@@ -90,7 +90,7 @@ const errorName = (error: unknown) => (error as { name?: string })?.name ?? '';
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
 
 /** A failed requestDevice() (the chooser). */
-export const chooserProblem = (error: unknown): ConnectProblem => {
+const chooserProblem = (error: unknown): ConnectProblem => {
   const name = errorName(error);
   if (name === 'NotFoundError') {
     return /adapter/i.test(errorText(error)) ? 'kein_adapter' : 'abgebrochen';
@@ -102,7 +102,7 @@ export const chooserProblem = (error: unknown): ConnectProblem => {
 };
 
 /** A failed connection to the chosen device. */
-export const connectionProblem = (error: unknown): ConnectProblem => {
+const connectionProblem = (error: unknown): ConnectProblem => {
   const name = errorName(error);
   if (name === 'NotFoundError') {
     // "No Services matching UUID ... found in Device."
@@ -143,8 +143,9 @@ export class BleModule {
    * module - BleConnectError if not. `everyDevice`: the chooser lists every
    * Bluetooth device, not only those named XIAO-R-... (for a phone that
    * doesn't see the name, which the module sends in its scan response).
+   * `moduleId`: only that module (XIAO-R-<ID> - the one of the QR code).
    */
-  async choose(everyDevice = false) {
+  async choose(everyDevice = false, moduleId: string | null = null) {
     const api = bluetooth();
     if (!api) {
       throw new BleConnectError('kein_adapter', new Error('Web Bluetooth not available'));
@@ -157,7 +158,9 @@ export class BleModule {
           : {
               // The name is in the scan response; the service is listed for
               // modules that advertise it.
-              filters: [{ namePrefix: NAME_PREFIX }, { services: [NUS_SERVICE] }],
+              filters: moduleId
+                ? [{ name: `${NAME_PREFIX}${moduleId}` }]
+                : [{ namePrefix: NAME_PREFIX }, { services: [NUS_SERVICE] }],
               optionalServices: [NUS_SERVICE],
             },
       );

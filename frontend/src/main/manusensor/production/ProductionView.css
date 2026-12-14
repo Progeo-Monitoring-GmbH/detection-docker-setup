@@ -1,0 +1,283 @@
+/* /manusensor/produktion/ - the production record dm (ProductionView). Prefix mp-. */
+
+/* Wider than the Kontrollmessung: the sheet has ten columns. */
+.ms-page.mp-page {
+  max-width: 1400px;
+}
+
+.mp-muted,
+.mp-hint {
+  color: #6e6868;
+  font-size: 0.85rem;
+  margin: 0.4rem 0 0;
+}
+
+/* ------------------------------------------------------------ order list */
+
+.mp-list-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  width: 100%;
+}
+
+/* ------------------------------------------------------------ bars */
+
+.mp-bar {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: #fbe3dc;
+  overflow: hidden;
+}
+
+.mp-bar-fill {
+  display: block;
+  height: 100%;
+  background: #2f6fd6;
+}
+
+.mp-bar-fill--done {
+  background: #2e8b57;
+}
+
+.mp-order {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.mp-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.mp-head h2 {
+  font-size: 1.2rem;
+  font-weight: 700;
+  margin: 0;
+  flex: 1 1 18rem;
+}
+
+.mp-me {
+  font-weight: 600;
+}
+
+.mp-pdf {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.mp-bars {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.mp-bar-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 10px;
+  background: #f3f1f0;
+  text-align: left;
+}
+
+button.mp-bar-box--button {
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+button.mp-bar-box--button:hover,
+button.mp-bar-box--button:focus-visible {
+  border-color: #c9c3c1;
+}
+
+.mp-bar-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.mp-bar-hint {
+  font-size: 0.8rem;
+  color: #6e6868;
+}
+
+.mp-bar-hint--warn {
+  color: #b35a00;
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------------ sheet */
+
+.mp-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.mp-side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.mp-sheet-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.mp-sheet-spacer {
+  flex: 1;
+}
+
+.mp-released {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: #2e8b57;
+  font-weight: 600;
+}
+
+.mp-nr {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.mp-roll-change {
+  color: #2f5d8a;
+}
+
+.mp-paper {
+  font-size: 0.75rem;
+  color: #6e6868;
+}
+
+.mp-unsent {
+  color: #9a7208;
+}
+
+.mp-rejected {
+  color: #c44d26;
+}
+
+/* A cell of the sheet: looks like the form, a field only when it is edited. */
+input.mp-cell {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  padding: 0.2rem 0.35rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+input.mp-cell:focus,
+input.mp-cell.mp-cell--active {
+  outline: none;
+  border-color: #d9a400;
+  background: #fff8e1;
+}
+
+input.mp-cell[readonly] {
+  cursor: default;
+}
+
+input.mp-cell.is-invalid {
+  border-color: #c44d26;
+  background: #fbeae4;
+}
+
+input.mp-cell.mp-flag-ok {
+  color: #2e7d32;
+}
+
+input.mp-cell.mp-flag-warn {
+  color: #9a7208;
+  background: #fbf3de;
+}
+
+input.mp-cell.mp-flag-bad {
+  color: #c62828;
+  background: #fde7e7;
+}
+
+/* The Metrierung counted on from the row above: italic, as in the app. */
+input.mp-cell.mp-metering {
+  font-weight: 500;
+}
+
+input.mp-cell.mp-metering--auto {
+  font-style: italic;
+  color: #4d4848;
+}
+
+.rdt_TableRow.mp-row-locked {
+  background: #f1efee;
+}
+
+.rdt_TableRow.mp-row-paper {
+  color: #8c8686;
+}
+
+.mp-flagged-list {
+  columns: 3;
+  margin: 0;
+}
+
+/* ------------------------------------------------------------ roll dialog */
+
+.modal-dialog.mp-roll-modal {
+  max-width: min(50vw, 640px);
+}
+
+.mp-roll-section {
+  margin-bottom: 1rem;
+}
+
+.mp-roll-section legend {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.mp-roll-new {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+/* ------------------------------------------------------------ narrow screens */
+
+@media (max-width: 1100px) {
+  .mp-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .mp-bars {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .modal-dialog.mp-roll-modal {
+    max-width: none;
+  }
+
+  .mp-roll-new {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

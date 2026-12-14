@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { Form, Spinner } from 'react-bootstrap';
 import { Bluetooth, CheckCircleFill, ExclamationTriangleFill, Tag } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
@@ -41,6 +41,8 @@ type ModuleProps = {
   /** `everyDevice`: the chooser lists every Bluetooth device, not only the modules. */
   onConnect: (everyDevice?: boolean) => void;
   onDisconnect: () => void;
+  /** Below the module's state: who holds it (ModuleReservationNotice). */
+  children?: ReactNode;
 };
 
 const HELP_STEPS = ['ms_help_busy', 'ms_help_pairing', 'ms_help_permission', 'ms_help_module'];
@@ -69,7 +71,7 @@ const ConnectHelp = ({ open, onEveryDevice }: { open: boolean; onEveryDevice: ()
 };
 
 /** The measuring module: connect through the browser's chooser, its state, battery and firmware. */
-export const ModulePanel = ({ state, support, onConnect, onDisconnect }: ModuleProps) => {
+export const ModulePanel = ({ state, support, onConnect, onDisconnect, children }: ModuleProps) => {
   const { t, i18n } = useTranslation();
   const { connection, info } = state;
   const lowBattery = info.batteryMv != null && info.batteryMv < BATTERY_MIN_MV;
@@ -103,6 +105,7 @@ export const ModulePanel = ({ state, support, onConnect, onDisconnect }: ModuleP
         {info.firmware && <span>{t('ms_module_firmware', { value: info.firmware })}</span>}
         {info.usb && <span>{t('ms_module_usb')}</span>}
       </div>
+      {children}
       {connection === 'getrennt' && support === 'ok' && <p className="ms-hint">{t('ms_module_hint')}</p>}
       {state.problem && (
         <div

@@ -26,8 +26,10 @@ export const languageCode = (value: string | null | undefined): LanguageCode | n
   return LANGUAGES.find((language) => language.code === code)?.code ?? null;
 };
 
+/** The portal language of `language`; English for one the portal does not
+ * have - the language i18next shows then (fallbackLng in i18n.jsx). */
 export const currentLanguage = (language: string | undefined): LanguageCode =>
-  languageCode(language) ?? 'de';
+  languageCode(language) ?? 'en';
 
 /** The explicitly chosen language of a public page, or null (and forgets it). */
 export const takeChosenLanguage = (): LanguageCode | null => {

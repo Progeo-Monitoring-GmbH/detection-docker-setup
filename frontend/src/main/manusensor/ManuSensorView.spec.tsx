@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NUS_RX, NUS_SERVICE, NUS_TX } from './moduleProtocol';
 
@@ -12,6 +13,11 @@ type Fail = (error: unknown) => void;
 const api = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
+  /** The module's reservation (useModuleReservation) - apart from the measurements. */
+  reserve: vi.fn(),
+  toast: vi.fn(),
+  /** The page's handler of /ws/manusensor/ messages (manusensorSocket.ts). */
+  live: null as null | ((message: unknown) => void),
   translation: {
     t: (key: string, options?: Record<string, unknown>) =>
       options && Object.keys(options).length ? `${key} ${JSON.stringify(options)}` : key,
@@ -25,8 +31,20 @@ vi.mock('../../axiosConfig', () => ({
       const data = api.get(url);
       return data && 'fail' in data ? fail(data.fail) : ok({ data });
     },
-    perform_post: (_auth: unknown, url: string, body: unknown, ok: Ok, fail: Fail) => api.post(url, body, ok, fail),
+    perform_post: (_auth: unknown, url: string, body: unknown, ok: Ok, fail: Fail) =>
+      url.includes('/reservierung/') ? api.reserve(url, body, ok, fail) : api.post(url, body, ok, fail),
   },
+}));
+vi.mock('./manusensorSocket', () => ({
+  connectManuSensorSocket: (onMessage: (message: unknown) => void) => {
+    api.live = onMessage;
+    return { close: () => undefined };
+  },
+}));
+vi.mock('notistack', () => ({ useSnackbar: () => ({ enqueueSnackbar: api.toast }) }));
+// Trans needs a real i18n - the key and its values are enough here.
+vi.mock('../../components/ui/kit/BoldTrans', () => ({
+  default: ({ i18nKey, values }: { i18nKey: string; values?: object }) => `${i18nKey} ${JSON.stringify(values)}`,
 }));
 const auth = vi.hoisted(() => ({ user: { username: 'monteur' } }));
 vi.mock('../../../hooks/CoreAuthProvider', () => ({ useAuth: () => auth }));
@@ -115,12 +133,40 @@ const flush = async () => {
   });
 };
 
-const render = async () => {
+const render = async (path = '/manusensor/') => {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
-  await act(async () => root.render(<ManuSensorView />));
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={[path]}>
+        <ManuSensorView />
+      </MemoryRouter>,
+    ),
+  );
   await flush();
+};
+
+const reservation = (fields: Record<string, unknown> = {}) => ({
+  modul: 'A1B2C3',
+  frei: false,
+  eigene: true,
+  benutzer: 'Anna Beispiel',
+  seit: '2026-12-14T08:00:00Z',
+  gueltig_bis: '2026-12-14T08:10:00Z',
+  ...fields,
+});
+
+/** The 409 of a module a colleague holds. */
+const heldByColleague = {
+  response: {
+    status: 409,
+    data: {
+      fehler: 'modul_belegt',
+      meldung: 'Messmodul A1B2C3 ist bereits mit Ben Muster verbunden.',
+      reservierung: reservation({ eigene: false, benutzer: 'Ben Muster' }),
+    },
+  },
 };
 
 const byTestId = (id: string, key?: string) =>
@@ -157,6 +203,7 @@ beforeEach(() => {
   api.post.mockImplementation((_url: string, body: { mess_id: string }, ok: Ok) =>
     ok({ data: { mess_id: body.mess_id, r_werk_ohm: 88_120, delta_prozent: -0.8, toleranz_prozent: 5, status: 'ok' } }),
   );
+  api.reserve.mockImplementation((_url: string, _body: unknown, ok: Ok) => ok({ data: reservation() }));
   Object.defineProperty(navigator, 'bluetooth', { value: { requestDevice }, configurable: true });
   rx.written = [];
   rx.onWrite = () => {};
@@ -336,5 +383,101 @@ describe('ManuSensorView', () => {
     expect(byTestId('manusensor-problem', 'kein_modul')).not.toBeNull();
     expect(byTestId('manusensor-module-state')?.textContent).toContain('ms_connection_getrennt');
     expect(server.disconnect).toHaveBeenCalled();
+  });
+});
+
+describe('ManuSensorView - modules on site', () => {
+  it('reserves the connected module and gives it back on "Trennen"', async () => {
+    localStorage.setItem('authToken', 'access-jwt');
+    const fetchMock = vi.fn(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetchMock);
+    await render();
+    expect(api.reserve).not.toHaveBeenCalled();
+
+    await connect();
+    expect(api.reserve).toHaveBeenCalledWith(
+      '/v1/werk/module/A1B2C3/reservierung/',
+      { aktion: 'reservieren' },
+      expect.any(Function),
+      expect.any(Function),
+    );
+    expect(byTestId('manusensor-reservation', 'own')).not.toBeNull();
+
+    await click(byTestId('manusensor-disconnect'));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toContain('/v1/werk/module/A1B2C3/reservierung/');
+    expect(init).toMatchObject({ method: 'POST', keepalive: true, body: JSON.stringify({ aktion: 'freigeben' }) });
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer access-jwt');
+    vi.unstubAllGlobals();
+  });
+
+  it('says who holds the module, blocks measuring and takes it over', async () => {
+    api.reserve.mockImplementation((_url: string, body: { aktion: string }, ok: Ok, fail: Fail) =>
+      body.aktion === 'uebernehmen' ? ok({ data: reservation() }) : fail(heldByColleague),
+    );
+    await render();
+    await connect();
+
+    expect(byTestId('manusensor-reservation', 'taken')?.textContent).toContain('Ben Muster');
+    expect((byTestId('manusensor-measure-button') as HTMLButtonElement).disabled).toBe(true);
+
+    await click(byTestId('manusensor-take-over'));
+    expect(api.reserve).toHaveBeenLastCalledWith(
+      '/v1/werk/module/A1B2C3/reservierung/',
+      { aktion: 'uebernehmen' },
+      expect.any(Function),
+      expect.any(Function),
+    );
+    expect(byTestId('manusensor-reservation', 'own')).not.toBeNull();
+    expect((byTestId('manusensor-measure-button') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("reserves the QR code's module at once and offers only that one", async () => {
+    await render('/manusensor/?modul=a1b2c3');
+    expect(api.reserve).toHaveBeenCalledWith(
+      '/v1/werk/module/A1B2C3/reservierung/',
+      { aktion: 'reservieren' },
+      expect.any(Function),
+      expect.any(Function),
+    );
+    expect(byTestId('manusensor-reservation', 'own')?.textContent).toContain('ms_reservation_connect');
+
+    await connect();
+    expect(requestDevice).toHaveBeenCalledWith({
+      filters: [{ name: 'XIAO-R-A1B2C3' }],
+      optionalServices: [NUS_SERVICE],
+    });
+  });
+
+  it("asks again when the socket says the module changed hands", async () => {
+    await render();
+    await connect();
+    const asked = api.reserve.mock.calls.length;
+
+    await act(async () => api.live?.({ kind: 'module', modul: 'OTHER1' }));
+    expect(api.reserve).toHaveBeenCalledTimes(asked);
+    await act(async () => api.live?.({ kind: 'module', modul: 'A1B2C3' }));
+    expect(api.reserve).toHaveBeenCalledTimes(asked + 1);
+  });
+
+  it("shows a toast for a colleague's measurement, not for the user's own", async () => {
+    await render();
+    const message = {
+      kind: 'measurement',
+      projekt: '24017',
+      sensor: '000001',
+      status: 'pruefen',
+      benutzer: 'Ben Muster',
+      eigene: false,
+    };
+
+    await act(async () => api.live?.(message));
+    expect(api.toast).toHaveBeenCalledWith(
+      'ms_live_measurement_by {"projekt":"24017","sensor":"000001","benutzer":"Ben Muster"}',
+      { variant: 'warning' },
+    );
+    await act(async () => api.live?.({ ...message, eigene: true }));
+    expect(api.toast).toHaveBeenCalledTimes(1);
   });
 });

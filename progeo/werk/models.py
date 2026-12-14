@@ -4,6 +4,11 @@ data, linked with Airtable - in "default" only.
 - FactorySensor, SiteMeasurement: the dm sensors' factory values (R_Werk) and
   the manuSensor app's site measurements (werk/manusensor.py,
   werk/airtable_dm_sensors.py).
+- MeasuringModule: the inventory of the measuring modules (XIAO-R-<ID>,
+  werk/modules.py) - every site measurement, QR code and reservation
+  belongs to one, keyed by its ID (to_field device_id).
+- ModuleLoginCode, ModuleReservation: the measuring modules' QR logins and
+  who uses which module (werk/module_access.py).
 - WerkUser, ProductionSheet, ProductionEntry, ProductionProgress, Roll,
   RollPhoto: the digital production record dm (docs/specs/fertigung.md,
   werk/production.py, rolls.py, werk_users.py, production_overview.py),
@@ -65,6 +70,46 @@ class FactorySensor(models.Model):
         return f"{self.project_id}/{self.sensor} ({r_werk})"
 
 
+class MeasuringModule(models.Model):
+    """A measuring module (resistance + NFC, Bluetooth "XIAO-R-<ID>") in the
+    inventory (werk/modules.py). Its ID is not made by us: the firmware takes
+    the last 3 bytes of the module's MAC ("A1B2C3"). A module the backend
+    hears of for the first time (a measurement, a QR code, a reservation) is
+    registered by itself (created_by empty); staff name it, note its
+    hardware and where it is used, and retire it. Site measurements, QR
+    codes and reservations point at it by its ID (to_field device_id, the
+    column keeps its name). Lives in "default"."""
+
+    class Use(models.TextChoices):
+        FACTORY = "werk", "Werk"
+        SITE = "baustelle", "Baustelle"
+
+    # "A1B2C3" of XIAO-R-A1B2C3 (module_access.normalize_device_id).
+    device_id = models.CharField(max_length=16, unique=True)
+    name = models.CharField(max_length=100, blank=True, default="")
+    # The hardware build / generation, as staff note it ("v2 Platine 2026-10").
+    hardware = models.CharField(max_length=64, blank=True, default="")
+    use = models.CharField(max_length=10, choices=Use, blank=True, default="")
+    notes = models.TextField(blank=True, default="")
+    # Seen last (a measurement or a reservation): firmware and battery as it reported them.
+    firmware = models.CharField(max_length=32, blank=True, default="")
+    battery_mv = models.PositiveIntegerField(null=True, blank=True)
+    first_seen_at = models.DateTimeField(null=True, blank=True)
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+    last_user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    # Out of service: kept with its measurements, no new QR code.
+    retired_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    # Empty: registered by itself when the backend first heard of it.
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+
+    class Meta:
+        ordering = ["device_id"]
+
+    def __str__(self):
+        return f"{self.device_id} ({self.name})" if self.name else self.device_id
+
+
 class SiteMeasurement(models.Model):
     """A re-measurement of a dm sensor on the construction site, sent by the
     manuSensor app (POST /v1/werk/baustelle/<projekt>/messungen): what the app sent
@@ -94,7 +139,11 @@ class SiteMeasurement(models.Model):
     tag_uid = models.CharField(max_length=20, null=True, blank=True)
     r_ohm = models.PositiveIntegerField(null=True, blank=True)
     r_status = models.CharField(max_length=12)
-    device_id = models.CharField(max_length=16)
+    # The module it was measured with (its ID in the column device_id).
+    device = models.ForeignKey(
+        MeasuringModule, on_delete=models.PROTECT, to_field="device_id", db_column="device_id",
+        related_name="site_measurements",
+    )
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     # The request as received - a resend must be the same (else 409).
     payload = models.JSONField()
@@ -116,6 +165,58 @@ class SiteMeasurement(models.Model):
 
     def __str__(self):
         return f"{self.project_id}/{self.sensor} {self.status} ({self.mess_id})"
+
+
+class ModuleLoginCode(models.Model):
+    """The QR code on a measuring module (werk/module_access.py): scanned on
+    site, it logs `user` in to /manusensor/ and reserves the module for them.
+    Reusable (a sticker), unlike a LoginLink - so only the SHA-256 of the
+    token is stored, the token is shown once when the code is made, and a
+    code ends by revocation. One active code per module: a new one revokes
+    the old. Lives in "default"."""
+
+    # The module (its ID "A1B2C3" of XIAO-R-A1B2C3 in the column device_id).
+    device = models.ForeignKey(
+        MeasuringModule, on_delete=models.CASCADE, to_field="device_id", db_column="device_id",
+        related_name="login_codes",
+    )
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
+    token_hash = models.CharField(max_length=64, unique=True)
+    label = models.CharField(max_length=100, blank=True, default="")
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["device"], condition=models.Q(revoked_at__isnull=True),
+                name="werk_module_code_active_unique",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.device_id} -> user {self.user_id}{' (widerrufen)' if self.revoked_at else ''}"
+
+
+class ModuleReservation(models.Model):
+    """Who uses a measuring module right now (werk/module_access.py): set by
+    the module's QR code or when /manusensor/ connects to it, kept alive by
+    the page (seen_at) - stale after module_access.RESERVATION_TTL. One
+    module per user, one user per module. Lives in "default"."""
+
+    device = models.OneToOneField(
+        MeasuringModule, on_delete=models.CASCADE, to_field="device_id", db_column="device_id",
+        related_name="reservation",
+    )
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="+")
+    reserved_at = models.DateTimeField()
+    seen_at = models.DateTimeField()
+
+    def __str__(self):
+        return f"{self.device_id}: user {self.user_id}"
 
 
 # ---------------------------------------------------------------------------- digital production record dm
@@ -198,6 +299,11 @@ class ProductionEntry(models.Model):
     erfasst_von = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     erfasst_am = models.DateTimeField()
     quelle = models.CharField(max_length=10)
+    # The measuring module of ①②③ (quelle "modul") - optional: the tablet app does not send it yet.
+    messmodul = models.ForeignKey(
+        MeasuringModule, on_delete=models.PROTECT, to_field="device_id", null=True, blank=True,
+        related_name="production_entries",
+    )
     geraet_id = models.CharField(max_length=64, blank=True, default="")
     gespeichert_am = models.DateTimeField(auto_now=True)
     sheet = models.ForeignKey(

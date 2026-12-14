@@ -69,7 +69,7 @@ export const STATUS_LABELS: Record<BandStatus, string> = {
 export const STATUSES: BandStatus[] = ['found', 'shared', 'edited', 'unclear', 'no_line', 'removed'];
 
 /** Pieces shorter than this (image pixels) are no band. */
-export const MIN_PIXELS = 2;
+const MIN_PIXELS = 2;
 
 // ------------------------------------------------------------------ geometry
 
@@ -83,7 +83,7 @@ const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1];
 const norm = (a: Vec) => Math.hypot(a[0], a[1]);
 
 /** The line's length in image pixels. */
-export const linePixels = (line: Pick<BandLine, 'start' | 'end'>, size: PlanSize) =>
+const linePixels = (line: Pick<BandLine, 'start' | 'end'>, size: PlanSize) =>
   norm(minus(toPixels(line.end, size), toPixels(line.start, size)));
 
 /** Image pixels from `at` to the segment `line`. */

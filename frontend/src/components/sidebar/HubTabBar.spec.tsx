@@ -65,7 +65,7 @@ describe('HubTabBar', () => {
   it("shows the tabs of the current page's hub", () => {
     render('/staff/production/');
 
-    expect(tabs()).toEqual(['production', 'factory-sensors', 'manusensor']);
+    expect(tabs()).toEqual(['production', 'factory-sensors', 'manusensor', 'manusensor-production']);
     expect(
       container.querySelector('[data-testid="hub-tab-bar"]')?.getAttribute('data-test-key'),
     ).toBe('dm');

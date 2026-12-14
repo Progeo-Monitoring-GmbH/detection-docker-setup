@@ -28,6 +28,7 @@ from django.db.models import Count, Q
 from django.utils import timezone
 
 from progeo.helper.basics import ilog
+from progeo.werk import live, modules
 from progeo.werk.common import (
     DB,
     ManuSensorError,
@@ -360,9 +361,13 @@ def validate_measurement(data, project_id):
     _optional_text(data, "bereich", "bereich", 10)
     _optional_text(data, "benutzer", "benutzer", 150)
     _optional_int(data, "u_adc_mv", "u_adc_mv")
+    # Every measurement belongs to a measuring module (werk/modules.py): its ID, as the firmware names it.
     device = data.get("geraet")
-    if not isinstance(device, dict) or not isinstance(device.get("id"), str) or not 1 <= len(device["id"]) <= 16:
+    if not isinstance(device, dict) or not isinstance(device.get("id"), str):
         raise invalid("geraet.id", "Geräte-ID des Messmoduls fehlt.")
+    device_id = modules.normalize_device_id(device["id"])
+    if device_id is None:
+        raise invalid("geraet.id", "Geräte-ID des Messmoduls unbekannt (A1B2C3 von XIAO-R-A1B2C3 erwartet).")
     _optional_text(device, "fw", "geraet.fw", 32)
     _optional_int(device, "seq", "geraet.seq")
     _optional_int(device, "vbat_mv", "geraet.vbat_mv")
@@ -384,7 +389,7 @@ def validate_measurement(data, project_id):
         "tag_uid": tag_uid,
         "r_ohm": r_ohm if r_status == "ok" else None,
         "r_status": r_status,
-        "device_id": device["id"],
+        "device_id": device_id,
     }
 
 
@@ -444,6 +449,10 @@ def record_measurement(data, project_id, location, user):
         return _resent(existing, data), False
     factory = find_factory_sensor(project_id, sensor=cleaned["sensor"])
     verdict = evaluate(factory, cleaned["r_status"], cleaned["r_ohm"], cleaned["tag_uid"])
+    device = data["geraet"]
+    # A module heard of for the first time comes into the inventory.
+    modules.register(cleaned["device_id"], user=user if getattr(user, "pk", None) else None,
+                     firmware=device.get("fw"), battery_mv=device.get("vbat_mv"), seen_at=cleaned["measured_at"])
     try:
         with transaction.atomic(using=DB):
             measurement = SiteMeasurement.objects.using(DB).create(
@@ -460,6 +469,8 @@ def record_measurement(data, project_id, location, user):
         existing = SiteMeasurement.objects.using(DB).get(mess_id=cleaned["mess_id"])
         return _resent(existing, data), False
     transaction.on_commit(lambda: queue_airtable_push(measurement.pk), using=DB)
+    # The toast on the colleagues' /manusensor/ pages.
+    live.measurement_recorded(measurement)
     return measurement, True
 
 

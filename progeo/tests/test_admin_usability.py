@@ -45,7 +45,7 @@ from progeo.v1.models import (
     TwoFactorDevice,
     UserProfile,
 )
-from progeo.werk.models import FactorySensor, SiteMeasurement
+from progeo.werk.models import FactorySensor, MeasuringModule, SiteMeasurement
 
 pytestmark = pytest.mark.django_db
 
@@ -94,6 +94,8 @@ def _site_measurement(**fields):
         "status": SiteMeasurement.Status.OK,
     }
     defaults.update(fields)
+    # Every measurement belongs to a module of the inventory.
+    MeasuringModule.objects.using(f.DB).get_or_create(device_id=defaults["device_id"])
     return SiteMeasurement.objects.using(f.DB).create(**defaults)
 
 
@@ -160,6 +162,7 @@ def rows(staff):
         ),
         "factorysensor": factory,
         "sitemeasurement": _site_measurement(factory_sensor=factory, user_id=user.pk),
+        "measuringmodule": MeasuringModule.objects.using(f.DB).get(device_id="app-1"),
         "userprofile": UserProfile.objects.using(f.DB).get_or_create(user=user, defaults={"mobile": "+4917000"})[0],
         "screenreviewnote": ScreenReviewNote.objects.using(f.DB).create(
             run="run1", image="status.png", kind="note", action="question", comment="Warum?",
@@ -186,7 +189,8 @@ def test_every_list_loads_also_with_a_search(admin_client, rows, model_name):
     "progeoaccess", "progeoaccessindex", "email", "devicesms", "progeorainevent", "progeonoiseprofile",
     "progeosensormapping", "progeodevicecommand", "progeoescalation", "outboundmessage", "emailsuppression",
     "loginlink", "twofactordevice", "loginpattern", "accessrequest", "notificationcase", "notificationtoken", "factorysensor",
-    "sitemeasurement", "userprofile", "screenreviewnote", "screenreviewmark", "systemconfig", "account",
+    "sitemeasurement", "measuringmodule", "userprofile", "screenreviewnote", "screenreviewmark", "systemconfig",
+    "account",
 ])
 def test_every_detail_page_loads(admin_client, rows, model_name):
     obj = rows["location"] if model_name == "progeolocation" else rows[model_name]

@@ -8,7 +8,7 @@ import pytest
 from progeo.tests import factories as f
 from progeo.werk import airtable_dm_sensors as dm
 from progeo.werk import manusensor
-from progeo.werk.models import FactorySensor, SiteMeasurement
+from progeo.werk.models import FactorySensor, MeasuringModule, SiteMeasurement
 
 PROJECT = 7024
 
@@ -312,6 +312,7 @@ def test_a_sensor_without_r_werk_is_answered_unclear_and_listed(api_client):
 def test_airtable_copy_uses_the_imported_row(monkeypatch):
     factory = FactorySensor.objects.using(f.DB).create(project_id=PROJECT, sensor="000051",
                                                              airtable_record_id="recDM51H4", airtable_nr="51 H4")
+    MeasuringModule.objects.using(f.DB).create(device_id="A1B2C3")
     measurement = SiteMeasurement.objects.using(f.DB).create(
         mess_id=uuid.uuid4(), measured_at="2026-11-24T09:41:12Z", project_id=PROJECT, sensor="000051",
         identification="manuell", trigger="app", r_status="ok", r_ohm=87450, device_id="A1B2C3",

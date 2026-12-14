@@ -65,6 +65,10 @@ vi.mock('../../axiosConfig', () => ({
     ) => api.post(url, body, ok, fail),
   },
 }));
+// The modules' QR codes have their own spec (ModuleCodesPanel.spec.tsx).
+vi.mock('./ModuleCodesPanel', () => ({ default: () => null }));
+// The modules' inventory too (MeasuringModulesPanel.spec.tsx).
+vi.mock('./MeasuringModulesPanel', () => ({ default: () => null }));
 const auth = vi.hoisted(() => ({}));
 vi.mock('../../../hooks/CoreAuthProvider', () => ({ useAuth: () => auth }));
 // Airtable configured on the server (useAirtableEnabled).

@@ -85,6 +85,9 @@ export const APP_ROUTE_ACCESS = {
   // The manuSensor app's Kontrollmessung (Web Bluetooth) - as /v1/werk/baustelle/
   // and /v1/werk/projekte/: the app's permission, staff always.
   '/manusensor/': anyOf(STAFF, permission('module_manusensor_enabled')),
+  // The app's Produktion (the production record dm) - for the same accounts;
+  // the page asks GET /v1/werk/ich/ (staff, superuser or group "Werk") as the app.
+  '/manusensor/produktion/': anyOf(STAFF, permission('module_manusensor_enabled')),
   // The production record dm and its QS check - staff, as /v1/werk/produktion/.
   '/staff/production/': STAFF,
   // The detected measure events, rated by staff - as /v1/measure-events/ (staff or superuser).

@@ -11,6 +11,8 @@ import {
   SensorsPanel,
   UnmatchedPanel,
 } from './FactorySensorsViewParts';
+import MeasuringModulesPanel from './MeasuringModulesPanel';
+import ModuleCodesPanel from './ModuleCodesPanel';
 import { useFactorySensors } from './useFactorySensors';
 import './StaffInsights.css';
 import './FactorySensorsView.css';
@@ -20,7 +22,8 @@ import './FactorySensorsView.css';
  * manuSensor app measured on site: create them (one, a pasted CSV or the
  * Airtable table "dm Sensoren" of a project - without R_Werk), see
  * each sensor's newest measurement and its history, and the measurements
- * that found no factory values. Staff only (as the endpoints).
+ * that found no factory values - and the measuring modules: their inventory
+ * (MeasuringModulesPanel) and QR codes (ModuleCodesPanel). Staff only (as the endpoints).
  */
 const FactorySensorsView = () => {
   const [project, setProject] = useState(ALL);
@@ -45,6 +48,8 @@ const FactorySensorsView = () => {
       {!!data?.ohne_werkswert.length && (
         <UnmatchedPanel rows={data.ohne_werkswert} onCreate={setCreating} />
       )}
+      <MeasuringModulesPanel />
+      <ModuleCodesPanel />
       {creating && (
         <FactorySensorCreateModal
           prefill={creating}

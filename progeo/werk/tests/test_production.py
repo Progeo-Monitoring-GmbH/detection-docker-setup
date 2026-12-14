@@ -817,3 +817,21 @@ def test_saving_costs_the_same_queries_for_5_or_40_entries(api_client, worker):
     assert ProductionEntry.objects.using(f.DB).count() == 45
     assert FactorySensor.objects.using(f.DB).filter(project_id=24017).count() == 45
 
+
+def test_an_entry_names_its_measuring_module_which_comes_into_the_inventory(api_client, worker):
+    from progeo.werk.models import MeasuringModule
+
+    answer = put_entries(api_client, [entry(1, quelle="modul", messmodul="xiao-r-a1b2c3"), entry(2)])
+
+    assert answer.status_code == 200, answer.content
+    stored = ProductionEntry.objects.using(f.DB).get(sensor_record_id=sensor_record(1))
+    assert stored.messmodul_id == "A1B2C3"
+    module = MeasuringModule.objects.using(f.DB).get(device_id="A1B2C3")
+    assert module.last_user == worker
+    back = {row["sensor"]: row for row in api_client.get(f"{BASE}/eintraege/").json()["eintraege"]}
+    assert (back["000001"]["messmodul"], back["000002"]["messmodul"]) == ("A1B2C3", None)
+    # The same again: unchanged.
+    again = put_entries(api_client, [entry(1, quelle="modul", messmodul="A1B2C3")])
+    assert again.json()["ergebnisse"][0]["ergebnis"] == "unveraendert"
+    bad = put_entries(api_client, [entry(1, messmodul="?")])
+    assert (bad.status_code, bad.json()["feld"]) == (422, "eintraege[0].messmodul")

@@ -10,6 +10,10 @@
 - auftraege/..., ich/, benutzer/sync/, rollen/...
                             the digital production record (docs/specs/fertigung.md)
 - produktion/...            the staff page /staff/production/
+- modul-login/, module/..., modul-codes/...
+                            the measuring modules' QR login and reservations
+                            (werk/module_access.py)
+- messmodule/...            the inventory of the measuring modules (werk/modules.py)
 
 Until 26.11.2026 the site routes were /v1/location/<projekt>/sensor/ and
 /v1/location/<projekt>/messungen - removed, not redirected.
@@ -25,8 +29,14 @@ from progeo.werk.manusensor_views import (
     FactorySensorMeasurementsView,
     FactorySensorsView,
     ManuSensorMeasurementsView,
+    MeasuringModulesView,
+    MeasuringModuleView,
     ManuSensorProjectsView,
     ManuSensorSensorView,
+    ModuleCodeRevokeView,
+    ModuleCodesView,
+    ModuleLoginView,
+    ModuleReservationView,
 )
 from progeo.werk.views import (
     ProductionEntriesView,
@@ -45,6 +55,8 @@ from progeo.werk.views import (
 
 PROJECT = r'(?P<projekt>[A-Za-z0-9-]{1,12})'
 ORDER = r'(?P<auftrag>[^/]{1,100})'
+# A module's ID (XIAO-R-<ID>) - checked by module_access.normalize_device_id.
+MODULE = r'(?P<modul>[A-Za-z0-9-]{1,24})'
 
 urlpatterns = [
     # The manuSensor app on site.
@@ -52,6 +64,14 @@ urlpatterns = [
     re_path(rf'^baustelle/{PROJECT}/messungen/?$', ManuSensorMeasurementsView.as_view()),
     # The app's project picker: the projects with factory sensors.
     re_path(r'^projekte/?$', ManuSensorProjectsView.as_view()),
+    # The measuring modules: QR login, who holds which module, the QR codes (werk/module_access.py).
+    re_path(r'^modul-login/?$', ModuleLoginView.as_view()),
+    re_path(rf'^module/{MODULE}/reservierung/?$', ModuleReservationView.as_view()),
+    re_path(r'^modul-codes/?$', ModuleCodesView.as_view()),
+    re_path(r'^modul-codes/(?P<pk>\d+)/widerrufen/?$', ModuleCodeRevokeView.as_view()),
+    # The inventory of the measuring modules (staff, werk/modules.py).
+    re_path(r'^messmodule/?$', MeasuringModulesView.as_view()),
+    re_path(rf'^messmodule/{MODULE}/?$', MeasuringModuleView.as_view()),
     # The factory values; the staff page (/staff/sensors/): the site measurements of a factory sensor.
     re_path(r'^sensoren/?$', FactorySensorsView.as_view()),
     re_path(r'^sensoren/(?P<pk>\d+)/messungen/?$', FactorySensorMeasurementsView.as_view()),

@@ -169,3 +169,45 @@
   font-size: 12.5px;
   color: #6b6a64;
 }
+
+/* The QR codes of the measuring modules (ModuleCodesPanel). */
+.mq-problem {
+  color: var(--fs-defect);
+  font-size: 0.8rem;
+}
+
+.mq-created {
+  text-align: center;
+}
+
+.mq-created .mq-qr {
+  width: min(240px, 100%);
+  image-rendering: pixelated;
+  margin-bottom: 0.75rem;
+}
+
+.mq-created .mq-url {
+  font-size: 0.75rem;
+  word-break: break-all;
+  color: var(--bs-secondary-color);
+}
+
+/* The inventory of the measuring modules (MeasuringModulesPanel). */
+.mm-status--aktiv {
+  color: var(--fs-ok);
+  background: var(--fs-ok-bg);
+}
+
+.mm-status--neu {
+  color: var(--fs-unclear);
+  background: var(--fs-unclear-bg);
+}
+
+.mm-status--ausgemustert {
+  color: var(--fs-none);
+  background: var(--fs-none-bg);
+}
+
+.fs-form .mm-form-wide {
+  grid-column: 1 / -1;
+}

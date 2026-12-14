@@ -204,12 +204,15 @@ export const useModule = ({ onMeasurement, onTag }: Handlers) => {
     [module],
   );
 
-  /** The browser's chooser - `everyDevice`: every Bluetooth device, not only the modules. */
+  /**
+   * The browser's chooser - `everyDevice`: every Bluetooth device, not only
+   * the modules; `moduleId`: only that module (the QR code's).
+   */
   const choose = useCallback(
-    async (everyDevice = false) => {
+    async (everyDevice = false, moduleId: string | null = null) => {
       setState((s) => ({ ...s, notice: null, problem: null }));
       try {
-        await module.choose(everyDevice);
+        await module.choose(everyDevice, moduleId);
       } catch (error) {
         const problem =
           error instanceof BleConnectError

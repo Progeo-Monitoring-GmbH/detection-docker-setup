@@ -21,6 +21,7 @@ from progeo.v1.admin_tools import (
 from progeo.v1.models import ProgeoLocation
 from progeo.werk.models import (
     FactorySensor,
+    MeasuringModule,
     ProductionEntry,
     ProductionProgress,
     ProductionSheet,
@@ -144,13 +145,13 @@ class SiteMeasurementAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
         "status", "tag_mismatch", AirtableStateFilter, "trigger", "identification", "r_status",
         ("measured_at", admin.DateFieldListFilter),
     )
-    search_fields = ("project_id__exact", "sensor", "mess_id__exact", "tag_uid", "device_id", "user__username")
+    search_fields = ("project_id__exact", "sensor", "mess_id__exact", "tag_uid", "device__device_id", "user__username")
     list_select_related = ("user", "factory_sensor")
     date_hierarchy = "measured_at"
     fieldsets = (
         ("Measurement", {"fields": (
             "mess_id", "project_id", "location_link", "sensor", "factory_sensor_link", "measured_at", "received_at",
-            "identification", "trigger", "tag_uid", "r_ohm", "r_status", "device_id", "user",
+            "identification", "trigger", "tag_uid", "r_ohm", "r_status", "device", "user",
         )}),
         ("Answer", {"fields": ("status_badge", "r_werk_ohm", "delta", "tolerance_percent", "tag_mismatch")}),
         ("Airtable", {"fields": ("airtable_state", "airtable_record_id", "airtable_synced_at", "airtable_error")}),
@@ -158,7 +159,7 @@ class SiteMeasurementAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
     )
     readonly_fields = (
         "mess_id", "project_id", "location_link", "sensor", "factory_sensor_link", "measured_at", "received_at",
-        "identification", "trigger", "tag_uid", "r_ohm", "r_status", "device_id", "user", "status_badge",
+        "identification", "trigger", "tag_uid", "r_ohm", "r_status", "device", "user", "status_badge",
         "r_werk_ohm", "delta", "tolerance_percent", "tag_mismatch", "airtable_state", "airtable_record_id",
         "airtable_synced_at", "airtable_error", "payload_pretty",
     )
@@ -207,6 +208,44 @@ class SiteMeasurementAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
         for pk in pks:
             queue_airtable_push(pk)
         self.message_user(request, f"{len(pks)} measurement(s) queued for Airtable.")
+
+
+class MeasuringModuleAdmin(admin.ModelAdmin):
+    """The inventory of the measuring modules (werk/modules.py) - registered by
+    themselves when the backend first hears of them; the staff page
+    /staff/sensors/ edits them, too."""
+    list_display = ("device_id", "name", "hardware", "use", "firmware", "battery_mv", "last_seen_at", "last_user",
+                    "measurements", "retired_at")
+    list_filter = ("use", ("retired_at", admin.EmptyFieldListFilter), ("created_by", admin.EmptyFieldListFilter))
+    search_fields = ("device_id", "name", "hardware", "notes")
+    list_select_related = ("last_user",)
+    fieldsets = (
+        ("Module", {"fields": ("device_id", "name", "hardware", "use", "notes", "retired_at")}),
+        ("Seen", {"fields": ("firmware", "battery_mv", "first_seen_at", "last_seen_at", "last_user")}),
+        ("Record", {"fields": ("created_at", "created_by")}),
+    )
+    readonly_fields = ("firmware", "battery_mv", "first_seen_at", "last_seen_at", "last_user", "created_at",
+                       "created_by")
+    ordering = ("device_id",)
+
+    def get_readonly_fields(self, request, obj=None):
+        # The ID is the key of the measurements: set once.
+        return (*self.readonly_fields, "device_id") if obj else self.readonly_fields
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(_measurements=Count("site_measurements"))
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.created_by = request.user
+        super().save_model(request, obj, form, change)
+
+    @admin.display(description="Site measurements", ordering="_measurements")
+    def measurements(self, obj):
+        count = getattr(obj, "_measurements", 0)
+        if not count:
+            return 0
+        return changelist_link(SiteMeasurement, str(count), device__id__exact=obj.pk)
 
 
 # ==============================================================================================
@@ -264,6 +303,7 @@ class RollAdmin(admin.ModelAdmin):
 WERK_ADMINS = [
     (FactorySensor, FactorySensorAdmin),
     (SiteMeasurement, SiteMeasurementAdmin),
+    (MeasuringModule, MeasuringModuleAdmin),
     (WerkUser, WerkUserAdmin),
     (ProductionSheet, ProductionSheetAdmin),
     (ProductionEntry, ProductionEntryAdmin),

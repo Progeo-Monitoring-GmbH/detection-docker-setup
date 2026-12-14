@@ -49,6 +49,16 @@
   background: #e6eff8;
 }
 
+/* Who holds the module (ModuleReservationNotice): text, then its button on the right. */
+.ms-notice.ms-reservation {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.ms-notice.ms-reservation > span {
+  flex: 1 1 14rem;
+}
+
 .ms-notice-close {
   margin-left: auto;
   border: 0;

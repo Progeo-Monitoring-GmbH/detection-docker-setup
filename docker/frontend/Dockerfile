@@ -26,7 +26,7 @@ RUN npm run build
 
 # ##########################
 
-FROM nginx:1.31.10-alpine
+FROM nginx:1.31.11-alpine
 
 RUN rm /etc/nginx/conf.d/default.conf
 RUN mkdir /usr/share/git/

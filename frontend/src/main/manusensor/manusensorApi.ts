@@ -9,7 +9,7 @@ import type { Identification, RawMeasurement } from './moduleProtocol';
 export const PROJECTS_URL = '/v1/werk/projekte/';
 const site = (projekt: string) => `/v1/werk/baustelle/${encodeURIComponent(projekt)}`;
 export const sensorsUrl = (projekt: string) => `${site(projekt)}/sensor/`;
-export const sensorUrl = (projekt: string, sensor: string) => `${site(projekt)}/sensor/${encodeURIComponent(sensor)}/`;
+const sensorUrl = (projekt: string, sensor: string) => `${site(projekt)}/sensor/${encodeURIComponent(sensor)}/`;
 /** Without the slash, as the app sends it (the route takes both). */
 export const measurementsUrl = (projekt: string) => `${site(projekt)}/messungen`;
 
@@ -61,8 +61,8 @@ export type MeasurementAnswer = {
 export type ApiError = { fehler: string; meldung: string; feld?: string };
 
 /** The page's platform in the measurement (the app: "android" / "ios"). */
-export const PLATFORM = 'web';
-export const PAGE_VERSION = '1.0.0';
+const PLATFORM = 'web';
+const PAGE_VERSION = '1.0.0';
 
 export type Position = { lat: number; lon: number; genauigkeit_m: number | null };
 
@@ -113,7 +113,9 @@ export const buildRequest = (
     r_status: raw.status,
     u_adc_mv: raw.adcMv,
     bereich: cut(raw.range, 10),
-    // geraet.id is required: a module of old firmware doesn't say its ID.
+    // geraet.id is required - every measurement belongs to a module of the
+    // inventory. useModule falls back to the BLE name (XIAO-R-A1B2C3); without
+    // either the server refuses it (422) and the log shows why.
     geraet: {
       id: (raw.dev || 'UNBEKANNT').slice(0, 16),
       fw: cut(raw.firmware, 32),

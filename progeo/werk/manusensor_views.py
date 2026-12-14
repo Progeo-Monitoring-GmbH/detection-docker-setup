@@ -17,19 +17,26 @@ app reads it - not the {"success", "reason"} of the other views.
 - POST /v1/werk/sensoren/airtable/<projekt>/   import "dm Sensoren" (staff)
 - GET  /v1/werk/auftraege/[<ID>/]   the dm production orders from Airtable
   (werk/dm_orders.py) - factory accounts.
+- POST /v1/werk/modul-login/   the QR code on a measuring module: JWT pair
+  and the module reserved (werk/module_access.py) - no login needed.
+- GET/POST /v1/werk/module/<modul>/reservierung/   who holds the module;
+  reserve (renew), take over, give back - the app's permission.
+- GET/POST /v1/werk/modul-codes/, POST .../<pk>/widerrufen/   the modules'
+  QR codes (staff page /staff/sensors/) - staff.
 Factory accounts: staff, superuser or group "Werk" (werk/werk_users.py).
 """
 
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.exceptions import AuthenticationFailed, NotAuthenticated, ParseError
 from rest_framework.response import Response
+from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from progeo.authentication import ExpiringTokenAuthentication
 from progeo.decorator import has_module_permissions
 from progeo.helper.location_access import is_staff_admin
-from progeo.werk import airtable_dm_sensors, dm_orders, manusensor, production
+from progeo.werk import airtable_dm_sensors, dm_orders, manusensor, module_access, production
 from progeo.werk.common import ManuSensorError, invalid
 from progeo.werk.werk_users import is_factory_user
 
@@ -229,3 +236,137 @@ class FactorySensorMeasurementsView(_ManuSensorView):
     def get(self, request, pk):
         self.check_user(request, _factory)
         return Response(manusensor.sensor_history(pk))
+
+
+# ---------------------------------------------------------------------------- measuring modules
+
+class ModuleLoginThrottle(SimpleRateThrottle):
+    """Per client IP - a crew on site may share one (mobile network)."""
+
+    scope = "module_qr_login"
+    rate = "60/hour"
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {"scope": self.scope, "ident": self.get_ident(request)}
+
+
+class ModuleLoginView(_ManuSensorView):
+    """POST {token} - the QR code on a module (/manusensor/qr/#<token>): the
+    user's JWT pair and the module, reserved for them - or, held by a
+    colleague, who holds it ("reservierung" with eigene false: the page
+    offers to take it over). 400 code_ungueltig: unknown, revoked, or its
+    account may no longer use codes (module_access.code_problem)."""
+
+    authentication_classes = []
+    throttle_classes = [ModuleLoginThrottle]
+
+    def post(self, request):
+        from django.utils import timezone
+
+        from progeo.v1.viewsets.access_viewset import _token_pair
+
+        data = request.data if isinstance(request.data, dict) else {}
+        result = module_access.login(str(data.get("token") or ""))
+        if result is None:
+            raise ManuSensorError(400, "code_ungueltig", "Dieser QR-Code ist nicht (mehr) gültig.")
+        user, code = result
+        user.last_login = timezone.now()
+        user.save(update_fields=["last_login"])
+        try:
+            reservation = module_access.reserve(code.device_id, user)
+        except ManuSensorError as exc:
+            if exc.code != "modul_belegt":
+                raise
+            reservation = exc.extra["reservierung"]
+        return Response({**_token_pair(user), "modul": code.device_id, "reservierung": reservation})
+
+
+RESERVATION_ACTIONS = ("reservieren", "uebernehmen", "freigeben")
+
+
+class ModuleReservationView(_ManuSensorView):
+    """GET - who holds module <modul> (module_access.state). POST {"aktion":
+    "reservieren" (default - again: renews it, the page's heartbeat) |
+    "uebernehmen" (from a colleague) | "freigeben"} - its state; held by a
+    colleague: 409 modul_belegt with "reservierung"."""
+
+    def get(self, request, modul):
+        user = self.check_app_user(request)
+        return Response(module_access.status(module_access.device_id_or_422(modul), user))
+
+    def post(self, request, modul):
+        user = self.check_app_user(request)
+        device_id = module_access.device_id_or_422(modul)
+        data = request.data if isinstance(request.data, dict) else {}
+        action = data.get("aktion") or "reservieren"
+        if action not in RESERVATION_ACTIONS:
+            raise invalid("aktion", "aktion: reservieren, uebernehmen oder freigeben.")
+        if action == "freigeben":
+            module_access.release(device_id, user)
+            return Response(module_access.status(device_id, user))
+        return Response(module_access.reserve(device_id, user, take_over=action == "uebernehmen"))
+
+
+class ModuleCodesView(_ManuSensorView):
+    """The staff page's QR codes of the modules (/staff/sensors/).
+    GET - the active codes and who may get one. POST {benutzer (user id),
+    modul, bezeichnung} - a new code (the module's old one is revoked): its
+    row with the URL and the QR image - the only time the token is shown."""
+
+    def get(self, request):
+        self.check_user(request, _staff)
+        return Response({"codes": module_access.code_rows(), "benutzer": module_access.candidates()})
+
+    def post(self, request):
+        from django.contrib.auth.models import User
+
+        from progeo.helper.matrix_accounts import qr_data_uri
+
+        staff = self.check_user(request, _staff)
+        data = request.data if isinstance(request.data, dict) else {}
+        device_id = module_access.device_id_or_422(data.get("modul"))
+        try:
+            user = User.objects.get(pk=int(data.get("benutzer")))
+        except (TypeError, ValueError, User.DoesNotExist):
+            raise invalid("benutzer", "Benutzer nicht gefunden.") from None
+        code, token = module_access.create_code(user, device_id, created_by=staff, label=data.get("bezeichnung"))
+        url = module_access.qr_url(token)
+        return Response({**module_access.code_row(code), "url": url, "qr": qr_data_uri(url)}, status=201)
+
+
+class MeasuringModulesView(_ManuSensorView):
+    """The inventory of the measuring modules (werk/modules.py), staff page
+    /staff/sensors/. GET - every module with its use. POST {modul, name,
+    hardware, einsatz, notizen} - a module added before its first use."""
+
+    def get(self, request):
+        from progeo.werk import modules
+
+        self.check_user(request, _staff)
+        return Response(modules.module_rows())
+
+    def post(self, request):
+        from progeo.werk import modules
+
+        staff = self.check_user(request, _staff)
+        return Response(modules.create(request.data, staff), status=201)
+
+
+class MeasuringModuleView(_ManuSensorView):
+    """PATCH {name, hardware, einsatz, notizen, ausgemustert} - the module's row."""
+
+    def patch(self, request, modul):
+        from progeo.werk import modules
+
+        self.check_user(request, _staff)
+        return Response(modules.update(modules.device_id_or_422(modul), request.data))
+
+
+class ModuleCodeRevokeView(_ManuSensorView):
+    """POST - revokes a QR code (the sticker no longer logs in)."""
+
+    def post(self, request, pk):
+        self.check_user(request, _staff)
+        if not module_access.revoke_code(pk):
+            raise ManuSensorError(404, "code_unbekannt", "QR-Code nicht gefunden oder schon widerrufen.")
+        return Response({"widerrufen": True})

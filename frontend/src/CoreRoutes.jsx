@@ -33,6 +33,9 @@ const MagicLinkRequest = React.lazy(
   () => import('./main/MagicLinkRequest.tsx'),
 );
 const MagicLinkLogin = React.lazy(() => import('./main/MagicLinkLogin.tsx'));
+const ModuleQrLogin = React.lazy(
+  () => import('./main/manusensor/ModuleQrLogin.tsx'),
+);
 const PatternLogin = React.lazy(() => import('./main/PatternLogin.tsx'));
 const NotificationLinkPage = React.lazy(
   () => import('./main/NotificationLinkPage.tsx'),
@@ -134,6 +137,9 @@ const FactorySensorsView = React.lazy(
 const ManuSensorView = React.lazy(
   () => import('./main/manusensor/ManuSensorView.tsx'),
 );
+const ManuSensorProductionView = React.lazy(
+  () => import('./main/manusensor/production/ProductionView.tsx'),
+);
 const ProductionView = React.lazy(
   () => import('./main/staff/ProductionView.tsx'),
 );
@@ -181,6 +187,8 @@ const CoreRoutes = () => {
       {/* One-time login link from a mail; redeemed on click, not on load. */}
       <Route path="/login/link" element={<MagicLinkRequest />} />
       <Route path="/login/link/:token" element={<MagicLinkLogin />} />
+      {/* The QR code on a measuring module (#<token>): logs in, reserves the module (/manusensor/). */}
+      <Route path="/manusensor/qr/" element={<ModuleQrLogin />} />
       {/* Login by drawing a pattern - where PATTERN_LOGIN_ENABLED is set. */}
       <Route path="/login/pattern" element={<PatternLogin />} />
       {/* Acknowledge / unsubscribe links of notification mails - no login. */}
@@ -359,6 +367,11 @@ const CoreRoutes = () => {
           <Route
             path="/manusensor/"
             element={guard('/manusensor/', <ManuSensorView />)}
+          />
+          {/* The manuSensor app's Produktion: the production record dm, sheet by sheet (factory accounts). */}
+          <Route
+            path="/manusensor/produktion/"
+            element={guard('/manusensor/produktion/', <ManuSensorProductionView />)}
           />
           {/* The production record dm: progress, bad values, QS check, rolls. */}
           <Route

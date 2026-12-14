@@ -464,38 +464,38 @@ CLOSE_UNAUTHENTICATED = 4401
 STATUS_AUTH_WAIT_SECONDS = 10
 
 
-class LocationStatusConsumer(AsyncWebsocketConsumer):
-    """New data of one location for its open status pages
-    (/location/<id>/status) - only for users who may see that location.
+class _AuthFirstConsumer(AsyncWebsocketConsumer):
+    """A socket of the SPA that joins one group once its user is known.
 
     Login: the client's first message is {"type": "auth", "token": <JWT
     access token or null>} - the SPA keeps its login in a JWT (magic-link
     logins have no session at all), and a browser can't send headers with a
     websocket. Like the REST API, the token wins over the session cookie;
     without one the session's user counts. No valid login: closed with
-    CLOSE_UNAUTHENTICATED (4401, the page tries again later); no access to
-    the location: CLOSE_FORBIDDEN (4403, the page gives up). Both after
-    accepting - a close during the handshake reaches the browser as 1006,
-    like a dropped connection.
+    CLOSE_UNAUTHENTICATED (4401, the page tries again later); no access
+    (group_for answers None): CLOSE_FORBIDDEN (4403, the page gives up).
+    Both after accepting - a close during the handshake reaches the browser
+    as 1006, like a dropped connection.
 
-    Server -> client: "location_status" {location_id, reason
-    ("measurement"), alarm, measurement_id} for every sample a controller
-    reported - the page reloads and shows a toast; "heartbeat" every
-    LOG_STREAM_HEARTBEAT_SECONDS (proxies close idle sockets). Client ->
+    Server -> client: "heartbeat" every LOG_STREAM_HEARTBEAT_SECONDS
+    (proxies close idle sockets), plus the subclass's messages. Client ->
     server: "ping" -> "pong".
     """
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.location_id = None
+        self.user = None
         self.group = None
         self.settled = False  # logged in (joined) or closed
         self.auth_task = None
         self.heartbeat_task = None
         self.group_task = None
 
+    async def group_for(self, user):
+        """The group `user` follows here - None: no access."""
+        raise NotImplementedError
+
     async def connect(self):
-        self.location_id = int(self.scope["url_route"]["kwargs"]["location_id"])
         await self.accept()
         # A client that never sends "auth" (an older page) gets its session's user.
         self.auth_task = _background(self._auth_deadline())
@@ -508,8 +508,8 @@ class LocationStatusConsumer(AsyncWebsocketConsumer):
             pass
 
     async def _login(self, token):
-        """Joins the location's group as the token's user (else the
-        session's) - or closes the socket (see the class doc)."""
+        """Joins group_for(user) as the token's user (else the session's) -
+        or closes the socket (see the class doc)."""
         if self.settled:
             return
         self.settled = True
@@ -519,10 +519,11 @@ class LocationStatusConsumer(AsyncWebsocketConsumer):
         if user is None or not getattr(user, "is_authenticated", False):
             await self.close(code=CLOSE_UNAUTHENTICATED)
             return
-        group = await _status_group_of(user, self.location_id)
+        group = await self.group_for(user)
         if group is None:
             await self.close(code=CLOSE_FORBIDDEN)
             return
+        self.user = user
         self.group = group
         await self.channel_layer.group_add(group, self.channel_name)
         self.heartbeat_task = _background(_heartbeats(self))
@@ -555,6 +556,28 @@ class LocationStatusConsumer(AsyncWebsocketConsumer):
         with contextlib.suppress(_ClientGone):
             await _send_json(self, payload)
 
+
+class LocationStatusConsumer(_AuthFirstConsumer):
+    """New data of one location for its open status pages
+    (/location/<id>/status) - only for users who may see that location
+    (login: _AuthFirstConsumer).
+
+    Server -> client: "location_status" {location_id, reason
+    ("measurement"), alarm, measurement_id} for every sample a controller
+    reported - the page reloads and shows a toast.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.location_id = None
+
+    async def connect(self):
+        self.location_id = int(self.scope["url_route"]["kwargs"]["location_id"])
+        await super().connect()
+
+    async def group_for(self, user):
+        return await _status_group_of(user, self.location_id)
+
     async def location_status(self, event):
         await self.send_json({
             "type": "location_status",
@@ -565,3 +588,67 @@ class LocationStatusConsumer(AsyncWebsocketConsumer):
             # helper/device_kinds.py; a sender without it (older code) is leak.
             "kind": event.get("kind") or "leak",
         })
+
+
+# ==============================================================================================
+
+@database_sync_to_async
+def _may_use_manusensor(user) -> bool:
+    from progeo.decorator import has_module_permissions
+    from progeo.werk.module_access import PERMISSION
+
+    return has_module_permissions(user, PERMISSION)
+
+
+@database_sync_to_async
+def _may_see_project(user, project_id) -> bool:
+    """As the manuSensor endpoints find a project (ManuSensorView.location_of):
+    its location among the user's (staff: every project)."""
+    from types import SimpleNamespace
+
+    from progeo.helper.location_access import is_staff_admin
+    from progeo.v1.viewsets.locations_viewset import LocationViewSet
+
+    if is_staff_admin(user):
+        return True
+    location, _account = LocationViewSet._find_location(SimpleNamespace(user=user, account=None),
+                                                        project_id=project_id)
+    return location is not None
+
+
+class ManuSensorConsumer(_AuthFirstConsumer):
+    """The live news of /manusensor/ (werk/live.py) - users with the
+    manuSensor permission (login: _AuthFirstConsumer).
+
+    Server -> client: "manusensor_measurement" {projekt, sensor, status,
+    benutzer, eigene} - a new site measurement of a project the user may
+    open (looked up once per project and socket); "manusensor_module"
+    {modul} - a module's reservation changed hands.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.projects = {}  # project_id -> may see it
+
+    async def group_for(self, user):
+        from progeo.werk.live import MANUSENSOR_GROUP
+
+        return MANUSENSOR_GROUP if await _may_use_manusensor(user) else None
+
+    async def manusensor_measurement(self, event):
+        project_id = event.get("project_id")
+        if project_id not in self.projects:
+            self.projects[project_id] = await _may_see_project(self.user, project_id)
+        if not self.projects[project_id]:
+            return
+        await self.send_json({
+            "type": "manusensor_measurement",
+            "projekt": str(project_id),
+            "sensor": event.get("sensor"),
+            "status": event.get("status"),
+            "benutzer": event.get("benutzer"),
+            "eigene": event.get("user_id") == self.user.pk,
+        })
+
+    async def manusensor_module(self, event):
+        await self.send_json({"type": "manusensor_module", "modul": event.get("device_id")})

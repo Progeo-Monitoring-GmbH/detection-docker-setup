@@ -67,7 +67,8 @@ describe('LanguageSwitch', () => {
     expect(currentLanguage('en-GB')).toBe('en');
     expect(currentLanguage('nl-BE')).toBe('nl');
     expect(currentLanguage('de-AT')).toBe('de');
-    expect(currentLanguage('fr')).toBe('de');
-    expect(currentLanguage(undefined)).toBe('de');
+    // A language the portal does not have: English, like the texts then.
+    expect(currentLanguage('fr')).toBe('en');
+    expect(currentLanguage(undefined)).toBe('en');
   });
 });

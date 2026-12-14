@@ -48,6 +48,8 @@ describe('APP_ROUTE_ACCESS', () => {
         '/interface/',
         // The manuSensor app's Kontrollmessung - by its permission (installers).
         '/manusensor/',
+        // ... and its Produktion: the page itself asks whether it is a factory account.
+        '/manusensor/produktion/',
         // As a customer admin: the users table of their own account.
         '/staff/',
         // The password manager and its administration go by permission alone (as /v1/vault/).
@@ -88,6 +90,7 @@ describe('APP_ROUTE_ACCESS', () => {
         '/map/',
         // Staff always, as the manuSensor endpoints.
         '/manusensor/',
+        '/manusensor/produktion/',
         // Any staff, as its endpoints (/v1/werk/sensoren/).
         '/staff/sensors/',
         // Any staff, as /v1/werk/produktion/.

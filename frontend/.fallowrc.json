@@ -58,6 +58,14 @@
     {
       "file": "src/main/vault/device.ts",
       "exports": ["*"]
+    },
+    {
+      "file": "src/main/autoRepairView.ts",
+      "exports": ["*"]
+    },
+    {
+      "file": "src/main/dmTransferBands.ts",
+      "exports": ["*"]
     }
   ]
 }

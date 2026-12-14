@@ -291,6 +291,14 @@ const HUB_GROUPS: HubGroupDef[] = [
             icon: Bluetooth,
             to: '/manusensor/',
           },
+          {
+            // The manuSensor app's Produktion: the production record dm, typed sheet by sheet.
+            key: 'manusensor-production',
+            labelKey: 'sidebar_manusensor_production',
+            tabLabelKey: 'sidebar_tab_manusensor_production',
+            icon: ListCheck,
+            to: '/manusensor/produktion/',
+          },
         ],
       },
     ],

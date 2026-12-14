@@ -233,7 +233,7 @@ export type Identification = {
 };
 
 /** The backend's project number: digits only (werk/manusensor.py _PROJECT). */
-export const normalizeProject = (value: string) => {
+const normalizeProject = (value: string) => {
   const trimmed = value.trim();
   return /^\d{1,9}$/.test(trimmed) ? trimmed : null;
 };
@@ -331,8 +331,8 @@ export type RawMeasurement = {
 export const isoSeconds = (date: Date) => date.toISOString().replace(/\.\d{3}Z$/, 'Z');
 
 /** Measuring.kt: a sensor reads 1-100 kΩ, the module needs 3.5 V for a true value. */
-export const R_MIN_OHM = 1_000;
-export const R_MAX_OHM = 100_000;
+const R_MIN_OHM = 1_000;
+const R_MAX_OHM = 100_000;
 export const BATTERY_MIN_MV = 3_500;
 
 export type Warning = 'offen' | 'kurzschluss' | 'unplausibel' | 'akku';

@@ -21,7 +21,7 @@ from django.db.models import Count, F, Max, Q
 from django.utils import timezone
 
 from progeo.helper.basics import elog, ilog, wlog
-from progeo.werk import common, dm_orders
+from progeo.werk import common, dm_orders, modules
 from progeo.werk.common import (
     DB,
     RECORD_ID,
@@ -51,8 +51,9 @@ MEASURES = ("r_platine", "r_aufgespult", "r_kurzschluss")
 MEASURE_LABELS = {"r_platine": "①", "r_aufgespult": "②", "r_kurzschluss": "③"}
 MEASURE_FIELDS = tuple(f"{name}_{part}" for name in MEASURES for part in ("ohm", "status"))
 # What an entry stores of the app's row (erfasst_von: the account).
+# messmodul_id: the measuring module's ID (werk/modules.py), optional - the tablet app doesn't send it yet.
 VALUE_FIELDS = (*MEASURE_FIELDS, "metrierung_m", "metrierung_manuell", "messband_rolle", "vorlauf_rolle",
-                "tag_uid", "tag_text", "erfasst_von", "erfasst_am", "quelle")
+                "tag_uid", "tag_text", "erfasst_von", "erfasst_am", "quelle", "messmodul_id")
 SOURCES = ("manuell", "modul")
 MAX_ENTRIES = 1000
 PROGRESS_AIRTABLE_MINUTES = 5
@@ -249,6 +250,9 @@ def _clean_entry(index, row):
     if row.get("quelle") not in SOURCES:
         raise invalid(f"{prefix}.quelle", "quelle: \"manuell\" oder \"modul\".")
     cleaned["quelle"] = row["quelle"]
+    cleaned["messmodul_id"] = None
+    if row.get("messmodul") not in (None, ""):
+        cleaned["messmodul_id"] = modules.device_id_or_422(row.get("messmodul"), f"{prefix}.messmodul")
     return cleaned
 
 
@@ -272,6 +276,10 @@ def _clean_entries(data):
         if user is None:
             raise invalid(f"eintraege[{index}].erfasst_von", f"{row['erfasst_von']} ist kein Werk-Benutzer.")
         row["erfasst_von"] = user
+    # A module new to the inventory comes in with its first entry.
+    for row in cleaned:
+        if row["messmodul_id"]:
+            modules.register(row["messmodul_id"], user=row["erfasst_von"], seen_at=row["erfasst_am"])
     return device, cleaned
 
 
@@ -427,6 +435,7 @@ def entry_json(entry):
         "erfasst_von": entry.erfasst_von.username if entry.erfasst_von else None,
         "erfasst_am": iso(entry.erfasst_am),
         "quelle": entry.quelle,
+        "messmodul": entry.messmodul_id,
         "gespeichert_am": iso(entry.gespeichert_am),
         "nach_freigabe_geaendert": entry.nach_freigabe_geaendert,
     }

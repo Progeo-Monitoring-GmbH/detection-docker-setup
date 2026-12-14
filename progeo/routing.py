@@ -9,6 +9,7 @@ from progeo.consumer import (
     CommandConsumer,
     LocationStatusConsumer,
     LogStreamConsumer,
+    ManuSensorConsumer,
     QaScoreboardConsumer,
 )
 from progeo.metrics import track_websocket
@@ -23,6 +24,8 @@ ws_pattern = [
     # New data (alarm=1 samples) of one location for its open status pages.
     re_path(r'^ws/location/(?P<location_id>\d+)/status/$',
             track_websocket("location_status", LocationStatusConsumer.as_asgi())),
+    # /manusensor/: new site measurements (toasts) and module reservations (werk/live.py).
+    re_path(r'^ws/manusensor/$', track_websocket("manusensor", ManuSensorConsumer.as_asgi())),
 ]
 
 application = ProtocolTypeRouter({
