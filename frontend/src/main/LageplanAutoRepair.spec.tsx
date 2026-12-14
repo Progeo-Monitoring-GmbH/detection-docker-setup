@@ -54,7 +54,10 @@ vi.mock('../../hooks/CoreAuthProvider', () => ({ useAuth: () => ({}) }));
 vi.mock('notistack', () => ({ enqueueSnackbar: vi.fn() }));
 // The plan image is fetched as blob - a test sets it (null: still loading).
 const plan = vi.hoisted(() => ({ src: null as string | null }));
-vi.mock('./DmTransferStep', () => ({ usePlanImage: () => plan.src }));
+vi.mock('./planImage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./planImage')>()),
+  usePlanImage: () => plan.src,
+}));
 
 const { default: LageplanAutoRepair, STATUS_POLL_MS } = await import('./LageplanAutoRepair');
 

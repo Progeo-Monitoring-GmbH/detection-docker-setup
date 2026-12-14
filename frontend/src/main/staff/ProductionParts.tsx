@@ -247,25 +247,27 @@ const BulkActions = ({
   );
 };
 
-/** The table's row selection - only released sensors, drafts have no QS check yet. */
+/**
+ * The table's row selection - only released sensors, drafts have no QS
+ * check yet (their checkbox is disabled). Both panels share the page's
+ * selection: a change in one keeps what is selected in the other.
+ */
 const qsSelection = (
-  rows: FlaggedEntry[],
   selected: Set<string>,
   setSelected: (selected: Set<string>) => void,
 ) => ({
   rowKey: (row: FlaggedEntry) => row.sensor_record_id,
   selected,
-  onChange: (next: Set<string>) =>
-    // Drafts have no QS check yet.
-    setSelected(
-      new Set(
-        [...next].filter((id) =>
-          rows.some((row) => row.sensor_record_id === id && row.blatt != null),
-        ),
-      ),
-    ),
+  onChange: setSelected,
+  isSelectable: (row: FlaggedEntry) => row.blatt != null,
   toggleOnRowClick: false,
 });
+
+/** The selected sensors of these rows (not those of the other panel). */
+const selectedOf = (rows: FlaggedEntry[], selected: Set<string>) =>
+  rows
+    .filter((row) => row.blatt != null && selected.has(row.sensor_record_id))
+    .map((row) => row.sensor_record_id);
 
 type FlaggedPanelProps = QsDecision & {
   kind: 'bad' | 'warning';
@@ -303,10 +305,10 @@ export const FlaggedPanel = ({
         data={rows}
         testId={testId}
         labels={tableLabels(t)}
-        selection={qsSelection(rows, selected, setSelected)}
+        selection={qsSelection(selected, setSelected)}
         toolbar={
           <BulkActions
-            selectedIds={[...selected]}
+            selectedIds={selectedOf(rows, selected)}
             testId={testId}
             busy={busy}
             decide={decide}

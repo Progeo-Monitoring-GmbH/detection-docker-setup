@@ -1,0 +1,289 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NUS_RX, NUS_SERVICE, NUS_TX } from './moduleProtocol';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+type Ok = (response: unknown) => void;
+type Fail = (error: unknown) => void;
+
+const api = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+  translation: {
+    t: (key: string, options?: Record<string, unknown>) =>
+      options && Object.keys(options).length ? `${key} ${JSON.stringify(options)}` : key,
+    i18n: { language: 'de' },
+  },
+}));
+
+vi.mock('../../axiosConfig', () => ({
+  default: {
+    perform_get: (_auth: unknown, url: string, ok: Ok, fail: Fail) => {
+      const data = api.get(url);
+      return data && 'fail' in data ? fail(data.fail) : ok({ data });
+    },
+    perform_post: (_auth: unknown, url: string, body: unknown, ok: Ok, fail: Fail) => api.post(url, body, ok, fail),
+  },
+}));
+const auth = vi.hoisted(() => ({ user: { username: 'monteur' } }));
+vi.mock('../../../hooks/CoreAuthProvider', () => ({ useAuth: () => auth }));
+vi.mock('react-i18next', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useTranslation: () => api.translation,
+}));
+
+const { default: ManuSensorView } = await import('./ManuSensorView');
+
+const encode = (text: string) => new TextEncoder().encode(text);
+
+/** The module's NUS characteristic: what the page writes, and notifications to it. */
+class FakeCharacteristic extends EventTarget {
+  value?: DataView;
+  written: string[] = [];
+  onWrite: (command: string) => void = () => {};
+  startNotifications = vi.fn(async () => this);
+  writeValueWithResponse = vi.fn(async (data: Uint8Array) => {
+    const command = new TextDecoder().decode(data);
+    this.written.push(command);
+    this.onWrite(command);
+  });
+  writeValue = this.writeValueWithResponse;
+
+  notify(text: string) {
+    const bytes = encode(text);
+    this.value = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    this.dispatchEvent(new Event('characteristicvaluechanged'));
+  }
+}
+
+const rx = new FakeCharacteristic();
+const tx = new FakeCharacteristic();
+const server = {
+  connected: false,
+  connect: vi.fn(async () => {
+    server.connected = true;
+    return server;
+  }),
+  disconnect: vi.fn(() => {
+    server.connected = false;
+  }),
+  getPrimaryService: vi.fn(async (uuid: string) => {
+    expect(uuid).toBe(NUS_SERVICE);
+    return { getCharacteristic: async (id: string) => (id === NUS_RX ? rx : id === NUS_TX ? tx : null) };
+  }),
+};
+const device = Object.assign(new EventTarget(), { id: 'dev-1', name: 'XIAO-R-A1B2C3', gatt: server });
+const requestDevice = vi.fn(async () => device);
+
+const PROJECTS = { projekte: [{ projekt: '24017', name: 'Dach Nord', sensoren: 2, gemessen: 1 }] };
+const SENSORS = {
+  projekt: '24017',
+  toleranz_prozent: 5,
+  sensoren: [
+    {
+      id: 1,
+      sensor: '000001',
+      band: '4711',
+      tag_uid: '04A1B2C3D4E5F6',
+      r_werk_ohm: 88_120,
+      airtable_nr: null,
+      letzte_messung: null,
+    },
+    {
+      id: 2,
+      sensor: '000002',
+      band: '4712',
+      tag_uid: null,
+      r_werk_ohm: 87_000,
+      airtable_nr: null,
+      letzte_messung: null,
+    },
+  ],
+};
+
+let container: HTMLDivElement;
+let root: Root;
+
+const flush = async () => {
+  await act(async () => {
+    for (let i = 0; i < 5; i += 1) {
+      await Promise.resolve();
+    }
+  });
+};
+
+const render = async () => {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => root.render(<ManuSensorView />));
+  await flush();
+};
+
+const byTestId = (id: string, key?: string) =>
+  container.querySelector<HTMLElement>(`[data-testid="${id}"]${key ? `[data-test-key="${key}"]` : ''}`);
+
+const click = async (element: HTMLElement | null) => {
+  expect(element).not.toBeNull();
+  await act(async () => element!.click());
+  await flush();
+};
+
+const selectProject = async (value: string) => {
+  const select = byTestId('manusensor-project') as HTMLSelectElement;
+  await act(async () => {
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await flush();
+};
+
+const connect = async () => {
+  await click(byTestId('manusensor-connect'));
+  await act(async () =>
+    tx.notify('{"v":1,"evt":"status","dev":"A1B2C3","fw":"2.0.0","vb":3910,"usb":false,"nfc":true}'),
+  );
+};
+
+const measurement = (fields: string) =>
+  `{"v":1,"evt":"messung","dev":"A1B2C3","seq":3,"rb":"22k","n":64,"vb":3910,"u":2300,${fields}}`;
+
+beforeEach(() => {
+  localStorage.clear();
+  api.get.mockImplementation((url: string) => (url === '/v1/werk/projekte/' ? PROJECTS : SENSORS));
+  api.post.mockImplementation((_url: string, body: { mess_id: string }, ok: Ok) =>
+    ok({ data: { mess_id: body.mess_id, r_werk_ohm: 88_120, delta_prozent: -0.8, toleranz_prozent: 5, status: 'ok' } }),
+  );
+  Object.defineProperty(navigator, 'bluetooth', { value: { requestDevice }, configurable: true });
+  rx.written = [];
+  rx.onWrite = () => {};
+  server.connected = false;
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  vi.clearAllMocks();
+});
+
+describe('ManuSensorView', () => {
+  it('measures the chosen sensor with the module and shows the verdict', async () => {
+    await render();
+    await connect();
+    expect(requestDevice).toHaveBeenCalledWith({
+      filters: [{ namePrefix: 'XIAO-R-' }, { services: [NUS_SERVICE] }],
+      optionalServices: [NUS_SERVICE],
+    });
+    expect(byTestId('manusensor-module-state')?.textContent).toContain('ms_connection_verbunden');
+    expect(byTestId('manusensor-module-state')?.textContent).toContain('A1B2C3');
+
+    await selectProject('24017');
+    expect(api.get).toHaveBeenCalledWith('/v1/werk/baustelle/24017/sensor/');
+    await click(byTestId('manusensor-sensor-choice', '000001'));
+    expect(byTestId('manusensor-chosen')?.textContent).toContain('000001');
+    expect(byTestId('manusensor-check')?.textContent).toContain('ms_check_found');
+
+    // The module answers "messen" with its measurement.
+    rx.onWrite = (command) => {
+      if (command === 'messen') {
+        queueMicrotask(() => tx.notify(measurement('"src":"app","uid":"","tag":"","r":87420,"rs":"ok"')));
+      }
+    };
+    await click(byTestId('manusensor-measure-button'));
+    expect(rx.written).toContain('messen');
+
+    expect(api.post).toHaveBeenCalledTimes(1);
+    const [url, body] = api.post.mock.calls[0];
+    expect(url).toBe('/v1/werk/baustelle/24017/messungen');
+    expect(body).toMatchObject({
+      projekt: '24017',
+      sensor: '000001',
+      band: '4711',
+      identifizierung: 'manuell',
+      ausloeser: 'app',
+      r_ohm: 87_420,
+      r_status: 'ok',
+      geraet: { id: 'A1B2C3', fw: '2.0.0', seq: 3, vbat_mv: 3910 },
+      app: { plattform: 'web' },
+      benutzer: 'monteur',
+    });
+    expect(byTestId('manusensor-result-verdict')?.textContent).toBe('fs_status_ok');
+    expect(byTestId('manusensor-result-delta')?.textContent).toContain('-0,8 %');
+    // The chosen sensor is used up: the next band needs its own.
+    expect(byTestId('manusensor-chosen')).toBeNull();
+    expect(byTestId('manusensor-today-row')).not.toBeNull();
+  });
+
+  it('takes the sensor from the tag on the module and asks on a conflict', async () => {
+    await render();
+    await connect();
+    await act(async () =>
+      tx.notify('{"v":1,"evt":"tag","dev":"A1B2C3","uid":"04A1B2C3D4E5F6","tag":"DM1;P=24017;S=2;B=4712"}'),
+    );
+    await flush();
+    expect((byTestId('manusensor-project') as HTMLSelectElement).value).toBe('24017');
+    expect(byTestId('manusensor-chosen')?.textContent).toContain('000002');
+    expect(byTestId('manusensor-chosen')?.textContent).toContain('ms_from_tag');
+
+    // The module's button, with another band's tag on it: which sensor?
+    await act(async () =>
+      tx.notify(measurement('"src":"taster","uid":"04FFFFFFFFFFFF","tag":"DM1;P=24017;S=1","r":88000,"rs":"ok"')),
+    );
+    await flush();
+    expect(byTestId('manusensor-pending', 'konflikt')).not.toBeNull();
+    expect(api.post).not.toHaveBeenCalled();
+    await click(byTestId('manusensor-use-tag'));
+    expect(api.post.mock.calls[0][1]).toMatchObject({
+      sensor: '000001',
+      identifizierung: 'nfc',
+      ausloeser: 'taster',
+      tag_uid: '04FFFFFFFFFFFF',
+    });
+  });
+
+  it('holds an implausible value until it is confirmed', async () => {
+    await render();
+    await connect();
+    await selectProject('24017');
+    await click(byTestId('manusensor-sensor-choice', '000002'));
+    await act(async () => tx.notify(measurement('"src":"taster","uid":"","tag":"","r":500,"rs":"ok"')));
+    await flush();
+    expect(byTestId('manusensor-pending', 'bestaetigen')).not.toBeNull();
+    await click(byTestId('manusensor-confirm'));
+    expect(api.post.mock.calls[0][1]).toMatchObject({ sensor: '000002', r_ohm: 500 });
+  });
+
+  it('keeps a measurement the server could not take and sends it later', async () => {
+    api.post.mockImplementation((_url: string, _body: unknown, _ok: Ok, fail: Fail) =>
+      fail(new Error('Network Error')),
+    );
+    await render();
+    await connect();
+    await selectProject('24017');
+    await click(byTestId('manusensor-sensor-choice', '000001'));
+    await act(async () => tx.notify(measurement('"src":"taster","uid":"","tag":"","r":87000,"rs":"ok"')));
+    await flush();
+    const stored = JSON.parse(localStorage.getItem('progeo.manusensor.messungen.monteur') ?? '[]');
+    expect(stored).toHaveLength(1);
+    expect(stored[0].state).toBe('wartet');
+    expect(byTestId('manusensor-send-now')).not.toBeNull();
+
+    api.post.mockImplementation((_url: string, body: { mess_id: string }, ok: Ok) =>
+      ok({
+        data: { mess_id: body.mess_id, r_werk_ohm: 88_120, delta_prozent: -1.3, toleranz_prozent: 5, status: 'ok' },
+      }),
+    );
+    await click(byTestId('manusensor-send-now'));
+    expect(JSON.parse(localStorage.getItem('progeo.manusensor.messungen.monteur') ?? '[]')[0].state).toBe('gesendet');
+  });
+
+  it('says which browser it needs without Web Bluetooth', async () => {
+    Object.defineProperty(navigator, 'bluetooth', { value: undefined, configurable: true });
+    await render();
+    expect(byTestId('manusensor-support')?.textContent).toContain('ms_support_browser');
+    expect((byTestId('manusensor-connect') as HTMLButtonElement).disabled).toBe(true);
+  });
+});

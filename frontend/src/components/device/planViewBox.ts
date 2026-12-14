@@ -32,6 +32,18 @@ export const zoomBox = (box: ViewBox, factor: number, px: number, py: number, fu
   );
 };
 
+/**
+ * The box that shows `area` (plan units) whole, centred, with `margin` (share
+ * of its size) around it - in the plan's proportions, at most MAX_ZOOM, never
+ * off the image.
+ */
+export const fitBox = (area: ViewBox, full: ViewBox, margin = 0.25): ViewBox => {
+  const aspect = full.h / full.w;
+  const w = clamp(Math.max(area.w, area.h / aspect) * (1 + 2 * margin), full.w / MAX_ZOOM, full.w);
+  const h = w * aspect;
+  return keepInside({ x: area.x + area.w / 2 - w / 2, y: area.y + area.h / 2 - h / 2, w, h }, full);
+};
+
 /** Moved by (dx, dy) plan units - the plan follows the pointer. */
 export const panBox = (box: ViewBox, dx: number, dy: number, full: ViewBox): ViewBox =>
   keepInside({ ...box, x: box.x - dx, y: box.y - dy }, full);

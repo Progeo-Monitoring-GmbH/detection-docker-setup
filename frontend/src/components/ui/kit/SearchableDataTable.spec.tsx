@@ -47,7 +47,13 @@ const columns: SearchableColumn<Row>[] = [
 /** The selection after the last change (set from the handler, not during render). */
 let selectedNow = new Set<number>();
 
-const Harness = ({ initial = [] }: { initial?: number[] }) => {
+const Harness = ({
+  initial = [],
+  isSelectable,
+}: {
+  initial?: number[];
+  isSelectable?: (row: Row) => boolean;
+}) => {
   const [selected, setSelected] = useState(() => new Set(initial));
   const onChange = (next: Set<number>) => {
     selectedNow = next;
@@ -59,7 +65,7 @@ const Harness = ({ initial = [] }: { initial?: number[] }) => {
       data={data}
       keyField="id"
       defaultSortFieldId="id"
-      selection={{ rowKey: (row) => row.id, selected, onChange }}
+      selection={{ rowKey: (row) => row.id, selected, onChange, isSelectable }}
     />
   );
 };
@@ -149,6 +155,28 @@ describe('SearchableDataTable', () => {
 
     click(rowOf('2').querySelector('[data-column-id="name"]'));
     expect([...selectedNow]).toEqual([3]);
+  });
+
+  it('disables the checkbox of rows that are not selectable', () => {
+    act(() =>
+      root.render(<Harness isSelectable={(row) => row.sheets.length > 0} />),
+    );
+    const boxes = Array.from(
+      container.querySelectorAll<HTMLInputElement>(
+        '[role="row"] input[aria-label="Select row"]',
+      ),
+    );
+    // Sorted by ID: 1 (no sheets), 2, 3.
+    expect(boxes.map((box) => box.disabled)).toEqual([true, false, false]);
+
+    click(container.querySelector('input[aria-label="Select all shown rows"]'));
+    expect([...selectedNow].sort()).toEqual([2, 3]);
+    // All selectable rows are selected: the header box is checked.
+    expect(
+      container.querySelector<HTMLInputElement>(
+        'input[aria-label="Select all shown rows"]',
+      )!.checked,
+    ).toBe(true);
   });
 
   it('keeps the selection when sorting', () => {

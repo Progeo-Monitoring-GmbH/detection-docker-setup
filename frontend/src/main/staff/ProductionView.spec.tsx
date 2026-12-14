@@ -278,6 +278,33 @@ describe('ProductionView', () => {
     expect(api.get).toHaveBeenCalledTimes(2);
   });
 
+  it('selects released sensors per panel for the bulk QS check, never drafts', async () => {
+    await render();
+    const checkboxOf = (id: string, key: string) =>
+      byTestId(id, key)!
+        .closest('[role="row"]')!
+        .querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+
+    expect(checkboxOf('production-bad-sensor', 'recSENS0000000021').disabled).toBe(true);
+    expect(checkboxOf('production-bad-sensor', 'recSENS0000000003').disabled).toBe(false);
+
+    await act(async () => checkboxOf('production-bad-sensor', 'recSENS0000000003').click());
+    await act(async () => checkboxOf('production-warning-sensor', 'recSENS0000000004').click());
+    // The selection in one panel keeps the other's.
+    expect(checkboxOf('production-bad-sensor', 'recSENS0000000003').checked).toBe(true);
+    expect(checkboxOf('production-warning-sensor', 'recSENS0000000004').checked).toBe(true);
+
+    await click('production-bad-ok');
+    expect(api.post).toHaveBeenCalledWith(
+      '/v1/werk/produktion/qs/',
+      { sensor_record_ids: ['recSENS0000000003'], qs: 'OK' },
+      expect.any(Function),
+      expect.any(Function),
+    );
+    // Only the decided sensors leave the selection.
+    expect(checkboxOf('production-warning-sensor', 'recSENS0000000004').checked).toBe(true);
+  });
+
   it('narrows the page to an order', async () => {
     await render();
 

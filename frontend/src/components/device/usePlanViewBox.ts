@@ -11,7 +11,7 @@
  */
 import { type PointerEvent, type RefObject, useEffect, useRef, useState } from 'react';
 import { isZoomWheel, TWO_FINGER_TOUCH_ACTION, useTwoFingerTouch, useWheelHint } from '../ui/wheelZoom';
-import { fullBox, isFull, panBox, pinchFactor, type ViewBox, wheelZoomFactor, zoomBox } from './planViewBox';
+import { fitBox, fullBox, isFull, panBox, pinchFactor, type ViewBox, wheelZoomFactor, zoomBox } from './planViewBox';
 import { useLatestRef } from '../ui/useLatestRef';
 
 /** A zoom button's step. */
@@ -94,7 +94,20 @@ const usePlanBox = (svgRef: RefObject<SVGSVGElement | null>, width: number, heig
   const panByPixels: PanByPixels = (dx, dy, scale) => {
     setUserBox((current) => (current ? panBox(current, dx / scale, dy / scale, full) : current));
   };
-  return { box: userBox ?? full, zoomed: userBox !== null, toPlan, zoomBy, panByPixels, reset: () => setUserBox(null) };
+  /** Shows `area` (plan units) - zoomed in on it, centred. */
+  const zoomTo = (area: ViewBox) => {
+    const next = fitBox(area, full);
+    setUserBox(isFull(next, full) ? null : next);
+  };
+  return {
+    box: userBox ?? full,
+    zoomed: userBox !== null,
+    toPlan,
+    zoomBy,
+    zoomTo,
+    panByPixels,
+    reset: () => setUserBox(null),
+  };
 };
 
 /** Ctrl + wheel zooms at the cursor (only wheel events `isPlanWheel` takes),
@@ -226,7 +239,7 @@ export const usePlanViewBox = (
   ready = true,
   { dragThreshold = DRAG_THRESHOLD, wheelOnPlanOnly = false, pinchPans = false, onDragStart }: PlanViewBoxOptions = {},
 ) => {
-  const { box, zoomed, toPlan, zoomBy, panByPixels, reset } = usePlanBox(svgRef, width, height);
+  const { box, zoomed, toPlan, zoomBy, zoomTo, panByPixels, reset } = usePlanBox(svgRef, width, height);
 
   /** Whether the wheel event is one for the plan (wheelOnPlanOnly). */
   const isPlanWheel = (event: WheelEvent) => {
@@ -254,6 +267,9 @@ export const usePlanViewBox = (
     wasDragged,
     wheelHint,
     zoomBy,
+    zoomTo,
+    /** Client pixels -> plan units (null where the browser can't tell). */
+    toPlan,
     reset,
     touchAction: TWO_FINGER_TOUCH_ACTION,
     handlers: {

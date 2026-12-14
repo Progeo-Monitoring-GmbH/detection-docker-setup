@@ -1235,8 +1235,10 @@ class StatusViewSet(ProgeoModalViewSet):
         the plan's stored alignment, and proposes its start and end -
         {lageplan_id, proposals: [{id, sensor_order, name, status (found |
         shared | unclear | no_line), had_end, nx, ny, nx_end, ny_end, start,
-        end (image fractions), length}], counts}. Nothing is stored -
-        measure_points/dm_transfer/apply does."""
+        end, point (image fractions), length}], counts, frame (image
+        fractions -> nx/ny, dm_transfer.fraction_frame - for bands edited in
+        the wizard)}. Nothing is stored - measure_points/dm_transfer/apply
+        does."""
         location, db_name, lageplan, path, error = self._dm_transfer_plan(request)
         if error:
             return error
@@ -1256,7 +1258,12 @@ class StatusViewSet(ProgeoModalViewSet):
         for proposal in proposals:
             counts[proposal["status"]] = counts.get(proposal["status"], 0) + 1
         ilog(f"dm-Transfer of Lageplan {lageplan.pk} (location {location.id}): {counts}")
-        return RequestSuccess({"lageplan_id": lageplan.pk, "proposals": proposals, "counts": counts})
+        return RequestSuccess({
+            "lageplan_id": lageplan.pk,
+            "proposals": proposals,
+            "counts": counts,
+            "frame": dm_transfer.fraction_frame(lageplan, *plan_image.size),
+        })
 
     @calc_runtime
     @require_module_permissions("module_devices_enabled", "module_devices_edit")

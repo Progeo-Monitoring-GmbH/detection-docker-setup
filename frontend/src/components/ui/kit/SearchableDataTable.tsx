@@ -22,6 +22,9 @@ type RowSelection<T, K> = {
   rowKey: (row: T) => K;
   selected: ReadonlySet<K>;
   onChange: (next: Set<K>) => void;
+  /** Rows that can't be selected get a disabled checkbox ("select all" and
+   * row clicks skip them). Default: every row. */
+  isSelectable?: (row: T) => boolean;
   /** Clicking a row toggles it (default). Custom cells must tag their inner
    * elements with ROW_CLICK - DataTable only reacts to clicks on tagged ones. */
   toggleOnRowClick?: boolean;
@@ -139,18 +142,22 @@ const Checkbox = ({
  * Also for plain DataTables (the location overview).
  */
 export const selectionColumn = <T, K>(
-  { rowKey, selected, onChange }: RowSelection<T, K>,
+  { rowKey, selected, onChange, isSelectable }: RowSelection<T, K>,
   rows: T[],
   labels: Pick<
     SearchableDataTableLabels,
     'selectAll' | 'selectRow'
   > = DEFAULT_LABELS,
 ): TableColumn<T> => {
-  const shownSelected = rows.filter((row) => selected.has(rowKey(row))).length;
-  const allShownSelected = rows.length > 0 && shownSelected === rows.length;
+  const selectable = isSelectable ? rows.filter(isSelectable) : rows;
+  const shownSelected = selectable.filter((row) =>
+    selected.has(rowKey(row)),
+  ).length;
+  const allShownSelected =
+    selectable.length > 0 && shownSelected === selectable.length;
   const toggleShown = () => {
     const next = new Set(selected);
-    for (const row of rows) {
+    for (const row of selectable) {
       if (allShownSelected) {
         next.delete(rowKey(row));
       } else {
@@ -166,7 +173,7 @@ export const selectionColumn = <T, K>(
         label={labels.selectAll}
         checked={allShownSelected}
         indeterminate={shownSelected > 0 && !allShownSelected}
-        disabled={!rows.length}
+        disabled={!selectable.length}
         onChange={toggleShown}
       />
     ),
@@ -174,6 +181,7 @@ export const selectionColumn = <T, K>(
       <Checkbox
         label={labels.selectRow}
         checked={selected.has(rowKey(row))}
+        disabled={isSelectable ? !isSelectable(row) : false}
         onChange={() => onChange(toggled(selected, rowKey(row)))}
       />
     ),
@@ -343,7 +351,11 @@ const SearchableDataTable = <T, K = string | number>({
   }, [selection, conditionalRowStyles]);
 
   const handleRowClicked = (row: T, event: MouseEvent) => {
-    if (selection && rowClickToggles) {
+    if (
+      selection &&
+      rowClickToggles &&
+      (selection.isSelectable?.(row) ?? true)
+    ) {
       selection.onChange(toggled(selection.selected, selection.rowKey(row)));
     }
     onRowClicked?.(row, event);

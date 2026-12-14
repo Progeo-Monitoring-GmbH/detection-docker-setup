@@ -1,5 +1,6 @@
 /* dm-Transfer (DmTransferStep.tsx), an optional step of the Lageplan wizard:
-   the detected bands over the plan, their status chips and the actions. */
+   the detected bands over the plan (zoomable, editable), their status chips
+   and the actions. */
 
 .dm-transfer {
   display: flex;
@@ -43,38 +44,85 @@
   background: var(--bs-warning-bg-subtle);
 }
 
+.dm-transfer-status--edited {
+  color: var(--bs-info-text-emphasis);
+  background: var(--bs-info-bg-subtle);
+}
+
 .dm-transfer-status--unclear,
-.dm-transfer-status--no_line {
+.dm-transfer-status--no_line,
+.dm-transfer-status--removed {
   color: var(--bs-danger-text-emphasis);
   background: var(--bs-danger-bg-subtle);
 }
 
-/* The plan with the proposals drawn over it (SVG in the image's frame). */
-.dm-transfer-preview {
+/* The editor (DmTransferEditor.tsx): its tools, the hint of the current
+   one, the plan and the table. */
+.dm-transfer-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  outline: none;
+}
+
+.dm-transfer-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dm-transfer-selection {
+  margin-left: auto;
+  font-size: 13px;
+}
+
+.dm-transfer-hint {
+  font-size: 13px;
+}
+
+/* The plan with the bands drawn over it - one SVG (image and bands), zoomed
+   and moved through its viewBox (usePlanViewBox); the zoom buttons and the
+   wheel hint sit in its corner. Its aspect-ratio is the plan's (inline). */
+.dm-transfer-canvas {
   position: relative;
-  max-width: 100%;
+  width: 100%;
+  max-height: 75vh;
   border-radius: 10px;
   overflow: hidden;
   background: #fff;
+  border: 1px solid var(--bs-border-color-translucent);
 }
 
-.dm-transfer-preview--loading {
+.dm-transfer-canvas--loading {
   display: flex;
   justify-content: center;
   padding: 24px;
 }
 
-.dm-transfer-preview img {
+.dm-transfer-svg {
   display: block;
   width: 100%;
-  height: auto;
+  height: 100%;
+  user-select: none;
 }
 
-.dm-transfer-preview svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+.dm-transfer-svg--grab {
+  cursor: grab;
+}
+
+.dm-transfer-svg--grabbing {
+  cursor: grabbing;
+}
+
+.dm-transfer-svg--split .dm-transfer-band,
+.dm-transfer-svg--join .dm-transfer-band,
+.dm-transfer-svg--draw {
+  cursor: crosshair;
+}
+
+/* Drawing: clicks go to the plan (and the measure points' rings), not to the bands. */
+.dm-transfer-svg--draw .dm-transfer-band {
   pointer-events: none;
 }
 
@@ -83,11 +131,29 @@
   stroke: #0b3659;
   stroke-width: 3;
   stroke-linecap: round;
-  vector-effect: non-scaling-stroke;
 }
 
 .dm-transfer-band circle {
   fill: #0b3659;
+}
+
+.dm-transfer-band {
+  cursor: pointer;
+}
+
+/* The wide invisible stroke a click on a band hits. */
+.dm-transfer-band .dm-transfer-band-hit {
+  stroke: transparent;
+  stroke-width: 16;
+  pointer-events: stroke;
+}
+
+/* Size and outline width come with the zoom (inline). */
+.dm-transfer-band text {
+  font-weight: 700;
+  fill: #0b3659;
+  paint-order: stroke;
+  stroke: #fff;
 }
 
 .dm-transfer-band--shared line {
@@ -99,6 +165,24 @@
   fill: #7a3fb0;
 }
 
+.dm-transfer-band--edited line {
+  stroke: #0f7a4a;
+}
+
+.dm-transfer-band--edited circle {
+  fill: #0f7a4a;
+}
+
+/* A loose piece (split off, not stored). */
+.dm-transfer-band--loose line {
+  stroke: #6b7280;
+  stroke-dasharray: 4 4;
+}
+
+.dm-transfer-band--loose circle {
+  fill: #6b7280;
+}
+
 .dm-transfer-band--highlighted line {
   stroke: #2a78d6;
   stroke-width: 5;
@@ -106,4 +190,54 @@
 
 .dm-transfer-band--highlighted circle {
   fill: #2a78d6;
+}
+
+.dm-transfer-band--selected line {
+  stroke: #0891d1;
+  stroke-width: 6;
+  stroke-dasharray: none;
+}
+
+.dm-transfer-band--selected circle {
+  fill: #0891d1;
+}
+
+/* The measure points: rings, red where the point has no band. */
+.dm-transfer-point {
+  fill: rgba(255, 255, 255, 0.35);
+  stroke: #0b3659;
+  cursor: pointer;
+}
+
+.dm-transfer-point--lonely {
+  stroke: #dc2626;
+}
+
+.dm-transfer-point--selected {
+  stroke: #0891d1;
+  fill: rgba(8, 145, 209, 0.25);
+}
+
+/* The selected band's ends: the start filled, the end hollow. */
+.dm-transfer-handle {
+  stroke: #0891d1;
+  fill: #fff;
+  cursor: move;
+}
+
+.dm-transfer-handle--start {
+  fill: #0891d1;
+}
+
+/* Drawing: the band from its first end to the pointer. */
+.dm-transfer-draft line {
+  stroke: #0f7a4a;
+  stroke-width: 3;
+  stroke-dasharray: 6 4;
+  pointer-events: none;
+}
+
+.dm-transfer-draft circle {
+  fill: #0f7a4a;
+  pointer-events: none;
 }

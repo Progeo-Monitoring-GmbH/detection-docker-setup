@@ -107,6 +107,43 @@ def test_the_marks_are_ordered_from_the_head(plan_rgb):
         assert np.hypot(*(cable.marks[0][1] - head)) <= MARK_RADIUS + 2
 
 
+def _crosshair_line(image, head, end, count, radius):
+    """A cable with full crosshair marks (both arms) of `radius` on it."""
+    cv2.line(image, head, end, ORANGE, 3)
+    arm = round(radius * 1.8)
+    for x, y in _marks(head, end, count):
+        cv2.circle(image, (x, y), radius, BLUE, 2)
+        cv2.line(image, (x, y - arm), (x, y + arm), BLUE, 2)
+        cv2.line(image, (x - arm, y), (x + arm, y), BLUE, 2)
+
+
+@pytest.mark.parametrize("radius", [9, 12, 16])
+def test_the_marks_at_the_ends_lie_on_the_cable_even_when_they_are_large(radius):
+    # The end marks cover the cable up to their edge - their centres lie
+    # beyond the orange by their radius, more than MARK_DISTANCE for larger ones.
+    image = np.full((SIZE[1], SIZE[0], 3), 255, np.uint8)
+    _crosshair_line(image, (400, 440), (1800, 440), 6, radius)
+    _crosshair_line(image, (2500, 2000), (2500, 600), 5, radius)
+    marks = pc.detect_marks(image)
+    cables = _cables(image)
+
+    assert pc.assign_marks(cables, marks, max(SIZE)) == 0
+    assert sorted(len(cable.marks) for cable in cables) == [5, 6]
+
+
+def test_a_cable_continuing_on_the_same_line_does_not_take_the_end_mark():
+    # Two cables on one line, their ends 60 px apart; marks 40 px large - each
+    # end mark lies within reach of both, it goes to the cable it ends.
+    left = pc.Cable(a=np.array([420.0, 440.0]), b=np.array([1180.0, 440.0]))
+    right = pc.Cable(a=np.array([1240.0, 440.0]), b=np.array([2000.0, 440.0]))
+    marks = np.array([[400, 440, 40], [800, 440, 40], [1200, 440, 40],
+                      [1220, 440, 40], [1600, 440, 40], [2020, 440, 40]], dtype=float)
+
+    assert pc.assign_marks([left, right], marks, max(SIZE)) == 0
+    assert [mark[0] for _along, mark in left.marks] == [400, 800, 1200]
+    assert [mark[0] for _along, mark in right.marks] == [1220, 1600, 2020]
+
+
 @pytest.mark.parametrize("alignment", [
     {"offset_x": 0, "offset_y": 0, "scale_x": 1, "scale_y": 1, "flip_y": True},
     {"offset_x": 23, "offset_y": -15, "scale_x": 0.89, "scale_y": 0.93, "flip_y": False},

@@ -684,8 +684,15 @@ def detect_marks(rgb: np.ndarray) -> np.ndarray:
 def assign_marks(cables: list[Cable], marks: np.ndarray, side: int) -> int:
     """Each mark to the nearest cable it lies on (cable.marks, ordered from the
     head - from end a while the head is unknown). Returns how many lie on
-    no cable."""
+    no cable.
+
+    The marks at a cable's ends cover its last pixels: the orange stops at
+    the mark's edge, its centre lies up to half a mark beyond the cable -
+    that far (and MARK_DISTANCE more) a mark still lies on it. Of several
+    cables the one closest to the mark wins (beyond an end: the distance to
+    the end) - a cable continuing on the same line doesn't take it."""
     limit = MARK_DISTANCE * side
+    reach = limit + mark_size(marks) / 2
     for cable in cables:
         cable.marks = []
     off = 0
@@ -696,10 +703,12 @@ def assign_marks(cables: list[Cable], marks: np.ndarray, side: int) -> int:
             direction = (tail - head) / max(cable.length, 1e-6)
             offset = mark - head
             along = float(offset @ direction)
-            if along < -limit or along > cable.length + limit:
+            if along < -reach or along > cable.length + reach:
                 continue
-            distance = abs(float(offset @ np.array([-direction[1], direction[0]])))
-            if distance <= limit and (best is None or distance < best[0]):
+            across = abs(float(offset @ np.array([-direction[1], direction[0]])))
+            beyond = max(0.0, -along, along - cable.length)
+            distance = math.hypot(across, beyond)
+            if across <= limit and (best is None or distance < best[0]):
                 best = (distance, cable, along)
         if best is None:
             off += 1

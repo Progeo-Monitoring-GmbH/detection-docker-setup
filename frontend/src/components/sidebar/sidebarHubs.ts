@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next';
 import {
   Activity,
   Bell,
+  Bluetooth,
   Broadcast,
   Buildings,
   Calendar3,
@@ -281,6 +282,14 @@ const HUB_GROUPS: HubGroupDef[] = [
             tabLabelKey: 'sidebar_tab_sensors',
             icon: Rulers,
             to: '/staff/sensors/',
+          },
+          {
+            // The manuSensor app's Kontrollmessung in the browser (Web Bluetooth).
+            key: 'manusensor',
+            labelKey: 'sidebar_manusensor',
+            tabLabelKey: 'sidebar_tab_manusensor',
+            icon: Bluetooth,
+            to: '/manusensor/',
           },
         ],
       },

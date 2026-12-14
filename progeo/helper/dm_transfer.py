@@ -446,6 +446,17 @@ def plan_normalized(fx: float, fy: float, plan, width: float, height: float) -> 
     return nx, ny
 
 
+def fraction_frame(plan, width: float, height: float) -> dict:
+    """plan_normalized as nx = a * fx + b and ny = c * fy + d: {"x": [a, b],
+    "y": [c, d]} - for the bands edited in the wizard (image fractions)."""
+    nx0, ny0 = plan_normalized(0, 0, plan, width, height)
+    nx1, ny1 = plan_normalized(1, 1, plan, width, height)
+    return {
+        "x": [round(nx1 - nx0, 9), round(nx0, 9)],
+        "y": [round(ny1 - ny0, 9), round(ny0, 9)],
+    }
+
+
 def cad_frame(points) -> tuple | None:
     """x = a * nx + b and y = c * ny + d of the CAD import (cad_reader
     normalize_points), fitted over `points` (nx, ny, x, y) - None per axis
@@ -468,7 +479,8 @@ def transfer(plan, points, mask: np.ndarray, size: tuple[int, int]) -> list[dict
     """The proposals for the measure `points` on `plan` (image `size`, its
     orange `mask`): per point {id, sensor_order, name, status, had_end, nx,
     ny, nx_end, ny_end, start, end (image fractions, for the preview),
-    length (share of the longest side)}."""
+    point (the measure point, image fraction), length (share of the longest
+    side)}."""
     width, height = size
     positions = []
     for point in points:
@@ -477,7 +489,7 @@ def transfer(plan, points, mask: np.ndarray, size: tuple[int, int]) -> list[dict
     bands = trace_bands(mask, positions)
     longest = max(mask.shape)
     proposals = []
-    for point, band in zip(points, bands, strict=False):
+    for point, band, position in zip(points, bands, positions, strict=False):
         entry = {
             "id": point.pk,
             "sensor_order": point.sensor_order,
@@ -486,6 +498,7 @@ def transfer(plan, points, mask: np.ndarray, size: tuple[int, int]) -> list[dict
             "had_end": point.nx_end is not None and point.ny_end is not None,
             "start": band.start,
             "end": band.end,
+            "point": tuple(round(value, 6) for value in position),
             "length": round(band.length / longest, 4) if band.start else None,
             "nx": None, "ny": None, "nx_end": None, "ny_end": None,
         }

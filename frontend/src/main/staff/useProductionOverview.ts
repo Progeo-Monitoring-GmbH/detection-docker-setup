@@ -51,7 +51,11 @@ export const useProductionOverview = () => {
         { sensor_record_ids: ids, qs },
         () => {
           setBusy(false);
-          setSelected(new Set());
+          // Only the decided ones - the other panel's selection stays.
+          setSelected(
+            (previous) =>
+              new Set([...previous].filter((id) => !ids.includes(id))),
+          );
           enqueueSnackbar(t('pr_qs_saved', { count: ids.length }), {
             variant: 'success',
           });

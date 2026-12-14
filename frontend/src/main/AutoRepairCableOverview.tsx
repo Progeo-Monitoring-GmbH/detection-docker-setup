@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef } from 'react';
 import { Spinner } from 'react-bootstrap';
 import { viewBoxAttribute } from '../components/device/planViewBox';
 import { usePlanViewBox, ZOOM_STEP } from '../components/device/usePlanViewBox';
@@ -7,29 +7,7 @@ import { WheelZoomHint } from '../components/ui/wheelZoom';
 import { repeatedTestId } from '../testIds';
 import { mpleLabel, type ReviewedCable } from './autoRepair';
 import { classNames, overviewStatus } from './autoRepairView';
-import { usePlanImage } from './DmTransferStep';
-
-/** The natural size of an image (null until it loaded). */
-const useImageSize = (src: string | null) => {
-  const [size, setSize] = useState<{ src: string; width: number; height: number } | null>(null);
-  useEffect(() => {
-    if (!src) {
-      return undefined;
-    }
-    let cancelled = false;
-    const image = new Image();
-    image.onload = () => {
-      if (!cancelled && image.naturalWidth > 0) {
-        setSize({ src, width: image.naturalWidth, height: image.naturalHeight });
-      }
-    };
-    image.src = src;
-    return () => {
-      cancelled = true;
-    };
-  }, [src]);
-  return size && size.src === src ? size : null;
-};
+import { useImageSize, usePlanImage } from './planImage';
 
 /** A line's tooltip on the plan. */
 const lineTitle = (cable: ReviewedCable) => {

@@ -82,6 +82,9 @@ export const APP_ROUTE_ACCESS = {
   '/staff/thresholds/': staffPermission('module_admin_thresholds'),
   // dm sensors' factory values and site measurements - staff, as /v1/werk/sensoren/.
   '/staff/sensors/': STAFF,
+  // The manuSensor app's Kontrollmessung (Web Bluetooth) - as /v1/werk/baustelle/
+  // and /v1/werk/projekte/: the app's permission, staff always.
+  '/manusensor/': anyOf(STAFF, permission('module_manusensor_enabled')),
   // The production record dm and its QS check - staff, as /v1/werk/produktion/.
   '/staff/production/': STAFF,
   // The detected measure events, rated by staff - as /v1/measure-events/ (staff or superuser).

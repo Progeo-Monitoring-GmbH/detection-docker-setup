@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { framePosition } from './FrameSlider';
-import { fittedPlanHeight, fullBox, isFull, MAX_ZOOM, MIN_FITTED_HEIGHT, panBox, zoomBox } from './planViewBox';
+import {
+  fitBox,
+  fittedPlanHeight,
+  fullBox,
+  isFull,
+  MAX_ZOOM,
+  MIN_FITTED_HEIGHT,
+  panBox,
+  zoomBox,
+} from './planViewBox';
 
 const full = fullBox(1600, 1200);
 
@@ -22,6 +31,15 @@ describe('plan view box', () => {
     expect(panBox(box, 100, -50, full)).toEqual({ x: 300, y: 350, w: 800, h: 600 });
     expect(panBox(box, 5000, 5000, full)).toEqual({ x: 0, y: 0, w: 800, h: 600 });
     expect(panBox(box, -5000, -5000, full)).toEqual({ x: 800, y: 600, w: 800, h: 600 });
+  });
+
+  it('fits an area centred in the plan proportions, within the plan and MAX_ZOOM', () => {
+    // A wide area: its width (with the margin) decides; centred on it.
+    expect(fitBox({ x: 700, y: 500, w: 200, h: 20 }, full)).toEqual({ x: 650, y: 397.5, w: 300, h: 225 });
+    // Near the edge: moved back onto the plan.
+    expect(fitBox({ x: 0, y: 0, w: 100, h: 300 }, full, 0)).toEqual({ x: 0, y: 0, w: 400, h: 300 });
+    // A dot: MAX_ZOOM.
+    expect(fitBox({ x: 800, y: 600, w: 0, h: 0 }, full).w).toBeCloseTo(1600 / MAX_ZOOM);
   });
 });
 

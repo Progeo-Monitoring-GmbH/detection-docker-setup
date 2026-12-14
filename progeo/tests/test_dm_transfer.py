@@ -149,6 +149,17 @@ def test_plan_normalized_is_the_inverse_of_plan_pixel(flip_y):
     assert dm.plan_normalized(px / 1600, py / 1000, plan, 1600, 1000) == pytest.approx((0.37, 0.62))
 
 
+@pytest.mark.parametrize("flip_y", [True, False])
+def test_the_fraction_frame_is_plan_normalized(flip_y):
+    plan = SimpleNamespace(offset_x=40, offset_y=-25, scale_x=0.8, scale_y=1.3, flip_y=flip_y)
+    frame = dm.fraction_frame(plan, 1600, 1000)
+
+    for fx, fy in ((0.1, 0.9), (0.55, 0.3)):
+        nx, ny = dm.plan_normalized(fx, fy, plan, 1600, 1000)
+        assert frame["x"][0] * fx + frame["x"][1] == pytest.approx(nx)
+        assert frame["y"][0] * fy + frame["y"][1] == pytest.approx(ny)
+
+
 def test_the_cad_frame_is_fitted_from_the_points():
     points = [SimpleNamespace(nx=nx, ny=ny, x=nx * 2000 + 5, y=ny * 800) for nx, ny in ((0, 0), (0.5, 1), (1, 0.25))]
 
@@ -202,6 +213,11 @@ def test_dm_transfer_proposes_the_band_of_every_point_without_storing(editor, lo
         assert proposal["had_end"] is False
         assert _near((proposal["start"][0] * width, proposal["start"][1] * height), start, 3)
         assert _near((proposal["end"][0] * width, proposal["end"][1] * height), end, 3)
+        # The measure point sits at the band's start; the frame gives its nx/ny back.
+        assert _near((proposal["point"][0] * width, proposal["point"][1] * height), start, 3)
+        frame_x, frame_y = body["frame"]["x"], body["frame"]["y"]
+        assert frame_x[0] * proposal["start"][0] + frame_x[1] == pytest.approx(proposal["nx"], abs=1e-5)
+        assert frame_y[0] * proposal["start"][1] + frame_y[1] == pytest.approx(proposal["ny"], abs=1e-5)
     assert not ProgeoMeasurePoint.objects.using(f.DB).filter(location=location, nx_end__isnull=False).exists()
 
 
