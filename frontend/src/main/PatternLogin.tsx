@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../hooks/CoreAuthProvider';
 import axiosConfig from '../axiosConfig';
-import { internalPath } from '../internalPath';
+import { internalPath, isLoginPath } from '../internalPath';
 import AuthPage, { AuthLinks } from '../components/auth/AuthPage';
 import PatternPad from '../components/auth/PatternPad';
 import { MIN_POINTS } from '../components/auth/patternLogic';
@@ -69,9 +69,12 @@ const PatternLogin = () => {
       { pattern: drawn },
       (response) => {
         auth.loginWithTokens(response.data.access, response.data.refresh);
-        // Only paths inside the app - never another origin.
+        // Only paths inside the app - never another origin, never a login page.
+        const requested = internalPath(searchParams.get('forward'));
         navigate(
-          internalPath(searchParams.get('forward')) ?? internalPath(response.data.forward) ?? '/',
+          (requested && !isLoginPath(requested) ? requested : null) ??
+            internalPath(response.data.forward) ??
+            '/',
           { replace: true },
         );
       },

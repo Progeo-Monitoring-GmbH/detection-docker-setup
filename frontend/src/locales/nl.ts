@@ -1045,6 +1045,7 @@ const nl: Partial<Record<keyof typeof en, string>> = {
   favorites_title: 'Favorieten',
   favorites_add: 'Vastzetten als favoriet',
   favorites_remove: 'Uit favorieten verwijderen',
+  favorites_warm: 'Vooraf geladen – opent direct',
   favorites_remove_named: '{{name}} uit favorieten verwijderen',
   favorites_unnamed: 'Naamloos object',
   favorites_count: '{{count}} van {{max}} favorieten',

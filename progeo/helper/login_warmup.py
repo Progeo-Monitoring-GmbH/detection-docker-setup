@@ -22,8 +22,14 @@ Runs the portal's own requests of a favorite's status page as the user
 
 Nothing is stored that could show the user an outdated state. Once per
 LOGIN_WARMUP_INTERVAL_SECONDS per user (logins in a row, several tabs).
+
+Its progress per user (warm_status): which favorites are loaded - the
+favorites bar frames them green - and whether it still runs. Queued with
+LOGIN_WARMUP_DELAY_SECONDS, so the requests of the page the login opens
+(favorites bar, permissions, locations list) are answered before it.
 """
 import datetime
+import time
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
@@ -32,6 +38,13 @@ from django.core.cache import cache
 from progeo.helper.basics import elog, ilog
 
 _ONCE_KEY = "progeo:login-warmup:{}"
+# {"running": bool, "since": timestamp, "done": [[location id, project id], ...]}
+_STATE_KEY = "progeo:login-warmup:state:{}"
+# As long as the location answer a warm-up caches lives (helper/cacher.DEFAULT_TIME_OUT).
+STATE_SECONDS = 15 * 60
+# The task's time limit (tasks.warm_favorite_locations): "running" no longer
+# after it - a worker that never took the task doesn't keep the bar waiting.
+RUNNING_MAX_SECONDS = 10 * 60
 # At most this many favorites per login (staff may pin 25): the ones the user
 # visited last first, the rest in the order they were pinned.
 WARM_MAX = 10
@@ -60,7 +73,8 @@ def schedule(user):
             return False
         from progeo.tasks import warm_favorite_locations
 
-        warm_favorite_locations.delay(user.pk)
+        _set_state(user.pk, running=True, done=[])
+        warm_favorite_locations.apply_async((user.pk,), countdown=settings.LOGIN_WARMUP_DELAY_SECONDS)
     except Exception as exc:  # noqa: BLE001 - a broker or cache outage must not refuse the login
         elog(f"[login-warmup] could not queue for user {user.pk}: {exc!r}")
         return False
@@ -98,16 +112,52 @@ def warm(user_id):
         return {"locations": 0}
     favorites = favorites_to_warm(user_id)
     warmed = 0
-    for location_id, project_id in favorites:
-        try:
-            warmed += _warm_location(user, location_id, project_id)
-        except Exception as exc:  # noqa: BLE001 - one location must not stop the others
-            elog(f"[login-warmup] user {user_id} location {location_id}: {exc!r}")
-        finally:
-            # A favorite per project database: don't keep their connections.
-            release_project_connections()
+    done = []
+    _set_state(user_id, running=True, done=done)
+    try:
+        for location_id, project_id in favorites:
+            try:
+                if _warm_location(user, location_id, project_id):
+                    warmed += 1
+                    done.append([location_id, project_id])
+                    _set_state(user_id, running=True, done=done)
+            except Exception as exc:  # noqa: BLE001 - one location must not stop the others
+                elog(f"[login-warmup] user {user_id} location {location_id}: {exc!r}")
+            finally:
+                # A favorite per project database: don't keep their connections.
+                release_project_connections()
+    finally:
+        _set_state(user_id, running=False, done=done)
     ilog(f"[login-warmup] user {user_id}: {warmed} of {len(favorites)} favorites loaded")
     return {"locations": warmed, "favorites": len(favorites)}
+
+
+def _set_state(user_id, running, done):
+    try:
+        cache.set(_STATE_KEY.format(user_id),
+                  {"running": running, "since": time.time(), "done": list(done)}, STATE_SECONDS)
+    except Exception as exc:  # noqa: BLE001 - a cache outage must not stop the warm-up
+        elog(f"[login-warmup] could not store the state of user {user_id}: {exc!r}")
+
+
+def warm_status(user_id):
+    """{"warm": [location ids], "warming": bool} for the favorites bar: the
+    favorites the warm-up loaded whose location answer is still cached (a
+    change of the location or the 15 minutes drop it - then it is no longer
+    framed), and whether the warm-up still runs."""
+    try:
+        state = cache.get(_STATE_KEY.format(user_id))
+        if not isinstance(state, dict):
+            return {"warm": [], "warming": False}
+        done = state.get("done") or []
+        keys = {f"{location_path(location_id, project_id)}@{user_id}": location_id
+                for location_id, project_id in done}
+        cached = cache.get_many(list(keys)) if keys else {}
+        warming = bool(state.get("running")) and time.time() - state.get("since", 0) < RUNNING_MAX_SECONDS
+        return {"warm": [location_id for key, location_id in keys.items() if key in cached], "warming": warming}
+    except Exception as exc:  # noqa: BLE001 - the bar shows its favorites anyway
+        elog(f"[login-warmup] could not read the state of user {user_id}: {exc!r}")
+        return {"warm": [], "warming": False}
 
 
 def location_path(location_id, project_id):

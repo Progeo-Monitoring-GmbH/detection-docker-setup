@@ -13,10 +13,12 @@ import { useLocation, useNavigate } from 'react-router';
 import { markLogin, startsNewSession } from '../src/activity/activityTracker';
 import { markRatePrompt } from '../src/main/staff/ratePrompt';
 import { getBackendBaseUrl } from '../src/backendUrl';
+import { isLoginPath } from '../src/internalPath';
 import { isDemoUser, setDemoToken } from '../src/main/demo';
 import { loginRetryAfter } from '../src/main/loginThrottle';
 import { clearImpersonation } from '../src/main/impersonation';
 import { clearOverviewCaches } from '../src/main/overviewCache';
+import { clearFavoritesSnapshots } from '../src/main/favoritesSnapshot';
 import { clearHistoryCache } from '../src/main/historyCache';
 import { leaveVault } from '../src/main/vault/vaultExit';
 import { oidcForwardUrl } from '../src/main/oidcForward';
@@ -234,6 +236,8 @@ const CoreAuthProvider = ({ children }) => {
         setViewAsUser(false);
         // The cached locations list names the user's projects - not for the next one at this browser.
         void clearOverviewCaches();
+        // So do the kept favorites (favoritesSnapshot.ts).
+        clearFavoritesSnapshots();
         // So are the status pages' histories kept in memory (historyCache.ts).
         clearHistoryCache();
         // The next user's first answer sets the new baseline (permissionVersion.ts).
@@ -242,10 +246,15 @@ const CoreAuthProvider = ({ children }) => {
           // Leaving the demo: no way (and no reason) to come back to it via the login form.
           setDemoToken(null);
           navigate('/login');
-        } else if (forward) {
-          navigate(`/login?forward=${encodeURIComponent(forward)}`);
         } else {
-          navigate(`/login?forward=${encodeURIComponent(getCurrentUrl())}`);
+          // Never forward to a login page - that would show the login form
+          // again right after the next successful login.
+          const target = forward || getCurrentUrl();
+          navigate(
+            isLoginPath(target)
+              ? '/login'
+              : `/login?forward=${encodeURIComponent(target)}`,
+          );
         }
       }
     },

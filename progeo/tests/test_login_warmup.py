@@ -25,8 +25,10 @@ def warmup(settings, monkeypatch):
     settings.LOGIN_WARMUP_INTERVAL_SECONDS = 600
     settings.CACHES = LOCMEM
     cache.clear()
+    settings.LOGIN_WARMUP_DELAY_SECONDS = 3
     queued = []
-    monkeypatch.setattr(tasks.warm_favorite_locations, "delay", queued.append)
+    monkeypatch.setattr(tasks.warm_favorite_locations, "apply_async",
+                        lambda args, countdown: queued.append((*args, countdown)))
     return queued
 
 
@@ -55,7 +57,9 @@ def test_a_password_login_queues_the_warm_up_once(warmup, customer):
         answer = APIClient().post("/api/token/", {"username": user.email, "password": PASSWORD}, format="json")
         assert answer.status_code == 200, answer.content
 
-    assert warmup == [user.pk]
+    assert warmup == [(user.pk, 3)]  # after the page the login opens
+    # Queued: the favorites bar knows a warm-up is on its way, nothing loaded yet.
+    assert login_warmup.warm_status(user.pk) == {"warm": [], "warming": True}
 
 
 @pytest.mark.django_db(databases=["unit_tests", "default"])
@@ -73,10 +77,10 @@ def test_no_warm_up_for_the_demo_or_when_switched_off(warmup, customer, settings
 def test_a_broker_outage_never_refuses_the_login(warmup, customer, monkeypatch):
     from progeo import tasks
 
-    def down(user_id):
+    def down(args, countdown):
         raise ConnectionError("broker down")
 
-    monkeypatch.setattr(tasks.warm_favorite_locations, "delay", down)
+    monkeypatch.setattr(tasks.warm_favorite_locations, "apply_async", down)
 
     assert login_warmup.schedule(customer[0]) is False
 
@@ -151,6 +155,35 @@ def test_at_most_ten_favorites_the_last_visited_first(warmup, monkeypatch):
     visited = [locations[12], locations[4], locations[8]]
     rest = [location for location in locations if location not in visited][:7]
     assert warmed == [location.pk for location in visited + rest]
+
+
+# -- its progress, for the favorites bar ----------------------------------------------
+
+@pytest.mark.django_db(databases=["unit_tests", "default"])
+def test_the_bar_learns_which_favorites_are_loaded(warmup, customer, api_client):
+    user, location = customer
+    api_client.force_authenticate(user=user)
+
+    assert api_client.get("/v1/favorite/warm/").json() == {"warm": [], "warming": False, "success": True}
+    login_warmup.warm(user.pk)
+
+    assert api_client.get("/v1/favorite/warm/").json()["warm"] == [location.pk]
+    listed = api_client.get("/v1/favorite/").json()
+    assert (listed["warm"], listed["warming"]) == ([location.pk], False)
+    # A change of the location drops its cached answer: no longer loaded.
+    cache.delete(f"/v1/location/project/{location.project_id}/@{user.pk}")
+    assert api_client.get("/v1/favorite/warm/").json()["warm"] == []
+
+
+@pytest.mark.django_db(databases=["unit_tests", "default"])
+def test_a_warm_up_that_never_ran_stops_counting_as_running(warmup, customer, monkeypatch):
+    user, _location = customer
+    login_warmup._set_state(user.pk, running=True, done=[])
+    assert login_warmup.warm_status(user.pk)["warming"] is True
+
+    later = login_warmup.time.time() + login_warmup.RUNNING_MAX_SECONDS + 1
+    monkeypatch.setattr(login_warmup.time, "time", lambda: later)
+    assert login_warmup.warm_status(user.pk)["warming"] is False
 
 
 # -- the heatmap window, as the frontend computes it (heatmapSteps.ts historyWindow) --

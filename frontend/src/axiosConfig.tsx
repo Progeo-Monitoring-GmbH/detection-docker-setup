@@ -20,6 +20,7 @@ import {
   isPendingReviewError,
   PENDING_REVIEW_PATH,
 } from './main/pendingReview';
+import { isLoginPath } from './internalPath';
 import { watchAxios } from './maintenance';
 import { refreshAccessToken } from './tokenRefresh';
 import {
@@ -236,8 +237,15 @@ export default class axiosConfig {
         }
         // Only an expired/missing login sends the user to the login page (demo
         // users: their link) - a 403 is a missing right, logging in again
-        // wouldn't change it (see isRefused above).
-        if (error?.response?.status === 401 && auth) {
+        // wouldn't change it (see isRefused above). Not from a login page
+        // (a request with the stale tokens of an expired session): the user
+        // is there already, and /login?forward=/login would replace the
+        // real forward and lead back to the login form after logging in.
+        if (
+          error?.response?.status === 401 &&
+          auth &&
+          !isLoginPath(auth.location)
+        ) {
           auth.navigate(loginPathFor(auth.user, auth.location));
         }
       },

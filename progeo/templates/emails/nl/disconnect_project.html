@@ -1,13 +1,13 @@
 {% extends "emails/nl/base.html" %}
 {# Offline stage 1 (Dutch) - see emails/disconnect_project.html. #}
-{% block subject %}Project '{{ project_name }}' - storing van het monitoringsysteem - dossier {{ case_id }}{% endblock %}
-{% block preheader %}Sinds {{ last_measurement_at }} worden geen gegevens verzonden{% endblock %}
+{% block subject %}Project {% if project_name %}'{{ project_name }}'{% else %}{{ project_nr }}{% endif %} - storing van het monitoringsysteem - dossier {{ case_id }}{% endblock %}
+{% block preheader %}Sinds {{ last_measurement_at|default:"onbekend" }} worden geen gegevens verzonden{% endblock %}
 {% block content %}
 <p style="margin:0 0 12px;">Geachte heer, mevrouw,</p>
-<p style="margin:0 0 12px;">Uw dakmonitoringsysteem verzendt sinds <strong>{{ last_measurement_at }}</strong> geen gegevens meer naar onze server. Totdat de gegevensoverdracht is hersteld, wordt uw dakafdichting niet op lekkages bewaakt.</p>
+<p style="margin:0 0 12px;">Uw dakmonitoringsysteem verzendt sinds <strong>{{ last_measurement_at|default:"onbekend" }}</strong> geen gegevens meer naar onze server. Totdat de gegevensoverdracht is hersteld, wordt uw dakafdichting niet op lekkages bewaakt.</p>
 {% if devices %}<p style="margin:0 0 4px;">Betrokken apparaten:</p>
 <ul style="margin:0 0 12px; padding-left:20px;">{% for device in devices %}
-  <li>{{ device.label }} (laatst gezien {{ device.last_seen }})</li>{% endfor %}
+  <li>{{ device.label }} (laatst gezien {{ device.last_seen|default:"onbekend" }})</li>{% endfor %}
 </ul>{% endif %}
 <p style="margin:0 0 12px;">Bent u verantwoordelijk voor de werking van het systeem in uw gebouw? Help ons dan de storing zo snel mogelijk te verhelpen:</p>
 <ul style="margin:0 0 12px; padding-left:20px;">

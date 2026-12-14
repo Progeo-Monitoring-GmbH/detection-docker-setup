@@ -8,3 +8,13 @@ export const internalPath = (value: unknown): string | null => {
   const path = typeof value === 'string' ? value : '';
   return path.startsWith('/') && !path.startsWith('//') && !path.startsWith('/\\') ? path : null;
 };
+
+/**
+ * A login page (/login, /login/link, /login/pattern, ...) - no place to
+ * continue after a login: "forward" there shows the login form again, as if
+ * the login (e.g. its 2FA code) had failed. A request answered 401 on the
+ * login page itself (stale tokens of an expired session) used to build
+ * /login?forward=/login.
+ */
+export const isLoginPath = (value: unknown): boolean =>
+  typeof value === 'string' && /^\/login(?:[/?#]|$)/.test(value);

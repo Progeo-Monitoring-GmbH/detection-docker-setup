@@ -99,10 +99,12 @@ def _parse(value):
     return parsed
 
 
-def fmt(value) -> str:
+def fmt(value, unknown: str = "unbekannt") -> str:
+    """dd.mm.yyyy HH:MM, `unknown` without a value - the mail contexts pass
+    "" there: the template of the recipient's language says "unknown"."""
     if isinstance(value, str):
         value = _parse(value)
-    return local(value).strftime("%d.%m.%Y %H:%M") if value else "unbekannt"
+    return local(value).strftime("%d.%m.%Y %H:%M") if value else unknown
 
 
 # ---------------------------------------------------------------------------- stages
@@ -297,11 +299,14 @@ def _case_number(case):
 
 
 def _base_context(case, location):
+    """The mail context of a case - language-neutral, because each recipient
+    gets the mail in their language: a missing name stays "" (the templates
+    then show the object number only), a missing time "" (fmt(..., unknown=""))."""
     from progeo.helper.emailhelper import location_portal_path, portal_url
 
     return {
         "project_nr": case.project_id or case.location_id,
-        "project_name": location.name or f"Objekt {case.location_id}",
+        "project_name": location.name or "",
         "case_id": _case_number(case),
         "stage": case.stage,
         "is_reminder": case.stage > 1,
@@ -311,15 +316,15 @@ def _base_context(case, location):
 
 def _offline_context(case, location):
     devices = [
-        {"label": info.get("label") or f"#{device_id}", "last_seen": fmt(info.get("last_seen"))}
+        {"label": info.get("label") or f"#{device_id}", "last_seen": fmt(info.get("last_seen"), unknown="")}
         for device_id, info in sorted(case.devices.items()) if not info.get("back_since")
     ]
     last_seen = min((info.get("last_seen") for info in case.devices.values() if info.get("last_seen")), default=None)
     return {
         **_base_context(case, location),
         "devices": devices,
-        "last_measurement_at": fmt(last_seen),
-        "offline_since": fmt(last_seen),
+        "last_measurement_at": fmt(last_seen, unknown=""),
+        "offline_since": fmt(last_seen, unknown=""),
         "report_date": local(case.opened_at).date(),
         "location_id": case.location_id,
         "device_count": len(devices),
@@ -358,7 +363,7 @@ def _alarm_context(case, location, alarms):
     sensors = _sensor_summary(alarms)
     return {
         **_base_context(case, location),
-        "triggered_at": fmt(newest.triggered_at if newest else case.opened_at),
+        "triggered_at": fmt(newest.triggered_at if newest else case.opened_at, unknown=""),
         "max_value": format_number(max((alarm.max_value or 0 for alarm in alarms), default=None)),
         "threshold": format_number(newest.threshold if newest else None),
         "sensors": sensors,
@@ -559,13 +564,13 @@ def send_offline_stage(case):
 ALARM_WORDS = {
     "de": {"alarm": "ProGeo Alarm", "reminder": "ProGeo Erinnerung: Alarm", "object": "Objekt",
            "reading": "Messwert", "threshold": "Schwelle", "details": "Details im Portal.",
-           "sensors": "Sensoren", "not_acknowledged": "Noch nicht quittiert."},
+           "sensors": "Sensoren", "not_acknowledged": "Noch nicht quittiert.", "unknown": "unbekannt"},
     "en": {"alarm": "ProGeo alarm", "reminder": "ProGeo reminder: alarm", "object": "object",
            "reading": "reading", "threshold": "threshold", "details": "Details in the portal.",
-           "sensors": "Sensors", "not_acknowledged": "Not acknowledged yet."},
+           "sensors": "Sensors", "not_acknowledged": "Not acknowledged yet.", "unknown": "unknown"},
     "nl": {"alarm": "ProGeo alarm", "reminder": "ProGeo herinnering: alarm", "object": "object",
            "reading": "meetwaarde", "threshold": "drempelwaarde", "details": "Details in het portaal.",
-           "sensors": "Sensoren", "not_acknowledged": "Nog niet bevestigd."},
+           "sensors": "Sensoren", "not_acknowledged": "Nog niet bevestigd.", "unknown": "onbekend"},
 }
 
 
@@ -585,16 +590,17 @@ def send_alarm_stage(case):
     link = portal_url(location_portal_path(location))
     reminder = case.stage > 1
     bodies = {}
+    name = f" {context['project_name']}" if context["project_name"] else ""
     for language, words in ALARM_WORDS.items():
         prefix = words["reminder"] if reminder else words["alarm"]
         sms_body = (
-            f"{prefix} {words['object']} {context['project_nr']} {context['project_name']}: "
+            f"{prefix} {words['object']} {context['project_nr']}{name}: "
             f"{words['reading']} {context['max_value']} > {words['threshold']} {context['threshold']}. "
             f"{words['details']}"
         )
         messenger_body = (
-            f"{prefix} - {words['object']} {context['project_nr']} {context['project_name']}\n"
-            f"{context['triggered_at']}: {words['reading']} {context['max_value']} > "
+            f"{prefix} - {words['object']} {context['project_nr']}{name}\n"
+            f"{context['triggered_at'] or words['unknown']}: {words['reading']} {context['max_value']} > "
             f"{words['threshold']} {context['threshold']}"
             + (f"\n{words['sensors']}: {context['sensors']}" if context["sensors"] else "")
             + (f"\n{words['not_acknowledged']}" if reminder else "")
@@ -896,7 +902,7 @@ def send_online_mail(case) -> int:
     for row in rows:
         row["user_id"] = tokens_user.get(row["mail"])
     back = max((info.get("back_since") for info in case.devices.values() if info.get("back_since")), default=None)
-    context = {**_offline_context(case, location), "back_since": fmt(back or case.resolved_at),
+    context = {**_offline_context(case, location), "back_since": fmt(back or case.resolved_at, unknown=""),
                "devices": [{"label": info.get("label")} for info in case.devices.values()]}
     sent, failed = _send_mails(case, rows, "offline_resolved", context, "online")
     case.online_mail_sent_at = _now()

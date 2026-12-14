@@ -7,5 +7,5 @@
 <p style="margin:0 0 12px;">{% if kind == "closed" %}the ProGeo team has completed the analysis of your object <strong>{{ project_nr }} {{ project_name }}</strong>:{% else %}the ProGeo team has replied about your object <strong>{{ project_nr }} {{ project_name }}</strong>:{% endif %}</p>
 <p style="margin:0 0 12px; padding:10px 14px; background:#F4F1EF; border-radius:8px;">{{ text|linebreaksbr }}</p>
 <p style="margin:0 0 12px;">You can answer on the object's status page with "Request analysis by ProGeo".</p>
-{% include "emails/_button.html" with url=status_url label="Open the status page" %}
+{% include "emails/en/_button.html" with url=status_url label="Open the status page" %}
 {% endblock %}

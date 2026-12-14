@@ -3303,6 +3303,7 @@ const en = {
   favorites_title: 'Favorites',
   favorites_add: 'Pin as favorite',
   favorites_remove: 'Remove from favorites',
+  favorites_warm: 'Preloaded – opens instantly',
   favorites_remove_named: 'Remove {{name}} from favorites',
   favorites_unnamed: 'Unnamed location',
   favorites_count: '{{count}} of {{max}} favorites',

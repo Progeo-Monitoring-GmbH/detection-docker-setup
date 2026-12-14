@@ -7,5 +7,5 @@
 <p style="margin:0 0 12px;">{% if kind == "closed" %}het ProGeo-team heeft de analyse van uw object <strong>{{ project_nr }} {{ project_name }}</strong> afgerond:{% else %}het ProGeo-team heeft gereageerd over uw object <strong>{{ project_nr }} {{ project_name }}</strong>:{% endif %}</p>
 <p style="margin:0 0 12px; padding:10px 14px; background:#F4F1EF; border-radius:8px;">{{ text|linebreaksbr }}</p>
 <p style="margin:0 0 12px;">U kunt antwoorden op de statuspagina van het object via "Analyse door ProGeo aanvragen".</p>
-{% include "emails/_button.html" with url=status_url label="Naar de statuspagina" %}
+{% include "emails/nl/_button.html" with url=status_url label="Naar de statuspagina" %}
 {% endblock %}

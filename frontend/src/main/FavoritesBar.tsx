@@ -2,7 +2,7 @@ import { XLg } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation as useRouterLocation } from 'react-router';
 import { repeatedTestId } from '../testIds';
-import { useFavorites, useRecentLocations } from './favorites';
+import { useFavorites, useFavoritesWarmth, useRecentLocations } from './favorites';
 import { isOpenLocation, switchLocationPath } from './portalNav';
 import RecentFilter from './RecentFilter';
 import './Favorites.css';
@@ -12,14 +12,16 @@ import './Favorites.css';
  * a grid of equally wide tiles - each opens the location on the page open now
  * (/objekt stays /objekt, the checklist stays the checklist - see
  * switchLocationPath), elsewhere its status page; the x next to it removes the
- * favorite. Next to the title the quick filter over the last visited
+ * favorite; a green frame marks the ones the login warm-up has loaded
+ * already (they open fast). Next to the title the quick filter over the last visited
  * locations (RecentFilter). Without favorites only that row, with a hint at
  * the stars; hidden for whoever has neither (the demo user without projects).
  */
 const FavoritesBar = ({ className }: { className?: string }) => {
   const { t } = useTranslation();
-  const { enabled, favorites, max, isPending, toggle } = useFavorites();
+  const { enabled, favorites, max, isPending, isWarm, toggle } = useFavorites();
   const { enabled: recentEnabled } = useRecentLocations();
+  useFavoritesWarmth();
   const { pathname, search } = useRouterLocation();
   if (!enabled || (favorites.length === 0 && !recentEnabled)) {
     return null;
@@ -55,15 +57,21 @@ const FavoritesBar = ({ className }: { className?: string }) => {
             const target = { id: favorite.location, project_id: favorite.project_id };
             const active = isOpenLocation(target, pathname, search);
             const name = favorite.name || t('favorites_unnamed');
+            // Loaded in the background after the login: opens fast - framed green.
+            const warm = isWarm(favorite.location);
+            const details = [favorite.project_id, favorite.name, favorite.city].filter(Boolean).join(' · ');
             return (
               <li
                 key={favorite.location}
                 {...repeatedTestId('favorites-bar-item', favorite.location)}
-                className={`favorites-bar-pill${active ? ' favorites-bar-pill--active' : ''}`}
+                data-warm={warm ? 'true' : undefined}
+                className={`favorites-bar-pill${active ? ' favorites-bar-pill--active' : ''}${
+                  warm ? ' favorites-bar-pill--warm' : ''
+                }`}
               >
                 <Link
                   to={switchLocationPath(pathname, target, search)}
-                  title={[favorite.project_id, favorite.name, favorite.city].filter(Boolean).join(' · ')}
+                  title={warm ? `${details} · ${t('favorites_warm')}` : details}
                   aria-current={active ? 'page' : undefined}
                   className="favorites-bar-link"
                   {...repeatedTestId('favorites-bar-link', favorite.location)}

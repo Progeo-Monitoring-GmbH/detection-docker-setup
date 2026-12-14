@@ -3405,6 +3405,7 @@ const de: Record<keyof typeof en, string> = {
   favorites_title: 'Favoriten',
   favorites_add: 'Als Favorit merken',
   favorites_remove: 'Aus Favoriten entfernen',
+  favorites_warm: 'Vorgeladen – öffnet sofort',
   favorites_remove_named: '{{name}} aus Favoriten entfernen',
   favorites_unnamed: 'Objekt ohne Namen',
   favorites_count: '{{count}} von {{max}} Favoriten',

@@ -6,6 +6,7 @@ import { Eye, EyeSlash } from 'react-bootstrap-icons';
 import { useAuth } from '../../../hooks/CoreAuthProvider';
 import { oidcLoginHint } from '../../main/oidcForward';
 import { useLoginOptions } from '../../main/loginOptions';
+import { isLoginPath } from '../../internalPath';
 import AuthPage, { AuthLinks, authButtonClass } from './AuthPage';
 
 /**
@@ -56,7 +57,11 @@ const LoginForm = () => {
 
   const onSubmit = async (data) => {
     setFailed(false);
-    const forward = searchParams.get('forward') || '/v1/0/overview';
+    // Never back to a login page: that showed the empty form again after a
+    // successful login (with 2FA it looked like the code had failed).
+    const requested = searchParams.get('forward');
+    const forward =
+      requested && !isLoginPath(requested) ? requested : '/v1/0/overview';
     const outcome = await auth.loginAction(
       otpStep ? data : { username: data.username, password: data.password },
       forward,

@@ -196,6 +196,18 @@ describe('perform_get redirects', () => {
     expect(enqueueSnackbar).not.toHaveBeenCalled();
   });
 
+  it('stays on the login page on 401 - no /login?forward=/login', async () => {
+    // Stale tokens of an expired session: the login page's own requests fail.
+    vi.spyOn(axiosConfig.holder, 'get').mockRejectedValue(httpError(401));
+    const onError = vi.fn();
+    const auth = makeAuth('/login');
+
+    await axiosConfig.perform_get(auth, '/v1/thing/', vi.fn(), onError);
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(auth.navigate).not.toHaveBeenCalled();
+  });
+
   it('sends a user who has to set up 2FA to that setup instead of the login', async () => {
     const error = Object.assign(
       new Error('Request failed with status code 403'),

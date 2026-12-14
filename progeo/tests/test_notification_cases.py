@@ -20,6 +20,7 @@ from progeo.v1.models import (
     ProgeoAccess,
     ProgeoAlarm,
     ProgeoEscalation,
+    UserProfile,
 )
 
 pytestmark = pytest.mark.usefixtures("fake_smtp")
@@ -673,3 +674,40 @@ def test_an_alarm_message_names_the_strongest_sensors_and_counts_the_rest():
     assert text.startswith("S3 (400), S12 (112), S11 (111)")
     assert text.endswith(" +3")
     assert text.count("S3 ") == 1
+
+
+# ---------------------------------------------------------------------------- languages
+
+def test_an_english_stage_mail_of_an_unnamed_object_has_no_german_in_it(site, live):
+    """The case context is language-neutral: an object without a name is
+    named by its number in the recipient's language, not as "Objekt 4711"."""
+    location, device = site
+    location.name = ""
+    location.save(using=f.DB)
+    user = _subscriber(location, "rudi.radau@progeo.com")
+    UserProfile.objects.using(f.DB).update_or_create(user_id=user.pk, defaults={"language": "en"})
+    _seen(device, at(16, days=-1))
+    nc.detect_offline(f.DB, now=at(0, 50))
+
+    live["now"] = at(9)
+    nc.process(now=at(9))
+
+    message = next(m for m in FakeSMTP.parsed() if m["To"] == "rudi.radau@progeo.com")
+    assert message["Subject"] == f"Project 4711 - monitoring system fault - case {nc._case_number(_case(location))}"
+    html = message.get_body(("html",)).get_content()
+    assert "If the button does not work, open this link:" in html
+    assert "Objekt" not in html and "Falls der Button" not in html
+
+
+@pytest.mark.parametrize("language, unknown", [("de", "unbekannt"), ("en", "unknown"), ("nl", "onbekend")])
+def test_an_unknown_time_is_named_in_the_mail_language(language, unknown):
+    from progeo.helper.emailhelper import render_mail
+
+    context = {"project_nr": 4711, "project_name": "", "case_id": "4711-20261214",
+               "last_measurement_at": nc.fmt(None, unknown=""),
+               "devices": [{"label": "Dach Nord", "last_seen": nc.fmt(None, unknown="")}]}
+
+    text = render_mail("disconnect_project", context, language=language)["text"]
+
+    assert text.count(unknown) == 2
+    assert language == "de" or "unbekannt" not in text

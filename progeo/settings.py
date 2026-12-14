@@ -308,6 +308,8 @@ PRODUCTION_OVERVIEW_CACHE_SECONDS = int(os.getenv("PRODUCTION_OVERVIEW_CACHE_SEC
 # loaded in the background (Celery), at most once per interval per user.
 LOGIN_WARMUP_ENABLED = parse_boolean(os.getenv("LOGIN_WARMUP_ENABLED", "1"))
 LOGIN_WARMUP_INTERVAL_SECONDS = int(os.getenv("LOGIN_WARMUP_INTERVAL_SECONDS") or 600)
+# Started this long after the login: the page it opens is answered first.
+LOGIN_WARMUP_DELAY_SECONDS = int(os.getenv("LOGIN_WARMUP_DELAY_SECONDS") or 3)
 # werk/werk_users.py: the factory workers' table and its "gets an account" box.
 AIRTABLE_RESOURCES_TABLE = (os.getenv("AIRTABLE_RESOURCES_TABLE") or "Ressourcen").strip()
 AIRTABLE_RESOURCES_WERK_FIELD = (os.getenv("AIRTABLE_RESOURCES_WERK_FIELD") or "Werk-App").strip()

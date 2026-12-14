@@ -39,10 +39,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const render = () =>
+const render = (entry = '/login') =>
   act(() => {
     root.render(
-      <MemoryRouter initialEntries={['/login']}>
+      <MemoryRouter initialEntries={[entry]}>
         <LoginForm />
       </MemoryRouter>,
     );
@@ -51,6 +51,13 @@ const byTestId = (id) => container.querySelector(`[data-testid="${id}"]`);
 const submit = (form = 'login-form') =>
   act(async () => {
     byTestId(form).dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+const type = (id, value) =>
+  act(() => {
+    const input = byTestId(id);
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
   });
 const tick = (ms) =>
   act(() => {
@@ -115,6 +122,44 @@ describe('LoginForm', () => {
 
     await act(async () => finish('failed'));
     expect(byTestId('login-error')).not.toBeNull();
+  });
+
+  it('sends email and password again with the 2FA code', async () => {
+    auth.loginAction.mockResolvedValueOnce('otp_required');
+    render();
+    type('login-username', 'max@example.com');
+    type('login-password', 'secret');
+    await submit();
+    expect(auth.loginAction.mock.calls[0][0]).toEqual({
+      username: 'max@example.com',
+      password: 'secret',
+    });
+
+    auth.loginAction.mockResolvedValueOnce('ok');
+    type('login-otp', '123456');
+    await submit('login-otp-form');
+
+    expect(auth.loginAction.mock.calls[1][0]).toEqual({
+      username: 'max@example.com',
+      password: 'secret',
+      otp: '123456',
+    });
+  });
+
+  it('forwards to the requested page after the login', async () => {
+    auth.loginAction.mockResolvedValue('ok');
+    render('/login?forward=%2Flocation%2F5%2Fstatus');
+    await submit();
+    expect(auth.loginAction.mock.calls[0][1]).toBe('/location/5/status');
+  });
+
+  it('never forwards back to a login page - the form would show again', async () => {
+    // A 401 on the login page (stale tokens) used to build /login?forward=/login:
+    // after the right 2FA code the user landed on the empty login form again.
+    auth.loginAction.mockResolvedValue('ok');
+    render('/login?forward=/login');
+    await submit();
+    expect(auth.loginAction.mock.calls[0][1]).toBe('/v1/0/overview');
   });
 
   it('keeps the 2FA step when the code check is throttled', async () => {

@@ -12,6 +12,7 @@ from progeo.authentication import ExpiringTokenAuthentication
 from progeo.helper.account_db import account_db
 from progeo.helper.basics import RequestFailed, RequestSuccess, ilog
 from progeo.helper.demo import DEMO_ACCOUNT_HASH, is_demo_user
+from progeo.helper.login_warmup import warm_status
 from progeo.helper.location_access import (
     can_see_location,
     is_account_member,
@@ -81,8 +82,13 @@ class FavoriteViewSet(viewsets.ViewSet):
     order they were pinned. Staff pin any location, everyone else the
     locations they can see; the demo user's favorites are the demo projects.
 
-        GET  /v1/favorite/   {"favorites": [...], "max": favorites_max(user)}
-        POST /v1/favorite/   {location, favorite: true | false} -> the same
+        GET  /v1/favorite/        {"favorites": [...], "max": favorites_max(user), "warm": [...], "warming": bool}
+        POST /v1/favorite/        {location, favorite: true | false} -> the same
+        GET  /v1/favorite/warm/   {"warm": [location ids], "warming": bool}
+
+    "warm": the favorites the login warm-up loaded (helper/login_warmup.py,
+    the bar frames them green); "warming": it still runs - the bar asks
+    /warm/ again until it is done. Not part of the cached payload.
     """
 
     authentication_classes = [JWTAuthentication, ExpiringTokenAuthentication, SessionAuthentication]
@@ -143,7 +149,7 @@ class FavoriteViewSet(viewsets.ViewSet):
     def _favorites(cls, user):
         # Copy: RequestSuccess adds "success" to the dict, which must not leak
         # into the cached payload.
-        return RequestSuccess({**cls._favorite_data(user)})
+        return RequestSuccess({**cls._favorite_data(user), **warm_status(user.pk)})
 
     def list(self, request, *args, **kwargs):
         return self._favorites(request.user)
@@ -180,6 +186,12 @@ class FavoriteViewSet(viewsets.ViewSet):
                 ProgeoFavoriteLocation.objects.using(DB).create(user_id=user.pk, location=location)
         forget_favorites(user.pk)
         return self._favorites(user)
+
+    @action(detail=False, url_path="warm", methods=["GET"])
+    def warm(self, request, *args, **kwargs):
+        """The progress of the login warm-up (see the class): asked again
+        while it runs."""
+        return RequestSuccess(warm_status(request.user.pk))
 
     @action(detail=False, url_path="recent", methods=["GET", "POST"])
     def recent(self, request, *args, **kwargs):

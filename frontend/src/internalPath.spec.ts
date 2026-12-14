@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { internalPath } from './internalPath';
+import { internalPath, isLoginPath } from './internalPath';
+
+describe('isLoginPath', () => {
+  it('recognizes the login pages', () => {
+    for (const value of ['/login', '/login/', '/login?forward=/x', '/login#a', '/login/link', '/login/pattern']) {
+      expect(isLoginPath(value)).toBe(true);
+    }
+  });
+
+  it('leaves every other path alone', () => {
+    for (const value of ['/', '/loginx', '/v1/0/overview', '/demo/login/abc', '/account/login', '', null, undefined]) {
+      expect(isLoginPath(value)).toBe(false);
+    }
+  });
+});
 
 describe('internalPath', () => {
   it('keeps paths of this site', () => {

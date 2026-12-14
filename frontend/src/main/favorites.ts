@@ -8,20 +8,20 @@ import { staffFlags } from './access';
 import { isDemoUser } from './demo';
 import { createListeners } from '../listeners';
 import { tokenUserKey } from '../tokenRefresh';
+import { readFavoritesSnapshot, writeFavoritesSnapshot, type FavoriteLocation } from './favoritesSnapshot';
 
 /**
  * Favorite locations of the user (/v1/favorite/, FavoriteViewSet) - the
  * favorites bar at the top and every star toggle share this one store, so
  * pinning a location anywhere shows up everywhere at once. Loaded once per
  * login - per user (tokenUserKey), so a renewed token keeps them.
+ *
+ * Shown at once: the last answer is kept in localStorage per user and shown
+ * until the server's arrives (right after a login the server is busy with
+ * the warm-up of the favorites - helper/login_warmup.py). "warm": the
+ * favorites that warm-up loaded (framed green in the bar), asked again while
+ * it runs (useFavoritesWarmth).
  */
-
-type FavoriteLocation = {
-  location: number;
-  name: string | null;
-  project_id: number | null;
-  city: string | null;
-};
 
 type FavoritesState = {
   /** The login the favorites belong to (tokenUserKey). */
@@ -30,11 +30,18 @@ type FavoritesState = {
   max: number;
   /** Locations whose toggle is on its way. */
   pending: number[];
+  /** Favorites the login warm-up loaded (opening them is fast). */
+  warm: number[];
+  /** The warm-up still runs. */
+  warming: boolean;
 };
 
 const FAVORITES_URL = '/v1/favorite/';
+const WARM_URL = '/v1/favorite/warm/';
+/** How often the bar asks for the warm-up's progress while it runs. */
+export const WARM_POLL_MS = 3000;
 
-let state: FavoritesState = { session: null, favorites: [], max: 10, pending: [] };
+let state: FavoritesState = { session: null, favorites: [], max: 10, pending: [], warm: [], warming: false };
 const { subscribe, notify } = createListeners();
 
 const setState = (change: Partial<FavoritesState>) => {
@@ -44,10 +51,22 @@ const setState = (change: Partial<FavoritesState>) => {
 
 const getState = () => state;
 
-type FavoritesResponse = { data?: { favorites?: FavoriteLocation[]; max?: number } };
+type WarmData = { warm?: number[]; warming?: boolean };
+type FavoritesResponse = { data?: { favorites?: FavoriteLocation[]; max?: number } & WarmData };
 
-const adopt = (response: FavoritesResponse) =>
-  setState({ favorites: response?.data?.favorites ?? [], max: response?.data?.max ?? state.max });
+const warmChange = (data: WarmData | undefined): Partial<FavoritesState> =>
+  Array.isArray(data?.warm) ? { warm: data.warm, warming: Boolean(data.warming) } : {};
+
+/** The server's favorites of `session` - dropped if another login took over meanwhile. */
+const adopt = (session: string | null) => (response: FavoritesResponse) => {
+  if (!session || state.session !== session) {
+    return;
+  }
+  const favorites = response?.data?.favorites ?? [];
+  const max = response?.data?.max ?? state.max;
+  writeFavoritesSnapshot(session, { favorites, max });
+  setState({ favorites, max, ...warmChange(response?.data) });
+};
 
 /** Whether the user is staff. */
 export const isStaffUser = (user: unknown) =>
@@ -67,15 +86,24 @@ export const useFavorites = () => {
     if (!session) {
       // Logged out: the next login loads them again, also the same user's.
       if (state.session) {
-        setState({ session: null, favorites: [], pending: [] });
+        setState({ session: null, favorites: [], pending: [], warm: [], warming: false });
       }
       return;
     }
     if (!enabled || state.session === session) {
       return;
     }
-    setState({ session, favorites: [], pending: [] });
-    void axiosConfig.perform_get(auth, FAVORITES_URL, adopt, () => setState({ favorites: [] }));
+    // The kept favorites at once, the server's when they arrive (a failure keeps them).
+    const kept = readFavoritesSnapshot(session);
+    setState({
+      session,
+      favorites: kept?.favorites ?? [],
+      max: kept?.max ?? state.max,
+      pending: [],
+      warm: [],
+      warming: false,
+    });
+    void axiosConfig.perform_get(auth, FAVORITES_URL, adopt(session), () => undefined);
     // Once per login - `auth` changes with the path.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, session]);
@@ -103,7 +131,7 @@ export const useFavorites = () => {
       FAVORITES_URL,
       { location: locationId, favorite },
       (response) => {
-        adopt(response);
+        adopt(session)(response);
         done();
       },
       (error) => {
@@ -119,8 +147,59 @@ export const useFavorites = () => {
     max: current.max,
     isFavorite,
     isPending: (locationId: number) => current.pending.includes(locationId),
+    isWarm: (locationId: number) => enabled && current.session === session && current.warm.includes(locationId),
+    warming: enabled && current.session === session && current.warming,
     toggle,
   };
+};
+
+/**
+ * Asks for the warm-up's progress (/v1/favorite/warm/) every WARM_POLL_MS
+ * while it runs - once, in the favorites bar (not in every star).
+ */
+export const useFavoritesWarmth = () => {
+  const auth = useAuth();
+  const session = tokenUserKey(auth?.token) || null;
+  const { warming } = useFavorites();
+
+  useEffect(() => {
+    if (!warming || !session) {
+      return undefined;
+    }
+    let stopped = false;
+    let timer = 0;
+    const ask = () => {
+      timer = window.setTimeout(() => {
+        void axiosConfig.perform_get(
+          auth,
+          WARM_URL,
+          (response: { data?: WarmData }) => {
+            if (stopped || state.session !== session) {
+              return;
+            }
+            setState(warmChange(response?.data));
+            // Done: `warming` turned false and this effect ends.
+            if (state.warming) {
+              ask();
+            }
+          },
+          // A failed question: no more frames are coming.
+          () => {
+            if (!stopped && state.session === session) {
+              setState({ warming: false });
+            }
+          },
+        );
+      }, WARM_POLL_MS);
+    };
+    ask();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+    // While it runs - `auth` changes with the path.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [warming, session]);
 };
 
 // -- recently visited ------------------------------------------------------------
