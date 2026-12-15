@@ -137,14 +137,21 @@ class Command(BaseCommand):
         self.stdout.write(f"Nothing to import: {reason}")
         sys.exit(NOTHING_PENDING)
 
+    def _say(self, message):
+        """To the terminal and the log."""
+        ilog(f"[import_live_backup] {message}")
+        self.stdout.write(message)
+
     def _import(self, name, options):
-        ilog(f"Unpacking {name} into {settings.BACKUP_DIR}")
+        self._say(f"Unpacking {name} into {settings.BACKUP_DIR} (checks and decrypts it first) ...")
+        started = time.monotonic()
         try:
             dumps = unpack(os.path.join(settings.STAGING_IMPORT_DIR, name))
         except TransferError as exc:
             raise CommandError(str(exc)) from exc
         removed = clean_old_dumps(settings.BACKUP_DIR, dumps, settings.DBBACKUP_CLEANUP_KEEP)
-        ilog(f"Unpacked {len(dumps)} dumps of {name}; older dumps removed: {len(removed)}")
+        self._say(f"Unpacked {len(dumps)} dumps of {name} in {time.monotonic() - started:.0f}s; "
+                  f"older dumps removed: {len(removed)}")
 
         restore = {"workers": options["workers"]} if options["workers"] else {}
         call_command("restore_backups", apply=options["apply"], noinput=options["noinput"], dumps=dumps,

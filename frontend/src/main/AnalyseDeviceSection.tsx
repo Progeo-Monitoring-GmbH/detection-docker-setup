@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type {
   HeatProfile,
   HeatSpread,
@@ -264,13 +265,44 @@ const SectionMeasurements = (props: AnalyseDeviceSectionProps) => {
 };
 
 /**
- * The Analyse page of a sample-measuring object: the location heatmap, the
- * comparison with the past, the staff's Störungsprofil panel and the
- * measurements of the shown device.
+ * The overview: the heatmap with the measurement charts beside it on wide
+ * screens (LocationAnalyseTab.css, .analyse-overview) - below it on narrow
+ * ones, and while the heatmap is folded (a folded card is only a header).
+ * Plotly follows only the window's size: a fold switches the layout, so the
+ * charts measure anew (as DeviceKindTabs does for a tab shown again).
+ */
+const SectionOverview = (props: AnalyseDeviceSectionProps) => {
+  const { heatmapOpen } = props;
+  const openBefore = useRef(heatmapOpen);
+  useEffect(() => {
+    if (openBefore.current !== heatmapOpen) {
+      openBefore.current = heatmapOpen;
+      window.dispatchEvent(new Event('resize'));
+    }
+  }, [heatmapOpen]);
+  return (
+    <div
+      className={heatmapOpen ? 'analyse-overview analyse-overview--split' : 'analyse-overview'}
+      data-testid="analyse-overview"
+    >
+      <div className="analyse-overview-heatmap">
+        <SectionHeatmap {...props} />
+      </div>
+      <div className="analyse-overview-charts">
+        <SectionMeasurements {...props} />
+      </div>
+    </div>
+  );
+};
+
+/**
+ * The Analyse page of a sample-measuring object: the overview (the location
+ * heatmap with the measurements of the shown device beside it), the
+ * comparison with the past and the staff's Störungsprofil panel.
  */
 const AnalyseDeviceSection = (props: AnalyseDeviceSectionProps) => (
   <>
-    <SectionHeatmap {...props} />
+    <SectionOverview {...props} />
 
     {props.comparison.compare && <SectionComparePlot {...props} />}
 
@@ -278,8 +310,6 @@ const AnalyseDeviceSection = (props: AnalyseDeviceSectionProps) => (
     {props.offerNoiseProfiles && !props.allDevices && (
       <SectionNoisePanel {...props} />
     )}
-
-    <SectionMeasurements {...props} />
   </>
 );
 

@@ -1,4 +1,5 @@
 import os
+import threading
 import time
 from contextlib import contextmanager
 
@@ -139,6 +140,7 @@ class Command(BaseCommand):
         # DROP DATABASE forces an immediate checkpoint - in the workers every
         # one of them stalled behind flushing what the other restores wrote.
         failed = []
+        self.stdout.write(f"Dropping {len(orphans)} and recreating {len(restore)} databases ...")
         with self._maintenance() as cursor:
             for alias in orphans:
                 self._drop(cursor, alias)
@@ -152,13 +154,20 @@ class Command(BaseCommand):
         self.stdout.write(f"Dropped {len(orphans)} and recreated {len(restore) - len(failed)} databases "
                           f"in {time.monotonic() - started:.0f}s")
 
+        # Progress: "[done/total]" on every finished restore (from the worker threads)
+        self._progress = {"done": 0, "total": len(restore) - len(failed), "lock": threading.Lock()}
         # default first: everything else references its rows
-        if (DEFAULT_DB_ALIAS in restore and DEFAULT_DB_ALIAS not in failed
-                and not self._restore(DEFAULT_DB_ALIAS, restore[DEFAULT_DB_ALIAS])):
-            failed.append(DEFAULT_DB_ALIAS)
+        if DEFAULT_DB_ALIAS in restore and DEFAULT_DB_ALIAS not in failed:
+            self.stdout.write(f"Restoring {self._name(DEFAULT_DB_ALIAS)} first "
+                              f"({self._size(restore[DEFAULT_DB_ALIAS]) / 1024 / 1024:.0f} MB dump) ...")
+            if not self._restore(DEFAULT_DB_ALIAS, restore[DEFAULT_DB_ALIAS]):
+                failed.append(DEFAULT_DB_ALIAS)
         # Largest first: a big dump started last would run on alone at the end
         others = sorted((db for db in restore if db != DEFAULT_DB_ALIAS and db not in failed),
                         key=lambda db: self._size(restore[db]), reverse=True)
+        if others:
+            self.stdout.write(f"Restoring {len(others)} databases, {max(1, options['workers'])} at a time "
+                              f"(largest first) ...")
         failed += [db for db, ok in zip(others, map_databases(
             lambda db: self._restore(db, restore[db]), others, workers=max(1, options["workers"])
         ), strict=True) if not ok]
@@ -188,7 +197,11 @@ class Command(BaseCommand):
         started = time.monotonic()
         try:
             restore_file(alias, os.path.join(settings.BACKUP_DIR, dump))
-            self.stdout.write(f"restored {name} <- {dump} in {time.monotonic() - started:.1f}s")
+            progress = self._progress
+            with progress["lock"]:
+                progress["done"] += 1
+                self.stdout.write(f"[{progress['done']}/{progress['total']}] restored {name} <- {dump} "
+                                  f"in {time.monotonic() - started:.1f}s")
             return True
         except Exception as exc:  # noqa: BLE001 - one broken dump must not stop the others
             message = str(exc).lower()

@@ -1,5 +1,6 @@
 /* The Analyse tab (LocationAnalyseTab.tsx): toolbar badges, the sticky frame
-   slider, the heatmap card header and the measurement device picker.
+   slider, the heatmap card header, the overview's split (heatmap | charts)
+   and the measurement device picker.
    Theme variables: scss/main.css. */
 
 /* The noise profile badge: colours come from the rating (inline). */
@@ -74,4 +75,28 @@
 .form-select.analyse-device-select {
   width: auto;
   max-width: 260px;
+}
+
+/* The overview (AnalyseDeviceSection): the heatmap and the measurement
+   charts. Narrow screens - and a folded heatmap - stack them; from 1400px
+   the charts stand beside the heatmap, where a plan fitted to its height
+   used to leave the card's right part empty. Each keeps its own height
+   (start), so the heatmap card doesn't stretch to the charts'. */
+.analyse-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.analyse-overview-heatmap,
+.analyse-overview-charts {
+  min-width: 0;
+}
+
+@media (min-width: 1400px) {
+  .analyse-overview.analyse-overview--split {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+  }
 }
