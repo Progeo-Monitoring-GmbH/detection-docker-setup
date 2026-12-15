@@ -256,6 +256,95 @@ EOF
   fi
 }
 
+# Docker's own networks (docker0 and every compose network) take their
+# subnets from 172.17.0.0/16 - 172.31.0.0/16 by default. Docker avoids a site
+# network only when it is directly connected at the moment a network is
+# created: a device that later moves to a static address in such a network
+# (scripts/setup_uplink_network.sh), or reaches a site host there through its
+# gateway (a DNS server), sent that traffic into a Docker bridge instead.
+# 198.18.0.0/15 (RFC 2544, benchmarking) is not used in site networks and
+# still counts as private (Python's ipaddress is_private, which
+# progeo/security.py relies on): 512 networks of /24. An existing
+# default-address-pools is left alone. Networks that exist keep their subnets
+# until they are created again (docker compose down && docker compose up -d).
+DOCKER_ADDRESS_POOL="198.18.0.0/15"
+DOCKER_ADDRESS_POOL_SIZE="24"
+
+configure_address_pools() {
+  local daemon_json="/etc/docker/daemon.json" new_json result networks
+  new_json="${daemon_json}.progeo.new"
+  if ! command -v python3 >/dev/null 2>&1; then
+    log_info "python3 missing - Docker's address pools left at their default (172.17.0.0/16 - 172.31.0.0/16)"
+    return 0
+  fi
+  mkdir -p "$(dirname "${daemon_json}")"
+  result="$(python3 - "${daemon_json}" "${new_json}" "${DOCKER_ADDRESS_POOL}" "${DOCKER_ADDRESS_POOL_SIZE}" <<'EOF'
+import json, os, sys
+path, new_path, base, size = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
+config = {}
+if os.path.exists(path):
+    with open(path) as f:
+        text = f.read().strip()
+    if text:
+        try:
+            config = json.loads(text)
+        except ValueError:
+            config = None
+if not isinstance(config, dict):
+    print("invalid")
+elif "default-address-pools" in config:
+    print("present")
+else:
+    config["default-address-pools"] = [{"base": base, "size": size}]
+    with open(new_path, "w") as f:
+        json.dump(config, f, indent=2)
+        f.write("\n")
+    print("written")
+EOF
+)" || result=""
+  case "${result}" in
+    present)
+      log_info "${daemon_json} already sets default-address-pools - not changed"
+      return 0
+      ;;
+    invalid)
+      log_info "${daemon_json} is no valid JSON - Docker's address pools not set"
+      return 0
+      ;;
+    written) ;;
+    *)
+      rm -f "${new_json}"
+      log_info "Could not prepare Docker's address pools - left at their default"
+      return 0
+      ;;
+  esac
+  # dockerd --validate exists since Docker 23; older versions skip the test.
+  if [[ "$(dockerd --help 2>&1 || true)" == *--validate* ]] \
+    && ! dockerd --validate --config-file "${new_json}" >/dev/null 2>&1; then
+    rm -f "${new_json}"
+    log_info "This Docker version does not accept default-address-pools - left at their default"
+    return 0
+  fi
+  if [[ -f "${daemon_json}" ]]; then
+    cp -p "${daemon_json}" "${daemon_json}.progeo.bak"
+  fi
+  mv "${new_json}" "${daemon_json}"
+
+  networks="$(docker network ls --filter driver=bridge --format '{{.Name}}' 2>/dev/null | grep -vx bridge || true)"
+  if [[ -z "$(docker ps -q 2>/dev/null)" ]]; then
+    # docker0 keeps the address it has: removed, Docker creates it from the pool.
+    systemctl stop docker.socket docker.service >/dev/null 2>&1 || true
+    ip link delete docker0 >/dev/null 2>&1 || true
+    systemctl start docker
+    log_success "Docker's networks take their subnets from ${DOCKER_ADDRESS_POOL} now (${daemon_json})"
+  else
+    log_info "Docker address pool ${DOCKER_ADDRESS_POOL} written to ${daemon_json} - active after: sudo systemctl restart docker (restarts the containers; docker0 moves at the next reboot)"
+  fi
+  if [[ -n "${networks}" ]]; then
+    log_info "Existing Docker networks keep their subnets (${networks//$'\n'/, }) until created again: docker compose down && docker compose up -d"
+  fi
+}
+
 # The backend image creates its progeo user with these ids, so files it writes into the
 # bind-mounted media/ and logs/ belong to the host's progeo user, and it joins the host's
 # docker group (owner of /var/run/docker.sock). Kept if already numeric.
@@ -320,6 +409,8 @@ log_success "Git and Docker Compose installed"
 
 configure_non_root_docker
 configure_build_cache
+# After the build cache: that one only writes a daemon.json that does not exist.
+configure_address_pools
 
 
 log_info "Installing and configuring UFW..."

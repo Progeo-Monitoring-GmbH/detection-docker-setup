@@ -602,6 +602,7 @@ export const heatSources = (
       x: x0 + ((x1 - x0) * step) / (count - 1),
       y: y0 + ((y1 - y0) * step) / (count - 1),
       weight: point.weight * share,
+      share,
     }));
   });
 

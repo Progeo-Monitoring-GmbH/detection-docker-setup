@@ -57,6 +57,21 @@ describe('buildWeightedGrid', () => {
     expect(largestStep(grid)).toBeLessThan(0.1);
   });
 
+  it('does not add up a dense field of sensors beyond their readings', () => {
+    // Sensors 0.05 apart at 0.3x the threshold, sigma about their spacing
+    // (as Auto σ picks it): summed, the kernels reached > 1x - a red plan.
+    const points = Array.from({ length: 81 }, (_, index) => ({
+      pos: index + 1,
+      x: 0.3 + (index % 9) * 0.05,
+      y: 0.3 + Math.floor(index / 9) * 0.05,
+      weight: 90,
+    }));
+    const { grid } = buildWeightedGrid(points, 101, 0.0575, 300);
+
+    expect(Math.max(...grid.map((row) => Math.max(...row)))).toBeLessThanOrEqual(0.3 + 1e-9);
+    expect(grid[50][50]).toBeCloseTo(0.3, 5);
+  });
+
   it('normalizes by its own maximum without a reference', () => {
     const { grid, max } = buildWeightedGrid(
       [{ pos: 1, x: 0.5, y: 0.5, weight: 7 }],

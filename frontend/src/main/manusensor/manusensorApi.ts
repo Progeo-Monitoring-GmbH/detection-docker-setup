@@ -1,7 +1,7 @@
 /**
  * The manuSensor endpoints the page uses (progeo/werk/manusensor_views.py) -
- * the same as the app: the project picker, the sensors of a project, one
- * sensor's factory values and the upload of a site measurement. Errors come
+ * the same as the app: the project picker, the sensors of a project (with
+ * their factory values) and the upload of a site measurement. Errors come
  * as {"fehler", "meldung"[, "feld"]}.
  */
 import type { Identification, RawMeasurement } from './moduleProtocol';
@@ -9,7 +9,6 @@ import type { Identification, RawMeasurement } from './moduleProtocol';
 export const PROJECTS_URL = '/v1/werk/projekte/';
 const site = (projekt: string) => `/v1/werk/baustelle/${encodeURIComponent(projekt)}`;
 export const sensorsUrl = (projekt: string) => `${site(projekt)}/sensor/`;
-const sensorUrl = (projekt: string, sensor: string) => `${site(projekt)}/sensor/${encodeURIComponent(sensor)}/`;
 /** Without the slash, as the app sends it (the route takes both). */
 export const measurementsUrl = (projekt: string) => `${site(projekt)}/messungen`;
 
@@ -38,15 +37,6 @@ export type ProjectSensors = {
   projekt: string;
   toleranz_prozent: number;
   sensoren: SensorChoice[];
-};
-
-/** GET /v1/werk/baustelle/<projekt>/sensor/<sensor>/ */
-export type SensorInfo = {
-  projekt: string;
-  sensor: string;
-  band: string | null;
-  tag_uid: string | null;
-  r_werk_ohm: number | null;
 };
 
 /** The answer to a measurement - the same for every resend of it. */

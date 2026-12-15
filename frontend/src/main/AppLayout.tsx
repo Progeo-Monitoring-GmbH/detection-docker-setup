@@ -2,6 +2,7 @@ import { Outlet } from 'react-router';
 import HubTabBar from '../components/sidebar/HubTabBar';
 import LocationSidebar from '../components/sidebar/LocationSidebar';
 import TopBar from '../components/topbar/TopBar';
+import useMobileLayout from '../hooks/useMobileLayout';
 import FavoritesBar from './FavoritesBar';
 import ImpersonationBanner from './ImpersonationBanner';
 import './AppLayout.css';
@@ -12,7 +13,8 @@ import './AppLayout.css';
  * so it needs no per-route data - it's just chrome + <Outlet/>.
  */
 const AppLayout = () => {
-  const mobile = typeof window !== 'undefined' && window.innerWidth < 860;
+  // Follows resizes/rotations together with the sidebar (SidebarShell).
+  const mobile = useMobileLayout();
 
   return (
     <div className={`app-layout${mobile ? ' app-layout--mobile' : ''}`} data-testid="app-layout">

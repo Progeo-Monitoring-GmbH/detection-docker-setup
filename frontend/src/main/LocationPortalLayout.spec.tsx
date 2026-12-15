@@ -190,4 +190,24 @@ describe('LocationPortalLayout', () => {
     act(() => root.render(<LocationPortalLayout key="other" />));
     expect(state.visits.every((id) => Number.isNaN(id))).toBe(true);
   });
+
+  it('stacks sidebar and content once the window gets narrow - together with the sidebar, not only on the first render', () => {
+    const setWidth = (value: number) =>
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value });
+    const layout = () => container.querySelector('[data-testid="location-portal"]')!;
+    setWidth(1280);
+    try {
+      act(() => root.render(<LocationPortalLayout />));
+      expect(layout().classList.contains('portal-layout--mobile')).toBe(false);
+      // A phone turned upright / a narrower window: the sidebar is a top bar now.
+      setWidth(400);
+      act(() => window.dispatchEvent(new Event('resize')));
+      expect(layout().classList.contains('portal-layout--mobile')).toBe(true);
+      setWidth(1280);
+      act(() => window.dispatchEvent(new Event('resize')));
+      expect(layout().classList.contains('portal-layout--mobile')).toBe(false);
+    } finally {
+      setWidth(1024);
+    }
+  });
 });

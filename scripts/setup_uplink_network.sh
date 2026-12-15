@@ -26,6 +26,12 @@ set -euo pipefail
 # dhcpcd knows no "lease without internet": there a lease is used as long as
 # a DHCP server answers (the validity check needs NetworkManager).
 #
+# Docker: the setup refuses a static network or DNS server that lies in one of
+# Docker's networks, and every test logs such an overlap (WARN). When the
+# host's DNS servers change (DHCP <-> static), the setup and the timer restart
+# the checkout's running containers - Docker's DNS keeps the servers a
+# container started with.
+#
 # Wi-Fi uplink: UPLINK_INTERFACE=wlan0 plus UPLINK_WIFI_SSID / _PASSWORD
 # (NetworkManager only). The hotspot then runs next to it on the same chip -
 # run scripts/setup_wifi.sh afterwards.
@@ -88,6 +94,15 @@ DHCP_RETRY_MAX_MIN="60"
 TRUSTED_SERVER_TRIES="288"
 # What the checks learned about the DHCP server (load_state).
 DHCP_STATE_FILE="${STATE_DIR}/dhcp-state"
+# Docker's embedded DNS (127.0.0.11) forwards to the servers the host had
+# when the container started, and keeps them: after a change DHCP <-> static,
+# or a reboot into another network, the containers kept asking the old
+# network's DNS server - the host resolved names, backend and Celery did not.
+# This file holds the host's servers the containers started with; when they
+# change, the checkout's containers are restarted (sync_docker_dns).
+DOCKER_DNS_STATE_FILE="${STATE_DIR}/docker-dns"
+# monitoring_net's fixed subnet (docker-compose.yml) when .env sets none.
+DEFAULT_MONITORING_SUBNET="172.31.250.0/24"
 # Autoconnect priorities: the DHCP profile's, and the static profile's below
 # it - or above it while the last DHCP lease was not valid, so a reboot
 # starts on the static address right away.
@@ -110,6 +125,9 @@ Every test (setup, --check, --verify) writes logs/uplink/check_<time>.log
 (latest.log = newest) and one line to logs/uplink/history.log.
 Exit code of --verify: 0 = the static address is active, 1 = requested but
 not active, 2 = none requested, or a DHCP lease in mode auto.
+Setup and --check restart the checkout's containers when the host's DNS
+servers changed; a Docker network overlapping the uplink or its DNS servers
+stops the setup and turns a test into WARN.
 
 Values are read from .env (missing keys are added, empty):
   UPLINK_MODE             auto (DHCP while its lease gives internet access,
@@ -353,6 +371,141 @@ check_address_free() {
   [[ "${NET_MODE}" != "dhcp" ]] || return 0
   answer="$(address_conflict)" || return 0
   [[ -z "${answer}" ]] || fatal "UPLINK_STATIC_IP ${STATIC_IP} is already in use on ${IFACE} (${answer}) - every device needs its own address."
+}
+
+# ---------------------------------------------------------------------------
+# Docker: its networks must stay out of the site network, and its containers
+# must follow the host's DNS servers.
+# ---------------------------------------------------------------------------
+
+# Reads DOCKER_NETWORKS ("<name> <subnet>..." per line); argv: the addresses or
+# networks to test. A subnet already listed is skipped (the configured
+# monitoring_net comes last, the existing network has the better name).
+DOCKER_OVERLAP_PY='
+import ipaddress, os, sys
+networks, seen = [], set()
+for line in os.environ.get("DOCKER_NETWORKS", "").splitlines():
+    parts = line.split()
+    for subnet in parts[1:]:
+        try:
+            network = ipaddress.ip_network(subnet, strict=False)
+        except ValueError:
+            continue
+        if network.version == 4 and network not in seen:
+            seen.add(network)
+            networks.append((parts[0], network))
+for given in sys.argv[1:]:
+    try:
+        mine = ipaddress.ip_network(given, strict=False)
+    except ValueError:
+        continue
+    for name, network in networks:
+        if mine.overlaps(network):
+            print(f"{given} overlaps the Docker network {name} ({network})")
+'
+
+# docker_overlaps <address or network>...: one line per Docker network one of
+# them overlaps - the kernel then routes that traffic into the Docker bridge,
+# not to the site. Docker avoids a site network only when it is directly
+# connected at the moment the Docker network is created: a network created on
+# DHCP, a later static address in another network, or a host behind the
+# gateway (a DNS server) is not avoided. monitoring_net has a fixed subnet,
+# tested also before it exists.
+docker_overlaps() {
+  local networks="" monitoring
+  (( $# > 0 )) || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  if command -v docker >/dev/null 2>&1; then
+    networks="$(docker network ls -q 2>/dev/null \
+      | xargs -r docker network inspect -f '{{.Name}}{{range .IPAM.Config}} {{.Subnet}}{{end}}' 2>/dev/null || true)"
+  fi
+  monitoring="$(env_value MONITORING_SUBNET)"
+  networks+=$'\n'"monitoring_net(MONITORING_SUBNET) ${monitoring:-${DEFAULT_MONITORING_SUBNET}}"
+  DOCKER_NETWORKS="${networks}" python3 -c "${DOCKER_OVERLAP_PY}" "$@" 2>/dev/null || true
+}
+
+DOCKER_OVERLAP_FIX="move Docker to other subnets: sudo bash scripts/setup_system.sh (sets default-address-pools in /etc/docker/daemon.json, or change the pools there), then recreate its networks with docker compose down && docker compose up -d; monitoring_net: MONITORING_SUBNET, MONITORING_GATEWAY and MONITORING_NGINX_IP in .env"
+
+# Stops before anything is changed when the static network or a DNS server
+# of the site lies in a Docker network.
+check_docker_networks() {
+  local overlaps
+  [[ "${NET_MODE}" != "dhcp" ]] || return 0
+  # shellcheck disable=SC2086 # DNS: a list of addresses
+  overlaps="$(docker_overlaps "${STATIC_IP}/${PREFIX}" ${DNS})"
+  [[ -z "${overlaps}" ]] || fatal "Docker uses part of the site network - ${overlaps//$'\n'/; }. To fix it, ${DOCKER_OVERLAP_FIX}."
+}
+
+# add_action <text>: appends to CHECK_ACTION (logged by verify_uplink).
+add_action() {
+  if [[ "${CHECK_ACTION}" == "none" ]]; then CHECK_ACTION="$1"; else CHECK_ACTION+="; $1"; fi
+}
+
+# The DNS servers Docker gives its containers: those of /etc/resolv.conf, or -
+# behind the stub of systemd-resolved (127.0.0.53) - the ones it uses itself.
+host_dns_servers() {
+  local servers server only_loopback=1
+  servers="$(awk '$1 == "nameserver" {printf "%s%s", sep, $2; sep = " "}' /etc/resolv.conf 2>/dev/null || true)"
+  for server in ${servers}; do
+    [[ "${server}" == 127.* || "${server}" == "::1" ]] || only_loopback=0
+  done
+  if [[ -n "${servers}" ]] && (( only_loopback )) && [[ -f /run/systemd/resolve/resolv.conf ]]; then
+    servers="$(awk '$1 == "nameserver" {printf "%s%s", sep, $2; sep = " "}' /run/systemd/resolve/resolv.conf 2>/dev/null || true)"
+  fi
+  printf '%s' "${servers}"
+}
+
+# The running containers of this checkout (docker compose's working_dir label)
+# that use Docker's DNS - not those with network_mode host or none. Fails when
+# the Docker daemon does not answer.
+docker_dns_containers() {
+  local id mode dir root
+  docker info >/dev/null 2>&1 || return 1
+  root="$(readlink -f "${PROJECT_ROOT}")"
+  for id in $(docker ps -q --filter label=com.docker.compose.project 2>/dev/null); do
+    read -r mode dir <<<"$(docker inspect -f '{{.HostConfig.NetworkMode}} {{index .Config.Labels "com.docker.compose.project.working_dir"}}' "${id}" 2>/dev/null || true)"
+    [[ -n "${dir}" && "$(readlink -f "${dir}")" == "${root}" ]] || continue
+    case "${mode}" in host | none | container:*) continue ;; esac
+    printf '%s ' "${id}"
+  done
+}
+
+# Setup, before the network is changed: the servers the running containers
+# started with - unless an earlier run already knows them.
+remember_docker_dns() {
+  local servers
+  [[ ! -f "${DOCKER_DNS_STATE_FILE}" ]] || return 0
+  servers="$(host_dns_servers)"
+  [[ -n "${servers}" ]] || return 0
+  mkdir -p "${STATE_DIR}"
+  printf '%s\n' "${servers}" >"${DOCKER_DNS_STATE_FILE}"
+}
+
+# The host's DNS servers changed since the containers started: restart them,
+# they keep the old ones otherwise. Without a server (yet) nothing is done - a
+# restart then would leave them with Docker's fallback 8.8.8.8, unreachable
+# on a site without internet; the next check does it.
+sync_docker_dns() {
+  local servers known ids count
+  command -v docker >/dev/null 2>&1 || return 0
+  servers="$(host_dns_servers)"
+  [[ -n "${servers}" ]] || return 0
+  known="$(cat "${DOCKER_DNS_STATE_FILE}" 2>/dev/null || true)"
+  if [[ -n "${known}" && "${known}" != "${servers}" ]]; then
+    # Docker not running: its containers get the new servers when it starts.
+    if ids="$(docker_dns_containers)" && [[ -n "${ids}" ]]; then
+      count="$(wc -w <<<"${ids}")"
+      echo "The DNS servers changed (${known} -> ${servers}): restarting ${count} containers, they keep the old ones otherwise..."
+      # shellcheck disable=SC2086 # ids: a list
+      if ! docker restart -t 30 ${ids} >/dev/null; then
+        add_action "DNS servers changed (${known} -> ${servers}): restarting the containers FAILED - next check again"
+        return 0
+      fi
+      add_action "DNS servers changed (${known} -> ${servers}): restarted ${count} containers"
+    fi
+  fi
+  mkdir -p "${STATE_DIR}"
+  printf '%s\n' "${servers}" >"${DOCKER_DNS_STATE_FILE}"
 }
 
 # ---------------------------------------------------------------------------
@@ -826,7 +979,7 @@ verify_uplink() {
   local now link="down" mac addresses profile="" requested="none" mode_text
   local conflict="" conflict_text="-" gateway="" gateway_answer="" gateway_text="no default route on ${IFACE}"
   local dns_servers dns_state dns_text result reason file state boot_dir made_logs=0
-  local internet_text dhcp_text="-"
+  local internet_text dhcp_text="-" docker_overlap docker_text
 
   VERIFY_STATIC_ACTIVE=0
   now="$(date '+%Y-%m-%d %H:%M:%S %z')"
@@ -870,6 +1023,18 @@ verify_uplink() {
     dns_state="FAILED"
   fi
   dns_text="${dns_state} (${RESOLVE_TEST_NAME}; servers: ${dns_servers:-none})"
+
+  # The networks the uplink holds now and the DNS servers it uses (and those
+  # of the static address while it is not active).
+  # shellcheck disable=SC2046,SC2086 # lists
+  docker_overlap="$(docker_overlaps \
+    $(ip -4 -o addr show dev "${IFACE}" scope global 2>/dev/null | awk '{print $4}' || true) \
+    $(host_dns_servers) ${DNS})"
+  if [[ -n "${docker_overlap}" ]]; then
+    docker_text="OVERLAP - ${docker_overlap//$'\n'/; } (fix: ${DOCKER_OVERLAP_FIX})"
+  else
+    docker_text="no overlap with the uplink or its DNS servers"
+  fi
 
   # Measured by the check before (run_check) - else now.
   if [[ -z "${INTERNET_STATE}" ]]; then
@@ -934,6 +1099,10 @@ verify_uplink() {
     result="FAIL"
     reason="the requested ${STATIC_IP}/${PREFIX} is NOT on ${IFACE} (it has ${addresses:-no IPv4 address})"
   fi
+  if [[ -n "${docker_overlap}" ]]; then
+    if [[ "${result}" != "FAIL" ]]; then result="WARN"; fi
+    reason+="; Docker network overlap: ${docker_overlap//$'\n'/; }"
+  fi
   VERIFY_RESULT="${result}"
 
   [[ -d "${PROJECT_ROOT}/logs" ]] || made_logs=1
@@ -951,6 +1120,7 @@ verify_uplink() {
     echo "Gateway:         ${gateway_text}"
     echo "Name resolution: ${dns_text}"
     echo "Internet:        ${internet_text}"
+    echo "Docker networks: ${docker_text}"
     echo "DHCP:            ${dhcp_text}"
     echo "Action before:   ${action}"
     echo
@@ -1152,6 +1322,7 @@ run_check() {
         ;;
     esac
   fi
+  sync_docker_dns
   verify_uplink "timer" "${CHECK_ACTION}"
 }
 
@@ -1199,6 +1370,7 @@ case "${MODE}" in
     load_env
     validate_config
     check_address_free
+    check_docker_networks
     if (( NO_FALLBACK )); then
       echo "UPLINK_STATIC_IP is empty: no static fallback, ${IFACE} uses DHCP only."
     fi
@@ -1220,6 +1392,7 @@ case "${MODE}" in
       static) echo "Configuring ${IFACE} via ${STACK}: static ${STATIC_IP}/${PREFIX} gw ${GATEWAY}${DNS:+ dns ${DNS}}" ;;
     esac
     is_wifi && echo "Wi-Fi uplink: ${WIFI_SSID}"
+    remember_docker_dns
     case "${STACK}" in
       networkmanager) nm_configure ;;
       dhcpcd) dhcpcd_configure ;;
@@ -1236,8 +1409,9 @@ case "${MODE}" in
         sleep 1
       done
     fi
+    sync_docker_dns
     echo ""
-    verify_uplink "setup"
+    verify_uplink "setup" "${CHECK_ACTION}"
     case "${NET_MODE}" in
       static) echo "Every ${CHECK_INTERVAL} the address is tested and brought back when it got lost (${SERVICE_NAME}.timer, logs/uplink/)." ;;
       auto) echo "Every ${CHECK_INTERVAL}: on DHCP, is the internet still reachable (else the static address); on the static address, does a DHCP server give internet (then DHCP) - ${SERVICE_NAME}.timer, logs/uplink/." ;;
@@ -1275,7 +1449,7 @@ case "${MODE}" in
   uninstall)
     load_env
     uninstall_timer
-    rm -f "${DHCP_STATE_FILE}"
+    rm -f "${DHCP_STATE_FILE}" "${DOCKER_DNS_STATE_FILE}"
     case "${STACK}" in
       networkmanager) nm_uninstall ;;
       dhcpcd) dhcpcd_uninstall ;;

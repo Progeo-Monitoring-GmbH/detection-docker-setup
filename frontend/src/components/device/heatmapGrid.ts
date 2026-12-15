@@ -8,6 +8,10 @@ export type WeightedPoint = {
   x: number;
   y: number;
   weight: number;
+  /** The part of one sensor this source stands for (default 1) - a band
+   * line is spread over many sources, each with its share (heatSources);
+   * `weight` already carries it. */
+  share?: number;
 };
 
 const clamp = (value: number, min: number, max: number) =>
@@ -175,7 +179,13 @@ const normalizeGrid = (grid: Float64Array[], referenceMax: number | null) => {
  * sensors on the border fade out instead of being cut off at the outermost
  * points:
  *
- *   heat(x) = sum_i weight_i * exp(-d(x, point_i)^2 / (2 * sigma^2))
+ *   heat(x) = sum_i weight_i * k_i(x) / max(1, sum_i share_i * k_i(x)),
+ *   k_i(x) = exp(-d(x, point_i)^2 / (2 * sigma^2))
+ *
+ * A lone sensor's heat is its reading fading out with the Gaussian; where
+ * kernels overlap (sensors closer than sigma - the automatic sigma is about
+ * their spacing) it is their weighted mean, never their sum: a field of
+ * sensors at 0.3x the threshold reads 0.3x, not 0.3x times its neighbours.
  *
  * Each sensor's kernel is evaluated out to the distance where its heat drops
  * below HEAT_CUTOFF of the scale (reference, else the largest reading) - not
@@ -199,6 +209,7 @@ export const buildWeightedGrid = (
 ) => {
   const { res, span, cell, axis, origin } = gridAxis(resolution, pad, domain);
   const grid = Array.from({ length: res }, () => new Float64Array(res));
+  const mass = Array.from({ length: res }, () => new Float64Array(res));
   const kernelGrid = { domain, origin, cell, res, barriers };
 
   const twoSigmaSquared = 2 * sigma * sigma;
@@ -220,9 +231,21 @@ export const buildWeightedGrid = (
     const radius = Math.sqrt(twoSigmaSquared * Math.log(point.weight / cutoff));
     const radiusCells = Math.ceil(Math.min(radius, span) / cell);
 
+    const share = point.share ?? 1;
     forEachKernelCell(point, kernelGrid, radiusCells, twoSigmaSquared, (gx, gy, kernel) => {
       grid[gy][gx] += point.weight * kernel;
+      mass[gy][gx] += share * kernel;
     });
+  });
+
+  // Overlapping kernels: their weighted mean instead of their sum.
+  grid.forEach((row, gy) => {
+    const rowMass = mass[gy];
+    for (let gx = 0; gx < row.length; gx += 1) {
+      if (rowMass[gx] > 1) {
+        row[gx] /= rowMass[gx];
+      }
+    }
   });
 
   return { axis, grid, max: normalizeGrid(grid, referenceMax) };

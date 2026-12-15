@@ -12,6 +12,7 @@ import {
 import HubTabBar from '../components/sidebar/HubTabBar';
 import LocationSidebar from '../components/sidebar/LocationSidebar';
 import TopBar from '../components/topbar/TopBar';
+import useMobileLayout from '../hooks/useMobileLayout';
 import EscalationBanner from './EscalationBanner';
 import FavoriteStar from './FavoriteStar';
 import LocationAdminActions from './LocationAdminActions';
@@ -109,7 +110,8 @@ const LocationPortalLayout = () => {
   const loadFailed = Boolean(id) && !loading && !noAccess && !location;
   // The quick filter "recently visited" of the favorites bar.
   useRecordVisit(locationId);
-  const mobile = typeof window !== 'undefined' && window.innerWidth < 860;
+  // Follows resizes/rotations together with the sidebar (SidebarShell).
+  const mobile = useMobileLayout();
   const staff = isStaffUser(auth?.user);
   // "#4711 · smartex® dm" and "Street 1, 12345 City" under the name.
   const projectLine = [

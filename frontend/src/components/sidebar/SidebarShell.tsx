@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { useLocation as useRouterLocation } from 'react-router';
 import {
@@ -7,10 +7,10 @@ import {
   List,
   X,
 } from 'react-bootstrap-icons';
+import useMobileLayout from '../../hooks/useMobileLayout';
 // The look of the shell, the nav links (.progeo-sidebar-item) and these buttons.
 import './Sidebar.css';
 
-const MOBILE_BREAKPOINT = 860;
 /** Width of the folded desktop sidebar: the nav icons only. */
 const SIDEBAR_COLLAPSED_WIDTH = 64;
 // Per browser - a convenience, so storage failures (private mode) are ignored.
@@ -74,19 +74,6 @@ const Brand = ({
     )}
   </>
 );
-
-/** Whether the window is narrower than MOBILE_BREAKPOINT - follows resizes. */
-const useMobileLayout = () => {
-  const [mobile, setMobile] = useState(
-    typeof window !== 'undefined' && window.innerWidth < MOBILE_BREAKPOINT,
-  );
-  useEffect(() => {
-    const onResize = () => setMobile(window.innerWidth < MOBILE_BREAKPOINT);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
-  return mobile;
-};
 
 /** The mobile dropdown's open state - closed again on every route change. */
 const useRouteMenu = () => {
