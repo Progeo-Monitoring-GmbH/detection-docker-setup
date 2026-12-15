@@ -72,6 +72,24 @@ describe('buildWeightedGrid', () => {
     expect(grid[50][50]).toBeCloseTo(0.3, 5);
   });
 
+  it('lets a single hot sensor stand out among calm neighbours instead of averaging it down', () => {
+    // The dense field above at 0.3x, its middle sensor at 0.8x the threshold:
+    // the weighted mean of the overlapping kernels showed it at about half.
+    const points = Array.from({ length: 81 }, (_, index) => ({
+      pos: index + 1,
+      x: 0.3 + (index % 9) * 0.05,
+      y: 0.3 + Math.floor(index / 9) * 0.05,
+      weight: index === 40 ? 240 : 90,
+    }));
+    const { grid } = buildWeightedGrid(points, 101, 0.0575, 300);
+
+    expect(grid[50][50]).toBeCloseTo(0.8, 5);
+    // It fades out with its kernel - its neighbours stay near their 0.3x.
+    expect(grid[50][55]).toBeLessThan(0.8);
+    expect(grid[50][70]).toBeCloseTo(0.3, 2);
+    expect(Math.max(...grid.map((row) => Math.max(...row)))).toBeLessThanOrEqual(0.8 + 1e-9);
+  });
+
   it('normalizes by its own maximum without a reference', () => {
     const { grid, max } = buildWeightedGrid(
       [{ pos: 1, x: 0.5, y: 0.5, weight: 7 }],

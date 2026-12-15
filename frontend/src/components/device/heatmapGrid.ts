@@ -187,6 +187,12 @@ const normalizeGrid = (grid: Float64Array[], referenceMax: number | null) => {
  * their spacing) it is their weighted mean, never their sum: a field of
  * sensors at 0.3x the threshold reads 0.3x, not 0.3x times its neighbours.
  *
+ * The mean never hides a single sensor, though: every cell gets at least
+ * each sensor's own reading under its kernel (reading * k_i(x), a band
+ * line's reading along it) - so a hot sensor among calm neighbours keeps its
+ * full value at its position and stands out, instead of being averaged down
+ * to about half by them. Still never more than the highest reading.
+ *
  * Each sensor's kernel is evaluated out to the distance where its heat drops
  * below HEAT_CUTOFF of the scale (reference, else the largest reading) - not
  * a fixed 3 sigma: a reading far above the reference is still saturated at
@@ -210,6 +216,8 @@ export const buildWeightedGrid = (
   const { res, span, cell, axis, origin } = gridAxis(resolution, pad, domain);
   const grid = Array.from({ length: res }, () => new Float64Array(res));
   const mass = Array.from({ length: res }, () => new Float64Array(res));
+  // Per cell the strongest single sensor's own heat there (its peak envelope).
+  const own = Array.from({ length: res }, () => new Float64Array(res));
   const kernelGrid = { domain, origin, cell, res, barriers };
 
   const twoSigmaSquared = 2 * sigma * sigma;
@@ -232,18 +240,29 @@ export const buildWeightedGrid = (
     const radiusCells = Math.ceil(Math.min(radius, span) / cell);
 
     const share = point.share ?? 1;
+    // The sensor's own reading - a band line's source carries only its share.
+    const reading = share > 0 ? point.weight / share : point.weight;
     forEachKernelCell(point, kernelGrid, radiusCells, twoSigmaSquared, (gx, gy, kernel) => {
       grid[gy][gx] += point.weight * kernel;
       mass[gy][gx] += share * kernel;
+      const heat = reading * kernel;
+      if (heat > own[gy][gx]) {
+        own[gy][gx] = heat;
+      }
     });
   });
 
-  // Overlapping kernels: their weighted mean instead of their sum.
+  // Overlapping kernels: their weighted mean instead of their sum - but no
+  // less than the strongest sensor's own heat, so a single one stands out.
   grid.forEach((row, gy) => {
     const rowMass = mass[gy];
+    const rowOwn = own[gy];
     for (let gx = 0; gx < row.length; gx += 1) {
       if (rowMass[gx] > 1) {
         row[gx] /= rowMass[gx];
+      }
+      if (rowOwn[gx] > row[gx]) {
+        row[gx] = rowOwn[gx];
       }
     }
   });

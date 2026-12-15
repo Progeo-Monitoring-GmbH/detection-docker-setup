@@ -23,6 +23,7 @@ import {
   locationThreshold,
   planLocation,
   plotSensors,
+  thresholdFactors,
   type ChartLayout,
 } from './heatmapChart';
 import { heatAt } from './heatmapCanvas';
@@ -72,6 +73,54 @@ describe('thresholds', () => {
     expect(heatTop(200, 90)).toBe(200);
     expect(heatTop(200, null)).toBe(200);
     expect(heatTop(null, 520)).toBeNull();
+  });
+
+  it('weighs each sensor against its own threshold - 1 without one or without the location threshold', () => {
+    const sensors = plotSensors(
+      response(
+        [
+          { pos: 1, threshold: 100 },
+          { pos: 2, threshold: 600 },
+          { pos: 3 },
+        ],
+        {},
+      ),
+      false,
+    );
+    expect(thresholdFactors(sensors, 300)).toEqual([3, 0.5, 1]);
+    expect(thresholdFactors(sensors, null)).toEqual([1, 1, 1]);
+  });
+
+  it('lets a sensor above its own (lower) threshold stand out on the location threshold scale', () => {
+    // Location 300 mV; sensor 1 has its own threshold of 100 mV and reads
+    // 150 mV (1.5x its threshold), sensor 2 reads 200 mV against the 300.
+    const res = response(
+      [
+        { pos: 1, x: 0.2, y: 0.5, threshold: 100 },
+        { pos: 2, x: 0.8, y: 0.5 },
+      ],
+      { '1': [150, 150], '2': [200, 200] },
+    );
+    const sensors = plotSensors(res, false);
+    const factors = thresholdFactors(sensors, 300);
+    const top = heatTop(300, seriesPeak(sensors, factors));
+    expect(top).toBe(450); // 1.5x the threshold, from sensor 1
+    const layout = layoutOf(res);
+    const frame = chartFrame(layout, frameWeights(sensors, 0, false), {
+      sigma: 0.05,
+      heatReference: top,
+      heatFactors: factors,
+      fieldRange: null,
+    });
+    expect(frame.values).toEqual([150, 200]); // the tooltip keeps the readings
+    const heatOf = (index: number) =>
+      heatAt(frame.grid, layout.xAxis, layout.yAxis, layout.sensors[index].wx, layout.sensors[index].wy, layout.world) ?? 0;
+    // Sensor 1 is the hot spot (1 = its 1.5x; the coarse grid samples just
+    // beside it), sensor 2 at 200/450 - without its own threshold sensor 1
+    // read 150/300 and lost to it.
+    expect(heatOf(0)).toBeGreaterThan(0.8);
+    expect(heatOf(1)).toBeLessThan(0.5);
+    expect(heatOf(0)).toBeGreaterThan(heatOf(1));
   });
 });
 

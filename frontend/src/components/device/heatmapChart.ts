@@ -606,13 +606,29 @@ export const heatSources = (
     }));
   });
 
+/**
+ * Per sensor the factor that puts its reading on the location threshold's
+ * scale: location threshold / its own threshold - a sensor at its own
+ * threshold weighs as much as one at the location's, so a sensor with a
+ * lower threshold of its own stands out once it exceeds it (and one with a
+ * higher threshold doesn't turn the plan red below it). 1 without an own
+ * threshold or without the location's (`reference`).
+ */
+export const thresholdFactors = (sensors: PlotSensor[], reference: number | null): number[] =>
+  sensors.map((sensor) =>
+    reference != null && reference > 0 && sensor.threshold != null && sensor.threshold > 0
+      ? reference / sensor.threshold
+      : 1,
+  );
+
 /** The highest reading (magnitude) of the enabled sensors over all frames -
- * the normalized heat's full scale; null without any. */
-export const seriesPeak = (sensors: PlotSensor[]) => {
+ * the normalized heat's full scale; null without any. With `factors`
+ * (thresholdFactors) each reading on the location threshold's scale. */
+export const seriesPeak = (sensors: PlotSensor[], factors: number[] | null = null) => {
   let peak = 0;
-  sensors.forEach((sensor) =>
+  sensors.forEach((sensor, index) =>
     (sensor.disabled ? [] : sensor.series).forEach((raw) => {
-      const value = Math.abs(Number(raw ?? Number.NaN));
+      const value = Math.abs(Number(raw ?? Number.NaN)) * (factors?.[index] ?? 1);
       if (Number.isFinite(value) && value > peak) {
         peak = value;
       }
@@ -646,6 +662,7 @@ export const chartFrame = (
   {
     sigma,
     heatReference: reference,
+    heatFactors = null,
     fieldRange,
     areas = null,
     barriers = [],
@@ -653,6 +670,10 @@ export const chartFrame = (
   }: {
     sigma: 'auto' | number;
     heatReference: number | null;
+    /** Per sensor (as layout.sensors) its reading's factor in the heat
+     * (thresholdFactors) - its own threshold; not in field mode. The
+     * frame's `values` stay the readings. */
+    heatFactors?: number[] | null;
     fieldRange: FieldRange | null;
     areas?: HeatArea[] | null;
     /** Hard borders (heatAreas.ts gridBarriers): the heat stops at them. */
@@ -664,9 +685,13 @@ export const chartFrame = (
   const usedSigma = effectiveSigma(sigma, layout.autoSigma, spread);
   // A disabled sensor adds no heat (field mode: no reading) - its value
   // still shows on its gray marker and in the tooltip (`values`).
-  const heat = weights.map((point, index) =>
-    layout.sensors[index]?.disabled ? { ...point, weight: fieldRange ? Number.NaN : 0 } : point,
-  );
+  const heat = weights.map((point, index) => {
+    if (layout.sensors[index]?.disabled) {
+      return { ...point, weight: fieldRange ? Number.NaN : 0 };
+    }
+    const factor = fieldRange ? 1 : (heatFactors?.[index] ?? 1);
+    return factor === 1 ? point : { ...point, weight: point.weight * factor };
+  });
   const build = (indices: number[] | null) => {
     const points = indices ? indices.map((index) => heat[index]) : heat;
     if (fieldRange) {

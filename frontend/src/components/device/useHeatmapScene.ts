@@ -9,6 +9,7 @@ import {
   locationThreshold,
   plotSensors,
   seriesPeak,
+  thresholdFactors,
   type ChartFrame,
   type ChartLayout,
 } from './heatmapChart';
@@ -157,6 +158,9 @@ type HeatmapGeometry = ReturnType<typeof useHeatmapGeometry>;
  * real readings: heat 1 is the period's highest reading, at least the
  * threshold (heatTop) - `topRatio` that top as a multiple of the threshold,
  * the frames stay comparable; staff's absolute scale only reads it in mV.
+ * Each sensor's reading counts against its own threshold (`heatFactors`,
+ * thresholdFactors): one above its own threshold reads above 1x even when
+ * the location's is higher.
  * Without a threshold to scale against (WP, EP, WP + EP, a change -
  * heatNormalization's `forced`): relative to the period's highest reading,
  * in mV; without any: relative to each frame's. Field mode has its own.
@@ -173,8 +177,12 @@ const useHeatScale = (
     forceNormalize,
   });
   const threshold = locationThreshold(location);
-  const peak = useMemo(() => seriesPeak(sensors), [sensors]);
   const byThreshold = !fieldMode && !normalizeForced && threshold != null;
+  const heatFactors = useMemo(
+    () => (byThreshold ? thresholdFactors(sensors, threshold) : null),
+    [byThreshold, sensors, threshold],
+  );
+  const peak = useMemo(() => seriesPeak(sensors, heatFactors), [sensors, heatFactors]);
   const heatScale = byThreshold ? heatTop(threshold, peak) : normalized ? peak : null;
   const topRatio = byThreshold && heatScale != null ? heatScale / threshold : 1;
   const absoluteScale = (byThreshold ? normalize : normalized) && heatScale != null ? heatScale : null;
@@ -189,7 +197,7 @@ const useHeatScale = (
       }),
     [absoluteScale, forceNormalize, threshold, profile],
   );
-  return { heatScale, absoluteScale, normalizeForced, scaleMarks, topRatio, colorScale };
+  return { heatScale, heatFactors, absoluteScale, normalizeForced, scaleMarks, topRatio, colorScale };
 };
 
 type HeatScale = ReturnType<typeof useHeatScale>;
@@ -232,7 +240,7 @@ const useHeatFrame = (
   { image, activePlan, sigma, frameIndex, frameCount }: HeatmapSceneOptions,
   { layout, sensors, fieldMode, fieldScale }: HeatmapGeometry,
   spread: HeatSpread,
-  heatScale: number | null,
+  { heatScale, heatFactors }: Pick<HeatScale, 'heatScale' | 'heatFactors'>,
 ) => {
   const { limits, cutouts, areas, barriers } = usePlanLimitations(
     layout,
@@ -245,6 +253,7 @@ const useHeatFrame = (
         ? chartFrame(layout, frameWeights(sensors, frameIndex, fieldMode), {
             sigma,
             heatReference: heatScale,
+            heatFactors,
             fieldRange: fieldScale?.range ?? null,
             areas,
             barriers,
@@ -260,6 +269,7 @@ const useHeatFrame = (
       sigma,
       spread,
       heatScale,
+      heatFactors,
       fieldScale,
       areas,
       barriers,
@@ -412,7 +422,7 @@ export const useHeatmapScene = (options: HeatmapSceneOptions) => {
   const heat = options.heat ?? true;
   const geometry = useHeatmapGeometry(options, spread);
   const scale = useHeatScale(options, geometry);
-  const heatFrame = useHeatFrame(options, geometry, spread, scale.heatScale);
+  const heatFrame = useHeatFrame(options, geometry, spread, scale);
   const placedSuspicions = usePlacedSuspicions(options, geometry);
 
   // The "Potenzierungsfaktor" - not for field mode's readings.
