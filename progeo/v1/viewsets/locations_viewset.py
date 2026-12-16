@@ -103,6 +103,7 @@ from progeo.v1.viewsets.location_common import (
 from progeo.v1.viewsets.location_export_mixin import LocationExportMixin
 from progeo.v1.viewsets.location_help_mixin import LocationHelpMixin
 from progeo.v1.viewsets.location_measurements_mixin import LocationMeasurementsMixin
+from progeo.v1.viewsets.location_site_photos_mixin import LocationSitePhotosMixin
 from progeo.v1.viewsets.noise_profiles_mixin import NoiseProfilesMixin
 from progeo.v1.viewsets.progeo_model_viewset import ProgeoModalViewSet
 from progeo.v1.viewsets.setup_viewset import _get_controller_account
@@ -143,6 +144,7 @@ class LocationViewSet(
     LocationMeasurementsMixin,
     LocationExportMixin,
     LocationHelpMixin,
+    LocationSitePhotosMixin,
     NoiseProfilesMixin,
     CouplingRunsMixin,
     ProgeoModalViewSet,
@@ -151,7 +153,8 @@ class LocationViewSet(
     geo data and the Verwaltung. By topic in mixins: access rules
     (LocationAccessMixin), heat limitations (HeatLimitationsMixin),
     measurements, heatmap and climate (LocationMeasurementsMixin), CSV/PDF
-    export (LocationExportMixin), noise profiles and coupling runs."""
+    export (LocationExportMixin), site photos (LocationSitePhotosMixin),
+    noise profiles and coupling runs."""
 
     serializer_class = LocationSerializer
     authentication_classes = [JWTAuthentication, ExpiringTokenAuthentication, SessionAuthentication]

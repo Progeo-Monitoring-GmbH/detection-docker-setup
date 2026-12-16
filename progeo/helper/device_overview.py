@@ -121,3 +121,41 @@ def device_stats(rows, pinged) -> dict:
         "hash_kinds": hash_kinds,
         "ping": ping,
     }
+
+
+# -- measure timeline (/v1/status/location_measure_timeline/) -------------------
+# Devices of a location must not measure at the same time - their measurements
+# would overlap and disturb each other. The timeline answers the receive time
+# (= end of a measurement) and sensor count of each measurement; the frontend
+# derives the duration (sensors / 16 * 3 s, measureTimelineModel.ts) and the overlaps.
+
+# How far back the timeline reaches, and the most one request may span (the
+# frontend loads a year in chunks, so the page updates on the way).
+TIMELINE_MAX_DAYS = 366
+TIMELINE_CHUNK_DAYS = 31
+
+
+def measure_timeline(db_name, device_ids, start, end) -> dict:
+    """{device_id: [[receive time (epoch ms), sensor count], ...]} of the
+    devices' measurements received in [start, end) - only those with sensor
+    values (eigenpotenzial): a measurement without any (a battery or climate
+    reading) drives no MUX board and overlaps nothing. Archived measurements
+    count too: they were measured all the same. The (device_id, last_fetched)
+    index of the yearly partitions serves the range."""
+    from progeo.v1.models import ProgeoMeasurement
+
+    series = {device_id: [] for device_id in device_ids}
+    rows = (
+        ProgeoMeasurement.objects.using(db_name)
+        .filter(
+            device_id__in=device_ids,
+            last_fetched__gte=start,
+            last_fetched__lt=end,
+            eigenpotenzial__len__gt=0,
+        )
+        .order_by("last_fetched")
+        .values_list("device_id", "last_fetched", "eigenpotenzial__len")
+    )
+    for device_id, fetched, sensors in rows.iterator(chunk_size=5000):
+        series[device_id].append([round(fetched.timestamp() * 1000), sensors])
+    return series

@@ -6,7 +6,7 @@ import posixpath
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from uuid import uuid4
 
@@ -53,10 +53,14 @@ from progeo.helper.device_inventory import (
     statistics_snapshot,
 )
 from progeo.helper.device_overview import (
+    TIMELINE_CHUNK_DAYS,
+    TIMELINE_MAX_DAYS,
+    device_label,
     device_model_of,
     device_stats,
     hash_kind,
     is_online,
+    measure_timeline,
 )
 from progeo.helper.dragino_alarms import battery_low
 from progeo.helper.lageplan_export import (
@@ -2347,6 +2351,49 @@ class StatusViewSet(ProgeoModalViewSet):
             "devices": rows,
             "stats": device_stats(rows, pinged),
             "pinged": pinged,
+        })
+
+    @calc_runtime
+    @require_module_permissions("module_devices_enabled")
+    @action(detail=False, url_path="location_measure_timeline", methods=["GET"])
+    def location_measure_timeline(self, request, *args, **kwargs):
+        """When the devices of one location (`location`: its pk) measured:
+        per device the receive time (epoch ms) and sensor count of each
+        measurement received in [`from`, `to`) (epoch ms) - the device
+        overview draws them on a timeline and marks overlapping ones
+        (helper/device_overview.measure_timeline). At most
+        TIMELINE_CHUNK_DAYS per request, `from` no earlier than
+        TIMELINE_MAX_DAYS ago (moved up to it)."""
+        from progeo.v1.viewsets.locations_viewset import LocationViewSet
+
+        try:
+            location_pk = int(request.query_params.get("location"))
+        except (TypeError, ValueError):
+            return RequestFailed({"reason": "Missing or invalid parameter: location"})
+        try:
+            start, end = (
+                datetime.fromtimestamp(int(request.query_params.get(key)) / 1000, tz=UTC) for key in ("from", "to")
+            )
+        except (TypeError, ValueError, OverflowError, OSError):
+            return RequestFailed({"reason": "Missing or invalid parameter: from/to (epoch ms)"})
+        start = max(start, timezone.now() - timedelta(days=TIMELINE_MAX_DAYS))
+        if end <= start:
+            return RequestFailed({"reason": "to must be after from"})
+        if end - start > timedelta(days=TIMELINE_CHUNK_DAYS):
+            return RequestFailed({"reason": f"At most {TIMELINE_CHUNK_DAYS} days per request"})
+        location, account = LocationViewSet._find_location(request, pk=location_pk)
+        if not location:
+            return RequestFailed({"reason": f"Location not found for id {location_pk}"})
+        db_name = location_db(location, account)
+
+        devices = list(ProgeoDevice.objects.using(db_name).filter(location_id=location.pk).order_by("id"))
+        series = measure_timeline(db_name, [device.pk for device in devices], start, end)
+        return RequestSuccess({
+            "from": round(start.timestamp() * 1000),
+            "to": round(end.timestamp() * 1000),
+            "devices": [{"id": device.pk, "label": device_label(device)} for device in devices],
+            # JSON keys are strings: the device id as one.
+            "series": {str(device_id): rows for device_id, rows in series.items()},
         })
 
     @calc_runtime

@@ -98,6 +98,7 @@ from progeo.v1.models.backups import (
     MfSLog,
 )
 from progeo.v1.models.geobase import GeobaseEvent
+from progeo.v1.models.site_photos import ProgeoSitePhoto
 from progeo.v1.models.nodes import (
     ProgeoNode,
     ProgeoSyncObject,
@@ -170,6 +171,7 @@ __all__ = [
     "ProgeoReadinessSnapshot",
     "ProgeoRecentLocation",
     "ProgeoSensorMapping",
+    "ProgeoSitePhoto",
     "ProgeoSyncObject",
     "RootModel",
     "ScreenReviewMark",

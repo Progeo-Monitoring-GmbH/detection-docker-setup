@@ -14,6 +14,7 @@ import type { ActionRights } from './DeviceListChips';
 import { DeleteDeviceDialog, DeviceListHeader, DevicesPanel } from './DeviceListParts';
 import useDeviceColumns from './useDeviceColumns';
 import useDeviceOverview from './useDeviceOverview';
+import MeasureTimeline from './MeasureTimeline';
 import './DeviceListView.css';
 
 /** What the user may do in the device overview. */
@@ -94,6 +95,9 @@ const CommandsOf = ({
  * for the location (DeviceProvisionPanel), each device's "Test-Messungen"
  * follow its test measurements. ("Mit Airtable abgleichen" lives on the
  * location overview and the Verwaltung page: AirtableSyncButton.)
+ *
+ * Below the list, once it is shown: the measure timeline (MeasureTimeline) -
+ * when each device measured and where two measured at the same time.
  */
 const DeviceListView = () => {
   const rights = useDeviceRights();
@@ -193,6 +197,16 @@ const DeviceListView = () => {
           isStaff={isStaff}
           pinging={pinging}
           projectExample={projectExample}
+        />
+      )}
+
+      {canList && (
+        <MeasureTimeline
+          // Its own per location: zoom and picked overlap start over.
+          key={locationId ?? 'none'}
+          locationId={locationId}
+          // A follow-up: only once this location's list (and, for staff, the ping) is shown.
+          enabled={overview?.location.id === locationId && !loading && !pinging}
         />
       )}
 

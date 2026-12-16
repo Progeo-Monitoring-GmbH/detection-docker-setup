@@ -840,6 +840,24 @@ export const mockAnswer = (
       pinged: false,
     };
   }
+  if (path.endsWith('/status/location_measure_timeline/')) {
+    // Two devices of the location, hourly; the second one twice inside the first one's measurement.
+    const to = Number(searchParams.get('to'));
+    const from = Number(searchParams.get('from'));
+    const hours = Array.from({ length: Math.floor((to - from) / HOUR) }, (_, index) => to - (index + 1) * HOUR);
+    return {
+      from,
+      to,
+      devices: [
+        { id: 1, label: 'smartex dm Keller · smartex dm · 4700-01' },
+        { id: 2, label: 'smartex dm · 4700-02' },
+      ],
+      series: {
+        1: hours.map((at) => [at, 64]),
+        2: hours.map((at, index) => [index % 50 === 3 ? at - 4000 : at + 20 * 60 * 1000, 32]),
+      },
+    };
+  }
   if (path.endsWith('/device/provision/test-measurements/')) {
     return {
       measurements: [

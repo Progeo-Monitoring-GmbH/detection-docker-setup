@@ -44,9 +44,9 @@ class NotificationTypeFilter(BitmaskFilter):
 
 class ProgeoAccessAdmin(LocationColumnMixin, MultiDBModelAdmin):
     """Notification and access rules of the users per location."""
-    list_display = ("id", "user_display", "location_display", "transports", "types", "objektleitung")
+    list_display = ("id", "user_display", "location_display", "transports", "types", "objektleitung", "site_photos")
     list_display_links = ("id", "user_display")
-    list_filter = ("objektleitung", TransportFilter, NotificationTypeFilter, LocationTextFilter)
+    list_filter = ("objektleitung", "site_photos", TransportFilter, NotificationTypeFilter, LocationTextFilter)
     search_fields = ("user__username", "user__email", "location__name", "location__project_id__exact")
     # str(access) - every row's checkbox label - includes str(location).
     list_prefetch_related = ("user", "location__child_locations")

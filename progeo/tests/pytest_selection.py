@@ -9,7 +9,7 @@ AREA_MODULES = {
         access_and_login_links migration_invites legacy_users account_clusters access_scoping_api account_db admin_lists
         admin_measure_events admin_usability authentication_order
         button_permissions location_access location_invites location_min_and_customer_admin location_selection
-        module_permissions_as_user monitoring_auth oidc permission_version rechte_api
+        module_permissions_as_user monitoring_auth oidc permission_version rechte_api site_photos
         staff_admin_api staff_bulk_permissions staff_impersonation staff_user_qr_codes user_management_security user_profile
         user_profile_actions login_throttle password_change_link pattern_login
         vault_protocol vault_keys vault_sharing vault_items vault_zero_knowledge vault_audit vault_activity vault_browser_client

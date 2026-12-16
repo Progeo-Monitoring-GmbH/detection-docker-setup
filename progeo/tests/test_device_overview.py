@@ -219,3 +219,73 @@ def test_device_label_names_smartex_io_radio_sensors():
     assert device_label(radio) == "smartex io · 2CF7F1C0"
     assert device_label(rs485) == "RS485 · 1312-01-RS1"
     assert device_label(untyped) == "1400_S1 · 2CF7F1C1"
+
+
+# -- measure timeline ----------------------------------------------------------
+
+TIMELINE_URL = "/v1/status/location_measure_timeline/"
+
+
+def _epoch_ms(moment):
+    return round(moment.timestamp() * 1000)
+
+
+def test_measure_timeline_answers_receive_time_and_sensor_count(api_client, overview_world):
+    location, _other, (fresh, stale, silent), user = overview_world
+    now = timezone.now()
+    # 32 sensors: two MUX boards. A reading without sensor values is no measurement here.
+    wide = f.make_measurement(fresh, pairs=list(range(32)), fetched_at=now - timedelta(hours=1))
+    f.make_measurement(silent, fetched_at=now - timedelta(hours=1), battery_v=3.6)
+    # Before the asked range.
+    f.make_measurement(stale, pairs=[1], fetched_at=now - timedelta(days=20))
+    api_client.force_authenticate(user=user)
+
+    body = api_client.get(TIMELINE_URL, {
+        "location": location.pk,
+        "from": _epoch_ms(now - timedelta(days=7)),
+        "to": _epoch_ms(now + timedelta(minutes=1)),
+    }).json()
+
+    assert [device["id"] for device in body["devices"]] == [fresh.id, stale.id, silent.id]
+    assert body["devices"][0]["label"] == "940001-01"
+    series = body["series"]
+    # fresh: the fixture's two measurements and the wide one, oldest first.
+    assert [count for _at, count in series[str(fresh.id)]] == [1, 32, 1]
+    assert series[str(fresh.id)][1][0] == _epoch_ms(wide.last_fetched)
+    # stale: its fixture measurement (2 days ago); the one 20 days ago is outside.
+    assert [count for _at, count in series[str(stale.id)]] == [1]
+    assert series[str(silent.id)] == []
+
+
+def test_measure_timeline_limits_the_span_and_the_reach(api_client, overview_world):
+    location, _other, _devices, user = overview_world
+    now = timezone.now()
+    api_client.force_authenticate(user=user)
+
+    def get(start, end):
+        return api_client.get(TIMELINE_URL, {"location": location.pk, "from": _epoch_ms(start), "to": _epoch_ms(end)})
+
+    assert get(now - timedelta(days=40), now).json()["reason"] == "At most 31 days per request"
+    assert get(now, now - timedelta(days=1)).json()["reason"] == "to must be after from"
+    # Older than a year: moved up to the limit.
+    body = get(now - timedelta(days=400), now - timedelta(days=380)).json()
+    assert body.get("reason") == "to must be after from"
+    body = get(now - timedelta(days=380), now - timedelta(days=360)).json()
+    assert body["from"] >= _epoch_ms(now - timedelta(days=366, seconds=5))
+    assert api_client.get(TIMELINE_URL, {"location": location.pk, "from": "x", "to": "1"}).json()["reason"] == (
+        "Missing or invalid parameter: from/to (epoch ms)"
+    )
+
+
+def test_measure_timeline_hides_locations_without_access(api_client, overview_world):
+    _location, other, _devices, user = overview_world
+    now = timezone.now()
+    api_client.force_authenticate(user=user)
+
+    response = api_client.get(TIMELINE_URL, {
+        "location": other.pk,
+        "from": _epoch_ms(now - timedelta(days=1)),
+        "to": _epoch_ms(now),
+    })
+
+    assert response.json()["reason"] == f"Location not found for id {other.pk}"

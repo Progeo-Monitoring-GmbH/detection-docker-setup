@@ -119,7 +119,8 @@ class LocationAccessMixin:
                 (module_notifications_edit): body {user_id, transport, type}
                 or {id, transport, type, user_id?}. transport/type are the
                 ProgeoAccess bitmask ints. Optional "objektleitung" flags the
-                rule as an Objektleitung assignment. Instead of user_id, staff
+                rule as an Objektleitung assignment, optional "site_photos"
+                lets its user see the site photos (both staff only). Instead of user_id, staff
                 may send {email, transport, type} to assign an Objektleitung
                 by email address (see _objektleitung_user).
         """
@@ -236,8 +237,10 @@ class LocationAccessMixin:
         user_id = request.data.get("user_id")
         email = (request.data.get("email") or "").strip()
         objektleitung = request.data.get("objektleitung")
-        if objektleitung is not None and not is_staff_admin(request.user):
-            # Assigning the Objektleitung is ProGeo's job (Einstellungen tab).
+        site_photos = request.data.get("site_photos")
+        if (objektleitung is not None or site_photos is not None) and not is_staff_admin(request.user):
+            # Assigning the Objektleitung and who sees the site photos is
+            # ProGeo's job (Einstellungen tab / Rechte).
             return permission_denied_response(["staff"])
         if email and not access_id and user_id is None:
             user, error = self._objektleitung_user(request, email)
@@ -285,6 +288,11 @@ class LocationAccessMixin:
                 rule.objektleitung = as_bool(objektleitung)
             except ValueError:
                 return RequestFailed({"reason": "objektleitung must be a boolean"})
+        if site_photos is not None:
+            try:
+                rule.site_photos = as_bool(site_photos)
+            except ValueError:
+                return RequestFailed({"reason": "site_photos must be a boolean"})
         # A user created just now (Objektleitung by email) is mirrored into
         # the project database only after the commit.
         ensure_users_in(db_name, [rule.user_id])
@@ -295,9 +303,10 @@ class LocationAccessMixin:
     def _is_own_rule_change(request, location, db_name) -> bool:
         """Does this access POST only set the requester's own notification
         rule (channel/type) - {id: <own rule>} or {user_id: <self>}? Never
-        the Objektleitung flag, never by email, never for someone else."""
+        the Objektleitung flag or the site photo right, never by email, never
+        for someone else."""
         data = request.data
-        if data.get("email") or data.get("objektleitung") is not None:
+        if data.get("email") or data.get("objektleitung") is not None or data.get("site_photos") is not None:
             return False
         own_id = request.user.pk
         user_id = data.get("user_id")

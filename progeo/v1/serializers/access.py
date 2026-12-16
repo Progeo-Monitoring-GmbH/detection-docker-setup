@@ -27,6 +27,7 @@ class ProgeoAccessSerializer(ProgeoBaseSerializer):
             "user_email",
             "is_staff",
             "objektleitung",
+            "site_photos",
             "transport",
             "type",
             "transport_unpacked",

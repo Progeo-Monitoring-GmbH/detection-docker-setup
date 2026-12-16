@@ -35,6 +35,9 @@ class ProgeoAccess(ProgeoModel, auto_prefetch.Model):
     # Objektleitung assignment (Einstellungen tab). Usually a ProGeo staff
     # user, but can be a customer account created from just an email address.
     objektleitung = models.BooleanField(default=False, blank=True)
+    # May see the site photos (Baustellenfotos) of this location - staff
+    # always do (helper/site_photos.py). Only staff set it.
+    site_photos = models.BooleanField(default=False, blank=True)
 
     def check_has_email(self):
         user_email = self.user.email if self.user else None
