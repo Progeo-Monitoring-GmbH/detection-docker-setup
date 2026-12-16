@@ -4808,6 +4808,8 @@ const en = {
   ms_support_https: 'Bluetooth only works on a secure connection (HTTPS). Open the portal via https://.',
   ms_support_browser:
     'This browser cannot connect to the measuring module. Use Chrome or Edge on Windows, macOS or Android - Firefox, Safari and iPhone/iPad do not support Web Bluetooth.',
+  ms_support_ios:
+    'On iPhone and iPad no browser can reach the measuring module via Bluetooth - not even Chrome: Apple makes every browser there use the Safari engine, which has no Web Bluetooth. Please do the check measurement on an Android device or a Windows/Mac computer with Chrome or Edge. You can still look at projects and sensors here.',
   ms_module_title: 'Measuring module',
   ms_module_connect: 'Connect module',
   ms_module_disconnect: 'Disconnect',

@@ -41,14 +41,24 @@ type Bluetooth = { requestDevice(options: RequestOptions): Promise<BleDevice> };
 
 const bluetooth = () => (navigator as Navigator & { bluetooth?: Bluetooth }).bluetooth;
 
-export type Support = 'ok' | 'kein_https' | 'kein_browser';
+export type Support = 'ok' | 'kein_https' | 'kein_browser' | 'ios';
+
+/** iPhone/iPad: every browser there runs on Apple's WebKit, which has no Web Bluetooth (Chrome too). */
+const isIos = () =>
+  typeof navigator !== 'undefined' &&
+  (/iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    // iPadOS asks for the desktop site and calls itself a Mac.
+    (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
 
 /** Whether this page can reach a module at all. */
 export const bluetoothSupport = (): Support => {
   if (typeof window !== 'undefined' && window.isSecureContext === false) {
     return 'kein_https';
   }
-  return bluetooth() ? 'ok' : 'kein_browser';
+  if (bluetooth()) {
+    return 'ok';
+  }
+  return isIos() ? 'ios' : 'kein_browser';
 };
 
 export type ConnectionState = 'getrennt' | 'verbinde' | 'verbunden' | 'verloren';

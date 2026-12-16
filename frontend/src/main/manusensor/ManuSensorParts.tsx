@@ -21,6 +21,12 @@ const formatPercent = (value: number | null, locale: string) =>
 const timeOf = (iso: string, locale: string) =>
   new Date(iso).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
 
+const SUPPORT_TEXT: Record<Exclude<Support, 'ok'>, string> = {
+  kein_https: 'ms_support_https',
+  kein_browser: 'ms_support_browser',
+  ios: 'ms_support_ios',
+};
+
 /** Web Bluetooth missing: which browser, or HTTPS. */
 export const SupportNotice = ({ support }: { support: Support }) => {
   const { t } = useTranslation();
@@ -30,7 +36,7 @@ export const SupportNotice = ({ support }: { support: Support }) => {
   return (
     <div className="ms-notice ms-notice--error" data-testid="manusensor-support">
       <ExclamationTriangleFill aria-hidden />
-      <span>{t(support === 'kein_https' ? 'ms_support_https' : 'ms_support_browser')}</span>
+      <span>{t(SUPPORT_TEXT[support])}</span>
     </div>
   );
 };

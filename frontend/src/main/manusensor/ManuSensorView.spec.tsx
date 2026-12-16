@@ -335,6 +335,20 @@ describe('ManuSensorView', () => {
     expect((byTestId('manusensor-connect') as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('tells an iPhone that no browser there has Web Bluetooth', async () => {
+    Object.defineProperty(navigator, 'bluetooth', { value: undefined, configurable: true });
+    const userAgent = vi
+      .spyOn(navigator, 'userAgent', 'get')
+      .mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 CriOS/131.0 Mobile');
+    try {
+      await render();
+      expect(byTestId('manusensor-support')?.textContent).toContain('ms_support_ios');
+      expect((byTestId('manusensor-connect') as HTMLButtonElement).disabled).toBe(true);
+    } finally {
+      userAgent.mockRestore();
+    }
+  });
+
   it('explains a closed chooser and offers every Bluetooth device', async () => {
     // Closed - or no module in the list (still connected to the app).
     requestDevice.mockRejectedValueOnce(

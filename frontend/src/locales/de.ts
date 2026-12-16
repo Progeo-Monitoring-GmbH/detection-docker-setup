@@ -4946,6 +4946,8 @@ const de: Record<keyof typeof en, string> = {
   ms_support_https: 'Bluetooth geht nur über eine sichere Verbindung (HTTPS). Öffnen Sie das Portal über https://.',
   ms_support_browser:
     'Dieser Browser kann sich nicht mit dem Messmodul verbinden. Bitte Chrome oder Edge unter Windows, macOS oder Android verwenden – Firefox, Safari und iPhone/iPad unterstützen kein Web Bluetooth.',
+  ms_support_ios:
+    'Auf iPhone und iPad kann kein Browser das Messmodul per Bluetooth erreichen – auch Chrome nicht: Apple schreibt allen Browsern dort die Safari-Engine vor, und die hat kein Web Bluetooth. Bitte die Kontrollmessung auf einem Android-Gerät oder einem Windows-/Mac-Rechner mit Chrome oder Edge durchführen. Projekte und Sensoren lassen sich hier trotzdem ansehen.',
   ms_module_title: 'Messmodul',
   ms_module_connect: 'Modul verbinden',
   ms_module_disconnect: 'Trennen',
