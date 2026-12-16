@@ -48,7 +48,7 @@
     "@noble/ciphers": "^2.5.0",
     "@noble/curves": "^2.5.0",
     "@noble/hashes": "^2.5.0",
-    "@noble/post-quantum": "^0.7.1",
+    "@noble/post-quantum": "^0.8.0",
     "@types/plotly.js": "^3.0.15",
     "axios": "^1.22.0",
     "bootstrap": "^5.3.9",
@@ -66,7 +66,7 @@
     "react-bootstrap-typeahead": "^6.4.2",
     "react-data-table-component": "^8.13.0",
     "react-dom": "^19.3.1",
-    "react-dropzone": "^20.2.1",
+    "react-dropzone": "^20.2.2",
     "react-hook-form": "^7.93.0",
     "react-i18next": "^18.0.3",
     "react-leaflet": "^5.0.0",
@@ -74,7 +74,7 @@
     "react-router": "^8.5.4",
     "react-spinners": "^0.17.1",
     "react-use-websocket": "^4.13.0",
-    "tldts": "^7.6.7"
+    "tldts": "^7.6.8"
   },
   "browserslist": {
     "production": [
