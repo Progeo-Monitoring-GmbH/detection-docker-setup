@@ -33,6 +33,7 @@ const MagicLinkRequest = React.lazy(
   () => import('./main/MagicLinkRequest.tsx'),
 );
 const MagicLinkLogin = React.lazy(() => import('./main/MagicLinkLogin.tsx'));
+const QrLogin = React.lazy(() => import('./main/QrLogin.tsx'));
 const ModuleQrLogin = React.lazy(
   () => import('./main/manusensor/ModuleQrLogin.tsx'),
 );
@@ -190,6 +191,8 @@ const CoreRoutes = () => {
       {/* One-time login link from a mail; redeemed on click, not on load. */}
       <Route path="/login/link" element={<MagicLinkRequest />} />
       <Route path="/login/link/:token" element={<MagicLinkLogin />} />
+      {/* The login QR code of Mein Konto / the staff export (#<token>): logs in at once. */}
+      <Route path="/login/qr/" element={<QrLogin />} />
       {/* The QR code on a measuring module (#<token>): logs in, reserves the module (/manusensor/). */}
       <Route path="/manusensor/qr/" element={<ModuleQrLogin />} />
       {/* Login by drawing a pattern - where PATTERN_LOGIN_ENABLED is set. */}

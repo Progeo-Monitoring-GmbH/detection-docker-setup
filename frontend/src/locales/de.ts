@@ -127,9 +127,13 @@ const de: Record<keyof typeof en, string> = {
   profile_qr_code_generate: 'QR-Code generieren',
   profile_qr_code_show: 'QR-Code zeigen',
   profile_qr_code_hide: 'QR-Code ausblenden',
-  profile_qr_code_alt: 'QR-Code mit Ihrem Anmelde-Token',
+  profile_qr_code_alt: 'QR-Code mit Ihrem Anmelde-Link',
   profile_qr_code_hint:
-    'Ein Gerät, das diesen Code scannt, ist als Sie angemeldet. Zeigen Sie ihn niemand anderem.',
+    'Ein Handy, das diesen Code scannt, ist sofort als Sie im Portal angemeldet. Zeigen Sie ihn niemand anderem.',
+  qr_login_title: 'Anmeldung mit QR-Code',
+  qr_login_busy: 'Anmeldung läuft …',
+  qr_login_invalid:
+    'Dieser QR-Code ist nicht (mehr) gültig. Erzeugen Sie unter „Mein Konto“ einen neuen oder melden Sie sich mit E-Mail und Passwort an.',
   profile_qr_code_error: 'Der QR-Code konnte nicht geladen werden',
   profile_qr_code_revoke: 'QR-Code widerrufen',
   profile_qr_code_revoke_title: 'QR-Code widerrufen?',
@@ -5004,12 +5008,12 @@ const de: Record<keyof typeof en, string> = {
   ms_problem_belegt:
     'Das Modul wurde gefunden, aber die Verbindung schlug fehl – ist es noch mit der manuSensor-App oder einem anderen Gerät verbunden oder außer Reichweite? Die Seite versucht es weiter.',
   ms_problem_kein_modul: 'Das gewählte Gerät ist kein ProGeo-Messmodul (kein Messdienst).',
+  ms_problem_falsches_modul:
+    'Das gewählte Modul ist nicht das des QR-Codes – Verbindung getrennt. Bitte das richtige Modul wählen',
   ms_problem_unbekannt: 'Verbinden fehlgeschlagen.',
   ms_help_title: 'Modul wird nicht gefunden?',
   ms_help_busy:
     'Das Modul nimmt nur eine Verbindung gleichzeitig an und ist währenddessen unsichtbar. Ist die manuSensor-App mit ihm verbunden (auch im Hintergrund), dort unter „Modul“ auf „Trennen“ tippen oder die App beenden – oder das Modul aus- und wieder einschalten.',
-  ms_problem_falsches_modul:
-    'Das gewählte Modul ist nicht das des QR-Codes – Verbindung getrennt. Bitte das richtige Modul wählen',
   ms_help_pairing:
     'Der Browser fragt „… möchte koppeln“: Das gibt nur dieser Seite Zugriff auf das Modul, es ist keine Bluetooth-Kopplung mit der Website. Dort „XIAO-R-…“ bzw. „ProGeo_DM_Tester“ wählen und bestätigen. Am Display-Modul nicht „PAIR“ drücken – die Seite braucht keine Kopplung. Das Modul nicht in den Bluetooth-Einstellungen des Tablets koppeln – ist es dort gekoppelt, entkoppeln.',
   ms_help_permission:

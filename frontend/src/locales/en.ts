@@ -118,9 +118,13 @@ const en = {
   profile_qr_code_generate: 'Generate QR code',
   profile_qr_code_show: 'Show QR code',
   profile_qr_code_hide: 'Hide QR code',
-  profile_qr_code_alt: 'QR code with your login token',
+  profile_qr_code_alt: 'QR code with your login link',
   profile_qr_code_hint:
-    'A device that scans this code is logged in as you. Do not show it to anyone else.',
+    'A phone that scans this code is logged in to the portal as you at once. Do not show it to anyone else.',
+  qr_login_title: 'Log in with QR code',
+  qr_login_busy: 'Logging in …',
+  qr_login_invalid:
+    'This QR code is not valid (any more). Generate a new one under "My account" or log in with e-mail and password.',
   profile_qr_code_error: 'Could not load the QR code',
   profile_qr_code_revoke: 'Revoke QR code',
   profile_qr_code_revoke_title: 'Revoke the QR code?',
@@ -4866,12 +4870,12 @@ const en = {
   ms_problem_belegt:
     'The module was found but the connection failed - is it still connected to the manuSensor app or another device, or out of range? The page keeps trying.',
   ms_problem_kein_modul: 'The chosen device is no ProGeo measuring module (no measuring service).',
+  ms_problem_falsches_modul:
+    'The chosen module is not the one of the QR code - disconnected. Please choose the right module',
   ms_problem_unbekannt: 'Connecting failed.',
   ms_help_title: 'Module not found?',
   ms_help_busy:
     'The module takes only one connection at a time and is invisible while it has one. If the manuSensor app is connected to it (also in the background), tap "Disconnect" there under "Module" or close the app - or switch the module off and on.',
-  ms_problem_falsches_modul:
-    'The chosen module is not the one of the QR code - disconnected. Please choose the right module',
   ms_help_pairing:
     'The browser asks "… wants to pair": this only lets this page talk to the module, it is no Bluetooth pairing with the website. Choose "XIAO-R-…" or "ProGeo_DM_Tester" there and confirm. Do not press "PAIR" on the display module - the page needs no pairing. Do not pair the module in the tablet’s Bluetooth settings - if it is paired there, unpair it.',
   ms_help_permission:

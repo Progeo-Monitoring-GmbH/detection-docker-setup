@@ -92,3 +92,32 @@ def replace_drf_token(user):
     ilog(f"[tokens] DRF token of user {user.pk} revoked and replaced" if deleted
          else f"[tokens] DRF token for the QR code of user {user.pk} created")
     return token
+
+
+# The page of the login QR code (frontend main/QrLogin.tsx). The token rides in
+# the fragment, which the browser never sends: it stays out of every access log.
+QR_LOGIN_PATH = "/login/qr/"
+
+
+def qr_login_url(token) -> str:
+    """What the login QR code holds: the portal's /login/qr/#<token>. A phone's
+    camera opens it and is logged in at once (QrLoginView swaps the token for
+    a JWT pair); a device app takes the token from the fragment."""
+    from progeo.helper.emailhelper import portal_url
+
+    return portal_url(f"{QR_LOGIN_PATH}#{token.key}")
+
+
+def user_for_qr_token(key):
+    """The active user whose login QR code holds `key`, else None. Only the QR
+    code's token (is_qr_token) logs in this way - not one /auth/login/ handed
+    out to a client."""
+    from rest_framework.authtoken.models import Token
+
+    key = str(key or "").strip()
+    if not key or len(key) > 64:
+        return None
+    token = Token.objects.using(DB).select_related("user").filter(key=key).first()
+    if token is None or not token.user.is_active or not is_qr_token(token):
+        return None
+    return token.user

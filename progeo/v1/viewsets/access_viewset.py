@@ -9,6 +9,7 @@ Public (no login, throttled per IP):
                                         an invitation token -> "password_setup_required"
   GET  login-options/                   what the login page offers (pattern login on?)
   POST pattern-login/                   a drawn pattern -> JWT (PATTERN_LOGIN_ENABLED)
+  POST qr-login/                        the login QR code's token -> JWT (reusable until revoked)
   POST invite/check/                    is the invitation token valid?
   POST invite/confirm/                  token + password (+ otp) -> password + JWT (single use)
   POST password-reset/                  mail a reset link (2FA users; answer never tells)
@@ -217,6 +218,34 @@ class PatternLoginView(APIView):
         user = pattern_login.login(_data(request).get("pattern"), request)
         if user is None:
             return RequestFailed({"reason": "invalid_pattern"})
+        user.last_login = timezone.now()
+        user.save(using=DB, update_fields=["last_login"])
+        return RequestSuccess({**_token_pair(user), "forward": "/"})
+
+
+class QrLoginThrottle(_IpThrottle):
+    """Per client IP - a crew on site may share one (mobile network)."""
+
+    scope = "qr_login"
+    rate = "60/hour"
+
+
+class QrLoginView(APIView):
+    """POST {token} - the login QR code of Mein Konto / the staff export
+    (/login/qr/#<token>, helper/tokens.qr_login_url): the user's JWT pair.
+    The code's token logs in to the API anyway (DRF token); this only lets a
+    phone that scanned it use the portal at once. Reusable until revoked."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [QrLoginThrottle]
+
+    def post(self, request, *args, **kwargs):
+        from progeo.helper.tokens import user_for_qr_token
+
+        user = user_for_qr_token(_data(request).get("token"))
+        if user is None:
+            return RequestFailed({"reason": "invalid_token"})
         user.last_login = timezone.now()
         user.save(using=DB, update_fields=["last_login"])
         return RequestSuccess({**_token_pair(user), "forward": "/"})

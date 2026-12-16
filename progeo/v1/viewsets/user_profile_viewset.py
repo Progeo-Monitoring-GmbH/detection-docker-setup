@@ -207,23 +207,23 @@ class UserProfileViewSet(viewsets.ViewSet):
 
     @action(detail=False, url_path="qr-code", methods=["POST"])
     def qr_code(self, request, *args, **kwargs):
-        """The user's own DRF token as a QR code of {"token": "..."} - for a
-        device that logs in by scanning it. Needs module_profile_qr_code
-        (staff too, decorator.holds_permission). Creates the token if there
-        is none; the token itself is only inside the image. {qr, created}."""
-        import json
-
+        """The user's own DRF token as a login QR code: the portal's
+        /login/qr/#<token> (helper/tokens.qr_login_url) - a phone's camera
+        opens it and is logged in, a device app takes the token from it.
+        Needs module_profile_qr_code (staff too, decorator.holds_permission).
+        Creates the token if there is none; the token itself is only inside
+        the image. {qr, created}."""
         from progeo.decorator import (
             missing_held_permissions,
             permission_denied_response,
         )
-        from progeo.helper.tokens import drf_token_for_qr_code
+        from progeo.helper.tokens import drf_token_for_qr_code, qr_login_url
 
         missing = missing_held_permissions(request.user, QR_CODE_PERMISSION)
         if missing:
             return permission_denied_response(missing)
         token, created = drf_token_for_qr_code(request.user)
-        return RequestSuccess({"qr": qr_code_data_uri(json.dumps({"token": token.key})), "created": created})
+        return RequestSuccess({"qr": qr_code_data_uri(qr_login_url(token)), "created": created})
 
     @action(detail=False, url_path="qr-code/revoke", methods=["POST"])
     def qr_code_revoke(self, request, *args, **kwargs):
@@ -231,19 +231,17 @@ class UserProfileViewSet(viewsets.ViewSet):
         takes its place, returned as its QR code. Every client that logged in
         with the old token (a scanned code, /auth/login/) is logged out.
         Needs module_profile_qr_code. {qr}."""
-        import json
-
         from progeo.decorator import (
             missing_held_permissions,
             permission_denied_response,
         )
-        from progeo.helper.tokens import replace_drf_token
+        from progeo.helper.tokens import qr_login_url, replace_drf_token
 
         missing = missing_held_permissions(request.user, QR_CODE_PERMISSION)
         if missing:
             return permission_denied_response(missing)
         token = replace_drf_token(request.user)
-        return RequestSuccess({"qr": qr_code_data_uri(json.dumps({"token": token.key}))})
+        return RequestSuccess({"qr": qr_code_data_uri(qr_login_url(token))})
 
     @action(detail=False, url_path="archived_measurements", methods=["POST"])
     def archived_measurements(self, request, *args, **kwargs):

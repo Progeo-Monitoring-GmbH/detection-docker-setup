@@ -882,7 +882,7 @@ def _qr_code_title(user) -> str:
 class StaffUserQrCodesView(APIView):
     """The login QR codes of several users as one printable HTML sheet (A4,
     half a page per user, a cut line between them) - the same code each user
-    sees in Mein Konto (UserProfileViewSet.qr_code): {"token": "..."}.
+    sees in Mein Konto (UserProfileViewSet.qr_code): /login/qr/#<token>.
 
     POST {"user_ids": [...]}. Superusers only. A user's valid DRF token is
     kept; one is created only if there is none (or it expired). Either way it
@@ -893,14 +893,12 @@ class StaffUserQrCodesView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, *args, **kwargs):
-        import json
-
         from django.template.loader import render_to_string
         from django.utils import timezone
 
         from progeo.authentication import login_name
         from progeo.helper.basics import ilog
-        from progeo.helper.tokens import drf_token_for_qr_code
+        from progeo.helper.tokens import drf_token_for_qr_code, qr_login_url
         from progeo.v1.viewsets.setup_viewset import qr_code_data_uri
 
         if not request.user.is_superuser:
@@ -931,7 +929,7 @@ class StaffUserQrCodesView(APIView):
             cards.append({
                 "title": _qr_code_title(user),
                 "login": login_name(user),
-                "image": qr_code_data_uri(json.dumps({"token": token.key})),
+                "image": qr_code_data_uri(qr_login_url(token)),
             })
 
         if not cards:

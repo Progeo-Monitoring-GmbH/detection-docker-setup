@@ -4,7 +4,7 @@ import { apiCall, e2eInfo, grantInBrowser, roleReady, roleState, type Role } fro
 
 /**
  * The login QR code in Mein Konto (module_profile_qr_code, /v1/user/qr-code/):
- * the user's own login token as a QR code of {"token": "..."}.
+ * the user's own login token as a QR code of the portal's /login/qr/#<token>.
  *
  *   customer    does not hold the permission: no button, and the server
  *               refuses when the browser shows it anyway (grantInBrowser)

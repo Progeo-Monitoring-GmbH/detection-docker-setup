@@ -1,8 +1,6 @@
 """Mein Konto actions (UserProfileViewSet): phone numbers in E.164
 (helper/phone_numbers.py), the notification channel choice, the request for
 access to another object and the self-service account deletion."""
-import json
-
 import pytest
 from django.contrib.auth.models import User
 
@@ -284,14 +282,14 @@ def test_qr_code_creates_the_token_once_and_shows_it_again(api_client, monkeypat
     token = Token.objects.using(f.DB).get(user=user)
     assert first.json()["created"] is True
     assert first.json()["qr"] == "data:image/png;base64,QQ=="
-    assert json.loads(encoded[0]) == {"token": token.key}
+    assert encoded[0].endswith(f"/login/qr/#{token.key}")
     assert token.key not in first.content.decode()  # only inside the QR code
     assert api_client.get("/v1/user/profile/").json()["qr_code_exists"] is True
 
     second = api_client.post("/v1/user/qr-code/")
 
     assert second.json()["created"] is False
-    assert json.loads(encoded[1]) == {"token": token.key}
+    assert encoded[1].endswith(f"/login/qr/#{token.key}")
     assert Token.objects.using(f.DB).filter(user=user).count() == 1
 
 
@@ -421,7 +419,7 @@ def test_revoking_the_qr_code_replaces_the_token(api_client, monkeypatch):
     assert response.status_code == 200, response.content
     token = Token.objects.using(f.DB).get(user=user)
     assert token.key != leaked
-    assert json.loads(encoded[0]) == {"token": token.key}
+    assert encoded[0].endswith(f"/login/qr/#{token.key}")
     assert response.json()["qr"] == "data:image/png;base64,QQ=="
     assert token.key not in response.content.decode() and leaked not in response.content.decode()
     # The leaked token no longer logs in, the new one does.
@@ -450,3 +448,91 @@ def test_revoking_the_qr_code_needs_the_permission(api_client):
 
     assert response.status_code == 403
     assert Token.objects.using(f.DB).get(user=user).key == old
+
+
+# ---------------------------------------------------------------------------- login by the QR code (/login/qr/#<token>)
+
+QR_LOGIN = "/api/auth-support/qr-login/"
+
+
+def _qr_code_token(api_client, user):
+    """The token inside `user`'s login QR code (Mein Konto makes it)."""
+    from rest_framework.authtoken.models import Token
+
+    api_client.force_authenticate(user=user)
+    assert api_client.post("/v1/user/qr-code/").status_code == 200
+    api_client.force_authenticate(user=None)
+    return Token.objects.using(f.DB).get(user=user).key
+
+
+def test_the_qr_code_holds_the_portal_login_url(monkeypatch):
+    from rest_framework.authtoken.models import Token
+
+    from progeo.helper.tokens import qr_login_url
+
+    monkeypatch.setenv("FRONTEND_URL", "https://portal.example")
+    token = Token.objects.using(f.DB).create(user=f.make_user())
+
+    assert qr_login_url(token) == f"https://portal.example/login/qr/#{token.key}"
+
+
+def test_scanning_the_qr_code_logs_in(api_client):
+    from rest_framework.test import APIClient
+
+    user = f.make_user(perms=("module_profile_qr_code",))
+    key = _qr_code_token(api_client, user)
+
+    response = APIClient().post(QR_LOGIN, {"token": key}, format="json")
+
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert body["forward"] == "/"
+    profile = APIClient().get("/v1/user/profile/", HTTP_AUTHORIZATION=f"Bearer {body['access']}")
+    assert profile.status_code == 200
+    assert profile.json()["username"] == user.username
+    assert User.objects.using(f.DB).get(pk=user.pk).last_login is not None
+
+
+def test_the_qr_code_logs_in_again_until_revoked(api_client):
+    from rest_framework.test import APIClient
+
+    user = f.make_user(perms=("module_profile_qr_code",))
+    key = _qr_code_token(api_client, user)
+    assert APIClient().post(QR_LOGIN, {"token": key}, format="json").status_code == 200
+    assert APIClient().post(QR_LOGIN, {"token": key}, format="json").status_code == 200
+
+    api_client.force_authenticate(user=user)
+    api_client.post("/v1/user/qr-code/revoke/")
+
+    response = APIClient().post(QR_LOGIN, {"token": key}, format="json")
+    assert response.status_code == 400
+    assert response.json()["reason"] == "invalid_token"
+
+
+def test_a_drf_token_that_is_no_qr_code_does_not_log_in():
+    from rest_framework.authtoken.models import Token
+    from rest_framework.test import APIClient
+
+    token = Token.objects.using(f.DB).create(user=f.make_user())  # from /auth/login/, say
+
+    response = APIClient().post(QR_LOGIN, {"token": token.key}, format="json")
+
+    assert response.status_code == 400
+    assert "access" not in response.json()
+
+
+def test_the_qr_code_of_a_deactivated_user_does_not_log_in(api_client):
+    from rest_framework.test import APIClient
+
+    user = f.make_user(perms=("module_profile_qr_code",))
+    key = _qr_code_token(api_client, user)
+    User.objects.using(f.DB).filter(pk=user.pk).update(is_active=False)
+
+    assert APIClient().post(QR_LOGIN, {"token": key}, format="json").status_code == 400
+
+
+@pytest.mark.parametrize("payload", [{}, {"token": ""}, {"token": "nope"}, {"token": "x" * 500}, {"token": ["a"]}])
+def test_qr_login_refuses_junk(payload):
+    from rest_framework.test import APIClient
+
+    assert APIClient().post(QR_LOGIN, payload, format="json").status_code == 400
