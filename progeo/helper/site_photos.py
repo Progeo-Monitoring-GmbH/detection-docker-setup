@@ -177,6 +177,17 @@ def _thumbnail(content) -> bytes:
     return out.getvalue()
 
 
+def _db_time(value):
+    """`value` as the database keeps times: aware with USE_TZ, else naive
+    local time (TIME_ZONE) - a naive `value` is local time already."""
+    if value is None:
+        return None
+    zone = timezone.get_default_timezone()
+    if settings.USE_TZ:
+        return value if timezone.is_aware(value) else timezone.make_aware(value, zone)
+    return timezone.make_naive(value, zone) if timezone.is_aware(value) else value
+
+
 def _taken_at(image):
     """When the photo was taken (EXIF DateTimeOriginal, else DateTime) - local time."""
     try:
@@ -190,7 +201,7 @@ def _taken_at(image):
         moment = datetime.strptime(raw.strip().rstrip("\x00"), "%Y:%m:%d %H:%M:%S")
     except ValueError:
         return None
-    return timezone.make_aware(moment, timezone.get_default_timezone())
+    return _db_time(moment)
 
 
 def prepare_image(content) -> dict:
@@ -296,7 +307,7 @@ def _source_url(attachment) -> tuple[str, str]:
 def _metadata(record) -> dict:
     fields = record.get("fields", {})
     attachment = _attachment(fields) or {}
-    created = parse_datetime(str(fields.get("Created") or record.get("createdTime") or ""))
+    created = _db_time(parse_datetime(str(fields.get("Created") or record.get("createdTime") or "")))
     return {
         "project_id": _project_number(fields),
         "order_record_id": str(_first(fields.get("recordID Auftrag")) or "")[:32],

@@ -2376,7 +2376,8 @@ class StatusViewSet(ProgeoModalViewSet):
             )
         except (TypeError, ValueError, OverflowError, OSError):
             return RequestFailed({"reason": "Missing or invalid parameter: from/to (epoch ms)"})
-        start = max(start, timezone.now() - timedelta(days=TIMELINE_MAX_DAYS))
+        # Aware like from/to: timezone.now() is naive with USE_TZ = False.
+        start = max(start, datetime.now(UTC) - timedelta(days=TIMELINE_MAX_DAYS))
         if end <= start:
             return RequestFailed({"reason": "to must be after from"})
         if end - start > timedelta(days=TIMELINE_CHUNK_DAYS):

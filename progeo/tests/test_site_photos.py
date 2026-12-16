@@ -206,8 +206,8 @@ def test_sync_loads_new_photos_once(downloads):
     assert len(fetched) == 2
     photo = ProgeoSitePhoto.objects.using("default").get(airtable_id="recAAAAAAAAAAAAA1")
     assert (photo.project_id, photo.folder, photo.name) == (9101, "Fotos/Einweisung", "IMG_1.jpg")
-    assert photo.taken_at is not None
-    assert timezone.localtime(photo.taken_at).strftime("%Y-%m-%d %H:%M") == "2025-07-17 10:30"
+    # Local time, as the database keeps times (USE_TZ = False).
+    assert photo.taken_at is not None and photo.taken_at.strftime("%Y-%m-%d %H:%M") == "2025-07-17 10:30"
     assert photo.image.name.startswith("site_photos/9101/") and photo.thumbnail
 
 

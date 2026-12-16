@@ -129,6 +129,56 @@ def device_stats(rows, pinged) -> dict:
 # (= end of a measurement) and sensor count of each measurement; the frontend
 # derives the duration (sensors / 16 * 3 s, measureTimelineModel.ts) and the overlaps.
 
+# A MUX board has 16 sensors and takes about 3 s: a measurement of n sensors
+# lasts n / 16 * 3 s and ends at its receive time (measureTimelineModel.ts
+# draws the same).
+SENSORS_PER_MUX = 16
+SECONDS_PER_MUX = 3
+
+
+def measure_seconds(sensors) -> float:
+    return sensors / SENSORS_PER_MUX * SECONDS_PER_MUX
+
+
+def measure_overlaps(measurements):
+    """Where measurements of different devices ran at the same time.
+    `measurements`: (device_id, start, end) with start/end in seconds (any
+    epoch). Returns [(start, end, index_a, index_b)] - one per overlapping
+    pair, the overlap's span and the two measurements' indexes in
+    `measurements` (index_a started first). Touching ones (one ends as the
+    next starts) and those of one device don't overlap. A sweep by start:
+    each measurement against those still running - few at a time."""
+    order = sorted(range(len(measurements)), key=lambda index: (measurements[index][1], measurements[index][2]))
+    running = []
+    pairs = []
+    for index in order:
+        device, start, end = measurements[index]
+        if end <= start:
+            continue
+        running = [other for other in running if measurements[other][2] > start]
+        for other in running:
+            if measurements[other][0] != device:
+                pairs.append((start, min(end, measurements[other][2]), other, index))
+        running.append(index)
+    return pairs
+
+
+def merged_seconds(spans) -> float:
+    """The time covered by `spans` ((start, end) in seconds), overlaps counted once."""
+    total = 0.0
+    current_start = current_end = None
+    for start, end in sorted(spans):
+        if current_end is None or start > current_end:
+            if current_end is not None:
+                total += current_end - current_start
+            current_start, current_end = start, end
+        else:
+            current_end = max(current_end, end)
+    if current_end is not None:
+        total += current_end - current_start
+    return total
+
+
 # How far back the timeline reaches, and the most one request may span (the
 # frontend loads a year in chunks, so the page updates on the way).
 TIMELINE_MAX_DAYS = 366
