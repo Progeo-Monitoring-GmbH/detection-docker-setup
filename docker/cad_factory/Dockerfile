@@ -12,7 +12,7 @@
 #
 # Python version: keep it in step with CAD_PYTHON_VERSION in
 # .github/workflows/ci.yml (.github/dependabot.yml only proposes patch releases here).
-FROM python:3.15.2-slim-trixie AS ezdwg-wheel
+FROM python:3.15.3-slim-trixie AS ezdwg-wheel
 ENV RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo \
     PATH="/usr/local/cargo/bin:${PATH}"
@@ -36,7 +36,7 @@ open('/tmp/ezdwg.tar.gz', 'wb').write(data)" \
     && patch -d /tmp/ezdwg -p1 < /tmp/ezdwg.patch \
     && pip wheel --no-deps -w /wheels /tmp/ezdwg
 
-FROM python:3.15.2-slim-trixie
+FROM python:3.15.3-slim-trixie
 
 # The container runs as DOCKER_UID:DOCKER_GID without a home directory, so
 # ezdxf couldn't write its font cache to ~/.cache/ezdxf ("Cannot create cache
