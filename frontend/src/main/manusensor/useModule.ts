@@ -169,9 +169,8 @@ export const useModule = ({ onMeasurement, onTag }: Handlers) => {
   );
 
   const handleMessageRef = useRef(handleMessage);
-  useLayoutEffect(() => {
-    handleMessageRef.current = handleMessage;
-  });
+  /** The QR code's module ID while connecting to it - checked against the module's "dev". */
+  const expectedModule = useRef<string | null>(null);
   const [module] = useState(
     () =>
       new BleModule({
@@ -194,6 +193,21 @@ export const useModule = ({ onMeasurement, onTag }: Handlers) => {
         onCutMessage: () => setState((s) => ({ ...s, cutMessages: s.cutMessages + 1 })),
       }),
   );
+  useLayoutEffect(() => {
+    handleMessageRef.current = (message) => {
+      // Display modules share one name: the chooser offers every one of
+      // them, the first message with the ID tells whether it is the QR code's.
+      const dev = 'dev' in message ? message.dev?.toUpperCase() : null;
+      const expected = expectedModule.current;
+      if (expected && dev && dev !== expected) {
+        expectedModule.current = null;
+        module.disconnect();
+        setState((s) => ({ ...s, problem: { kind: 'falsches_modul', message: dev } }));
+        return;
+      }
+      handleMessage(message);
+    };
+  });
   useEffect(
     () => () => {
       if (measureTimer.current) {
@@ -211,6 +225,7 @@ export const useModule = ({ onMeasurement, onTag }: Handlers) => {
   const choose = useCallback(
     async (everyDevice = false, moduleId: string | null = null) => {
       setState((s) => ({ ...s, notice: null, problem: null }));
+      expectedModule.current = moduleId?.toUpperCase() ?? null;
       try {
         await module.choose(everyDevice, moduleId);
       } catch (error) {

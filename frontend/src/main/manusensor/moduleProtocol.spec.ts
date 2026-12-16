@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   averageLive,
   formatOhm,
+  hasNfcReader,
   MessageAssembler,
   parseModuleMessage,
   parseTagText,
@@ -61,6 +62,17 @@ describe('parseModuleMessage', () => {
       ok: false,
       message: 'Messung instabil',
     });
+  });
+
+  it('reads the display module (ESP32S3_LCD349_Rx): "taste" is its button', () => {
+    expect(
+      parseModuleMessage(
+        '{"v":1,"evt":"messung","dev":"567BD8","seq":1,"src":"taste","uid":"","tag":"","r":82268,"rs":"ok","u":691,"rb":"22k","n":64,"vb":3917}',
+      ),
+    ).toMatchObject({ kind: 'measurement', dev: '567BD8', trigger: 'taster', r: 82268 });
+    expect(hasNfcReader('ProGeo_DM_Tester')).toBe(false);
+    expect(hasNfcReader('XIAO-R-A1B2C3')).toBe(true);
+    expect(hasNfcReader(null)).toBe(true);
   });
 
   it('drops R of a measurement that is not ok', () => {

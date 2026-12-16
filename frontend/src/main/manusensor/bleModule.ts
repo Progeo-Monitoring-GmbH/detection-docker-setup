@@ -11,6 +11,7 @@ import {
   MessageAssembler,
   type ModuleCommand,
   type ModuleMessage,
+  DISPLAY_NAME_PREFIX,
   NAME_PREFIX,
   NUS_RX,
   NUS_SERVICE,
@@ -74,7 +75,15 @@ const STATUS_DELAY_MS = 300;
  * - belegt: found, but the connection failed (busy with another device, out of range)
  * - kein_modul: the chosen device has no measuring service
  */
-export type ConnectProblem = 'abgebrochen' | 'kein_adapter' | 'gesperrt' | 'belegt' | 'kein_modul' | 'unbekannt';
+export type ConnectProblem =
+  | 'abgebrochen'
+  | 'kein_adapter'
+  | 'gesperrt'
+  | 'belegt'
+  | 'kein_modul'
+  /** Connected, but its ID ("dev") isn't the QR code's (display modules share one name). */
+  | 'falsches_modul'
+  | 'unbekannt';
 
 export class BleConnectError extends Error {
   constructor(
@@ -143,7 +152,9 @@ export class BleModule {
    * module - BleConnectError if not. `everyDevice`: the chooser lists every
    * Bluetooth device, not only those named XIAO-R-... (for a phone that
    * doesn't see the name, which the module sends in its scan response).
-   * `moduleId`: only that module (XIAO-R-<ID> - the one of the QR code).
+   * `moduleId`: only that module (XIAO-R-<ID> - the one of the QR code); a
+   * display module is named without its ID, so all of them are offered (the
+   * page checks the ID of the connected one).
    */
   async choose(everyDevice = false, moduleId: string | null = null) {
     const api = bluetooth();
@@ -159,8 +170,8 @@ export class BleModule {
               // The name is in the scan response; the service is listed for
               // modules that advertise it.
               filters: moduleId
-                ? [{ name: `${NAME_PREFIX}${moduleId}` }]
-                : [{ namePrefix: NAME_PREFIX }, { services: [NUS_SERVICE] }],
+                ? [{ name: `${NAME_PREFIX}${moduleId}` }, { namePrefix: DISPLAY_NAME_PREFIX }]
+                : [{ namePrefix: NAME_PREFIX }, { namePrefix: DISPLAY_NAME_PREFIX }, { services: [NUS_SERVICE] }],
               optionalServices: [NUS_SERVICE],
             },
       );

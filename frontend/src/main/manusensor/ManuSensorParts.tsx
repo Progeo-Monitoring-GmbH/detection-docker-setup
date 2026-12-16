@@ -8,7 +8,7 @@ import { StatusBadge } from '../staff/FactorySensorStatus';
 import type { Support } from './bleModule';
 import type { ProjectChoice, ProjectSensors, SensorChoice } from './manusensorApi';
 import { type LoggedMeasurement, shownVerdict } from './measurementLog';
-import { BATTERY_MIN_MV, formatOhm, formatVolts, normalizeSensor } from './moduleProtocol';
+import { BATTERY_MIN_MV, formatOhm, formatVolts, hasNfcReader, normalizeSensor } from './moduleProtocol';
 import type { Chosen, Pending } from './useKontrollmessung';
 import type { ModuleState } from './useModule';
 
@@ -115,7 +115,7 @@ export const ModulePanel = ({ state, support, onConnect, onDisconnect, children 
         >
           <span>
             {t(`ms_problem_${state.problem.kind}`)}
-            {['belegt', 'unbekannt'].includes(state.problem.kind) && (
+            {['belegt', 'unbekannt', 'falsches_modul'].includes(state.problem.kind) && (
               <span className="ms-problem-detail"> ({state.problem.message})</span>
             )}
           </span>
@@ -131,7 +131,10 @@ export const ModulePanel = ({ state, support, onConnect, onDisconnect, children 
       )}
       {lowBattery && <div className="ms-notice ms-notice--warning">{t('ms_warning_akku')}</div>}
       {connection === 'verbunden' && !info.nfcReady && (
-        <div className="ms-notice ms-notice--warning">{t('ms_module_nfc_broken')}</div>
+        // A module without reader says "nfc":false as well - no fault there.
+        <div className={`ms-notice ms-notice--${hasNfcReader(state.name) ? 'warning' : 'info'}`}>
+          {t(hasNfcReader(state.name) ? 'ms_module_nfc_broken' : 'ms_module_no_nfc')}
+        </div>
       )}
       {info.v1 === false && <div className="ms-notice ms-notice--info">{t('ms_module_old_firmware')}</div>}
       {state.cutMessages > 0 && (

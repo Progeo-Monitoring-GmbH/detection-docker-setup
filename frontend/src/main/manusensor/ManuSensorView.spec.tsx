@@ -221,7 +221,8 @@ describe('ManuSensorView', () => {
     await render();
     await connect();
     expect(requestDevice).toHaveBeenCalledWith({
-      filters: [{ namePrefix: 'XIAO-R-' }, { services: [NUS_SERVICE] }],
+      // The XIAO and the display module (ESP32S3_LCD349_Rx, "ProGeo_DM_Tester").
+      filters: [{ namePrefix: 'XIAO-R-' }, { namePrefix: 'ProGeo_DM' }, { services: [NUS_SERVICE] }],
       optionalServices: [NUS_SERVICE],
     });
     expect(byTestId('manusensor-module-state')?.textContent).toContain('ms_connection_verbunden');
@@ -445,12 +446,29 @@ describe('ManuSensorView - modules on site', () => {
 
     await connect();
     expect(requestDevice).toHaveBeenCalledWith({
-      filters: [{ name: 'XIAO-R-A1B2C3' }],
+      // Display modules share one name: all of them, the ID is checked once connected.
+      filters: [{ name: 'XIAO-R-A1B2C3' }, { namePrefix: 'ProGeo_DM' }],
       optionalServices: [NUS_SERVICE],
     });
+    expect(byTestId('manusensor-module-state')?.textContent).toContain('ms_connection_verbunden');
   });
 
-  it("asks again when the socket says the module changed hands", async () => {
+  it("drops a display module that is not the QR code's", async () => {
+    requestDevice.mockResolvedValueOnce(
+      Object.assign(new EventTarget(), { id: 'dev-2', name: 'ProGeo_DM_Tester', gatt: server }) as never,
+    );
+    await render('/manusensor/?modul=a1b2c3');
+    await click(byTestId('manusensor-connect'));
+    await act(async () =>
+      tx.notify('{"v":1,"evt":"status","dev":"567BD8","fw":"1.9.1","vb":3910,"usb":false,"nfc":false}'),
+    );
+    await flush();
+    expect(byTestId('manusensor-problem', 'falsches_modul')?.textContent).toContain('567BD8');
+    expect(byTestId('manusensor-module-state')?.textContent).toContain('ms_connection_getrennt');
+    expect(server.disconnect).toHaveBeenCalled();
+  });
+
+  it('asks again when the socket says the module changed hands', async () => {
     await render();
     await connect();
     const asked = api.reserve.mock.calls.length;

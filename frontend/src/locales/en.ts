@@ -4815,7 +4815,8 @@ const en = {
   ms_module_battery: 'Battery {{value}}',
   ms_module_firmware: 'Firmware {{value}}',
   ms_module_usb: 'USB',
-  ms_module_hint: 'Switch the module on and choose it ("XIAO-R-…") in the browser dialog.',
+  ms_module_hint: 'Switch the module on and choose it ("XIAO-R-…" or "ProGeo_DM_Tester") in the browser dialog.',
+  ms_module_no_nfc: 'This module has no NFC reader - choose the sensor by hand.',
   ms_module_nfc_broken: 'The module’s NFC reader is not working - choose the sensor by hand.',
   ms_module_old_firmware: 'Old module firmware: measuring only from this page (mean over 1.5 s), not with the button.',
   ms_module_cut_messages:
@@ -4869,8 +4870,10 @@ const en = {
   ms_help_title: 'Module not found?',
   ms_help_busy:
     'The module takes only one connection at a time and is invisible while it has one. If the manuSensor app is connected to it (also in the background), tap "Disconnect" there under "Module" or close the app - or switch the module off and on.',
+  ms_problem_falsches_modul:
+    'The chosen module is not the one of the QR code - disconnected. Please choose the right module',
   ms_help_pairing:
-    'The browser asks "… wants to pair": this only lets this page talk to the module, it is no Bluetooth pairing with the website. Choose "XIAO-R-…" there and confirm. Do not pair the module in the tablet’s Bluetooth settings - if it is paired there, unpair it.',
+    'The browser asks "… wants to pair": this only lets this page talk to the module, it is no Bluetooth pairing with the website. Choose "XIAO-R-…" or "ProGeo_DM_Tester" there and confirm. Do not press "PAIR" on the display module - the page needs no pairing. Do not pair the module in the tablet’s Bluetooth settings - if it is paired there, unpair it.',
   ms_help_permission:
     'Bluetooth on the tablet must be on. On Android, Chrome needs the permission "Nearby devices" (older Android: location, and location switched on).',
   ms_help_module: 'Is the module switched on, charged and close by?',

@@ -4953,7 +4953,8 @@ const de: Record<keyof typeof en, string> = {
   ms_module_battery: 'Akku {{value}}',
   ms_module_firmware: 'Firmware {{value}}',
   ms_module_usb: 'USB',
-  ms_module_hint: 'Modul einschalten und im Browser-Dialog auswählen („XIAO-R-…“).',
+  ms_module_hint: 'Modul einschalten und im Browser-Dialog auswählen („XIAO-R-…“ oder „ProGeo_DM_Tester“).',
+  ms_module_no_nfc: 'Dieses Modul hat keinen NFC-Leser – Sensor bitte von Hand wählen.',
   ms_module_nfc_broken: 'Der NFC-Leser des Moduls ist gestört – Sensor bitte von Hand wählen.',
   ms_module_old_firmware: 'Alte Modul-Firmware: Messen nur über diese Seite (Mittelwert über 1,5 s), nicht über den Taster.',
   ms_module_cut_messages:
@@ -5007,8 +5008,10 @@ const de: Record<keyof typeof en, string> = {
   ms_help_title: 'Modul wird nicht gefunden?',
   ms_help_busy:
     'Das Modul nimmt nur eine Verbindung gleichzeitig an und ist währenddessen unsichtbar. Ist die manuSensor-App mit ihm verbunden (auch im Hintergrund), dort unter „Modul“ auf „Trennen“ tippen oder die App beenden – oder das Modul aus- und wieder einschalten.',
+  ms_problem_falsches_modul:
+    'Das gewählte Modul ist nicht das des QR-Codes – Verbindung getrennt. Bitte das richtige Modul wählen',
   ms_help_pairing:
-    'Der Browser fragt „… möchte koppeln“: Das gibt nur dieser Seite Zugriff auf das Modul, es ist keine Bluetooth-Kopplung mit der Website. Dort „XIAO-R-…“ wählen und bestätigen. Das Modul nicht in den Bluetooth-Einstellungen des Tablets koppeln – ist es dort gekoppelt, entkoppeln.',
+    'Der Browser fragt „… möchte koppeln“: Das gibt nur dieser Seite Zugriff auf das Modul, es ist keine Bluetooth-Kopplung mit der Website. Dort „XIAO-R-…“ bzw. „ProGeo_DM_Tester“ wählen und bestätigen. Am Display-Modul nicht „PAIR“ drücken – die Seite braucht keine Kopplung. Das Modul nicht in den Bluetooth-Einstellungen des Tablets koppeln – ist es dort gekoppelt, entkoppeln.',
   ms_help_permission:
     'Bluetooth am Tablet muss an sein. Unter Android braucht Chrome die Berechtigung „Geräte in der Nähe“ (ältere Android-Versionen: Standort, und Standort eingeschaltet).',
   ms_help_module: 'Ist das Modul eingeschaltet, geladen und in der Nähe?',

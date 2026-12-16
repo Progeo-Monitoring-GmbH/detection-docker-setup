@@ -14,8 +14,17 @@ export const NUS_SERVICE = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
 export const NUS_RX = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
 /** Module -> page (notify). */
 export const NUS_TX = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
-/** The module's name (in its scan response): XIAO-R-<last 3 bytes of the MAC>. */
+/** The XIAO module's name (in its scan response): XIAO-R-<last 3 bytes of the MAC>. */
 export const NAME_PREFIX = 'XIAO-R-';
+/**
+ * The display module (Waveshare ESP32-S3-Touch-LCD-3.49, ESP32S3_LCD349_Rx):
+ * emulates the XIAO's protocol, but is named "ProGeo_DM_Tester" - the same for
+ * every module, its ID only in the messages ("dev") - and has no NFC reader.
+ */
+export const DISPLAY_NAME_PREFIX = 'ProGeo_DM';
+
+/** A module without NFC reader (it always reports "nfc":false). */
+export const hasNfcReader = (name: string | null) => !name?.startsWith(DISPLAY_NAME_PREFIX);
 
 export type ModuleCommand = 'messen' | 'status' | 'read';
 
@@ -110,7 +119,8 @@ const v1Message = (o: Json): ModuleMessage | null => {
         kind: 'measurement',
         dev,
         seq: int(o.seq),
-        trigger: o.src === 'taster' ? 'taster' : 'app',
+        // The display module says "taste" (its touch button or BOOT).
+        trigger: o.src === 'taster' || o.src === 'taste' ? 'taster' : 'app',
         uid: text(o.uid)?.toUpperCase() ?? null,
         text: text(o.tag),
         textCut: bool(o.tc),
