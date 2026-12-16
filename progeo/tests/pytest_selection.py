@@ -38,6 +38,7 @@ AREA_MODULES = {
         device_lorawan device_overview device_provisioning device_statistics_api device_sms device_status_job m5_device
         find_shared_device_hashes legacy_query_guard
         firmware_update firmware_upload router_firmware manusensor dm_orders production production_overview server_time werk_app
+        modules module_access
         flasher_routers flasher_profiles flasher_admin flasher_assignments flasher_language flasher_photos
         flasher_provisioned flasher_reports
     """,

@@ -119,8 +119,8 @@ def module_row(module, counts=None, holders=None, codes=None):
 
 def module_rows():
     """Every module with its site measurements, who holds it and whose QR code it carries - 4 queries."""
-    from progeo.werk.module_access import RESERVATION_TTL
     from progeo.werk.models import SiteMeasurement
+    from progeo.werk.module_access import RESERVATION_TTL
 
     modules = list(MeasuringModule.objects.using(DB).select_related("last_user").order_by("device_id"))
     counts = {

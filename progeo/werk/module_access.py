@@ -32,6 +32,7 @@ from progeo.helper.login_links import hash_token, new_token
 from progeo.werk import live, modules
 from progeo.werk.common import DB, ManuSensorError, iso
 from progeo.werk.models import ModuleLoginCode, ModuleReservation
+
 # The module IDs (the inventory's): imported from here by the views.
 from progeo.werk.modules import device_id_or_422, normalize_device_id  # noqa: F401
 
