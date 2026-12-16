@@ -7,5 +7,5 @@
 #   pip install $(grep -E '^[a-z]' requirements-cad-test.txt | grep -v '^pymupdf=' | tr -d '\r')
 #   pip install --no-deps $(grep '^pymupdf=' requirements-cad-test.txt | tr -d '\r')
 ezdxf==1.4.5
-ezdwg==0.22.0
+ezdwg==0.24.0
 pymupdf==2.2
