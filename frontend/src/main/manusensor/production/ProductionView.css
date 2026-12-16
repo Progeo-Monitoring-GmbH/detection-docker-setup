@@ -1,10 +1,5 @@
 /* /manusensor/produktion/ - the production record dm (ProductionView). Prefix mp-. */
 
-/* The whole width of the view (the Kontrollmessung is narrow): the sheet has ten columns. */
-.ms-page.mp-page {
-  max-width: none;
-}
-
 .mp-muted,
 .mp-hint {
   color: #6e6868;
