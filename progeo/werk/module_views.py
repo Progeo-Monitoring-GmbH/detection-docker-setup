@@ -58,7 +58,7 @@ class ModuleFirmwareFileView(_ManuSensorView):
     def get(self, request, bundle):
         self.check_user(request, _staff)
         path, name = module_configs.bundle_file(bundle)
-        response = FileResponse(open(path, "rb"), content_type="application/zip", as_attachment=True,
+        response = FileResponse(open(path, "rb"), content_type="application/zip", as_attachment=True,  # noqa: SIM115 - FileResponse closes it
                                 filename=name)
         response["Cache-Control"] = "private, max-age=3600"
         return response

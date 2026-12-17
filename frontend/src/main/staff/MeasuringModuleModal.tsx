@@ -10,6 +10,7 @@ import {
   FactorySensorModalError,
   FactorySensorModalFooter,
 } from './FactorySensorModalFrame';
+import ModuleHistory from './ModuleHistory';
 import {
   MEASURING_MODULES_URL,
   MODULE_USES,
@@ -157,6 +158,7 @@ const MeasuringModuleModal = ({ module, onHide, onSaved }: Props) => {
         )}
       </Form>
       {error && <FactorySensorModalError testId="measuring-module-error">{error}</FactorySensorModalError>}
+      {module && <ModuleHistory modul={module.modul} />}
     </FactorySensorModal>
   );
 };

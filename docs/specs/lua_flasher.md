@@ -386,10 +386,29 @@ Format einer Antwort:
 }
 ```
 
-- `kind`: `lua` (dann `config`) oder `m5` (dann `config_py` als Text, `config` = null).
+- `kind`: `lua` (dann `config`), `m5` (dann `config_py` als Text, `config` = null) oder `lcd349`
+  (dann `config`, siehe unten).
 - `device_hash` und `project_id` liest der Server aus der Konfiguration: bei LUA `device.device_hash`
-  und `device.project_id`, bei M5 die Werte in `config.py`. Er speichert sie unverschlüsselt als
-  Spalten zum Filtern. Das sind keine Geheimnisse.
+  und `device.project_id`, bei M5 die Werte in `config.py`, bei `lcd349` nur `project_id` (kein
+  Device-Hash). Er speichert sie unverschlüsselt als Spalten zum Filtern. Das sind keine Geheimnisse.
+
+**`lcd349`: Rx-Prüfgerät** (Waveshare ESP32-S3-Touch-LCD-3.49, Repo `ESP32S3_LCD349_Rx`, Firmware ab
+2.2.0). Nur die Einstellungen, die die Firmware im NVS hält und per Serial-Befehl setzt; die App schreibt
+sie per USB (`server`, `token`, `wlan clear`/`wlan add`, `mode`) und liest sie zurück. Kalibrierung,
+Messzähler und alles aus `config.h` gehören nicht dazu.
+
+```json
+{"project_id": "7011", "server_url": "https://…", "server_token": "…",
+ "wifi": [{"ssid": "Buero", "pwd": "…"}, {"ssid": "Mein Hotspot", "pwd": ""}], "mode": "baustelle"}
+```
+
+- `project_id` Pflicht (Zugriff über den Standort), wird nicht auf das Gerät geschrieben.
+- `server_url`/`server_token` Text, leer = nicht gesetzt. `wifi` höchstens 5 Einträge, je `ssid`
+  (nicht leer) und `pwd` (leer = offenes WLAN). `mode` `werk`, `baustelle` oder fehlt (Gerät behält
+  seinen Modus). Sonst 400. Die Feinprüfung (128 Byte je Serial-Zeile, Anführungszeichen) macht die App.
+- Nicht an ein Gerät gebunden: Dieselbe Konfiguration kann auf mehrere Prüfgeräte.
+- Die App lädt sie über 4.1 (`GET profiles/`, filtert `kind`) und speichert über 4.3; Zuweisungen (4a)
+  funktionieren wie bei den anderen Arten.
 
 ### 4.1 `GET /v1/flasher/profiles/?project=<nr>&changed_since=<ISO-Zeit>`
 

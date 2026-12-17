@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { Spinner } from 'react-bootstrap';
-import { PencilSquare, PlusLg } from 'react-bootstrap-icons';
+import { Lightning, PencilSquare, PlusLg } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
 import { useSnackbar } from 'notistack';
 import { useAuth } from '../../../hooks/CoreAuthProvider';
@@ -12,6 +12,7 @@ import PillButton from '../../components/ui/kit/PillButton';
 import SearchableDataTable, { type SearchableColumn } from '../../components/ui/kit/SearchableDataTable';
 import { formatDate } from '../dateFormat';
 import MeasuringModuleModal from './MeasuringModuleModal';
+import ModuleFlashModal, { hasWebSerial } from './ModuleFlashModal';
 import {
   MEASURING_MODULES_URL,
   type MeasuringModule,
@@ -163,6 +164,8 @@ const MeasuringModulesPanel = () => {
   const [data, setData] = useState<MeasuringModules | null>(null);
   // undefined: closed, null: add one, a module: edit it.
   const [editing, setEditing] = useState<MeasuringModule | null | undefined>(undefined);
+  const [flashing, setFlashing] = useState(false);
+  const webSerial = hasWebSerial();
 
   const load = useCallback(() => {
     void axiosConfig.perform_get(
@@ -184,17 +187,34 @@ const MeasuringModulesPanel = () => {
       title={t('mm_title')}
       testId="measuring-modules-panel"
       actions={
-        <PillButton
-          label={t('mm_create_title')}
-          icon={<PlusLg size={12} />}
-          variant="accent"
-          onClick={() => setEditing(null)}
-          disabled={data === null}
-          testId="measuring-modules-add"
-        />
+        <>
+          {webSerial && (
+            <PillButton
+              label={t('mf_open')}
+              icon={<Lightning size={12} />}
+              variant="surface"
+              onClick={() => setFlashing(true)}
+              disabled={data === null}
+              testId="measuring-modules-flash"
+            />
+          )}
+          <PillButton
+            label={t('mm_create_title')}
+            icon={<PlusLg size={12} />}
+            variant="accent"
+            onClick={() => setEditing(null)}
+            disabled={data === null}
+            testId="measuring-modules-add"
+          />
+        </>
       }
     >
       <div className="staff-insights-subtitle mb-2">{t('mm_subtitle')}</div>
+      {!webSerial && (
+        <div className="staff-insights-subtitle mb-2" data-testid="measuring-modules-no-serial">
+          {t('mf_no_web_serial')}
+        </div>
+      )}
       {data === null ? (
         <Spinner size="sm" />
       ) : (
@@ -222,6 +242,9 @@ const MeasuringModulesPanel = () => {
             load();
           }}
         />
+      )}
+      {flashing && data && (
+        <ModuleFlashModal modules={data.module} onHide={() => setFlashing(false)} onFlashed={load} />
       )}
     </PanelCard>
   );

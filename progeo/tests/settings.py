@@ -465,8 +465,10 @@ if os.getenv("SECURE_PROXY_SSL_HEADER"):
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 # Same as progeo/settings.py: the legacy GPRS controllers and the health
-# probe inside the container speak plain http - and the GeobaseWEB geologgers.
-SECURE_REDIRECT_EXEMPT = [r"^(DB/)?gprs_\d+(_h)?\.php$", r"^api/health/$", r"^GeobaseWEB/"]
+# probe inside the container speak plain http - and the GeobaseWEB geologgers
+# and the 1NCE platform posting the Dragino packets.
+SECURE_REDIRECT_EXEMPT = [r"^(DB/)?gprs_\d+(_h)?\.php$", r"^api/health/$", r"^GeobaseWEB/",
+                          r"^dragino/dragino\.php$"]
 
 # GeobaseWEB (progeo/v1/legacy/geobase): the tests point GEOBASE_DIR at a tmp
 # folder; imports run in the request; the address is the one the oracle
