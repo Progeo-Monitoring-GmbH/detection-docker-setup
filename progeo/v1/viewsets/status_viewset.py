@@ -110,6 +110,7 @@ from progeo.v1.serializers import (
     ProgeoMeasurementSerializer,
     ProgeoMeasurePointSerializer,
 )
+from progeo.v1.viewsets.location_common import db_datetime
 from progeo.v1.viewsets.progeo_model_viewset import ProgeoModalViewSet
 from progeo.v1.viewsets.setup_viewset import (
     _get_controller_account,
@@ -2388,7 +2389,8 @@ class StatusViewSet(ProgeoModalViewSet):
         db_name = location_db(location, account)
 
         devices = list(ProgeoDevice.objects.using(db_name).filter(location_id=location.pk).order_by("id"))
-        series = measure_timeline(db_name, [device.pk for device in devices], start, end)
+        # As the database compares them (naive local time without USE_TZ).
+        series = measure_timeline(db_name, [device.pk for device in devices], db_datetime(start), db_datetime(end))
         return RequestSuccess({
             "from": round(start.timestamp() * 1000),
             "to": round(end.timestamp() * 1000),

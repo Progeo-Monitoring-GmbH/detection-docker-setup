@@ -90,6 +90,7 @@ from progeo.v1.serializers import (
 )
 from progeo.v1.viewsets.coupling_runs_mixin import CouplingRunsMixin
 from progeo.v1.viewsets.heat_limitations_mixin import HeatLimitationsMixin
+from progeo.v1.viewsets.heatmap_v2_mixin import HeatmapV2Mixin
 from progeo.v1.viewsets.location_access_mixin import LocationAccessMixin
 from progeo.v1.viewsets.location_common import (
     as_bool,
@@ -142,6 +143,7 @@ class LocationViewSet(
     LocationAccessMixin,
     HeatLimitationsMixin,
     LocationMeasurementsMixin,
+    HeatmapV2Mixin,
     LocationExportMixin,
     LocationHelpMixin,
     LocationSitePhotosMixin,

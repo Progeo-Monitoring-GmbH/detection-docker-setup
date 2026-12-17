@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from progeo.helper import device_overview
 from progeo.tests import factories as f
-from progeo.v1.models import Account, ProgeoDevice
+from progeo.v1.models import Account, ProgeoDevice, ProgeoMeasurement
 from progeo.v1.viewsets import status_viewset
 
 DEVICES = ("module_devices_enabled",)
@@ -255,6 +255,30 @@ def test_measure_timeline_answers_receive_time_and_sensor_count(api_client, over
     # stale: its fixture measurement (2 days ago); the one 20 days ago is outside.
     assert [count for _at, count in series[str(stale.id)]] == [1]
     assert series[str(silent.id)] == []
+
+
+def test_measure_timeline_leaves_out_buffered_measurements(api_client, overview_world):
+    location, _other, (_fresh, _stale, silent), user = overview_world
+    now = timezone.now().replace(microsecond=0)
+    # Usually received 5 s after the device's clock - three sent right away.
+    sent = []
+    for hours in (6, 5, 4):
+        measured = now - timedelta(hours=hours)
+        sent.append(f.make_measurement(silent, pairs=[1, 2], fetched_at=measured + timedelta(seconds=5)))
+        ProgeoMeasurement.objects.using(f.DB).filter(pk=sent[-1].pk).update(last_updated=measured)
+    # Measured 3 h ago, buffered, sent with the next one: received an hour late.
+    buffered = f.make_measurement(silent, pairs=[1, 2], fetched_at=now - timedelta(hours=2) + timedelta(seconds=1))
+    ProgeoMeasurement.objects.using(f.DB).filter(pk=buffered.pk).update(last_updated=now - timedelta(hours=3))
+    api_client.force_authenticate(user=user)
+
+    body = api_client.get(TIMELINE_URL, {
+        "location": location.pk,
+        "from": _epoch_ms(now - timedelta(days=1)),
+        "to": _epoch_ms(now + timedelta(minutes=1)),
+    }).json()
+
+    received = [at for at, _count in body["series"][str(silent.id)]]
+    assert received == [_epoch_ms(m.last_fetched) for m in sent]
 
 
 def test_measure_timeline_limits_the_span_and_the_reach(api_client, overview_world):

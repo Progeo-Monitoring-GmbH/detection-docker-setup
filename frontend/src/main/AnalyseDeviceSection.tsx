@@ -13,7 +13,7 @@ import AnalyseNoisePanel from './AnalyseNoisePanel';
 import MarkMeasureEventButton from './MarkMeasureEventButton';
 import { sensorNumbersOf } from './analyseSelection';
 import type { ProfileRange } from './NoiseProfilePanel';
-import type { TimeRange } from './timeRanges';
+import { TIME_RANGE_DAYS, type TimeRange } from './timeRanges';
 import type useAnalyseCompare from './useAnalyseCompare';
 import type useAnalyseShown from './useAnalyseShown';
 import type {
@@ -45,6 +45,8 @@ type AnalyseDeviceSectionProps = {
   onHeatProfileChange: (profile: HeatProfile) => void;
   /** The product's heat spread (projectType.ts) - smartex® dm: the glow. */
   heatSpread: HeatSpread;
+  /** The product: v2 heatmap or not (heatmapVersion.ts). */
+  projectType: number | null;
   heatmap: ReturnType<typeof useAnalyseHeatmap>;
   loads: ReturnType<typeof useAnalyseMeasurements>;
   shown: ReturnType<typeof useAnalyseShown>;
@@ -96,6 +98,8 @@ const SectionHeatmap = ({
   heatProfile,
   onHeatProfileChange,
   heatSpread,
+  projectType,
+  range,
 }: AnalyseDeviceSectionProps) => (
   <AnalyseHeatmapCard
     locationId={locationId}
@@ -122,6 +126,8 @@ const SectionHeatmap = ({
     onProfileChange={onHeatProfileChange}
     onPlanChange={onPlanChange}
     heatSpread={heatSpread}
+    projectType={projectType}
+    rangeDays={TIME_RANGE_DAYS[range]}
   />
 );
 

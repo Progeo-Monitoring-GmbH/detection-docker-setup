@@ -216,6 +216,8 @@ The databases hold real customers. In `django.env` and `.env` of the staging ser
 | `ALERT_SERVER_NAME` | `staging` | Alerts must not look like live. |
 | `TWO_FACTOR_ENCRYPTION_KEY` | the **live** server's value | The 2FA keys in the imported databases are encrypted with live's key. With another key no code fits ("can't be decrypted" in the backend log), so users with 2FA can't log in. With live's key, the same authenticator app works on both servers. Live must have the key set explicitly. Without it, the key is derived from live's `SECRET_KEY`, which must never go to staging. In that case set the key on live first (`scripts/rotate_secrets.sh`). After every rotation on live, copy the new value to staging. |
 
+For the MCP server of the colleagues' AI agents (staging only), also set `MCP_ENABLED=1` and `MCP_TOKEN_SECRET`: see [docs/mcp.md](docs/mcp.md).
+
 Also check the jobs that talk to the outside world, e.g. the Airtable sync (`AIRTABLE_*`). Switch them off with `CELERY_DISABLED_TASKS` / `CRON_DISABLED_JOBS` where staging must not write.
 
 ### Certificate (on the staging server)

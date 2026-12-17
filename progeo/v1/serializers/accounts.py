@@ -80,25 +80,29 @@ class ProgeoTokenObtainPairSerializer(TokenObtainPairSerializer):
     @classmethod
     def get_token(cls, user):
         if user and user.is_active:
-            token = super().get_token(user)
-
-            # Add custom claims
-            token["username"] = user.username
-            token["is_staff"] = user.is_staff
-            token["is_superuser"] = user.is_superuser
-            # The read-only demo user - the frontend keeps it on the demo link
-            # instead of the login page and shows the demo badge.
-            token["is_demo"] = is_demo_user(user)
-            # Access requested, not reviewed yet - the frontend shows only the
-            # "being checked" panel, PendingAccessMiddleware refuses the rest.
-            from progeo.helper.access_requests import is_pending_user
-
-            token["is_pending"] = is_pending_user(user)
-            # Staff that still have to set up 2FA (TWO_FACTOR_REQUIRED_FOR_STAFF)
-            # see only that - TwoFactorRequiredMiddleware refuses the rest.
-            from progeo.helper.two_factor import is_required
-
-            token["two_factor_setup_required"] = is_required(user)
-
-            return token
+            return add_portal_claims(super().get_token(user), user)
         return {}
+
+
+def add_portal_claims(token, user):
+    """The portal's own claims on a JWT of `user` - the login's and the
+    internal one of the MCP server (progeo/mcp/dispatch.py), so the
+    middlewares (PendingAccess, TwoFactorRequired) see the same."""
+    token["username"] = user.username
+    token["is_staff"] = user.is_staff
+    token["is_superuser"] = user.is_superuser
+    # The read-only demo user - the frontend keeps it on the demo link
+    # instead of the login page and shows the demo badge.
+    token["is_demo"] = is_demo_user(user)
+    # Access requested, not reviewed yet - the frontend shows only the
+    # "being checked" panel, PendingAccessMiddleware refuses the rest.
+    from progeo.helper.access_requests import is_pending_user
+
+    token["is_pending"] = is_pending_user(user)
+    # Staff that still have to set up 2FA (TWO_FACTOR_REQUIRED_FOR_STAFF)
+    # see only that - TwoFactorRequiredMiddleware refuses the rest.
+    from progeo.helper.two_factor import is_required
+
+    token["two_factor_setup_required"] = is_required(user)
+
+    return token

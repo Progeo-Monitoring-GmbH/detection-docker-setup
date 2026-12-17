@@ -284,7 +284,8 @@ CHECKS = (
     Check("airtable", "base", 1, check_airtable, optional=True),
     Check("lageplan", "plan", 3, check_lageplan),
     Check("lageplan_aligned", "plan", 2, check_lageplan_aligned),
-    Check("lageplan_calibrated", "plan", 1, check_lageplan_calibrated, optional=True),
+    # Required: heatmap v2 works in metres (helper/heatmap_slices.py).
+    Check("lageplan_calibrated", "plan", 2, check_lageplan_calibrated),
     Check("lageplan_cropped", "plan", 1, check_lageplan_cropped, optional=True),
     Check("heat_limitation", "plan", 1, check_heat_limitation),
     Check("lageplan_resolution", "plan", 1, check_lageplan_resolution, optional=True),

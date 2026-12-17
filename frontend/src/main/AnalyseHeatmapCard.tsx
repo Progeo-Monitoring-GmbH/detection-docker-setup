@@ -11,6 +11,9 @@ import {
   useFullscreen,
 } from '../components/ui/kit/Fullscreen';
 import PanelCard from '../components/ui/kit/PanelCard';
+import SegmentedControl from '../components/ui/kit/SegmentedControl';
+import HeatmapV2 from '../components/heatmapV2/HeatmapV2';
+import { useHeatmapVersion, type HeatmapVersion } from '../components/heatmapV2/heatmapVersion';
 import PlotHelp from '../components/ui/PlotHelp';
 import type {
   HeatProfile,
@@ -45,10 +48,19 @@ type AnalyseHeatmapCardProps = {
   onPlanChange: (id: number) => void;
   /** The product's heat spread (projectType.ts) - smartex® dm: the glow. */
   heatSpread: HeatSpread;
+  /** The product: v2 or v1 (heatmapVersion.ts). */
+  projectType: number | null;
+  /** The page's period in days - the v2 animation runs over it. */
+  rangeDays: number;
 };
+
+type VersionProps = { version: HeatmapVersion; canSwitch: boolean; onVersionChange: (version: HeatmapVersion) => void };
 
 /** The card's actions: the comparison's note, loading, the wizard link (staff), fullscreen and help. */
 const HeatmapActions = ({
+  version,
+  canSwitch,
+  onVersionChange,
   locationId,
   planId,
   isStaff,
@@ -57,11 +69,22 @@ const HeatmapActions = ({
   heatmapOpen,
   compare,
   compareLabel,
-}: AnalyseHeatmapCardProps) => {
+}: AnalyseHeatmapCardProps & VersionProps) => {
   const { t } = useTranslation();
   return (
     <div className="d-flex align-items-center gap-2 flex-wrap">
-      {compare && (
+      {canSwitch && (
+        <SegmentedControl
+          options={[
+            { value: 'v2', label: 'v2', title: t('heatmap_version_v2') },
+            { value: 'v1', label: 'v1', title: t('heatmap_version_v1') },
+          ]}
+          value={version}
+          onChange={(value) => onVersionChange(value as HeatmapVersion)}
+          testId="analyse-heatmap-version"
+        />
+      )}
+      {compare && version === 'v1' && (
         <span className="small text-muted" data-testid="analyse-heatmap-change">
           {t('analyse_heatmap_change', { label: compareLabel })}
         </span>
@@ -165,6 +188,7 @@ const HeatmapLoading = ({ planSwitcher }: { planSwitcher: ReactNode }) => {
 const AnalyseHeatmapCard = (props: AnalyseHeatmapCardProps) => {
   const { t } = useTranslation();
   const { state, heatmapLoading, shownHeatmap } = props;
+  const { version, canSwitch, pick } = useHeatmapVersion(props.isStaff, props.projectType);
   return (
     <FullscreenFrame state={state}>
       <PanelCard
@@ -173,9 +197,21 @@ const AnalyseHeatmapCard = (props: AnalyseHeatmapCardProps) => {
         open={props.heatmapOpen}
         onToggle={props.onToggleOpen}
         title={t('analyse_heatmap_title')}
-        actions={<HeatmapActions {...props} />}
+        actions={<HeatmapActions {...props} version={version} canSwitch={canSwitch} onVersionChange={pick} />}
       >
-        {heatmapLoading && !shownHeatmap ? (
+        {version === 'v2' ? (
+          <>
+            {props.planSwitcher && <div className="d-flex px-2 pt-2">{props.planSwitcher}</div>}
+            <HeatmapV2
+              locationId={props.locationId}
+              planId={props.planId}
+              time={props.time}
+              rangeDays={props.rangeDays}
+              selectedPositions={props.selectedPositions}
+              onSensorClick={props.onSensorClick}
+            />
+          </>
+        ) : heatmapLoading && !shownHeatmap ? (
           <HeatmapLoading planSwitcher={props.planSwitcher} />
         ) : (
           <HeatmapPlot {...props} />

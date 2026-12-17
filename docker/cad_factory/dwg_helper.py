@@ -7,9 +7,9 @@ EXAMPLE USAGE:
 docker compose run --rm progeo-cad_factory media/uploads/OG2.dxf --skip-convert --points
 
 # Default way
-docker compose run --rm progeo-cad_factory media/uploads/VP_20230228_OPR_TSO_BSO_Waiblingen_003.dwg
+docker compose run --rm progeo-cad_factory media/uploads/VP_20230228.dwg
 docker compose build progeo-cad_factory
-docker compose run --rm progeo-cad_factory media/uploads/VP_20230228_OPR_TSO_BSO_Waiblingen_003.dwg
+docker compose run --rm progeo-cad_factory media/uploads/VP_20230228.dwg
 
 Progress goes to stderr as timestamped lines (elapsed time and memory use), so
 the backend can stream it to the frontend; stdout carries only the points JSON.

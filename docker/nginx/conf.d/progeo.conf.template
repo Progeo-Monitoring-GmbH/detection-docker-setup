@@ -3,6 +3,8 @@ limit_req_zone $binary_remote_addr zone=login:10m rate=30r/m;
 # GeobaseWEB device endpoints (snippets/geobase.conf): 30 per minute and client
 # address - the stations sent at most 6 a minute (old logs).
 limit_req_zone $binary_remote_addr zone=geobase:10m rate=30r/m;
+# MCP endpoint (snippets/mcp.conf): 2 requests a second and client address, bursts of 60.
+limit_req_zone $binary_remote_addr zone=mcp:10m rate=120r/m;
 
 server {
     listen 443 ssl;
@@ -37,6 +39,9 @@ server {
     include /etc/nginx/snippets/firmware.conf;
 
     include /etc/nginx/snippets/login_rate_limit.conf;
+
+    # MCP server for AI agents (staging only, docs/mcp.md).
+    include /etc/nginx/snippets/mcp.conf;
 
     # Prometheus scrapes the backend directly (docker network); never public.
     location = /metrics {

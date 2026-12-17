@@ -77,7 +77,7 @@ export const Chip = ({
   variant,
 }: {
   children: ReactNode;
-  variant?: 'main' | 'active';
+  variant?: 'main' | 'active' | 'missing';
 }) => (
   <span
     className={

@@ -28,14 +28,14 @@ from datetime import UTC, datetime, timedelta
 
 from django.utils import timezone
 
+# DELAY_LIMIT and the rule live with the timeline, which leaves the same ones out.
+from progeo.helper.device_overview import delayed_flags
 from progeo.management.commands._base import BaseCommand
 
 # A pair counts as systematic when at least this share of its overlaps falls
 # on one minute of the hour (± 1) - and it has at least SYSTEMATIC_MIN of them.
 SYSTEMATIC_SHARE = 0.5
 SYSTEMATIC_MIN = 10
-# More receive delay than the device's usual one (s): sent later, from a buffer.
-DELAY_LIMIT = 60
 
 
 def _iso(seconds):
@@ -52,21 +52,6 @@ def _minute_cluster(minutes):
     best = max(range(60), key=lambda minute: sum(counts[(minute + step) % 60] for step in (-1, 0, 1)))
     hits = sum(counts[(best + step) % 60] for step in (-1, 0, 1))
     return best, hits / len(minutes)
-
-
-def delayed_flags(rows):
-    """Per row (device_id, last_fetched, sensors, last_updated): whether it
-    arrived later than its device usually sends (DELAY_LIMIT over the
-    device's median receive delay). Without a device time: not delayed."""
-    lags = defaultdict(list)
-    for device_id, fetched, _sensors, updated in rows:
-        if updated is not None:
-            lags[device_id].append((fetched - updated).total_seconds())
-    usual = {device_id: statistics.median(values) for device_id, values in lags.items()}
-    return [
-        updated is not None and (fetched - updated).total_seconds() - usual[device_id] > DELAY_LIMIT
-        for device_id, fetched, _sensors, updated in rows
-    ]
 
 
 def location_overlaps(location, devices, rows, pad):

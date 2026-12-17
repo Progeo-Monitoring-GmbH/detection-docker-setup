@@ -130,6 +130,51 @@ const heatmap = (searchParams) => {
   };
 };
 
+/** GET /v1/location/<id>/heatmap_v2/: a 60 x 40 m plan, 6 x 4 points, a hot spot at (38, 24) m -
+ * two heat limitation areas (x 2-31 m and 33-58 m) and a cut-out in the right one. */
+const heatmapV2 = (searchParams) => {
+  const box = (x0, y0, x1, y1) => [[x0 / 60, 1 - y0 / 40], [x1 / 60, 1 - y0 / 40], [x1 / 60, 1 - y1 / 40], [x0 / 60, 1 - y1 / 40]];
+  const plan = {
+    id: 100, name: 'Hauptgebäude', url: 'media/uploads/lageplan/plan-100.png', width: 1200, height: 800,
+    meters_per_pixel: 0.05, reference_x: 0, reference_y: 800, calibrated: true, calibration: [0, 60, 0, 40],
+    heat_limitations: [
+      { id: 'a1', name: 'Halle West', kind: 'area', points: box(2, 2, 31, 38) },
+      { id: 'a2', name: 'Halle Ost', kind: 'area', points: box(33, 2, 58, 38) },
+      { id: 'c1', name: 'Schacht', kind: 'cutout', points: box(43, 8, 48, 12) },
+    ],
+  };
+  const points = [];
+  for (let row = 0; row < 4; row += 1) {
+    for (let col = 0; col < 6; col += 1) {
+      const x = 5 + col * 10;
+      const y = 5 + row * 10;
+      points.push({ nr: points.length + 1, name: `MP ${points.length + 1}`, px: x * 20, py: 800 - y * 20, x_m: x, y_m: y });
+    }
+  }
+  const mode = searchParams.get('mode') || 'average';
+  const frameAt = (to, shift) => ({
+    meta: {
+      mode, from: to - 2 * HOUR, to, requested: to, requested_count: 1, available_count: 1, devices: { 1: 1 },
+      quantity: searchParams.get('quantity') || 'diff', mean_ratio: false, value_label: 'WP − EP', value_unit: 'mV',
+      quality_unit: 'mV',
+      quality: { window_runs: 30, minimum_samples: 5, from: to - 30 * HOUR, to, reference_from: to - 60 * HOUR,
+        reference_to: to - 31 * HOUR, sigma_scale: 4 },
+    },
+    values: Object.fromEntries(points.map((point) => {
+      const d = Math.hypot(point.x_m - 38 - shift, point.y_m - 24);
+      return [String(point.nr), {
+        dsp: Math.round((12 + 160 * Math.exp(-(d * d) / 120)) * 10) / 10, samples: 1, noise_std: null,
+        quality: { sigma: 1 + (point.nr % 5) * 0.6, reference_sigma: 2.5, samples: 30, reference_samples: 30 },
+      }];
+    })),
+  });
+  const frames = mode === 'animation'
+    ? Array.from({ length: 8 }, (_, index) => frameAt(NOW - (8 - index) * 6 * HOUR, index - 4))
+    : [frameAt(NOW - HOUR, 0)];
+  return { location_id: 1, project_type: 7, drawing: 'surface', lageplan: plan, points,
+    exclusions: { version: 1, points: [24] }, frames };
+};
+
 const detail = {
   ...locations[0],
   country: 'DE',
@@ -1396,6 +1441,12 @@ export const mockAnswer = (
       checks: readinessChecks,
       qa: [],
     };
+  }
+  if (/\/location\/\d+\/heatmap_v2\/$/.test(path)) {
+    return heatmapV2(searchParams);
+  }
+  if (/\/location\/\d+\/heatmap_exclusions\/$/.test(path)) {
+    return { location_id: 1, version: 1, points: [24] };
   }
   if (/\/location\/\d+\/heatmap\/$/.test(path)) {
     return heatmap(searchParams);

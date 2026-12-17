@@ -92,6 +92,23 @@ DOCKER_AGENT_TOKEN_FILE = (os.getenv("DOCKER_AGENT_TOKEN_FILE") or "").strip() o
 METRICS_TOKEN = (os.getenv("METRICS_TOKEN") or "").strip()
 
 # ########################################################################
+# MCP server for AI agents (progeo/mcp/, docs/mcp.md) - staging only, read-only.
+# Off unless MCP_ENABLED=1 and MCP_TOKEN_SECRET is set: supervisord's "mcp"
+# program then serves /mcp on MCP_PORT (nginx: snippets/mcp.conf).
+MCP_TOKEN_SECRET = (os.getenv("MCP_TOKEN_SECRET") or "").strip()
+MCP_ENABLED = parse_boolean(os.getenv("MCP_ENABLED", "False")) and bool(MCP_TOKEN_SECRET)
+MCP_PORT = parse_int(os.getenv("MCP_PORT", "8400")) or 8400
+# Longest lifetime `manage.py mcp_token create --days` may give a token.
+MCP_TOKEN_MAX_DAYS = parse_int(os.getenv("MCP_TOKEN_MAX_DAYS", "90")) or 90
+# Token ids (`mcp_token list`) that no longer log in - restart "mcp" after a change.
+MCP_REVOKED_TOKEN_IDS = set(parse_split_str(os.getenv("MCP_REVOKED_TOKEN_IDS", ""), ","))
+# Host headers the MCP endpoint accepts (DNS rebinding protection); empty =
+# the plain names of DJANGO_ALLOWED_HOSTS.
+MCP_ALLOWED_HOSTS = parse_split_str(os.getenv("MCP_ALLOWED_HOSTS", ""), ",")
+# Longest tool answer in characters - agents choke on multi-MB JSON.
+MCP_MAX_RESULT_CHARS = parse_int(os.getenv("MCP_MAX_RESULT_CHARS", "200000")) or 200000
+
+# ########################################################################
 # Outbound mail / SMS safety (see django.env.template, helper/outbound.py)
 #
 # Notifications only leave for locations whose notifications staff switched

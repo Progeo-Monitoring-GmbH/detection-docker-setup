@@ -177,6 +177,7 @@ export const AnalysePanelDevices = ({ panel, location, locationId, range, period
       heatProfile={period.heatProfile}
       onHeatProfileChange={period.setHeatProfile}
       heatSpread={productStatusProfile(location?.project_type).heatSpread}
+      projectType={location?.project_type ?? null}
       heatmap={heatmapLoad}
       loads={loads}
       shown={data.shown}

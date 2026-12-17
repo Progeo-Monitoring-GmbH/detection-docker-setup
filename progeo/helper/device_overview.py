@@ -2,7 +2,11 @@
 device's hash is built, whether it is online, and the counts behind the
 overview's tiles."""
 import re
+import statistics
+from collections import defaultdict
 from datetime import timedelta
+
+from django.utils import timezone
 
 # "<project_id>-<nn>" - what device provisioning hands out
 # (device_provisioning.next_device_hash), e.g. "1312-01".
@@ -179,6 +183,31 @@ def merged_seconds(spans) -> float:
     return total
 
 
+# The receive time is the end of a measurement only when it was sent right
+# away. A controller that lost its connection sends its buffered measurements
+# in one go later - they arrive within a second and would all "overlap". Such
+# a measurement is "delayed": its receive delay (last_fetched - last_updated,
+# the device's clock) exceeds the device's usual one (its median - a clock
+# that runs off by a constant drops out) by more than DELAY_LIMIT seconds.
+DELAY_LIMIT = 60
+
+
+def delayed_flags(rows):
+    """Per row (device_id, last_fetched, sensors, last_updated): whether it
+    arrived later than its device usually sends (DELAY_LIMIT over the
+    device's median receive delay among `rows`). Without a device time: not
+    delayed."""
+    lags = defaultdict(list)
+    for device_id, fetched, _sensors, updated in rows:
+        if updated is not None:
+            lags[device_id].append((fetched - updated).total_seconds())
+    usual = {device_id: statistics.median(values) for device_id, values in lags.items()}
+    return [
+        updated is not None and (fetched - updated).total_seconds() - usual[device_id] > DELAY_LIMIT
+        for device_id, fetched, _sensors, updated in rows
+    ]
+
+
 # How far back the timeline reaches, and the most one request may span (the
 # frontend loads a year in chunks, so the page updates on the way).
 TIMELINE_MAX_DAYS = 366
@@ -190,12 +219,14 @@ def measure_timeline(db_name, device_ids, start, end) -> dict:
     devices' measurements received in [start, end) - only those with sensor
     values (eigenpotenzial): a measurement without any (a battery or climate
     reading) drives no MUX board and overlaps nothing. Archived measurements
-    count too: they were measured all the same. The (device_id, last_fetched)
-    index of the yearly partitions serves the range."""
+    count too: they were measured all the same. Buffered ones (delayed_flags,
+    against the device's usual delay within the range) are left out: their
+    receive time is not when they ran. The (device_id, last_fetched) index of
+    the yearly partitions serves the range."""
     from progeo.v1.models import ProgeoMeasurement
 
     series = {device_id: [] for device_id in device_ids}
-    rows = (
+    rows = list(
         ProgeoMeasurement.objects.using(db_name)
         .filter(
             device_id__in=device_ids,
@@ -204,8 +235,14 @@ def measure_timeline(db_name, device_ids, start, end) -> dict:
             eigenpotenzial__len__gt=0,
         )
         .order_by("last_fetched")
-        .values_list("device_id", "last_fetched", "eigenpotenzial__len")
+        .values_list("device_id", "last_fetched", "eigenpotenzial__len", "last_updated")
+        .iterator(chunk_size=5000)
     )
-    for device_id, fetched, sensors in rows.iterator(chunk_size=5000):
+    for (device_id, fetched, sensors, _updated), delayed in zip(rows, delayed_flags(rows), strict=True):
+        if delayed:
+            continue
+        # Naive without USE_TZ: settings.TIME_ZONE, not the process's zone.
+        if timezone.is_naive(fetched):
+            fetched = timezone.make_aware(fetched)
         series[device_id].append([round(fetched.timestamp() * 1000), sensors])
     return series

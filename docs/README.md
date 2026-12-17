@@ -19,6 +19,7 @@ and where the open rest went. Update the links in code comments (`grep -rn "docs
 - [dragino.md](dragino.md) - Dragino NB-IoT sensors: registry, import, production list, alarms, parallel-run checks, switching off the old script.
 - [mx_peel_suspicion_points.md](mx_peel_suspicion_points.md) - computed suspicion points (all products), automatic heat limitations, Lageplan resolution score.
 - [migration_invites.md](migration_invites.md) - runbook of the one-time migration info mail.
+- [mcp.md](mcp.md) - MCP server for colleagues' AI agents on staging: read-only tools, signed tokens, setup.
 - [SECURITY.md](SECURITY.md) - how the backend base image was chosen and hardened.
 
 ## Specs

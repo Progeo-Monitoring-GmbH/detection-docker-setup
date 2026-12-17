@@ -25,6 +25,7 @@ hiredis~=3.5.0         # C parser redis-py picks up automatically (no import)
 jsonfield~=3.2.0       # historic migrations only (progeo/migrations import jsonfield.fields) - the models use models.JSONField
 kombu~=5.7.0
 matplotlib~=3.11.2
+mcp~=2.3.0              # MCP server for AI agents, staging only (progeo/mcp_server, docs/mcp.md)
 numpy==2.5.5            # same as NUMPY_VERSION in docker/backend-base/Dockerfile (opencv's wheel is built against it)
 odfpy~=1.4.1            # tablib Dataset.export("ods") (progeo_model_viewset.py)
 opencv-python-headless~=5.1.0.95  # pre-built wheel (no musl wheel on PyPI): docker/backend-base --target wheels - same version as OPENCV_VERSION there

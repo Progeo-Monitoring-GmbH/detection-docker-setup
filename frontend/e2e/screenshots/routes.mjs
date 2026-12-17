@@ -25,6 +25,7 @@
 //                 { press: 'Escape' }   { wait: 500 }
 //               `key` is the element's data-test-key (repeated elements);
 //               `position: { x, y }` clicks that point of the element (a plot);
+//               `button: 'right'` right-clicks (a context menu);
 //               `device: 'mobile' | 'pc' | 'tablet' | 'tabletwide'` - a step on that device only (e.g. a
 //               phone table's row expander); `role: 'user' | 'staff'` - for
 //               that role only (e.g. a switch only staff have).
@@ -251,6 +252,27 @@ export const ROUTES = [
         ],
       },
       ...climateModals('analyse-climate-panels'),
+      // Heatmap v2 (the default for every product but smartex® dm): an mx-PEEL location.
+      { testId: 'heatmap-v2', scenario: 'mx-peel', open: [] },
+      {
+        testId: 'heatmap-v2',
+        name: 'heatmap-v2-markers',
+        scenario: 'mx-peel',
+        devices: ['pc'],
+        open: [
+          { click: 'heatmap-v2-map', position: { x: 160, y: 300 }, button: 'right' },
+          'heatmap-v2-marker-add-ref',
+          'heatmap-v2-marker-confirm',
+          { click: 'heatmap-v2-map', position: { x: 380, y: 150 }, button: 'right' },
+          'heatmap-v2-marker-add-suspect',
+          { fill: 'heatmap-v2-marker-name', value: 'Fuge Ost' },
+          'heatmap-v2-marker-confirm',
+          { click: 'heatmap-v2-map', position: { x: 470, y: 330 }, button: 'right' },
+          'heatmap-v2-marker-add-suspect',
+          'heatmap-v2-marker-confirm',
+          { hover: 'heatmap-v2-full-view' },
+        ],
+      },
       {
         testId: 'noise-profile-delete-dialog',
         open: [
@@ -690,6 +712,7 @@ export const normalizeSteps = (steps = []) =>
       ...(step.key != null ? { key: String(step.key) } : {}),
       ...(step.value != null ? { value: step.value } : {}),
       ...(step.position ? { position: { x: step.position.x, y: step.position.y } } : {}),
+      ...(step.button ? { button: step.button } : {}),
       ...(step.file ? { file: { name: step.file.name, content: step.file.content, mimeType: step.file.mimeType } } : {}),
       ...(step.device ? { device: step.device } : {}),
       ...(step.role ? { role: step.role } : {}),

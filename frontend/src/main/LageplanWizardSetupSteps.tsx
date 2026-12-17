@@ -153,7 +153,14 @@ const PlanTile = ({
               <Chip>Inactive</Chip>
             )}
             {isAligned(plan) && <Chip>Aligned</Chip>}
-            {plan.meters_per_pixel ? <Chip>Scale set</Chip> : null}
+            {plan.meters_per_pixel ? (
+              <Chip>Scale set</Chip>
+            ) : (
+              // Required: heatmap v2 and the metric measures need it.
+              <span title="Set the scale in the alignment step - the heatmap needs it">
+                <Chip variant="missing">No scale</Chip>
+              </span>
+            )}
           </div>
         </div>
       </button>

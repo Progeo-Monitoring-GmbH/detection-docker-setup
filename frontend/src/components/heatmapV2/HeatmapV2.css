@@ -1,0 +1,357 @@
+/* Heatmap v2: map left, controls right (clamp 320-520 px) - by the card's
+ * own width (container query: the Analyse page splits it with the charts),
+ * below 900 px the controls move under the map, side by side (spec 2.1). */
+.heatmap-v2-host {
+  container-type: inline-size;
+}
+
+.heatmap-v2 {
+  display: grid;
+  grid-template-columns: 1fr;
+  grid-template-areas:
+    'main'
+    'side'
+    'table';
+  gap: 12px 18px;
+  padding: 8px 12px 12px;
+}
+
+@container (min-width: 900px) {
+  .heatmap-v2 {
+    grid-template-columns: minmax(0, 1fr) clamp(320px, 32cqw, 520px);
+    grid-template-areas:
+      'main side'
+      'table table';
+  }
+
+  .heatmap-v2 .heatmap-v2-side {
+    display: flex;
+    max-height: calc(100vh - 110px);
+    overflow-y: auto;
+  }
+}
+
+.heatmap-v2-main {
+  grid-area: main;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.heatmap-v2-side {
+  grid-area: side;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  align-items: start;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.heatmap-v2-table {
+  grid-area: table;
+  min-width: 0;
+}
+
+.heatmap-v2-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 6px;
+}
+
+.heatmap-v2-field .form-label {
+  margin-bottom: 2px;
+  font-size: 0.85rem;
+}
+
+.heatmap-v2-inline {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.heatmap-v2-details summary {
+  font-weight: 600;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.heatmap-v2-details[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.heatmap-v2-frameinfo {
+  font-size: 0.9rem;
+}
+
+.heatmap-v2-player {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.heatmap-v2-player .heatmap-v2-frame-select {
+  max-width: 280px;
+}
+
+.heatmap-v2-alert {
+  margin-bottom: 0;
+}
+
+.heatmap-v2-wait {
+  padding: 32px 0;
+  text-align: center;
+  color: var(--bs-secondary-color);
+}
+
+.heatmap-v2-map {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.heatmap-v2-zoombar {
+  display: flex;
+  font-size: 0.8rem;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.heatmap-v2-frame {
+  position: relative;
+  width: 100%;
+  touch-action: pan-x pan-y;
+  user-select: none;
+  cursor: grab;
+}
+
+.heatmap-v2-canvas,
+.heatmap-v2-overlay {
+  display: block;
+  width: 100%;
+}
+
+.heatmap-v2-overlay {
+  position: absolute;
+  inset: 0;
+}
+
+.heatmap-v2-point {
+  fill: #ffffff;
+  stroke: #333333;
+  cursor: pointer;
+}
+
+.heatmap-v2-point--excluded {
+  fill: #9a9a9a;
+}
+
+.heatmap-v2-peak circle {
+  fill: none;
+  stroke: #0b2e6f;
+}
+
+.heatmap-v2-peak text {
+  fill: #0b2e6f;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: #ffffff;
+  stroke-width: 0.3em;
+}
+
+.heatmap-v2-rect {
+  fill: rgba(13, 110, 253, 0.08);
+  stroke: #0d6efd;
+}
+
+/* On-site markers (spec 9): reference points dark red, suspected spots dark blue. */
+.heatmap-v2-frame--aligning {
+  cursor: crosshair;
+}
+
+.heatmap-v2-aligning {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: #7a1010;
+  font-weight: 600;
+}
+
+.heatmap-v2-cross {
+  cursor: move;
+}
+
+.heatmap-v2-hit {
+  fill: transparent;
+}
+
+.heatmap-v2-cross path {
+  fill: none;
+  stroke-linecap: round;
+}
+
+.heatmap-v2-cross .heatmap-v2-cross-halo {
+  stroke: #ffffff;
+}
+
+.heatmap-v2-cross .heatmap-v2-cross-ref {
+  stroke: #8b0d0d;
+}
+
+.heatmap-v2-cross .heatmap-v2-cross-suspect {
+  stroke: #0b2e8a;
+}
+
+.heatmap-v2-ref-axes line {
+  stroke: #8b0d0d;
+  opacity: 0.75;
+}
+
+.heatmap-v2-ref:not(.heatmap-v2-ref--active) .heatmap-v2-ref-axes line {
+  opacity: 0.4;
+}
+
+.heatmap-v2-axis-text {
+  fill: #8b0d0d;
+  font-style: italic;
+  font-weight: 700;
+}
+
+.heatmap-v2-ref-handle {
+  fill: #ffffff;
+  stroke: #8b0d0d;
+  cursor: grab;
+}
+
+.heatmap-v2-dimension line {
+  stroke: #1b1b1b;
+}
+
+.heatmap-v2-dimension .heatmap-v2-dimension-path {
+  stroke: #0b2e8a;
+  opacity: 0.6;
+}
+
+.heatmap-v2-arrow {
+  fill: #1b1b1b;
+}
+
+.heatmap-v2-marker-text {
+  dominant-baseline: middle;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: #ffffff;
+  cursor: move;
+  user-select: none;
+}
+
+.heatmap-v2-marker-text--ref {
+  fill: #8b0d0d;
+  font-weight: 700;
+}
+
+.heatmap-v2-marker-text--suspect {
+  fill: #0b2e8a;
+  font-weight: 700;
+}
+
+.heatmap-v2-marker-text--dimension {
+  fill: #1b1b1b;
+  font-weight: 600;
+}
+
+.dropdown-menu.heatmap-v2-menu {
+  position: fixed;
+  z-index: 1080;
+  min-width: 15rem;
+  max-width: min(22rem, calc(100vw - 8px));
+}
+
+.heatmap-v2-menu-form {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0 0.75rem 0.4rem;
+}
+
+.heatmap-v2-menu-form .dropdown-header {
+  padding: 0.25rem 0 0;
+}
+
+.heatmap-v2-menu-buttons {
+  display: flex;
+  gap: 0.4rem;
+  justify-content: flex-end;
+}
+
+.heatmap-v2-menu-choices {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.heatmap-v2-menu-text {
+  font-size: 0.875rem;
+  white-space: normal;
+}
+
+.heatmap-v2-tooltip {
+  position: absolute;
+  pointer-events: none;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid var(--bs-border-color);
+  border-radius: 4px;
+  padding: 3px 6px;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  z-index: 2;
+}
+
+.heatmap-v2-legend-bar {
+  height: 16px;
+  border-radius: 2px;
+}
+
+.heatmap-v2-legend-ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.heatmap-v2-legend-unit,
+.heatmap-v2-legend-line {
+  font-size: 0.8rem;
+}
+
+.heatmap-v2-legend-unit {
+  text-align: center;
+  color: var(--bs-secondary-color);
+}
+
+.heatmap-v2-peaklist {
+  margin: 0;
+  padding-left: 1.2rem;
+  font-size: 0.85rem;
+}
+
+.heatmap-v2-validation table {
+  font-size: 0.85rem;
+}
+
+.heatmap-v2-row--excluded {
+  color: var(--bs-secondary-color);
+  background: var(--bs-tertiary-bg);
+}
+
+@media print {
+  .heatmap-v2-zoombar,
+  .heatmap-v2-player,
+  .heatmap-v2-group {
+    display: none;
+  }
+}

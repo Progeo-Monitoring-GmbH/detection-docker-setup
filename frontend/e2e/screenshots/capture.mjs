@@ -476,6 +476,7 @@ const runStep = async (page, step) => {
       await target.click({
         timeout: STEP_TIMEOUT,
         ...(step.position ? { position: step.position } : {}),
+        ...(step.button ? { button: step.button } : {}),
       });
       break;
     case 'check':
