@@ -27,7 +27,6 @@ from datetime import UTC, datetime
 
 from django.conf import settings
 from django.http import HttpResponse
-from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
@@ -42,7 +41,7 @@ def _entry(request, body_text):
     query = json.dumps(dict(request.GET.items()), ensure_ascii=False)
     agent = request.META.get("HTTP_USER_AGENT", "")
     return (f"-----------------------------\n"
-            f"Time: {timezone.localtime().isoformat(timespec='seconds')}\n"
+            f"Time: {datetime.now().astimezone().isoformat(timespec='seconds')}\n"
             f"Method: {request.method}\n"
             f"URI: {request.get_full_path()}\n"
             f"Query: {query}\n"
@@ -50,10 +49,11 @@ def _entry(request, body_text):
             f"Body:\n{body_text}\n\n")
 
 
-def _append_log(entry):
+def _append_log(request, body_text):
     path = settings.DRAGINO_RECEIVER_LOG
     if not path:
         return
+    entry = _entry(request, body_text)
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with _log_lock, open(path, "a", encoding="utf-8") as file:
@@ -71,7 +71,7 @@ def _text(message, status=200):
 def dragino_php(request):
     data_dragino = request.GET.get("data_dragino")
     body_text = request.body.decode("utf-8", "replace")
-    _append_log(_entry(request, body_text))
+    _append_log(request, body_text)
 
     if request.method != "POST":
         return _text("OK")

@@ -11,6 +11,7 @@ Code:
 - [progeo/helper/dragino_onboarding.py](../progeo/helper/dragino_onboarding.py) (production list)
 - [progeo/helper/dragino_alarms.py](../progeo/helper/dragino_alarms.py) (alarms, health mail)
 - [progeo/helper/dragino_compare.py](../progeo/helper/dragino_compare.py) (parallel-run checks)
+- [progeo/v1/legacy/dragino.py](../progeo/v1/legacy/dragino.py) (receiver `/dragino/dragino.php`)
 - [progeo/v1/viewsets/dragino_viewset.py](../progeo/v1/viewsets/dragino_viewset.py) (API)
 - [progeo/management/commands/dragino.py](../progeo/management/commands/dragino.py) (command)
 - [frontend/src/main/staff/DraginoSensorsView.tsx](../frontend/src/main/staff/DraginoSensorsView.tsx) (staff page)
@@ -25,6 +26,23 @@ sensor --NB-IoT--> 1NCE --HTTP POST--> legacyPro dragino.php --appends--> dragin
                                                                               |
                                       registry: IMEI -> location, measuring point, sensor type
 ```
+
+### Receiver in the portal
+
+The portal also answers the old receiver's path itself: `POST https://api.progeo.com/dragino/dragino.php?data_dragino=122` (also plain http, no redirect). Each packet is stored right away, the same way as the log import ([progeo/v1/legacy/dragino.py](../progeo/v1/legacy/dragino.py)):
+
+```
+sensor --NB-IoT--> 1NCE --HTTP POST--> portal /dragino/dragino.php --> registry --> measuring point (or placeholder)
+                                                     |
+                                                     +--appends--> media/dragino/dragino.txt (DRAGINO_RECEIVER_LOG)
+```
+
+- No authentication, like the old script. nginx passes the path before its `*.php` scanner block ([docker/nginx/snippets/dragino.conf](../docker/nginx/snippets/dragino.conf)).
+- Answers: 200 for a stored packet and for platform messages without telemetry; 400 for a body that is no JSON; 500 when the packet could not be stored, so the platform sends it again.
+- A packet that also arrives through `dragino.txt` or the IMEI endpoint is stored once.
+- Every request is appended to `DRAGINO_RECEIVER_LOG` in the format of `dragino.txt`. `dragino sync --source <that file> --apply` imports it again.
+
+To switch over, set the 1NCE data streamer's URL to the portal. The log import of `data-progeo.net` can keep running; it then finds nothing new.
 
 The sensor's clock runs in **UTC**. Every datalog value ("1".."8" of a packet) is stored at its own time. A value that two packets carry is stored once (per device and time).
 
@@ -104,4 +122,4 @@ Result of 2026-12-11 (the old table and the log up to 02.12.2026):
 5. Switch off on the old server (legacyPro):
    - Andreas' cron script that fills `table_dragino`.
    - The forwarding of `$specialForwardImeis` in `dragino.php` to the IMEI endpoint. Registered sensors that still arrive there go through the same import and are stored once, so this step is cleanup rather than a fix.
-6. **Keep `dragino.php` logging to `dragino.txt`.** It is the import's only source.
+6. **Keep `dragino.php` logging to `dragino.txt`** while the 1NCE data streamer still posts to legacyPro: the log is then the import's only source. Once the streamer posts to the portal's receiver, the old script is no longer needed.

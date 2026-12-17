@@ -14,8 +14,8 @@ from rest_framework_simplejwt.views import (
 
 from progeo import views
 from progeo.drf_router import CustomRouter
-from progeo.v1.legacy.geobase import views as geobase_views
 from progeo.v1.legacy.dragino import dragino_php
+from progeo.v1.legacy.geobase import views as geobase_views
 from progeo.v1.legacy.gprs import gprs_php
 from progeo.v1.viewsets.access_viewset import (
     AccessRequestCreateView,
