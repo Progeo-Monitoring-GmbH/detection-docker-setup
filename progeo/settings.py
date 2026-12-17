@@ -863,8 +863,15 @@ DBBACKUP_CONNECTORS = {
 # their endpoint must never be redirected to https (SECURE_SSL_REDIRECT).
 # Nor the health probe: scripts ask http://127.0.0.1:8383/api/health/ inside
 # the container, where nothing answers https (scripts/rotate_secrets.sh).
-# Neither do the geologger PCs of the GeobaseWEB folders (progeo/v1/legacy/geobase).
-SECURE_REDIRECT_EXEMPT = [r"^(DB/)?gprs_\d+(_h)?\.php$", r"^api/health/$", r"^GeobaseWEB/"]
+# Neither do the geologger PCs of the GeobaseWEB folders (progeo/v1/legacy/geobase)
+# nor the 1NCE platform posting the Dragino packets (progeo/v1/legacy/dragino.py).
+SECURE_REDIRECT_EXEMPT = [r"^(DB/)?gprs_\d+(_h)?\.php$", r"^api/health/$", r"^GeobaseWEB/",
+                          r"^dragino/dragino\.php$"]
+
+# The Dragino receiver (progeo/v1/legacy/dragino.py) appends every request
+# here, in the format of the old dragino.txt (manage.py dragino sync --source
+# imports it again). Empty: not written.
+DRAGINO_RECEIVER_LOG = os.getenv("DRAGINO_RECEIVER_LOG", os.path.join(MEDIA_ROOT, "dragino", "dragino.txt"))
 
 # GeobaseWEB (progeo/v1/legacy/geobase): uploads, station config and address
 # files (default media/geobase); ProGeo's recipient of the geologger mails

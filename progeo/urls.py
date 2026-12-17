@@ -1,7 +1,7 @@
 """Root URLconf: the admin (aadmin/), the REST API (v1/), JWT and auth-support
 endpoints (api/), DRF token login and the monitoring auth check (auth/),
 authenticated media, static files and the legacy PHP endpoints (GPRS,
-GeobaseWEB)."""
+Dragino, GeobaseWEB)."""
 from django.conf import settings as django_settings
 from django.contrib import admin
 from django.http import HttpResponse
@@ -15,6 +15,7 @@ from rest_framework_simplejwt.views import (
 from progeo import views
 from progeo.drf_router import CustomRouter
 from progeo.v1.legacy.geobase import views as geobase_views
+from progeo.v1.legacy.dragino import dragino_php
 from progeo.v1.legacy.gprs import gprs_php
 from progeo.v1.viewsets.access_viewset import (
     AccessRequestCreateView,
@@ -145,6 +146,10 @@ urlpatterns = [
     # progeo/v1/legacy/gprs.py; nginx passes it through on plain http). The
     # ATOM DTU bridges (legacy/atom_bridge.py) send to /DB/gprs_<project>.php.
     re_path(r"^(?:DB/)?gprs_(?P<script>\d+(?:_h)?)\.php$", gprs_php, name="legacy_gprs"),
+
+    # The Dragino receiver of legacyPro: the 1NCE platform posts every Dragino
+    # packet here (progeo/v1/legacy/dragino.py; nginx passes it on port 80 too).
+    re_path(r"^dragino/dragino\.php$", dragino_php, name="legacy_dragino"),
 
     # The GeobaseWEB folders of the old www.progeo.com (geologger, smartex):
     # progeo/v1/legacy/geobase (nginx: docker/nginx/snippets/geobase.conf,

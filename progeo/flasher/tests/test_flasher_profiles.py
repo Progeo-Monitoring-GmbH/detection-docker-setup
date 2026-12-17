@@ -181,12 +181,69 @@ def test_an_m5_profile_reads_hash_and_project_from_config_py(api_client, install
     assert profile["config"] is None and profile["config_py"] == M5_CONFIG
 
 
+LCD349_CONFIG = {
+    "project_id": "7011",
+    "server_url": "https://example.invalid/dm/",
+    "server_token": TOKEN,
+    "wifi": [{"ssid": "Buero", "pwd": WIFI_PWD}, {"ssid": "Handy Hotspot", "pwd": ""}],
+    "mode": "baustelle",
+}
+
+
+def lcd349_body(**config_changes):
+    config = {**copy.deepcopy(LCD349_CONFIG), **config_changes}
+    return body(kind="lcd349", name="Prüfgerät 7011", config=config)
+
+
+def test_an_lcd349_profile_takes_the_project_from_its_config(api_client, installer):
+    response = put(api_client, lcd349_body())
+
+    assert response.status_code == 200
+    profile = response.json()
+    assert (profile["kind"], profile["version"]) == ("lcd349", 1)
+    assert (profile["device_hash"], profile["project_id"]) == (None, "7011")
+    assert profile["config"] == LCD349_CONFIG and profile["config_py"] is None
+    row = FlasherProfileVersion.objects.using(f.DB).get()
+    assert TOKEN not in row.content and WIFI_PWD not in row.content
+
+
+@pytest.mark.parametrize("changes", [
+    {"wifi": [{"ssid": f"net{i}", "pwd": ""} for i in range(6)]},
+    {"wifi": [{"ssid": " ", "pwd": ""}]},
+    {"wifi": [{"ssid": "a", "pwd": 12345678}]},
+    {"wifi": "Buero"},
+    {"server_url": 1},
+    {"server_token": None},
+    {"mode": "labor"},
+])
+def test_a_malformed_lcd349_config_is_400(api_client, installer, changes):
+    response = put(api_client, lcd349_body(**changes))
+    assert response.status_code == 400
+    assert FlasherProfile.objects.using(f.DB).count() == 0
+
+
+def test_an_lcd349_profile_without_project_number_is_400(api_client, installer):
+    response = put(api_client, lcd349_body(project_id=None))
+    assert response.status_code == 400
+    assert "project_id" in response.json()["reason"]
+
+
+def test_an_lcd349_profile_is_listed_and_checked_by_its_location(api_client, installer):
+    assert put(api_client, lcd349_body()).status_code == 200
+    assert put(api_client, lcd349_body(project_id="8022"), url=f"/v1/flasher/profiles/{uuid.uuid4()}/").status_code == 403
+
+    profiles = api_client.get("/v1/flasher/profiles/").json()["profiles"]
+    assert [(p["kind"], p["project_id"]) for p in profiles] == [("lcd349", "7011")]
+
+
 def test_identity_of_numbers_and_comments():
     assert identity("lua", {"device": {"device_hash": "1-1", "project_id": 7011}}, None) == ("1-1", "7011")
     assert identity("lua", {"device": {"project_id": "07011"}}, None) == (None, "7011")
     assert identity("m5", None, "PLATFORM_PROJECT_ID = 7011  # Projekt\nPLATFORM_DEVICE_HASH = 'a#b'\n") == \
         ("a#b", "7011")
     assert identity("m5", None, "X = 1\n") == (None, None)
+    assert identity("lcd349", {"project_id": 7011}, None) == (None, "7011")
+    assert identity("lcd349", {}, None) == (None, None)
 
 
 def test_an_unknown_or_malformed_id_is_404(api_client, installer):

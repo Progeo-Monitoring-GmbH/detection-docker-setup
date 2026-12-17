@@ -177,6 +177,8 @@ class FlasherProfile(models.Model):
     class Kind(models.TextChoices):
         LUA = "lua", "LUA (microBOX)"
         M5 = "m5", "M5Stack"
+        # The Rx tester on the Waveshare ESP32-S3-Touch-LCD-3.49 (repo ESP32S3_LCD349_Rx).
+        LCD349 = "lcd349", "ESP32-S3 LCD 3.49 (Rx)"
 
     # The UUID the app gives it.
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

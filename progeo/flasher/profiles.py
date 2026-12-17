@@ -1,7 +1,9 @@
 """The device profiles of the LUA Flasher (docs/specs/lua_flasher.md section 4):
-a microBOX's device_config.lua (as a JSON tree) or an M5Stack's config.py
-(text). The whole configuration is secret (wifi.pwd, portal.pwd, router.pwd,
-control.token) - every version is stored encrypted (FlasherProfileVersion);
+a microBOX's device_config.lua (as a JSON tree), an M5Stack's config.py
+(text) or the settings of an Rx tester on the ESP32-S3-Touch-LCD-3.49
+(kind lcd349, a JSON object: project_id, server_url, server_token, wifi, mode).
+The whole configuration is secret (wifi.pwd, portal.pwd, router.pwd,
+control.token, server_token) - every version is stored encrypted (FlasherProfileVersion);
 the device hash and the project number are read from it and kept in plain
 columns to filter and to check the access.
 
@@ -31,6 +33,13 @@ Action = FlasherAudit.Action
 KINDS = {choice.value for choice in FlasherProfile.Kind}
 MAX_CONTENT_BYTES = 256 * 1024
 CONFLICT = t("Das Profil wurde inzwischen geändert.", "The profile has been changed in the meantime.")
+
+# Kinds whose content is the JSON object "config" (the M5's is the text "config_py").
+JSON_KINDS = {"lua", "lcd349"}
+
+# The Rx tester (repo ESP32S3_LCD349_Rx, src/uplink.cpp): at most 5 Wi-Fi networks; mode as its "mode" command.
+LCD349_MAX_WIFI = 5
+LCD349_MODES = ("werk", "baustelle")
 
 # The M5's config.py (helper/device_provisioning._m5_config_entries).
 M5_PROJECT_NAMES = ("PLATFORM_PROJECT_ID", "PROJECT_ID")
@@ -74,11 +83,33 @@ def identity(kind, config, config_py):
     if kind == "lua":
         device = config.get("device") if isinstance(config.get("device"), dict) else {}
         device_hash, project = device.get("device_hash"), device.get("project_id")
+    elif kind == "lcd349":
+        # Not bound to one device: the same settings may go to several testers.
+        device_hash, project = None, config.get("project_id")
     else:
         device_hash, project = _m5_value(config_py, M5_HASH_NAMES), _m5_value(config_py, M5_PROJECT_NAMES)
     device_hash = str(device_hash).strip()[:64] if isinstance(device_hash, str | int) and str(device_hash).strip() \
         else None
     return device_hash, normalize_project(project)
+
+
+def _check_lcd349(config):
+    """The shape of an Rx tester's settings. The app checks the values in
+    detail (e.g. what fits on the tester's serial line)."""
+    for key in ("server_url", "server_token"):
+        if not isinstance(config.get(key, ""), str):
+            raise bad_request(t(f"{key}: Text erwartet.", f"{key}: text expected."))
+    wifi = config.get("wifi", [])
+    if not isinstance(wifi, list) or len(wifi) > LCD349_MAX_WIFI:
+        raise bad_request(t(f"wifi: Liste mit höchstens {LCD349_MAX_WIFI} WLANs erwartet.",
+                            f"wifi: list of at most {LCD349_MAX_WIFI} networks expected."))
+    for network in wifi:
+        if not isinstance(network, dict) or not isinstance(network.get("ssid"), str) \
+                or not network["ssid"].strip() or not isinstance(network.get("pwd", ""), str):
+            raise bad_request(t("wifi: je WLAN ssid und pwd als Text erwartet.",
+                                "wifi: ssid and pwd as text expected for each network."))
+    if config.get("mode") not in (None, *LCD349_MODES):
+        raise bad_request(t("mode: \"werk\" oder \"baustelle\" erwartet.", "mode: \"werk\" or \"baustelle\" expected."))
 
 
 def _clean(data):
@@ -87,14 +118,20 @@ def _clean(data):
     json_object(data, t("Profil", "Profile"))
     kind = data.get("kind")
     if kind not in KINDS:
-        raise bad_request(t("kind: \"lua\" oder \"m5\" erwartet.", "kind: \"lua\" or \"m5\" expected."))
+        raise bad_request(t("kind: \"lua\", \"m5\" oder \"lcd349\" erwartet.",
+                            "kind: \"lua\", \"m5\" or \"lcd349\" expected."))
     name = data.get("name")
     if not isinstance(name, str) or not name.strip() or len(name) > 255:
         raise bad_request(t("name fehlt oder ist zu lang.", "name is missing or too long."))
     config, config_py = data.get("config"), data.get("config_py")
-    if kind == "lua":
+    if kind in JSON_KINDS:
         if not isinstance(config, dict):
-            raise bad_request(t("config: JSON-Objekt erwartet (LUA-Profil).", "config: JSON object expected (LUA profile)."))
+            raise bad_request(t("config: JSON-Objekt erwartet (LUA-Profil).", "config: JSON object expected (LUA profile).")
+                              if kind == "lua" else
+                              t("config: JSON-Objekt erwartet (LCD-3.49-Profil).",
+                                "config: JSON object expected (LCD 3.49 profile)."))
+        if kind == "lcd349":
+            _check_lcd349(config)
         config_py = None
     else:
         if not isinstance(config_py, str) or not config_py.strip():
@@ -111,7 +148,7 @@ def _clean(data):
         raise bad_request(t("base_version: ganze Zahl erwartet.", "base_version: whole number expected."))
     device_hash, project_id = identity(kind, config, config_py)
     if project_id is None:
-        where = "device.project_id" if kind == "lua" else "PLATFORM_PROJECT_ID"
+        where = {"lua": "device.project_id", "lcd349": "project_id"}.get(kind, "PLATFORM_PROJECT_ID")
         raise bad_request(t(f"Projektnummer fehlt in der Konfiguration ({where}).",
                                 f"Project number missing in the configuration ({where})."))
     return {

@@ -24,7 +24,7 @@ export type FlasherUser = {
 export type FlasherProfileRow = {
   id: string;
   name: string;
-  kind: 'lua' | 'm5';
+  kind: 'lua' | 'm5' | 'lcd349';
   project_id: string;
   device_hash: string | null;
   version: number;
@@ -47,7 +47,7 @@ export type FlasherAssignment = {
   kind: 'profile' | 'router';
   profile_id: string | null;
   profile_name: string | null;
-  profile_kind: 'lua' | 'm5' | null;
+  profile_kind: 'lua' | 'm5' | 'lcd349' | null;
   project_id: string | null;
   profile_deleted: boolean;
   serial: string | null;

@@ -27,6 +27,9 @@ server {
     # GeobaseWEB geologgers (old www.progeo.com folders, progeo/v1/legacy/geobase).
     include /etc/nginx/snippets/geobase.conf;
 
+    # Dragino packets of the 1NCE platform (dragino/dragino.php, progeo/v1/legacy/dragino.py).
+    include /etc/nginx/snippets/dragino.conf;
+
     # "Wartungsarbeiten" page while the backend is not reachable (still booting).
     include /etc/nginx/snippets/maintenance.conf;
 
@@ -123,6 +126,9 @@ server {
 
     # GeobaseWEB geologgers (old www.progeo.com folders, progeo/v1/legacy/geobase).
     include /etc/nginx/snippets/geobase.conf;
+
+    # Dragino packets of the 1NCE platform (dragino/dragino.php, progeo/v1/legacy/dragino.py).
+    include /etc/nginx/snippets/dragino.conf;
 
     # "Wartungsarbeiten" page while the frontend or backend is not reachable.
     include /etc/nginx/snippets/maintenance.conf;
