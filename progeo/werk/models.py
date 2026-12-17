@@ -219,6 +219,132 @@ class ModuleReservation(models.Model):
         return f"{self.device_id}: user {self.user_id}"
 
 
+# ---------------------------------------------------------------------------- display modules (ESP32S3_LCD349_Rx)
+# docs/specs/messmodul_lcd349.md: staff flash a display measuring module from the portal with a named
+# configuration (werk/module_configs.py); the module uploads its measurements with a token of its own
+# (werk/module_uploads.py). All in "default".
+
+class ModuleConfigTemplate(models.Model):
+    """A named configuration for display measuring modules ("Werk Büro"):
+    the Wi-Fi networks the module uploads over and its use. Flashing a
+    module with it gives the module a token of its own - the template holds
+    no token. The passwords only in `secret` (encrypted like the LUA
+    Flasher's profiles, progeo/flasher/crypto.py); the network names also
+    plain, to list them. `version` counts the changes a module would get."""
+
+    name = models.CharField(max_length=100, unique=True)
+    use = models.CharField(max_length=10, choices=MeasuringModule.Use, blank=True, default="")
+    ssids = models.JSONField(default=list, blank=True)
+    # crypto.encrypt_json({"wlan": [{"ssid", "pwd"}, ...]}).
+    secret = models.TextField()
+    version = models.PositiveIntegerField(default=1)
+    notes = models.TextField(blank=True, default="")
+    # No new flashes with it; the modules flashed with it keep their configuration.
+    archived_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return f"{self.name} (v{self.version})"
+
+
+class ModuleFlash(models.Model):
+    """One flash of a display module from the portal: started (the
+    configuration handed out with a new token), finished with the result
+    the flasher reported - or never finished (the page was closed)."""
+
+    device = models.ForeignKey(
+        MeasuringModule, on_delete=models.CASCADE, to_field="device_id", db_column="device_id",
+        related_name="flashes",
+    )
+    template = models.ForeignKey(ModuleConfigTemplate, on_delete=models.SET_NULL, null=True, blank=True,
+                                 related_name="flashes")
+    # As they were then (the template may be renamed, changed or deleted).
+    template_name = models.CharField(max_length=100)
+    template_version = models.PositiveIntegerField()
+    bundle = models.CharField(max_length=100)
+    firmware = models.CharField(max_length=32)
+    started_at = models.DateTimeField(auto_now_add=True)
+    started_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    finished_at = models.DateTimeField(null=True, blank=True)
+    ok = models.BooleanField(null=True, blank=True)
+    error = models.TextField(blank=True, default="")
+    # What the module answered after "config" (its firmware).
+    reported_firmware = models.CharField(max_length=32, blank=True, default="")
+
+    class Meta:
+        ordering = ["-pk"]
+
+    def __str__(self):
+        state = "läuft" if self.ok is None else ("ok" if self.ok else "Fehler")
+        return f"{self.device_id} {self.bundle} ({state})"
+
+
+class ModuleUploadToken(models.Model):
+    """The token a display module uploads its measurements with (Bearer),
+    made when it is flashed - only its SHA-256 is stored. The token of a
+    flash that ended "ok" revokes the module's other tokens, one that failed
+    is revoked itself; while a flash is unfinished both stay valid (the
+    module may hold either)."""
+
+    device = models.ForeignKey(
+        MeasuringModule, on_delete=models.CASCADE, to_field="device_id", db_column="device_id",
+        related_name="upload_tokens",
+    )
+    token_hash = models.CharField(max_length=64, unique=True)
+    flash = models.OneToOneField(ModuleFlash, on_delete=models.SET_NULL, null=True, blank=True,
+                                 related_name="token")
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-pk"]
+
+    def __str__(self):
+        return f"{self.device_id} token {self.pk}{' (widerrufen)' if self.revoked_at else ''}"
+
+
+class ModuleMeasurement(models.Model):
+    """A measurement a display module uploaded itself (directly over Wi-Fi
+    or through the phone at its measuring page): its body as sent and the
+    main values as columns. Idempotent by its ID "<module>-<number>" - the
+    module sends until it gets a 2xx."""
+
+    mess_id = models.CharField(max_length=40, unique=True)
+    device = models.ForeignKey(
+        MeasuringModule, on_delete=models.PROTECT, to_field="device_id", db_column="device_id",
+        related_name="uploads",
+    )
+    # Empty: the module's clock was not set yet.
+    measured_at = models.DateTimeField(null=True, blank=True)
+    received_at = models.DateTimeField(auto_now_add=True)
+    source = models.CharField(max_length=16, blank=True, default="")
+    r_ohm = models.PositiveIntegerField(null=True, blank=True)
+    r_status = models.CharField(max_length=12, blank=True, default="")
+    r_range = models.CharField(max_length=4, blank=True, default="")
+    u_mv = models.IntegerField(null=True, blank=True)
+    battery_mv = models.PositiveIntegerField(null=True, blank=True)
+    passed = models.BooleanField(null=True, blank=True)
+    firmware = models.CharField(max_length=32, blank=True, default="")
+    token = models.ForeignKey(ModuleUploadToken, on_delete=models.SET_NULL, null=True, blank=True,
+                              related_name="+")
+    payload = models.JSONField()
+
+    class Meta:
+        ordering = ["-pk"]
+        indexes = [models.Index(fields=["device", "-measured_at"], name="werk_module_upload_device")]
+
+    def __str__(self):
+        return f"{self.mess_id} {self.r_ohm} Ω ({self.r_status})"
+
+
 # ---------------------------------------------------------------------------- digital production record dm
 # docs/specs/fertigung.md (Digitales Fertigungsprotokoll dm): the factory fills the protocol of
 # a "PA: dm" order in the manuSensor app (werk/production.py, rolls.py,

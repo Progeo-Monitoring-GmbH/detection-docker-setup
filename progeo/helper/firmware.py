@@ -115,6 +115,32 @@ def list_bundles():
     whose zip is gone are skipped; a broken channel file is ignored. Lua
     controller bundles only: channel files of another "device" and M5
     bundles (M5_BUNDLE_PREFIX) are skipped (LUA_CHANNEL_DEVICES)."""
+    return _channel_bundles(LUA_CHANNEL_DEVICES, skip_prefix=M5_BUNDLE_PREFIX)
+
+
+def list_device_bundles(device):
+    """list_bundles for the channel files of one other "device" (e.g.
+    "esp32s3-lcd349", the display measuring modules): their bundles only,
+    each with its file - {..., "file", "size", "sha256", "sig"} (the .sig as
+    text; the flasher checks it, the server does not)."""
+    bundles = _channel_bundles((device,), details=True)
+    for bundle in bundles:
+        try:
+            with open(bundle_path(bundle["file"]) + ".sig", encoding="ascii") as file:
+                bundle["sig"] = file.read(MAX_SIGNATURE_SIZE).strip()
+        except (OSError, UnicodeDecodeError):
+            bundle["sig"] = None
+    return [bundle for bundle in bundles if bundle["sig"]]
+
+
+def bundle_path(name):
+    """The path of the stored bundle `name` (a zip name), None if it is no valid name."""
+    if not BUNDLE_NAME.fullmatch(name or ""):
+        return None
+    return os.path.join(settings.FIRMWARE_DIR, "bundles", name)
+
+
+def _channel_bundles(devices, skip_prefix=None, details=False):
     directory = os.path.join(settings.FIRMWARE_DIR, "channels")
     try:
         names = sorted(os.listdir(directory))
@@ -132,18 +158,17 @@ def list_bundles():
             continue
         if not isinstance(data, dict) or not isinstance(data.get("bundles"), list):
             continue
-        if data.get("device") not in LUA_CHANNEL_DEVICES:
+        if data.get("device") not in devices:
             continue
         for entry in data["bundles"]:
             if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
                 continue
-            if entry["id"].startswith(M5_BUNDLE_PREFIX):
+            if skip_prefix and entry["id"].startswith(skip_prefix):
                 continue
             url = entry.get("url")
             name = url.removeprefix("bundles/") if isinstance(url, str) else ""
-            if not BUNDLE_NAME.fullmatch(name) or not os.path.isfile(
-                os.path.join(settings.FIRMWARE_DIR, "bundles", name)
-            ):
+            path = bundle_path(name)
+            if path is None or not os.path.isfile(path):
                 continue
             bundle = bundles.setdefault(entry["id"], {
                 "id": entry["id"],
@@ -152,6 +177,7 @@ def list_bundles():
                 "created": entry.get("created"),
                 "channels": [],
                 "latest_in": [],
+                **({"file": name, "size": entry.get("size"), "sha256": entry.get("sha256")} if details else {}),
             })
             bundle["channels"].append(channel)
             if data.get("latest") == entry["id"]:

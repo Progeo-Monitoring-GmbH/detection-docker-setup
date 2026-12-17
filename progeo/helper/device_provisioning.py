@@ -263,14 +263,21 @@ def generate_token() -> str:
             return token
 
 
-def sample_url(project_id) -> str:
-    """Where a device of the project sends its samples (ProvisionError: none set, see NO_SAMPLE_URL)."""
+def device_base_url() -> str:
+    """The address devices reach this server under, without a trailing slash
+    (ProvisionError: none set, see NO_SAMPLE_URL) - also the display measuring
+    modules' upload address (werk/module_configs.py)."""
     base_url = getattr(settings, "DEVICE_SAMPLE_BASE_URL", None)
     if base_url is None:
         base_url = DEFAULT_SAMPLE_BASE_URL
     if not base_url:
         raise ProvisionError(NO_SAMPLE_URL)
-    return base_url.rstrip("/") + SAMPLE_PATH.format(project_id=project_id)
+    return base_url.rstrip("/")
+
+
+def sample_url(project_id) -> str:
+    """Where a device of the project sends its samples (ProvisionError: none set, see NO_SAMPLE_URL)."""
+    return device_base_url() + SAMPLE_PATH.format(project_id=project_id)
 
 
 def rs485_path(plan) -> str:

@@ -12,6 +12,7 @@ from progeo.v1.admin import register_models
 from progeo.v1.admin_tools import (
     ReadOnlyAdminMixin,
     ReadOnlyInline,
+    ViewOnlyAdminMixin,
     admin_link,
     badge,
     change_url,
@@ -22,6 +23,10 @@ from progeo.v1.models import ProgeoLocation
 from progeo.werk.models import (
     FactorySensor,
     MeasuringModule,
+    ModuleConfigTemplate,
+    ModuleFlash,
+    ModuleMeasurement,
+    ModuleUploadToken,
     ProductionEntry,
     ProductionProgress,
     ProductionSheet,
@@ -249,6 +254,52 @@ class MeasuringModuleAdmin(admin.ModelAdmin):
 
 
 # ==============================================================================================
+# Display measuring modules (ESP32S3_LCD349_Rx, werk/module_configs.py, module_uploads.py)
+
+
+class ModuleConfigTemplateAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
+    """The configurations the portal flashes modules with - edited on
+    /staff/messmodule/ (the passwords never shown, here neither)."""
+    list_display = ("name", "use", "network_names", "version", "archived_at", "updated_at", "updated_by")
+    list_filter = ("use", ("archived_at", admin.EmptyFieldListFilter))
+    search_fields = ("name", "notes")
+    exclude = ("secret",)
+
+    @admin.display(description="Networks")
+    def network_names(self, obj):
+        return ", ".join(obj.ssids)
+
+
+class ModuleFlashAdmin(ViewOnlyAdminMixin, admin.ModelAdmin):
+    list_display = ("device", "template_name", "template_version", "bundle", "started_at", "started_by", "ok",
+                    "finished_at")
+    list_filter = ("ok", "bundle")
+    search_fields = ("device__device_id", "template_name", "bundle")
+    list_select_related = ("started_by",)
+
+
+class ModuleUploadTokenAdmin(ViewOnlyAdminMixin, admin.ModelAdmin):
+    """Only the hash is stored - nothing here reveals a token."""
+    list_display = ("device", "flash", "created_at", "created_by", "last_used_at", "revoked_at")
+    list_filter = (("revoked_at", admin.EmptyFieldListFilter),)
+    search_fields = ("device__device_id",)
+    exclude = ("token_hash",)
+
+
+class ModuleMeasurementAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
+    list_display = ("mess_id", "device", "measured_at", "received_at", "source", "r_ohm", "r_status", "passed",
+                    "battery_mv", "firmware")
+    list_filter = ("r_status", "passed", "source")
+    search_fields = ("mess_id", "device__device_id")
+    readonly_fields = ("payload_pretty",)
+    exclude = ("payload",)
+
+    @admin.display(description="Payload")
+    def payload_pretty(self, obj):
+        return pretty_json(obj.payload)
+
+
+# ==============================================================================================
 # Digital production record dm (docs/specs/fertigung.md, werk/production.py, rolls.py, werk_users.py)
 
 
@@ -304,6 +355,10 @@ WERK_ADMINS = [
     (FactorySensor, FactorySensorAdmin),
     (SiteMeasurement, SiteMeasurementAdmin),
     (MeasuringModule, MeasuringModuleAdmin),
+    (ModuleConfigTemplate, ModuleConfigTemplateAdmin),
+    (ModuleFlash, ModuleFlashAdmin),
+    (ModuleUploadToken, ModuleUploadTokenAdmin),
+    (ModuleMeasurement, ModuleMeasurementAdmin),
     (WerkUser, WerkUserAdmin),
     (ProductionSheet, ProductionSheetAdmin),
     (ProductionEntry, ProductionEntryAdmin),

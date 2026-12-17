@@ -14,6 +14,10 @@
                             the measuring modules' QR login and reservations
                             (werk/module_access.py)
 - messmodule/...            the inventory of the measuring modules (werk/modules.py)
+- modul-konfig/..., lcd349/firmware/..., messmodule/<modul>/{flash,verlauf,messungen}
+                            the display modules (ESP32S3_LCD349_Rx): their
+                            configurations, flashing and their own uploads
+                            (werk/module_configs.py, module_uploads.py)
 
 Until 26.11.2026 the site routes were /v1/location/<projekt>/sensor/ and
 /v1/location/<projekt>/messungen - removed, not redirected.
@@ -37,6 +41,16 @@ from progeo.werk.manusensor_views import (
     ModuleCodesView,
     ModuleLoginView,
     ModuleReservationView,
+)
+from progeo.werk.module_views import (
+    ModuleConfigsView,
+    ModuleConfigView,
+    ModuleFirmwareFileView,
+    ModuleFirmwareListView,
+    ModuleFlashResultView,
+    ModuleFlashView,
+    ModuleHistoryView,
+    ModuleUploadView,
 )
 from progeo.werk.views import (
     ProductionEntriesView,
@@ -72,6 +86,16 @@ urlpatterns = [
     # The inventory of the measuring modules (staff, werk/modules.py).
     re_path(r'^messmodule/?$', MeasuringModulesView.as_view()),
     re_path(rf'^messmodule/{MODULE}/?$', MeasuringModuleView.as_view()),
+    # The display modules (ESP32S3_LCD349_Rx): configurations, flashing, their own uploads.
+    re_path(r'^modul-konfig/?$', ModuleConfigsView.as_view()),
+    re_path(r'^modul-konfig/(?P<pk>\d{1,9})/?$', ModuleConfigView.as_view()),
+    re_path(r'^lcd349/firmware/?$', ModuleFirmwareListView.as_view()),
+    re_path(r'^lcd349/firmware/(?P<bundle>[A-Za-z0-9][A-Za-z0-9._-]{0,99})/?$', ModuleFirmwareFileView.as_view()),
+    re_path(rf'^messmodule/{MODULE}/flash/?$', ModuleFlashView.as_view()),
+    re_path(rf'^messmodule/{MODULE}/flash/(?P<flash>\d{{1,9}})/ergebnis/?$', ModuleFlashResultView.as_view()),
+    re_path(rf'^messmodule/{MODULE}/verlauf/?$', ModuleHistoryView.as_view()),
+    # The module itself, with its token (as the firmware sends it: without the slash).
+    re_path(rf'^messmodule/{MODULE}/messungen/?$', ModuleUploadView.as_view()),
     # The factory values; the staff page (/staff/sensors/): the site measurements of a factory sensor.
     re_path(r'^sensoren/?$', FactorySensorsView.as_view()),
     re_path(r'^sensoren/(?P<pk>\d+)/messungen/?$', FactorySensorMeasurementsView.as_view()),

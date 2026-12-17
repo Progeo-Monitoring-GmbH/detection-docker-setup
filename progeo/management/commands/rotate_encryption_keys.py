@@ -16,7 +16,8 @@ Re-encrypted: the 2FA keys (TwoFactorDevice.secret, helper/two_factor.py)
 the device commands' payloads/results/files (ProgeoDeviceCommand, in
 "default" and every project database) and the LUA Flasher's router
 credentials, router backups and device profiles (progeo/flasher - by SQL on
-its tables, so also while FLASHER_ENABLED is off) and the interface config's
+its tables, so also while FLASHER_ENABLED is off) and the Wi-Fi passwords of
+the display modules' configurations (werk, same key), the interface config's
 secrets (SMTP/Esendex passwords, messenger tokens, the owners' SMTP logins -
 helper/config_secrets.py). Removed: the login patterns (LoginPattern,
 helper/pattern_login.py) once the SECRET_KEY is new - they are stored as a
@@ -49,6 +50,8 @@ FLASHER_COLUMNS = (
     ("flasher_routercredentials", "secret"),
     ("flasher_routerbackup", "content"),
     ("flasher_flasherprofileversion", "content"),
+    # The display modules' configurations (progeo/werk/module_configs.py) use the same key.
+    ("werk_moduleconfigtemplate", "secret"),
 )
 
 
