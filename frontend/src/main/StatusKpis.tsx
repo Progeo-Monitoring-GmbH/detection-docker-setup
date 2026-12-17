@@ -1,14 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Spinner } from 'react-bootstrap';
 import { useTranslation } from 'react-i18next';
 import KpiStrip from '../components/ui/kit/KpiStrip';
+import type { SensorHeatmapResponse } from '../components/device/sensorHeatmapTypes';
 import { formatRelativeTime, formatTimeUntil } from './dateFormat';
 import {
   type AnlageStatus,
   severityColor,
   type VerdachtsstelleCluster,
 } from './locationStatusData';
-import { anlageColor, kpiSummaryOf, objektstatusOf } from './locationStatusViewData';
+import {
+  anlageColor,
+  highestReadingOf,
+  kpiSummaryOf,
+  objektstatusOf,
+  rangeWindow,
+} from './locationStatusViewData';
 import { formatRatio, formatReading, formatThreshold } from '../components/device/readingUnit';
 import useReadingUnit from '../components/device/useReadingUnit';
 
@@ -71,6 +78,9 @@ const StatusKpis = ({
   clusters,
   openSuspicions,
   threshold,
+  history,
+  isLatest,
+  rangeDays,
   anlage,
   now,
 }: {
@@ -79,7 +89,13 @@ const StatusKpis = ({
    * points); null: one per sensor. */
   openSuspicions: number | null;
   threshold: number | null;
+  /** The history shown - the highest reading is the picked range's. */
+  history: SensorHeatmapResponse | null;
+  /** "Letzte Messung": the newest value per sensor instead of a range. */
+  isLatest: boolean;
+  rangeDays: number;
   anlage: Anlage;
+  /** When the history arrived - the end of the range. */
   now: number;
 }) => {
   const { t } = useTranslation();
@@ -91,10 +107,11 @@ const StatusKpis = ({
   );
   const anlageNote = useAnlageNote(anlage, tileNow);
   const { unit } = useReadingUnit();
-  const { worstSeverity, openCount, highestReading, highestRatio, highestPulldown } = kpiSummaryOf(
-    clusters,
-    openSuspicions,
-    threshold,
+  const { worstSeverity, openCount } = kpiSummaryOf(clusters, openSuspicions);
+  const { highestReading, highestRatio, highestPulldown, highestThreshold } = useMemo(
+    () =>
+      highestReadingOf(history, isLatest ? null : rangeWindow(now, rangeDays, 0), threshold),
+    [history, isLatest, now, rangeDays, threshold],
   );
   const anlageLoading = anlage.state === 'loading';
   const objektstatus = objektstatusOf(worstSeverity, openCount, anlage.state);
@@ -127,9 +144,9 @@ const StatusKpis = ({
               ? formatRatio(highestRatio)
               : formatReading(highestReading, { unit, pulldown: highestPulldown }),
           note:
-            unit !== 'ratio' && threshold != null
+            unit !== 'ratio' && highestThreshold != null
               ? t('status_kpi_max_value_threshold', {
-                  threshold: formatThreshold(threshold, { unit, pulldown: highestPulldown }),
+                  threshold: formatThreshold(highestThreshold, { unit, pulldown: highestPulldown }),
                 })
               : t('status_kpi_max_value_ratio_note'),
         },

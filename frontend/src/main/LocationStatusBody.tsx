@@ -162,6 +162,9 @@ const LocationStatusBody = ({
         clusters={clusters.clusters}
         openSuspicions={suspicions.openSuspicions}
         threshold={threshold}
+        history={shown.history}
+        isLatest={ranges.isLatest}
+        rangeDays={ranges.rangeDays}
         anlage={anlageStatusOf(
           ranges.measurementRange,
           ranges.measurementRangeFailed,

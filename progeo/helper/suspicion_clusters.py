@@ -36,7 +36,9 @@ helper/weighted_heatmap.py:
 Safety rule: a sensor that is still active (an alarm not normalized) never
 disappears - a group of step 6 with an active sensor is a point. Groups of
 weak resolved sensors only are dropped: they are what the aggregation is
-meant to hide. A sensor without a position on a Lageplan can't be
+meant to hide - except on an mx system (keeps_resolved): a hole in its
+sealing only shows while it rains, a dry spell resolves the alarm, so a
+resolved group is still a suspected leak and stays a point. A sensor without a position on a Lageplan can't be
 aggregated - it is a point of its own (no x/y).
 
 Each point carries the alarm history of its sensors (newest first, at most
@@ -79,6 +81,16 @@ PAD_SIGMAS = 3.0
 HISTORY_LIMIT = 1000
 
 STATE_ORDER = {"geloest": 0, "quittiert": 1, "neu": 2}
+
+
+def keeps_resolved(project_type) -> bool:
+    """Whether a product's resolved suspicion points stay shown: smartex
+    mx-PEEL / mx-va / mx-al - a hole in the sealing is only measurable while
+    it rains; once it is dry again the alarm resolves, the leak doesn't."""
+    from progeo.v1.models import ProgeoLocation
+
+    types = ProgeoLocation.PROJECT_TYPE_CHOICES
+    return project_type in {types.SMARTEX_MX_PEEL, types.SMARTEX_MX_VA, types.SMARTEX_MX_AL}
 SEVERITY_ORDER = {"beobachten": 0, "alarm": 1, "kritisch": 2}
 
 
@@ -163,13 +175,15 @@ def _point(members, x, y, strength, value):
     }
 
 
-def compute_points(sensors, all_positions) -> list[dict]:
+def compute_points(sensors, all_positions, keep_resolved=False) -> list[dict]:
     """The computed suspicion points of one plan.
 
     sensors: the over-threshold sensors - dicts with sensor_id, x, y,
         weight, state, active, severity, max_value, exceedance, first_seen,
         last_seen, readings, alarm_ids, pending_ack_alarm_ids (and lageplan).
     all_positions: [(x, y)] of every sensor on the plan (the spacing).
+    keep_resolved: a group of resolved sensors only is a point too (mx
+        systems, keeps_resolved) instead of being dropped.
     Returns the points, strongest first."""
     sensors = [sensor for sensor in sensors if sensor.get("x") is not None and sensor.get("y") is not None]
     if not sensors:
@@ -222,9 +236,10 @@ def compute_points(sensors, all_positions) -> list[dict]:
         for (cx, cy, value), group in zip(centers, members, strict=False)
         if group
     ]
-    # Never hide an alarm that is still open - nearby ones as one point.
+    # Never hide an alarm that is still open - nearby ones as one point
+    # (on an mx system a resolved one neither).
     for group in _neighbour_groups(leftover, link):
-        if any(sensor.get("active") for sensor in group):
+        if keep_resolved or any(sensor.get("active") for sensor in group):
             x, y = _weighted_centre(group)
             points.append(_point(group, x, y, 0.0, 0.0))
     points.sort(key=lambda point: (-STATE_ORDER.get(point["state"], 0), -point["strength"]))
@@ -365,6 +380,7 @@ def computed_suspicion_points(location, db_name: str, clusters) -> tuple[list[di
             sensors_by_plan.setdefault(plan_id, []).append(sensor)
 
     plans = {plan.pk: plan for plan in ProgeoLageplan.objects.using(db_name).filter(location=location)}
+    keep_resolved = keeps_resolved(location.project_type)
     points, sigmas = [], {}
     for plan_id, sensors in sensors_by_plan.items():
         all_positions = by_plan.get(plan_id, [])
@@ -372,7 +388,7 @@ def computed_suspicion_points(location, db_name: str, clusters) -> tuple[list[di
         plan = plans.get(plan_id)
         calibrated = plan is not None and plan_meters.is_calibrated(plan)
         size = plan_meters.image_size(plan) if calibrated else None
-        for point in compute_points(sensors, all_positions):
+        for point in compute_points(sensors, all_positions, keep_resolved):
             meters = plan_meters.point_meters(point["x"], point["y"], plan, size) if calibrated and size else None
             point["x_m"] = round(meters[0], 2) if meters else None
             point["y_m"] = round(meters[1], 2) if meters else None

@@ -94,8 +94,20 @@ describe('productStatusProfile', () => {
     );
   });
 
+  it('keeps the resolved Verdachtsstellen of the mx systems only', () => {
+    [7, 8, 9].forEach((value) => expect(productStatusProfile(value).keepsResolved).toBe(true));
+    [0, 1, 2, 3, 10, 11, 99, null].forEach((value) =>
+      expect(productStatusProfile(value).keepsResolved).toBe(false),
+    );
+  });
+
   it('gives every product without its own profile the plain heatmap', () => {
-    expect(productStatusProfile(2)).toEqual({ visualization: 'heatmap', sensorTable: false, heatSpread: 'field' });
+    expect(productStatusProfile(2)).toEqual({
+      visualization: 'heatmap',
+      sensorTable: false,
+      heatSpread: 'field',
+      keepsResolved: false,
+    });
     expect(productStatusProfile(42)).toEqual(productStatusProfile(null));
   });
 });

@@ -1,5 +1,8 @@
 import { framesOf, seriesOf } from '../components/device/heatmapData';
-import type { SensorHeatmapResponse } from '../components/device/sensorHeatmapTypes';
+import type {
+  SensorHeatmapPoint,
+  SensorHeatmapResponse,
+} from '../components/device/sensorHeatmapTypes';
 import {
   defaultStepForRange,
   type HeatmapStep,
@@ -7,6 +10,7 @@ import {
 } from '../components/device/heatmapSteps';
 import {
   type AnlageState,
+  finiteValue,
   highestOf,
   type VerdachtsstelleCluster,
   worstSeverityOf,
@@ -106,30 +110,93 @@ export const devicesOfKind = (
 export const deviceLabelOf = (device: RequestableDevice) =>
   device.label || device.display_name || device.chip_id || `#${device.id}`;
 
-/** The KPI strip's numbers: the worst open severity, the open
+/** The KPI strip's numbers: the worst open severity and the open
  * Verdachtsstellen (`openSuspicions` - the computed points - if given, else
- * one per open cluster) and the highest reading of all clusters. */
+ * one per open cluster). */
 export const kpiSummaryOf = (
   clusters: readonly VerdachtsstelleCluster[],
   openSuspicions: number | null,
-  /** The location's threshold - for clusters without their own. */
-  threshold: number | null = null,
 ) => {
   const openClusters = clusters.filter(
     (cluster) => cluster.state !== 'geloest',
   );
-  const highestReading = highestOf(clusters.map((cluster) => cluster.max_value));
   return {
     worstSeverity: worstSeverityOf(openClusters),
     openCount: openSuspicions ?? openClusters.length,
-    highestReading,
-    /** The highest reading's ratio to its threshold - what customers see. */
-    highestRatio: highestOf(
-      clusters.map((cluster) => readingRatio(cluster.max_value, cluster.threshold ?? threshold)),
-    ),
-    /** The pulldown of the sensor with the highest reading (staff: Ω). */
-    highestPulldown:
-      clusters.find((cluster) => highestReading != null && cluster.max_value === highestReading)?.pulldown ?? null,
+  };
+};
+
+type SensorReading = {
+  value: number;
+  threshold: number | null;
+  pulldown: number | null;
+  disabled: boolean;
+};
+
+/** Per sensor of the history its newest value ("Letzte Messung", `window`
+ * null) or its highest of the window's measurements. */
+const sensorReadingsOf = (
+  history: SensorHeatmapResponse,
+  window: Pick<HeatmapWindow, 'from' | 'to'> | null,
+  threshold: number | null,
+): SensorReading[] => {
+  const timestamps = history.timestamps ?? [];
+  const counted = timestamps.map(
+    (seconds) => window == null || (seconds * 1000 >= window.from && seconds * 1000 <= window.to),
+  );
+  const pointOf = new Map<string, SensorHeatmapPoint>();
+  (history.sensor_points ?? []).forEach((point) => {
+    const key = String(point.pos);
+    if (!pointOf.has(key)) {
+      pointOf.set(key, point);
+    }
+  });
+  return Object.entries(history.data ?? {}).flatMap(([key, series]) => {
+    const values = (Array.isArray(series) ? series : [])
+      .filter((_, index) => counted[index])
+      .map(finiteValue)
+      .filter((value): value is number => value != null);
+    const value = window == null ? (values[values.length - 1] ?? null) : highestOf(values);
+    if (value == null) {
+      return [];
+    }
+    const point = pointOf.get(key);
+    return [
+      {
+        value,
+        threshold: point?.threshold ?? threshold,
+        pulldown: point?.pulldown ?? null,
+        disabled: Boolean(point?.disabled),
+      },
+    ];
+  });
+};
+
+/**
+ * The KPI strip's highest reading - of the shown range's measurements
+ * (`window`; null: "Letzte Messung", the newest value per sensor): the
+ * highest value, the highest ratio to a sensor's threshold (what customers
+ * see), and that sensor's pulldown and threshold (staff: Ω, the note).
+ * Disabled sensors count only when all are.
+ */
+export const highestReadingOf = (
+  history: SensorHeatmapResponse | null,
+  window: Pick<HeatmapWindow, 'from' | 'to'> | null,
+  /** The location's threshold - for sensors without their own. */
+  threshold: number | null,
+) => {
+  const readings = history ? sensorReadingsOf(history, window, threshold) : [];
+  const enabled = readings.filter((reading) => !reading.disabled);
+  const counted = enabled.length ? enabled : readings;
+  const highest = counted.reduce<SensorReading | null>(
+    (best, reading) => (best == null || reading.value > best.value ? reading : best),
+    null,
+  );
+  return {
+    highestReading: highest?.value ?? null,
+    highestRatio: highestOf(counted.map((reading) => readingRatio(reading.value, reading.threshold))),
+    highestPulldown: highest?.pulldown ?? null,
+    highestThreshold: highest?.threshold ?? threshold,
   };
 };
 

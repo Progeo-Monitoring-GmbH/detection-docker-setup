@@ -71,6 +71,7 @@ const render = (
   clusters: VerdachtsstelleCluster[],
   onAcknowledge: (cluster: VerdachtsstelleCluster) => void = () => undefined,
   onShowMoment?: (at: string) => void,
+  keepResolved?: boolean,
 ) =>
   act(() =>
     root.render(
@@ -83,6 +84,7 @@ const render = (
         onAcknowledge={onAcknowledge}
         readOnly={false}
         onShowMoment={onShowMoment}
+        keepResolved={keepResolved}
       />,
     ),
   );
@@ -103,6 +105,13 @@ describe('VerdachtsstellenPanel', () => {
     act(() => (byTestId('verdachtsstellen-resolved-toggle') as HTMLButtonElement).click());
     expect(rowIds('verdachtsstellen-resolved-list')).toEqual(['b']);
     expect(byTestId('verdachtsstellen-resolved-toggle')?.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('keeps the resolved clusters in the list on an mx system (keepResolved)', () => {
+    render([cluster('a', 1, 'neu'), cluster('b', 2, 'geloest')], undefined, undefined, true);
+    expect(rowIds('verdachtsstellen-list')).toEqual(['a', 'b']);
+    expect(byTestId('verdachtsstellen-resolved')).toBeNull();
+    expect(byTestId('verdachtsstellen-empty')).toBeNull();
   });
 
   it('shows the empty note when every cluster is resolved', () => {

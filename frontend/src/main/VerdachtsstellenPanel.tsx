@@ -24,6 +24,9 @@ type VerdachtsstellenPanelProps = {
   onAcknowledge: (cluster: VerdachtsstelleCluster) => void;
   /** Demo view: no write actions. */
   readOnly: boolean;
+  /** Resolved ones stay in the list, no "Resolved (n)" section (mx systems -
+   * a dry spell resolves an alarm, not the leak). */
+  keepResolved?: boolean;
   /** Right of the title (the staff's Berechnet / Je Sensor switch). */
   headerActions?: ReactNode;
   /** Sets the plan's time slider to a moment (ISO-8601) - the first detection. */
@@ -36,7 +39,8 @@ type VerdachtsstellenPanelProps = {
 
 /** The Verdachtsstellen (suspected leaks) of the location, each expandable
  * to its alarm history and acknowledgement. Resolved ones are not in the
- * default view: they wait in a collapsed "Resolved (n)" section. */
+ * default view: they wait in a collapsed "Resolved (n)" section - except
+ * with keepResolved (mx systems). */
 const VerdachtsstellenPanel = (props: VerdachtsstellenPanelProps) => {
   const { sensorLabel, onAcknowledge, headerActions } = props;
   const { t } = useTranslation();
@@ -81,11 +85,11 @@ type BodyProps = VerdachtsstellenPanelProps & {
 
 /** Denied, or the open Verdachtsstellen (or "none") and the resolved section. */
 const VerdachtsstellenBody = (props: BodyProps) => {
-  const { clusters, denied } = props;
+  const { clusters, denied, keepResolved = false } = props;
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [showResolved, setShowResolved] = useState(false);
-  const { open, resolved } = splitResolved(clusters);
+  const { open, resolved } = splitResolved(clusters, keepResolved);
 
   const list = (clusterList: VerdachtsstelleCluster[], testId: string) => (
     <ClusterList

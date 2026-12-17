@@ -485,6 +485,16 @@ describe('splitResolved', () => {
   it('gives two empty lists without clusters', () => {
     expect(splitResolved([])).toEqual({ open: [], resolved: [] });
   });
+
+  it('keeps the resolved ones in the default view with keepResolved (mx systems)', () => {
+    const clusters = [
+      { id: 'a', state: 'geloest' },
+      { id: 'b', state: 'neu' },
+    ] as Pick<VerdachtsstelleCluster, 'id' | 'state'>[];
+    const { open, resolved } = splitResolved(clusters, true);
+    expect(open.map((cluster) => cluster.id)).toEqual(['a', 'b']);
+    expect(resolved).toEqual([]);
+  });
 });
 
 describe('sensorNameOf', () => {

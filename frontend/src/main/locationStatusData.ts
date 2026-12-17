@@ -111,12 +111,19 @@ const lowestOf = (values: Iterable<number | null | undefined>) => {
  * The Verdachtsstellen of the default view and the resolved ones apart: a
  * cluster whose state is "geloest" (no alarm of its sensor open anymore) is
  * not shown by default - it stays reachable in the collapsed "Resolved"
- * section. Both keep the order they came in.
+ * section. Both keep the order they came in. `keepResolved` (mx systems,
+ * ProductStatusProfile.keepsResolved): every one stays in the default view.
  */
-export const splitResolved = <T extends Pick<VerdachtsstelleCluster, 'state'>>(clusters: readonly T[]) => ({
-  open: clusters.filter((cluster) => cluster.state !== 'geloest'),
-  resolved: clusters.filter((cluster) => cluster.state === 'geloest'),
-});
+export const splitResolved = <T extends Pick<VerdachtsstelleCluster, 'state'>>(
+  clusters: readonly T[],
+  keepResolved = false,
+) =>
+  keepResolved
+    ? { open: [...clusters], resolved: [] as T[] }
+    : {
+        open: clusters.filter((cluster) => cluster.state !== 'geloest'),
+        resolved: clusters.filter((cluster) => cluster.state === 'geloest'),
+      };
 
 /** A copy of `set` with `value` added, or removed when it was in it. */
 export const toggledSet = <T>(set: Set<T>, value: T) => {

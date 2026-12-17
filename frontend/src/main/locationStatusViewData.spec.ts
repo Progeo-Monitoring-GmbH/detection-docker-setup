@@ -9,6 +9,7 @@ import {
   deviceLabelOf,
   devicesOfKind,
   heatmapStepOf,
+  highestReadingOf,
   kpiSummaryOf,
   liveMeasurementToast,
   objektstatusOf,
@@ -144,25 +145,17 @@ describe('the measurement request', () => {
 });
 
 describe('kpiSummaryOf', () => {
-  it('takes the worst open severity, counts the open clusters and the highest reading of all', () => {
+  it('takes the worst open severity and counts the open clusters', () => {
     const summary = kpiSummaryOf(
       [
         cluster({ severity: 'beobachten', max_value: 120 }),
         cluster({ severity: 'alarm', max_value: 340 }),
-        // Resolved: no severity, not open - but its reading counts.
+        // Resolved: no severity, not open.
         cluster({ severity: 'kritisch', state: 'geloest', max_value: 900 }),
       ],
       null,
-      300,
     );
-    expect(summary).toEqual({
-      worstSeverity: 'alarm',
-      openCount: 2,
-      highestReading: 900,
-      // Against the location's threshold (the clusters have none of their own).
-      highestRatio: 3,
-      highestPulldown: null,
-    });
+    expect(summary).toEqual({ worstSeverity: 'alarm', openCount: 2 });
   });
 
   it('counts the computed points instead when given', () => {
@@ -171,13 +164,73 @@ describe('kpiSummaryOf', () => {
   });
 
   it('is calm without clusters', () => {
-    expect(kpiSummaryOf([], null)).toEqual({
-      worstSeverity: null,
-      openCount: 0,
+    expect(kpiSummaryOf([], null)).toEqual({ worstSeverity: null, openCount: 0 });
+  });
+});
+
+describe('highestReadingOf', () => {
+  const T0 = Date.UTC(2026, 11, 1);
+  // Sensor 1: 900 ten days ago, 200 / 250 in the last day; sensor 2 has its
+  // own threshold (100) and the pulldown 4.
+  const readings: SensorHeatmapResponse = {
+    timestamps: [(T0 - 10 * DAY_MS) / 1000, (T0 - DAY_MS / 2) / 1000, T0 / 1000],
+    data: { '1': [900, 200, 250], '2': [50, 180, null] },
+    sensor_points: [
+      { pos: 1, x: 0, y: 0 },
+      { pos: 2, x: 0, y: 0, threshold: 100, pulldown: 4 },
+    ],
+  };
+  const lastDay = { from: T0 - DAY_MS, to: T0 };
+
+  it('takes the highest reading of the range only', () => {
+    expect(highestReadingOf(readings, lastDay, 300)).toEqual({
+      highestReading: 250,
+      // Sensor 2 against its own threshold: 180 / 100.
+      highestRatio: 1.8,
+      highestPulldown: null,
+      highestThreshold: 300,
+    });
+    expect(
+      highestReadingOf(readings, { from: T0 - 30 * DAY_MS, to: T0 }, 300).highestReading,
+    ).toBe(900);
+  });
+
+  it('"Letzte Messung": the newest value per sensor', () => {
+    expect(highestReadingOf(readings, null, 300)).toEqual({
+      highestReading: 250,
+      highestRatio: 1.8,
+      highestPulldown: null,
+      highestThreshold: 300,
+    });
+  });
+
+  it('leaves disabled sensors out while others are enabled', () => {
+    const withDisabled: SensorHeatmapResponse = {
+      ...readings,
+      sensor_points: [
+        { pos: 1, x: 0, y: 0, disabled: true },
+        { pos: 2, x: 0, y: 0, threshold: 100, pulldown: 4 },
+      ],
+    };
+    expect(highestReadingOf(withDisabled, lastDay, 300)).toEqual({
+      highestReading: 180,
+      highestRatio: 1.8,
+      highestPulldown: 4,
+      highestThreshold: 100,
+    });
+  });
+
+  it('is empty without a history or readings in the range', () => {
+    const none = {
       highestReading: null,
       highestRatio: null,
       highestPulldown: null,
-    });
+      highestThreshold: 300,
+    };
+    expect(highestReadingOf(null, lastDay, 300)).toEqual(none);
+    expect(
+      highestReadingOf(readings, { from: T0 + DAY_MS, to: T0 + 2 * DAY_MS }, 300),
+    ).toEqual(none);
   });
 });
 

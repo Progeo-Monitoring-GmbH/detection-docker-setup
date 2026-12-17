@@ -315,8 +315,9 @@ describe('LocationStatusView', () => {
     expect(byTestId('status-kpis')?.textContent).toContain(
       'status_kpi_note_open:{"count":1}',
     );
-    // The highest reading as its ratio to the threshold (412 mV of 250 mV).
-    expect(byTestId('status-kpis')?.textContent).toContain('1.65x');
+    // The highest reading of the range's measurements as its ratio to the
+    // threshold (400 mV of 250 mV) - not the cluster's 412 mV.
+    expect(byTestId('status-kpis')?.textContent).toContain('1.60x');
     expect(byTestId('status-kpis')?.textContent).toContain(
       'status_kpi_anlage_online',
     );

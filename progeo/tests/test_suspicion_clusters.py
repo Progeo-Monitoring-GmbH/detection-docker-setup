@@ -82,6 +82,26 @@ def test_a_single_weak_resolved_sensor_is_dropped():
     assert [point["sensor_ids"] for point in points] == [[1, 2, 3]]
 
 
+def test_an_mx_system_keeps_a_weak_resolved_sensor():
+    """mx: a hole in the sealing only shows while it rains - a dry spell
+    resolves the alarm, not the leak."""
+    sensors = [
+        _sensor(1, 0.1, 0.1, weight=5), _sensor(2, 0.2, 0.1, weight=5), _sensor(3, 0.1, 0.2, weight=5),
+        _sensor(9, 0.9, 0.9, weight=0.5, state="geloest", active=False),
+    ]
+
+    points = sc.compute_points(sensors, GRID, keep_resolved=True)
+
+    assert sorted(point["sensor_ids"] for point in points) == [[1, 2, 3], [9]]
+    resolved = next(point for point in points if point["sensor_ids"] == [9])
+    assert (resolved["state"], resolved["active"]) == ("geloest", False)
+
+
+@pytest.mark.parametrize("project_type, kept", [(7, True), (8, True), (9, True), (1, False), (3, False), (11, False)])
+def test_only_the_mx_systems_keep_resolved_points(project_type, kept):
+    assert sc.keeps_resolved(project_type) is kept
+
+
 def test_a_weak_but_active_sensor_is_never_hidden():
     sensors = [
         _sensor(1, 0.1, 0.1, weight=5), _sensor(2, 0.2, 0.1, weight=5), _sensor(3, 0.1, 0.2, weight=5),
@@ -229,6 +249,29 @@ def test_api_an_alarm_triggered_before_the_window_but_active_in_it_counts(api_cl
 
     assert [point["sensor_ids"] for point in week["points"]] == [[sensor]]
     assert week["points"][0]["active"] is False
+
+
+@pytest.mark.parametrize("project_type, kept", [(7, True), (9, True), (1, False)])
+def test_api_a_resolved_suspicion_stays_on_an_mx_system(api_client, project_type, kept):
+    account = f.make_account()
+    location = f.make_location(account, project_type=project_type)
+    device = f.make_device(location, mac="AA:EE")
+    for index, (x, y) in enumerate(GRID, start=1):
+        f.make_measure_point(location, index, nx=x, ny=y, x=x, y=y)
+    corner = [_sensor_at(0.1, 0.1), _sensor_at(0.2, 0.1), _sensor_at(0.1, 0.2)]
+    for sensor in corner:
+        f.make_alarm(device, sensor_id=sensor, value=500, triggered_ago=f.minutes(30))
+    # Weak, far away and dry again: resolved.
+    dried = _sensor_at(0.8, 0.8)
+    f.make_alarm(device, sensor_id=dried, value=110, triggered_ago=timedelta(days=2), normalized_ago=timedelta(days=1))
+    api_client.force_authenticate(user=f.make_user(perms=MEASURE, accounts=[account]))
+
+    points = {tuple(point["sensor_ids"]): point for point in _computed(api_client, location)["points"]}
+
+    assert tuple(sorted(corner)) in points
+    assert ((dried,) in points) is kept
+    if kept:
+        assert points[(dried,)]["state"] == "geloest"
 
 
 def test_api_skips_disabled_sensors(api_client, peel_world):

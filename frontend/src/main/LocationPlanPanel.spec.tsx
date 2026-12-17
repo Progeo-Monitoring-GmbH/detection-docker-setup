@@ -65,6 +65,7 @@ const productOf = (visualization: PlanVisualization, heatSpread: ProductStatusPr
   visualization,
   sensorTable: false,
   heatSpread,
+  keepsResolved: false,
 });
 
 const render = (

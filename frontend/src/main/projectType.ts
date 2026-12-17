@@ -78,6 +78,10 @@ export type ProductStatusProfile = {
   /** The heat views ('heatmap', 'lines'): how far the heat radiates - 'glow'
    * keeps it to a halo along the sensors. */
   heatSpread: HeatSpread;
+  /** Resolved Verdachtsstellen stay in the list (smartex mx-PEEL / mx-va /
+   * mx-al): a hole in the sealing only shows while it rains - once it is dry
+   * the alarm resolves, the leak doesn't (backend keeps_resolved). */
+  keepsResolved: boolean;
 };
 
 /** Every product without its own profile (geologger, unknown, development,
@@ -86,18 +90,19 @@ const DEFAULT_STATUS_PROFILE: ProductStatusProfile = {
   visualization: 'heatmap',
   sensorTable: false,
   heatSpread: 'field',
+  keepsResolved: false,
 };
 
 const PRODUCT_STATUS_PROFILES: Record<number, ProductStatusProfile> = {
   // smartex® dm: the band lines' colour is the reading - the heat only glows along them.
-  1: { visualization: 'lines', sensorTable: true, heatSpread: 'glow' },
-  3: { visualization: 'tiles', sensorTable: false, heatSpread: 'field' }, // smartex® is
-  7: { visualization: 'heatmap', sensorTable: false, heatSpread: 'field' }, // smartex® mx-PEEL
-  8: { visualization: 'segments', sensorTable: false, heatSpread: 'field' }, // smartex® mx-va
+  1: { visualization: 'lines', sensorTable: true, heatSpread: 'glow', keepsResolved: false },
+  3: { visualization: 'tiles', sensorTable: false, heatSpread: 'field', keepsResolved: false }, // smartex® is
+  7: { visualization: 'heatmap', sensorTable: false, heatSpread: 'field', keepsResolved: true }, // smartex® mx-PEEL
+  8: { visualization: 'segments', sensorTable: false, heatSpread: 'field', keepsResolved: true }, // smartex® mx-va
   // smartex® mx-al: the heatmap as on /analyse - one field per heat
   // limitation (one sensor each), none shining into the next (heatAreas.ts).
-  9: { visualization: 'heatmap', sensorTable: false, heatSpread: 'field' },
-  11: { visualization: 'points', sensorTable: true, heatSpread: 'field' }, // smartex® vt
+  9: { visualization: 'heatmap', sensorTable: false, heatSpread: 'field', keepsResolved: true },
+  11: { visualization: 'points', sensorTable: true, heatSpread: 'field', keepsResolved: false }, // smartex® vt
   // smartex® io has no samples - its status page shows climate charts
   // (LocationClimatePanels), no plan.
 };

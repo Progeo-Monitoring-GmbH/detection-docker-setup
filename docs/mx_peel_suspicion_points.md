@@ -26,6 +26,8 @@ Code: [progeo/helper/suspicion_clusters.py](../progeo/helper/suspicion_clusters.
 
 **Safety rule:** an *active* sensor (an alarm not yet normalized) never disappears. A bundle of step 6 with an active sensor is a point, even a bundle of one. Bundles of weak, already resolved sensors only are dropped; hiding those is the purpose of the aggregation.
 
+**mx systems keep resolved points:** on smartex® mx-PEEL, mx-va and mx-al (project types 7, 8, 9; `keeps_resolved`) a resolved bundle is a point too. A hole in the sealing is only measurable while it rains; once it is dry again the alarm resolves, but the leak is still there. The staff's "Per sensor" list of these products shows its resolved Verdachtsstellen in the list itself instead of the collapsed "Resolved" section. Within the selected period, a resolved point stays shown in grey.
+
 **Unplaced sensors:** a sensor without a position on a Lageplan (no measure point, or one without coordinates) can't be aggregated. It becomes a point of its own with `x`/`y`/`lageplan` null: listed with its letter and "not placed on the Lageplan", but without a ring on the plan. Disabled sensors are left out.
 
 Each Lageplan (view) of a location gets its own calculation, in its own coordinates.

@@ -35,7 +35,7 @@ AREA_MODULES = {
     "demo": "demo_account_areas demo_view e2e_accounts",
     "devices": """
         controller_qrcodes controller_wifi device_commands device_thresholds device_legacy_query legacy_query_token
-        device_lorawan device_overview device_provisioning device_statistics_api device_sms device_status_job m5_device
+        device_lorawan device_overview measure_overlaps device_provisioning device_statistics_api device_sms device_status_job m5_device
         find_shared_device_hashes legacy_query_guard
         firmware_update firmware_upload router_firmware manusensor dm_orders production production_overview server_time werk_app
         modules module_access

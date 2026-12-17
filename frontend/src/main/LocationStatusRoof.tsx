@@ -60,6 +60,7 @@ const SuspicionColumn = ({
   sensors,
   isStaff,
   demo,
+  keepResolved,
   onSensorHover,
   onShowMoment,
   onPlanSelect,
@@ -70,6 +71,8 @@ const SuspicionColumn = ({
   sensors: Sensors;
   isStaff: boolean;
   demo: boolean;
+  /** Resolved Verdachtsstellen stay listed (ProductStatusProfile.keepsResolved). */
+  keepResolved: boolean;
   onSensorHover: (sensorId: number | null) => void;
   onShowMoment: (iso: string, plan?: number | null) => void;
   /** A computed point picked: the plan to its Lageplan. */
@@ -109,6 +112,7 @@ const SuspicionColumn = ({
       acknowledging={clusters.acknowledging}
       onAcknowledge={clusters.acknowledge}
       readOnly={demo}
+      keepResolved={keepResolved}
       headerActions={suspicionSwitch}
       onShowMoment={onShowMoment}
       highlightedId={highlightedId}
@@ -197,6 +201,7 @@ const LocationStatusRoof = ({
             sensors={sensors}
             isStaff={isStaff}
             demo={demo}
+            keepResolved={product.keepsResolved}
             onSensorHover={settings.setHoveredSensor}
             onShowMoment={onShowMoment}
             onPlanSelect={settings.showPlan}
