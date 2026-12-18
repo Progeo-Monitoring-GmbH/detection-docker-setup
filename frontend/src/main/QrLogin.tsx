@@ -8,7 +8,7 @@ import { internalPath } from '../internalPath';
 import AuthPage, { AuthLinks } from '../components/auth/AuthPage';
 import { useLatestRef } from '../components/ui/useLatestRef';
 
-export const QR_LOGIN_URL = '/api/auth-support/qr-login/';
+const QR_LOGIN_URL = '/api/auth-support/qr-login/';
 
 /**
  * The login QR code of Mein Konto and the staff export (/login/qr/#<token>,

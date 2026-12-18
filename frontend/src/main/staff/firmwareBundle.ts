@@ -13,14 +13,14 @@ import { unzipSync } from 'fflate';
  */
 
 /** keys/firmware-signing.pub.json: key id -> raw Ed25519 public key (base64). */
-export const FIRMWARE_KEYS: Record<string, string> = {
+const FIRMWARE_KEYS: Record<string, string> = {
   main: 'qZlg89CISTd0k3E9u196j+qjdMeCZXpMKYUBmGtkEGc=',
   '2026-a': 'XaiDjd5/m9ZaUdIzgTeLedm1qemt93qnm86OLmpX36Y=',
   'mstack-2026': 'hgXkZ+lLYVGNCHYf1T+RgJcoVC05cObQq/G0Uzjqnt4=',
 };
 
-export const BUNDLE_DEVICE = 'esp32s3-lcd349';
-export const BUNDLE_CHIP = 'esp32s3';
+const BUNDLE_DEVICE = 'esp32s3-lcd349';
+const BUNDLE_CHIP = 'esp32s3';
 
 /** Why a bundle is refused - the dialog names it in the user's language (mf_bundle_<code>). */
 export type BundleProblem = 'size' | 'sha256' | 'signature' | 'zip' | 'manifest' | 'device' | 'image';

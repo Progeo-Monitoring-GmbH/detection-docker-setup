@@ -23,12 +23,12 @@ const TICK_FORMATS = [
 ];
 
 /** The axis label of a device on a phone: its hash, the last part of its label ("smartex dm · 4700-01"). */
-export const shortLabel = (label: string) => label.split(' · ').pop() ?? label;
+const shortLabel = (label: string) => label.split(' · ').pop() ?? label;
 
 export const timelineHeight = (rows: number) => FRAME_HEIGHT + Math.max(rows, 2) * ROW_HEIGHT;
 
 /** The devices that measured in the loaded range - the rows, in the device list's order. */
-export const timelineRows = (data: TimelineData): TimelineDevice[] =>
+const timelineRows = (data: TimelineData): TimelineDevice[] =>
   data.devices.filter((device) => (data.measurements[device.id] ?? []).length > 0);
 
 /**

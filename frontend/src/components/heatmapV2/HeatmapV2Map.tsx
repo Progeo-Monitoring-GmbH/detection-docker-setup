@@ -37,7 +37,7 @@ import {
 } from './heatmapV2Markers';
 import './HeatmapV2.css';
 
-export const MAX_ZOOM = 32;
+const MAX_ZOOM = 32;
 
 export type MapLayers = {
   grid: Grid | null;
@@ -91,20 +91,20 @@ type Drag = {
 export const fullView = (plan: V2Plan): View => ({ x: 0, y: 0, w: plan.width, h: plan.height });
 
 /** A view zoomed by `factor` around (cx, cy) (image pixels), kept inside the plan, 1×-32×. */
-export const zoomed = (plan: V2Plan, view: View, factor: number, cx: number, cy: number): View => {
+const zoomed = (plan: V2Plan, view: View, factor: number, cx: number, cy: number): View => {
   const w = Math.min(plan.width, Math.max(plan.width / MAX_ZOOM, view.w / factor));
   const h = (w * plan.height) / plan.width;
   return clampView(plan, { x: cx - ((cx - view.x) * w) / view.w, y: cy - ((cy - view.y) * h) / view.h, w, h });
 };
 
-export const clampView = (plan: V2Plan, view: View): View => ({
+const clampView = (plan: V2Plan, view: View): View => ({
   ...view,
   x: Math.min(Math.max(0, view.x), plan.width - view.w),
   y: Math.min(Math.max(0, view.y), plan.height - view.h),
 });
 
 /** The hue of a selected point: (MP × 137.508°) mod 360 - independent of order and time (spec 8). */
-export const selectionHue = (nr: number) => (nr * 137.508) % 360;
+const selectionHue = (nr: number) => (nr * 137.508) % 360;
 
 const drawContours = (
   context: CanvasRenderingContext2D,

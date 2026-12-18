@@ -15,7 +15,7 @@ export const flashResultUrl = (modul: string, flash: number) => `${moduleUrl(mod
 export const moduleHistoryUrl = (modul: string) => `${moduleUrl(modul)}verlauf/`;
 
 /** The hardware the backend notes for a flashed display module. */
-export const LCD349_HARDWARE = 'ESP32S3_LCD349_Rx';
+const LCD349_HARDWARE = 'ESP32S3_LCD349_Rx';
 /** The module's limits (firmware src/main.cpp, backend module_configs.py). */
 export const MAX_NETWORKS = 5;
 

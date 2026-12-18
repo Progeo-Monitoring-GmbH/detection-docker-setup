@@ -15,7 +15,7 @@ import type { FlashSegment } from './firmwareBundle';
 
 /** Espressif's USB vendor ID (USB-Serial/JTAG of the ESP32-S3). */
 export const ESPRESSIF_USB_VENDOR = 0x303a;
-export const EXPECTED_CHIP = 'ESP32-S3';
+const EXPECTED_CHIP = 'ESP32-S3';
 const FLASH_BAUD = 921600;
 
 export class WrongChipError extends Error {
@@ -36,7 +36,7 @@ export type ChipConnection = {
  * "aa:bb:cc:56:7b:d8" -> "567BD8": the firmware's module ID, the last 3
  * bytes of the base MAC (ESP_MAC_WIFI_STA, ble.cpp) - what esptool reads.
  */
-export const moduleIdFromMac = (mac: string): string | null => {
+const moduleIdFromMac = (mac: string): string | null => {
   const bytes = mac.split(/[:-]/);
   if (bytes.length !== 6 || !bytes.every((byte) => /^[0-9a-fA-F]{2}$/.test(byte))) {
     return null;

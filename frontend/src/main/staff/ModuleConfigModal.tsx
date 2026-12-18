@@ -29,7 +29,7 @@ let nextKey = 0;
 const row = (ssid = '', stored: string | null = null): NetworkRow => ({ key: nextKey++, ssid, pwd: '', stored });
 
 /** What the backend gets: an untouched password of a stored network is sent as null ("keep it"). */
-export const networksToSend = (rows: NetworkRow[]): NetworkInput[] =>
+const networksToSend = (rows: NetworkRow[]): NetworkInput[] =>
   rows
     .filter((network) => network.ssid.trim() !== '')
     .map((network) => ({

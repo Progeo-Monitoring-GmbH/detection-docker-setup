@@ -78,7 +78,7 @@ export const rowsOf = (response: V2Response, frame: V2Frame, excluded: ReadonlyS
 };
 
 /** The active rows with a valid metric. */
-export const activeRows = (rows: Row[]) => rows.filter((row) => !row.excluded && row.metric != null);
+const activeRows = (rows: Row[]) => rows.filter((row) => !row.excluded && row.metric != null);
 
 /** The model's sites: equal metric positions merged into one with the mean (spec 4). */
 export const sitesOf = (rows: Row[]): Site[] => {
@@ -218,8 +218,8 @@ export const autoStep = (min: number, max: number): number => {
 };
 
 export type Segment = { level: number; index: number; x1: number; y1: number; x2: number; y2: number };
-export const MAX_LEVELS = 500;
-export const MAX_SEGMENTS = 400_000;
+const MAX_LEVELS = 500;
+const MAX_SEGMENTS = 400_000;
 
 /** Marching squares over the cell centres (spec 6.3); coordinates in cells (0.5 = first centre). */
 export const contours = (grid: Grid, step: number, threshold: number | null = null): Segment[] => {
@@ -279,7 +279,7 @@ export const contours = (grid: Grid, step: number, threshold: number | null = nu
 // -- plan geometry -----------------------------------------------------------
 
 /** Calibration of the reference ([X0, X1, Y0, Y1]) from the plan; the logical plan is the image. */
-export const calibrationOf = (plan: V2Plan): Calibration => plan.calibration;
+const calibrationOf = (plan: V2Plan): Calibration => plan.calibration;
 
 export const metersToPixel = (plan: V2Plan, x: number, y: number) => ({
   px: x / plan.meters_per_pixel + plan.reference_x,

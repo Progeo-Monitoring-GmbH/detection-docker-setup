@@ -115,7 +115,7 @@ export function fit(points: Site[], smoothing = 0): Model {
 type Blend = (t: number[], u: number, v: number, w: number, x: number, y: number) => number
 
 /** Delaunay (Bowyer-Watson), then barycentric linear interpolation - or `blend` per triangle. */
-export function fitLinear(points: Site[], blend?: Blend): Model {
+function fitLinear(points: Site[], blend?: Blend): Model {
   const h = hull(points)
   if (h.length < 3) throw Error('Mindestens drei nicht kollineare Messpunkte erforderlich.')
   const { x0, y0, scale } = frame(points)
@@ -243,7 +243,7 @@ export function support(points: Point2[]): Support {
 type Half = { a: number; b: number; c: number; value: number }
 
 /** Natural neighbour (Sibson): the inserted Voronoi cell intersected with the original cells. */
-export function fitNatural(points: Site[]): Model {
+function fitNatural(points: Site[]): Model {
   const h = hull(points)
   if (h.length < 3) throw Error('Mindestens drei nicht kollineare Messpunkte erforderlich.')
   const x0 = Math.min(...points.map((p) => p.x))
@@ -361,7 +361,7 @@ export function fitNatural(points: Site[]): Model {
 }
 
 /** Per triangle corner a cubic RBF of its `count` nearest sites, blended barycentrically. */
-export function fitLocal(points: Site[], count: number): Model {
+function fitLocal(points: Site[], count: number): Model {
   if (points.length <= count) return fit(points)
   const models = new Map<number, Model>()
   const local = (i: number) => {

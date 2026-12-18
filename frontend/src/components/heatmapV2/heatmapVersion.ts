@@ -5,7 +5,7 @@ export type HeatmapVersion = 'v1' | 'v2';
 const STORAGE_KEY = 'progeo.heatmap.version';
 
 /** smartex® dm has no v2 (its sensors are band lines) - mirrors heatmap_slices.NO_V2_TYPES. */
-export const heatmapV2Available = (projectType: number | null | undefined) => projectType !== 1;
+const heatmapV2Available = (projectType: number | null | undefined) => projectType !== 1;
 
 const stored = (): HeatmapVersion => {
   try {

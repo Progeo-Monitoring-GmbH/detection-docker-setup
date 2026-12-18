@@ -44,10 +44,10 @@ export type Limits = {
 export const NO_LIMITS: Limits = { areas: [], cutouts: [], barriers: [], tolerance: 0 };
 
 /** Share of the plan's larger side a point may lie beside an area (v1: SENSOR_TOLERANCE). */
-export const AREA_TOLERANCE = 0.01;
+const AREA_TOLERANCE = 0.01;
 
 /** At most this many models for the views past hard borders - then the rest stays empty. */
-export const MAX_SHADOW_MODELS = 256;
+const MAX_SHADOW_MODELS = 256;
 
 type PlanFrame = {
   width: number;
@@ -74,7 +74,7 @@ export const limitsOf = (plan: PlanFrame): Limits => {
   };
 };
 
-export const hasLimits = (limits: Limits) => limits.areas.length + limits.cutouts.length + limits.barriers.length > 0;
+const hasLimits = (limits: Limits) => limits.areas.length + limits.cutouts.length + limits.barriers.length > 0;
 
 // -- geometry ------------------------------------------------------------------------
 
@@ -91,7 +91,7 @@ const inBox = (box: Box, p: Point2, margin = 0) =>
   p.x >= box.xmin - margin && p.x <= box.xmax + margin && p.y >= box.ymin - margin && p.y <= box.ymax + margin;
 
 /** Whether p lies inside the polygon (even-odd; any shape, either orientation). */
-export const insidePolygon = (polygon: Point2[], p: Point2) => {
+const insidePolygon = (polygon: Point2[], p: Point2) => {
   let isInside = false;
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i, i += 1) {
     const a = polygon[i];
@@ -126,7 +126,7 @@ export const segmentsCross = (p: Point2, q: Point2, a: Point2, b: Point2) => {
 type Segment = { a: Point2; b: Point2; box: Box };
 
 /** Mean distance to the nearest other point - the spec's s (fade, maxima spacing). */
-export const spacingOf = (points: Point2[]) => {
+const spacingOf = (points: Point2[]) => {
   if (points.length < 2) return 1;
   let sum = 0;
   for (let i = 0; i < points.length; i += 1) {

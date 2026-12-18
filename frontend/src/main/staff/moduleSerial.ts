@@ -7,7 +7,7 @@
  *    "state":{"server":"...","token":true,"wlan":["..."],"cfg":{"name":"...","version":3},"mode":"werk"}}
  */
 
-export const CONSOLE_BAUD = 115200;
+const CONSOLE_BAUD = 115200;
 /** The module's USB buffer takes 2 KB; small chunks keep the host from outrunning it. */
 const WRITE_CHUNK = 64;
 const WRITE_PAUSE_MS = 4;

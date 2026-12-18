@@ -34,7 +34,7 @@ export type CvResult = { kind: 'cv'; validation: Validation };
 export type JobResult = GridResult | PeaksResult | CvResult;
 
 /** The maxima's fixed raster: the whole plan at 602 cells across (spec 7.1). */
-export const PEAK_RASTER_WIDTH = 602;
+const PEAK_RASTER_WIDTH = 602;
 
 export const runJob = (job: Job, progress: (n: number) => void = () => {}): JobResult => {
   const fit = { method: job.method, lambda: job.lambda, count: job.count };
