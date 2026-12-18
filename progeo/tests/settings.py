@@ -30,7 +30,9 @@ DEBUG = True
 LOG_LEVEL = "INFO"
 REQUEST_RUNTIME_LOG = False
 
-ALLOWED_HOSTS = [os.getenv("DJANGO_ALLOWED_HOSTS")]
+# A comma list, as in progeo/settings.py - one entry per name, never the whole
+# list as one (mcp_server.dispatch.internal_host sends the first as Host).
+ALLOWED_HOSTS = [host.strip() for host in parse_split_str(os.getenv("DJANGO_ALLOWED_HOSTS", ""), ",") if host.strip()]
 
 PRETTY_DATE_FORMAT = "%d.%m.%Y, %H:%M"
 DATETIME_FORMAT = PRETTY_DATE_FORMAT

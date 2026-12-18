@@ -51,7 +51,7 @@ AREA_MODULES = {
         geobase_endpoints geobase_import
         hardware_from_project_type
         klemmliste klemmliste_import klemmliste_lists
-        matrix_account_sync modbus_tcp node_sync
+        matrix_account_sync mcp_server modbus_tcp node_sync
     """,
     "locations": """
         auto_lageplans customer_project_nr location_change_account drop_is_plans favorites_api login_warmup koords_to_points lageplan_edit
@@ -62,7 +62,7 @@ AREA_MODULES = {
         verwaltung_overview_perf project_portal device_kinds device_inputs mx_va_plan
     """,
     "measurements": """
-        archived_measurements catch_up_legacy_files climate_heatmap evaluate_measurement heatmap_cache heatmap_video
+        archived_measurements catch_up_legacy_files climate_heatmap evaluate_measurement heatmap_cache heatmap_slices heatmap_video
         heat_limitations_api location_climate measurement_history noise_profiles sensor_mapping
     """,
     "notifications": """
