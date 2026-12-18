@@ -62,7 +62,7 @@ export type SheetRow = {
   rejected: string | null;
 };
 
-export type ReleaseOutcome =
+type ReleaseOutcome =
   | { kind: 'done' }
   | { kind: 'incomplete' }
   | { kind: 'confirm' }

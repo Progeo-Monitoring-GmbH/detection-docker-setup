@@ -20,21 +20,33 @@ export type FormState = {
   contact_person: string;
 };
 
-export const toForm = (location: LocationDetail | null): FormState => ({
-  project_id: location?.project_id != null ? String(location.project_id) : '',
-  customer_project_nr: location?.customer_project_nr ?? '',
-  name: location?.name ?? '',
-  project_type:
-    location?.project_type != null ? String(location.project_type) : '',
-  address: location?.address ?? '',
-  plz: location?.plz ?? '',
-  city: location?.city ?? '',
-  country: location?.country ?? '',
-  manager: location?.manager ?? '',
-  telefon: location?.telefon ?? '',
-  mail: location?.mail ?? '',
-  contact_person: location?.contact_person ?? '',
-});
+// Form fields taken over as text; project_id/project_type are numbers.
+const TEXT_FIELDS = [
+  'customer_project_nr',
+  'name',
+  'address',
+  'plz',
+  'city',
+  'country',
+  'manager',
+  'telefon',
+  'mail',
+  'contact_person',
+] as const;
+
+const numberText = (value: number | null | undefined) =>
+  value != null ? String(value) : '';
+
+export const toForm = (location: LocationDetail | null): FormState => {
+  const form = {
+    project_id: numberText(location?.project_id),
+    project_type: numberText(location?.project_type),
+  } as FormState;
+  for (const field of TEXT_FIELDS) {
+    form[field] = location?.[field] ?? '';
+  }
+  return form;
+};
 
 /** ProgeoLocation.customer_project_nr (max_length). */
 export const CUSTOMER_PROJECT_NR_MAX_LENGTH = 16;

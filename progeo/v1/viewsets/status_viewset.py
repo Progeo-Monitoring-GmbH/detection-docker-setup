@@ -631,7 +631,7 @@ class StatusViewSet(ProgeoModalViewSet):
     @action(detail=False, url_path="measure_points/from_pdf", methods=["POST"])
     def upload_measure_points_from_pdf(self, request, *args, **kwargs):
         """A new Lageplan per uploaded plan PDF (files0, files1, ...):
-        progeo-cad_factory renders each as PNG, cropped to the plan, in its own
+        progeo-cad_factory renders each as PNG, its whole page (the user crops it), in its own
         background job - side by side. The answer lists the jobs {"jobs":
         [{job_id, source_name}, ...]} (and "job_id": the first, like
         upload_cad's); each job's result is upload_png's answer."""

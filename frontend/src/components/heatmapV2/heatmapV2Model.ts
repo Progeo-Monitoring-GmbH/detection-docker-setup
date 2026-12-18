@@ -3,7 +3,7 @@
  * the model (4), the colour scale and filter (6.1), the gradient (6.2), the
  * isolines (6.3), the table and its CSV (8) and the local coordinates of the
  * on-site markers (9). Pure functions. */
-import { clamp, color, normalized, type Calibration, type Grid, type Site } from './potentialInterpolation';
+import { clamp, color, normalized, type Grid, type Site } from './potentialInterpolation';
 import type { V2Frame, V2Plan, V2Point, V2Quality, V2Response } from './heatmapV2Types';
 
 export type Display = 'potential' | 'quality' | 'calm' | 'gradient';
@@ -221,9 +221,8 @@ export type Segment = { level: number; index: number; x1: number; y1: number; x2
 const MAX_LEVELS = 500;
 const MAX_SEGMENTS = 400_000;
 
-/** Marching squares over the cell centres (spec 6.3); coordinates in cells (0.5 = first centre). */
-export const contours = (grid: Grid, step: number, threshold: number | null = null): Segment[] => {
-  const { width: w, height: h, values: v, mask } = grid;
+/** min / max of the unmasked values. */
+const maskedRange = (v: Float64Array, mask: Uint8Array) => {
   let lo = Infinity;
   let hi = -Infinity;
   for (let i = 0; i < v.length; i++)
@@ -231,6 +230,56 @@ export const contours = (grid: Grid, step: number, threshold: number | null = nu
       lo = Math.min(lo, v[i]);
       hi = Math.max(hi, v[i]);
     }
+  return { lo, hi };
+};
+
+type Level = { z: number; index: number };
+
+/** Marching squares in the cell with top-left corner (x, y) at one level: its segments onto `out`. */
+const cellSegments = (out: Segment[], grid: Grid, x: number, y: number, { z, index }: Level) => {
+  const { width: w, values: v } = grid;
+  const ia = y * w + x;
+  const a = v[ia];
+  const b = v[ia + 1];
+  const d = v[ia + w];
+  const e = v[ia + w + 1];
+  const cut = (p: number, q: number) => (z - p) / (q - p);
+  const pts: [number, number][] = [];
+  // Edges: top a-b, right b-e, bottom d-e, left a-d.
+  if (a < z !== b < z) pts.push([x + cut(a, b), y]);
+  if (b < z !== e < z) pts.push([x + 1, y + cut(b, e)]);
+  if (d < z !== e < z) pts.push([x + cut(d, e), y + 1]);
+  if (a < z !== d < z) pts.push([x, y + cut(a, d)]);
+  const push = (p: [number, number], q: [number, number]) =>
+    out.push({ level: z, index, x1: p[0] + 0.5, y1: p[1] + 0.5, x2: q[0] + 0.5, y2: q[1] + 0.5 });
+  if (pts.length === 2) push(pts[0], pts[1]);
+  else if (pts.length === 4) {
+    // Saddle: the bilinear centre decides the pairing.
+    if ((a - z) * (e - z) < (b - z) * (d - z)) {
+      push(pts[0], pts[3]);
+      push(pts[1], pts[2]);
+    } else {
+      push(pts[0], pts[1]);
+      push(pts[2], pts[3]);
+    }
+  }
+};
+
+/** One level's segments over every cell whose four centres are unmasked. */
+const levelSegments = (out: Segment[], grid: Grid, level: Level) => {
+  const { width: w, height: h, mask } = grid;
+  for (let y = 0; y + 1 < h; y++)
+    for (let x = 0; x + 1 < w; x++) {
+      const ia = y * w + x;
+      if (!mask[ia] || !mask[ia + 1] || !mask[ia + w] || !mask[ia + w + 1]) continue;
+      cellSegments(out, grid, x, y, level);
+      if (out.length > MAX_SEGMENTS) throw Error('too_many_segments');
+    }
+};
+
+/** Marching squares over the cell centres (spec 6.3); coordinates in cells (0.5 = first centre). */
+export const contours = (grid: Grid, step: number, threshold: number | null = null): Segment[] => {
+  const { lo, hi } = maskedRange(grid.values, grid.mask);
   if (!(step > 0) || !(hi > lo)) return [];
   const first = Math.ceil(lo / step);
   const last = Math.floor(hi / step);
@@ -239,47 +288,12 @@ export const contours = (grid: Grid, step: number, threshold: number | null = nu
   for (let index = first; index <= last; index++) {
     const z = index * step;
     if (threshold != null && z < threshold) continue;
-    for (let y = 0; y + 1 < h; y++)
-      for (let x = 0; x + 1 < w; x++) {
-        const ia = y * w + x;
-        const ib = ia + 1;
-        const id = ia + w;
-        const ie = id + 1;
-        if (!mask[ia] || !mask[ib] || !mask[id] || !mask[ie]) continue;
-        const a = v[ia];
-        const b = v[ib];
-        const d = v[id];
-        const e = v[ie];
-        const cut = (p: number, q: number) => (z - p) / (q - p);
-        const pts: [number, number][] = [];
-        // Edges: top a-b, right b-e, bottom d-e, left a-d.
-        if (a < z !== b < z) pts.push([x + cut(a, b), y]);
-        if (b < z !== e < z) pts.push([x + 1, y + cut(b, e)]);
-        if (d < z !== e < z) pts.push([x + cut(d, e), y + 1]);
-        if (a < z !== d < z) pts.push([x, y + cut(a, d)]);
-        const push = (p: [number, number], q: [number, number]) =>
-          out.push({ level: z, index, x1: p[0] + 0.5, y1: p[1] + 0.5, x2: q[0] + 0.5, y2: q[1] + 0.5 });
-        if (pts.length === 2) push(pts[0], pts[1]);
-        else if (pts.length === 4) {
-          // Saddle: the bilinear centre decides the pairing.
-          if ((a - z) * (e - z) < (b - z) * (d - z)) {
-            push(pts[0], pts[3]);
-            push(pts[1], pts[2]);
-          } else {
-            push(pts[0], pts[1]);
-            push(pts[2], pts[3]);
-          }
-        }
-        if (out.length > MAX_SEGMENTS) throw Error('too_many_segments');
-      }
+    levelSegments(out, grid, { z, index });
   }
   return out;
 };
 
 // -- plan geometry -----------------------------------------------------------
-
-/** Calibration of the reference ([X0, X1, Y0, Y1]) from the plan; the logical plan is the image. */
-const calibrationOf = (plan: V2Plan): Calibration => plan.calibration;
 
 export const metersToPixel = (plan: V2Plan, x: number, y: number) => ({
   px: x / plan.meters_per_pixel + plan.reference_x,

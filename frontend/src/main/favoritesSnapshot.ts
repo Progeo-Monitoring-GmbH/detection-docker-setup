@@ -12,7 +12,7 @@ export type FavoriteLocation = {
   city: string | null;
 };
 
-export type FavoritesSnapshot = { favorites: FavoriteLocation[]; max: number };
+type FavoritesSnapshot = { favorites: FavoriteLocation[]; max: number };
 
 const PREFIX = 'progeo:favorites:';
 

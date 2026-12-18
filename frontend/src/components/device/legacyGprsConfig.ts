@@ -38,7 +38,7 @@ export type LegacyConfig = {
 };
 
 /** Battery voltage and radio of an ATOM DTU bridge (backend: legacy/atom_bridge.py). */
-export type LegacyModem = {
+type LegacyModem = {
   battery_v: number | null;
   /** 1 Telekom, 2 Vodafone, 3 o2, 4 1&1, 9 other network. */
   provider: number | null;

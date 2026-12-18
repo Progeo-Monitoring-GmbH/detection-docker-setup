@@ -1,9 +1,11 @@
 import { useEffect, useSyncExternalStore } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../hooks/CoreAuthProvider';
 import axiosConfig from '../axiosConfig';
 import { createListeners } from '../listeners';
 import { tokenUserKey } from '../tokenRefresh';
 import type { ProjectTypeOption } from './objektForm';
+import { getProjectTypeLabel } from './projectType';
 
 /**
  * The product choices (PROJECT_TYPE_CHOICES, GET /v1/location/project-types/):
@@ -61,4 +63,13 @@ export const useProjectTypeOptions = (): ProjectTypeOption[] => {
   }, [session]);
 
   return current.session === session ? current.options : NONE;
+};
+
+/** The product choices and `labelOf(value)` - the mirrored enum's label, else the backend's. */
+export const useProjectTypeLabels = () => {
+  const { t } = useTranslation();
+  const options = useProjectTypeOptions();
+  const labelOf = (value: number | null) =>
+    getProjectTypeLabel(t, value, options.find((option) => option.value === value)?.label);
+  return { options, labelOf };
 };

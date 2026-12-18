@@ -112,7 +112,7 @@ export type VaultEntry = {
 };
 
 /** known: the keys this browser has seen; new: none seen yet; changed / inconsistent: not used; none: no keys. */
-export type Trust = 'known' | 'new' | 'changed' | 'inconsistent' | 'none';
+type Trust = 'known' | 'new' | 'changed' | 'inconsistent' | 'none';
 
 export type Member = MemberAnswer & { trust: Trust };
 
@@ -750,6 +750,7 @@ export class VaultClient {
     return vault.id;
   }
 
+  // fallow-ignore-next-line unused-class-member -- called in session.run((client) => ...) callbacks
   async renameVault(vaultId: string, name: string) {
     const vault = await this.answerOf(vaultId);
     await this.call('patch', `vaults/${vaultId}/`, {
@@ -762,6 +763,7 @@ export class VaultClient {
     this.known.delete(vaultId);
   }
 
+  // fallow-ignore-next-line unused-class-member -- called in a session.run callback
   async deleteVault(vaultId: string) {
     await this.call('delete', `vaults/${vaultId}/`);
     this.known.delete(vaultId);
@@ -808,6 +810,7 @@ export class VaultClient {
     );
   }
 
+  // fallow-ignore-next-line unused-class-member -- called in a session.run callback
   async setRole(vaultId: string, userId: number, role: Role) {
     return this.call('patch', `vaults/${vaultId}/members/${userId}/`, { role });
   }

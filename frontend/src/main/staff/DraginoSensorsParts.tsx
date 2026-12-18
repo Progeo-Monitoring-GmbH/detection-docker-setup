@@ -17,20 +17,53 @@ import {
 
 const lastSeen = (value: string | null | undefined) => (value ? formatDate(value) : '–');
 
-export const sensorColumns = (t: TFunction): SearchableColumn<DraginoSensor>[] => [
+type Labelled = { label: string | null; imei: string; iccid: string | null };
+type Health = { last_seen?: string | null; battery_v?: number | null; signal?: number | null };
+
+/** The sensor column: label over IMEI (sensor table and list import). */
+export const sensorColumn = <T extends Labelled>(t: TFunction): SearchableColumn<T> => ({
+  name: t('dragino_col_sensor'),
+  selector: (row) => row.label ?? row.imei,
+  sortable: true,
+  grow: 2,
+  cell: (row) => (
+    <div className="small">
+      <div className="fw-bold">{row.label ?? '–'}</div>
+      <code className="text-muted">{row.imei}</code>
+    </div>
+  ),
+  searchText: (row) => `${row.label ?? ''} ${row.imei} ${row.iccid ?? ''}`,
+});
+
+/** Last seen, battery and signal - `boldBattery`: the battery value in bold. */
+const healthColumns = <T extends Health>(t: TFunction, boldBattery: boolean): SearchableColumn<T>[] => [
   {
-    name: t('dragino_col_sensor'),
-    selector: (row) => row.label ?? row.imei,
+    name: t('dragino_col_last_seen'),
+    selector: (row) => row.last_seen ?? '',
     sortable: true,
-    grow: 2,
-    cell: (row) => (
-      <div className="small">
-        <div className="fw-bold">{row.label ?? '–'}</div>
-        <code className="text-muted">{row.imei}</code>
-      </div>
-    ),
-    searchText: (row) => `${row.label ?? ''} ${row.imei} ${row.iccid ?? ''}`,
+    cell: (row) => <strong className="small">{lastSeen(row.last_seen)}</strong>,
   },
+  {
+    name: t('dragino_col_battery'),
+    selector: (row) => row.battery_v ?? 0,
+    sortable: true,
+    cell: (row) =>
+      boldBattery ? (
+        <strong className="small">{batteryText(row.battery_v)}</strong>
+      ) : (
+        <span className="small">{batteryText(row.battery_v)}</span>
+      ),
+  },
+  {
+    name: t('dragino_col_signal'),
+    selector: (row) => row.signal ?? -1,
+    sortable: true,
+    cell: (row) => <span className="small">{signalText(row.signal)}</span>,
+  },
+];
+
+export const sensorColumns = (t: TFunction): SearchableColumn<DraginoSensor>[] => [
+  sensorColumn(t),
   {
     name: t('dragino_col_location'),
     selector: (row) => row.project_id ?? 0,
@@ -70,24 +103,7 @@ export const sensorColumns = (t: TFunction): SearchableColumn<DraginoSensor>[] =
     ),
     searchText: (row) => (row.warnings ?? []).map((warning) => t(`dragino_warning_${warning}`)).join(' '),
   },
-  {
-    name: t('dragino_col_last_seen'),
-    selector: (row) => row.last_seen ?? '',
-    sortable: true,
-    cell: (row) => <strong className="small">{lastSeen(row.last_seen)}</strong>,
-  },
-  {
-    name: t('dragino_col_battery'),
-    selector: (row) => row.battery_v ?? 0,
-    sortable: true,
-    cell: (row) => <strong className="small">{batteryText(row.battery_v)}</strong>,
-  },
-  {
-    name: t('dragino_col_signal'),
-    selector: (row) => row.signal ?? -1,
-    sortable: true,
-    cell: (row) => <span className="small">{signalText(row.signal)}</span>,
-  },
+  ...healthColumns<DraginoSensor>(t, true),
   {
     name: t('dragino_col_firmware'),
     selector: (row) => row.firmware ?? '',
@@ -115,24 +131,7 @@ export const unassignedColumns = (
     right: true,
     cell: (row) => <strong className="small">{row.packets}</strong>,
   },
-  {
-    name: t('dragino_col_last_seen'),
-    selector: (row) => row.last_seen ?? '',
-    sortable: true,
-    cell: (row) => <strong className="small">{lastSeen(row.last_seen)}</strong>,
-  },
-  {
-    name: t('dragino_col_battery'),
-    selector: (row) => row.battery_v ?? 0,
-    sortable: true,
-    cell: (row) => <span className="small">{batteryText(row.battery_v)}</span>,
-  },
-  {
-    name: t('dragino_col_signal'),
-    selector: (row) => row.signal ?? -1,
-    sortable: true,
-    cell: (row) => <span className="small">{signalText(row.signal)}</span>,
-  },
+  ...healthColumns<UnassignedSensor>(t, false),
   {
     name: '',
     button: true,

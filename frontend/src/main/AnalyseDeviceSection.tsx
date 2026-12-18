@@ -25,6 +25,7 @@ import type { NoiseProfileState } from './useNoiseProfileState';
 import type useSensorSelection from './useSensorSelection';
 import type useSensorSwitch from './useSensorSwitch';
 import { planSwitcherOf } from './useAnalysePlans';
+import type { ChangeLine } from './settingChanges';
 
 type AnalyseDeviceSectionProps = {
   locationId: number;
@@ -75,6 +76,8 @@ type AnalyseDeviceSectionProps = {
   sensorNaming: SensorNaming | null;
   /** A profile or threshold changed: the heatmap loads again. */
   onNoiseChanged: () => void;
+  /** Threshold / pull resistance changes: lines on the lowest measurement plot. */
+  changeLines?: readonly ChangeLine[];
 };
 
 /** The location heatmap - with the selection, the frame time and the plan switcher. */
@@ -238,6 +241,7 @@ const SectionMeasurements = (props: AnalyseDeviceSectionProps) => {
       onAllDevicesChange={props.onAllDevicesChange}
       sensorNaming={props.sensorNaming}
       offlineSpans={loads.offline}
+      changeLines={props.changeLines}
       canSwitchSensors={props.canSwitchSensors}
       sensors={selection.sensors}
       highlightedSensors={props.eventPairs ?? null}

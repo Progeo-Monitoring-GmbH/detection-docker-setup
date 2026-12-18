@@ -11,6 +11,7 @@ import { createPortal } from 'react-dom';
 import { Button, ButtonGroup } from 'react-bootstrap';
 import { useTranslation } from 'react-i18next';
 import { getBackendUrl } from '../../backendUrl';
+import { formatDate } from '../../main/dateFormat';
 import { useLageplanImageState } from '../device/useLageplanImage';
 import { WheelZoomHint, useWheelHint, useZoomWheel } from '../ui/wheelZoom';
 import { color, type Grid, type Peak, type View } from './potentialInterpolation';
@@ -25,6 +26,7 @@ import {
   type Segment,
 } from './heatmapV2Model';
 import type { V2Plan } from './heatmapV2Types';
+import type { MapTrack } from './heatmapV2PeakHistory';
 import { MarkerLayer, MarkerMenu, type MarkerTarget, type MenuState } from './HeatmapV2MarkerLayer';
 import {
   angleTowards,
@@ -66,6 +68,9 @@ type HeatmapV2MapProps = {
   selected: ReadonlySet<number>;
   onPointClick: (nr: number) => void;
   peaks: Peak[] | null;
+  /** The course of the stored maxima (staff) - null: not shown. */
+  tracks?: MapTrack[] | null;
+  onTrackClick?: (track: number) => void;
   /** The value under the pointer (metres) - null outside the field. */
   valueAt: (x: number, y: number) => number | null;
   unit: string;
@@ -155,6 +160,8 @@ const HeatmapV2Map = ({
   selected,
   onPointClick,
   peaks,
+  tracks = null,
+  onTrackClick,
   valueAt,
   unit,
   markers,
@@ -462,6 +469,37 @@ const HeatmapV2Map = ({
                   {`MP ${row.nr}${row.name ? ` (${row.name})` : ''}: ${row.value == null ? '—' : row.value.toFixed(2)} · x ${row.x_m.toFixed(2)} m, y ${row.y_m.toFixed(2)} m${row.excluded ? ` · ${t('heatmap_v2_excluded')}` : ''}`}
                 </title>
               </circle>
+            );
+          })}
+          {(tracks ?? []).map((track) => {
+            const pixels = track.path.map((at) => metersToPixel(plan, at.x, at.y));
+            const line = pixels.map(({ px, py }) => `${px},${py}`).join(' ');
+            const last = pixels[pixels.length - 1];
+            const first = track.path[0];
+            const end = track.path[track.path.length - 1];
+            const className = [
+              'heatmap-v2-track',
+              track.conspicuous && 'heatmap-v2-track--conspicuous',
+              track.selected && 'heatmap-v2-track--selected',
+            ]
+              .filter(Boolean)
+              .join(' ');
+            return (
+              <g
+                key={`t${track.track}`}
+                className={className}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={() => onTrackClick?.(track.track)}
+                data-testid="heatmap-v2-track"
+              >
+                <title>{`T${track.track} · ${track.path.length} × · ${formatDate(first.at)} – ${formatDate(end.at)}`}</title>
+                <polyline className="heatmap-v2-track-halo" points={line} strokeWidth={(track.selected ? 7 : 5) * unitPx} />
+                <polyline className="heatmap-v2-track-line" points={line} strokeWidth={(track.selected ? 3.5 : 2) * unitPx} />
+                {pixels.map(({ px, py }, index) => (
+                  <circle key={index} className="heatmap-v2-track-dot" cx={px} cy={py} r={(index === pixels.length - 1 ? 4 : 2) * unitPx} />
+                ))}
+                <text x={last.px + 8 * unitPx} y={last.py + 4 * unitPx} fontSize={12 * unitPx}>{`T${track.track}`}</text>
+              </g>
             );
           })}
           {(peaks ?? []).map((peak, index) => {

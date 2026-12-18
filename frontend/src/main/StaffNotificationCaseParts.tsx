@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { Badge, Button, ButtonGroup, Modal, Table } from 'react-bootstrap';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -138,38 +138,45 @@ const SummarySwitch = ({
 
 type SummaryKinds = readonly (readonly [Kind, Record<string, number> | undefined])[];
 
+/** The phase counts' table: an empty corner, then `head`; `children` are the rows. */
+const SummaryTableFrame = ({ head, children }: { head: ReactNode; children: ReactNode }) => (
+  <Table size="sm" bordered className="small staff-notifications-summary" data-testid="staff-notifications-summary">
+    <thead>
+      <tr>
+        <th />
+        {head}
+      </tr>
+    </thead>
+    <tbody>{children}</tbody>
+  </Table>
+);
+
 /** The phase counts on phones: a phase per row, offline / alarm as the two columns. */
 const PhoneSummaryTable = ({ summary, kinds }: { summary: Summary; kinds: SummaryKinds }) => {
   const { t } = useTranslation();
   return (
-    <Table size="sm" bordered className="small staff-notifications-summary" data-testid="staff-notifications-summary">
-      <thead>
-        <tr>
-          <th />
-          {kinds.map(([name]) => (
-            <th key={name} {...repeatedTestId('staff-notifications-summary-row', name)}>
-              {t(`notification_kind_${name}`)}
-            </th>
+    <SummaryTableFrame
+      head={kinds.map(([name]) => (
+        <th key={name} {...repeatedTestId('staff-notifications-summary-row', name)}>
+          {t(`notification_kind_${name}`)}
+        </th>
+      ))}
+    >
+      {SUMMARY_PHASES.map((phase) => (
+        <tr key={phase}>
+          <th>{t(`staff_notifications_phase_${phase}`)}</th>
+          {kinds.map(([name, counts]) => (
+            <td key={name}>{counts?.[phase] ?? 0}</td>
           ))}
         </tr>
-      </thead>
-      <tbody>
-        {SUMMARY_PHASES.map((phase) => (
-          <tr key={phase}>
-            <th>{t(`staff_notifications_phase_${phase}`)}</th>
-            {kinds.map(([name, counts]) => (
-              <td key={name}>{counts?.[phase] ?? 0}</td>
-            ))}
-          </tr>
+      ))}
+      <tr>
+        <th>{t('staff_notifications_resolved_day')}</th>
+        {kinds.map(([name]) => (
+          <td key={name}>{summary.resolved_last_day[name] ?? 0}</td>
         ))}
-        <tr>
-          <th>{t('staff_notifications_resolved_day')}</th>
-          {kinds.map(([name]) => (
-            <td key={name}>{summary.resolved_last_day[name] ?? 0}</td>
-          ))}
-        </tr>
-      </tbody>
-    </Table>
+      </tr>
+    </SummaryTableFrame>
   );
 };
 
@@ -177,28 +184,26 @@ const PhoneSummaryTable = ({ summary, kinds }: { summary: Summary; kinds: Summar
 const WideSummaryTable = ({ summary, kinds }: { summary: Summary; kinds: SummaryKinds }) => {
   const { t } = useTranslation();
   return (
-    <Table size="sm" bordered className="small staff-notifications-summary" data-testid="staff-notifications-summary">
-      <thead>
-        <tr>
-          <th />
+    <SummaryTableFrame
+      head={
+        <>
           {SUMMARY_PHASES.map((phase) => (
             <th key={phase}>{t(`staff_notifications_phase_${phase}`)}</th>
           ))}
           <th>{t('staff_notifications_resolved_day')}</th>
+        </>
+      }
+    >
+      {kinds.map(([name, counts]) => (
+        <tr key={name} {...repeatedTestId('staff-notifications-summary-row', name)}>
+          <th>{t(`notification_kind_${name}`)}</th>
+          {SUMMARY_PHASES.map((phase) => (
+            <td key={phase}>{counts?.[phase] ?? 0}</td>
+          ))}
+          <td>{summary.resolved_last_day[name] ?? 0}</td>
         </tr>
-      </thead>
-      <tbody>
-        {kinds.map(([name, counts]) => (
-          <tr key={name} {...repeatedTestId('staff-notifications-summary-row', name)}>
-            <th>{t(`notification_kind_${name}`)}</th>
-            {SUMMARY_PHASES.map((phase) => (
-              <td key={phase}>{counts?.[phase] ?? 0}</td>
-            ))}
-            <td>{summary.resolved_last_day[name] ?? 0}</td>
-          </tr>
-        ))}
-      </tbody>
-    </Table>
+      ))}
+    </SummaryTableFrame>
   );
 };
 

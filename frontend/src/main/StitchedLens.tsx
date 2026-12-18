@@ -15,7 +15,7 @@ const TOUCH_OFFSET = LENS_SIZE / 2 + 40;
 export const LENS_ZOOM = { min: 1.5, max: 8, initial: 3 };
 
 /** Where the lens looks: the pointer on screen and its point of the image (image px, not rounded). */
-export type LensPoint = {
+type LensPoint = {
   clientX: number;
   clientY: number;
   x: number;

@@ -101,6 +101,7 @@ const originOptions = (t: TFunction) => [
   { value: ALL, label: t('me_origin_any') },
   { value: 'detected', label: t('me_origin_detected') },
   { value: 'manual', label: t('me_origin_manual') },
+  { value: 'heatmap', label: t('me_origin_heatmap') },
 ];
 
 type FilterSelectsProps = {

@@ -8,7 +8,7 @@ import AuthPage, { AuthLinks } from '../components/auth/AuthPage';
 import PatternPad from '../components/auth/PatternPad';
 import { MIN_POINTS } from '../components/auth/patternLogic';
 import { useLoginOptions } from './loginOptions';
-import { loginRetryAfter } from './loginThrottle';
+import { loginRetryAfter, useRetryCountdown } from './loginThrottle';
 
 type Note = 'hint' | 'short' | 'wrong' | 'busy' | 'too_many' | 'error';
 
@@ -30,17 +30,9 @@ const PatternLogin = () => {
   const options = useLoginOptions();
   const [points, setPoints] = useState<number[]>([]);
   const [note, setNote] = useState<Note>('hint');
-  const [retryAfter, setRetryAfter] = useState(0);
+  const [retryAfter, setRetryAfter] = useRetryCountdown();
   // The backend answered that it has no pattern login (404).
   const [switchedOff, setSwitchedOff] = useState(false);
-
-  useEffect(() => {
-    if (retryAfter <= 0) {
-      return undefined;
-    }
-    const timer = window.setTimeout(() => setRetryAfter((left) => left - 1), 1000);
-    return () => window.clearTimeout(timer);
-  }, [retryAfter]);
 
   // A refused pattern is shown briefly, then the pad is free again.
   const refused = note === 'short' || note === 'wrong';

@@ -103,7 +103,7 @@ export const isBlank = (entry: Entry | null | undefined) =>
  * `storedM`: the counted value stored with its entry (by the tablet or another
  * browser) - used only where nothing can be counted here.
  */
-export type MeteringRow = {
+type MeteringRow = {
   manualM: number | null;
   fixedM: number | null;
   leadTotalM: number | null;

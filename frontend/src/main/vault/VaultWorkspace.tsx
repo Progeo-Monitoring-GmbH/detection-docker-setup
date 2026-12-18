@@ -1,78 +1,27 @@
-import { type FormEvent, useCallback, useMemo, useState } from 'react';
-import { Alert, Badge, Button, Form, Modal, Spinner } from 'react-bootstrap';
-import {
-  ExclamationTriangle,
-  People,
-  PersonLock,
-  PlusLg,
-  Search,
-  Upload,
-} from 'react-bootstrap-icons';
+import { type FormEvent, useMemo, useState } from 'react';
+import { Button, Form, Modal, Spinner } from 'react-bootstrap';
+import { Search } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
-import { useSnackbar } from 'notistack';
 import LabeledInput from '../../components/ui/kit/LabeledInput';
 import PanelCard from '../../components/ui/kit/PanelCard';
-import PillButton from '../../components/ui/kit/PillButton';
-import SearchableDataTable from '../../components/ui/kit/SearchableDataTable';
 import { repeatedTestId } from '../../testIds';
 import { hostOf } from './hosts';
 import { useVaultData } from './useVaultData';
+import { useVaultKeyCheck } from './useVaultKeyCheck';
 import type { StatusAnswer } from './vaultApi';
-import { type Item, KeysChanged, type VaultEntry } from './vaultClient';
+import type { Item, VaultEntry } from './vaultClient';
 import VaultImportModal from './VaultImportModal';
 import { ItemActions, itemColumns } from './vaultItemColumns';
-import VaultItemModal, { useCopy } from './VaultItemModal';
-import VaultMembersModal, {
-  KeyCheck,
-  type KeyCheckState,
-  keyCheckOf,
-} from './VaultMembersModal';
-import { messageOf } from './vaultMessages';
+import VaultItemModal from './VaultItemModal';
+import VaultItemsPanel from './VaultItemsPanel';
+import VaultListPanel from './VaultListPanel';
+import { KeyCheck } from './VaultKeyCheck';
+import VaultMembersModal from './VaultMembersModal';
 import { ErrorNote } from './VaultParts';
 import type { VaultSession } from './vaultSession';
+import { useCopyActions, useVaultName } from './vaultWorkspaceHooks';
 
 /** The open vault: the user's vaults, the items of the one picked, logins for an address. */
-
-const useVaultName = () => {
-  const { t } = useTranslation();
-  return useCallback(
-    (vault: VaultEntry) =>
-      vault.kind === 'personal'
-        ? t('vault_personal')
-        : (vault.name ?? t('vault_name_unreadable')),
-    [t],
-  );
-};
-
-/** Fetch one item's secret and copy its password - the one request the audit log notes. */
-const useCopyActions = (session: VaultSession) => {
-  const { t } = useTranslation();
-  const { enqueueSnackbar } = useSnackbar();
-  const copy = useCopy();
-  const onCopyUsername = useCallback(
-    (item: Item) => void copy(item.meta?.username ?? '', false),
-    [copy],
-  );
-  const onCopyPassword = useCallback(
-    async (item: Item) => {
-      try {
-        const full = await session.run((client) => client.item(item.id));
-        if (full.problem) {
-          throw full.problem;
-        }
-        if (!full.secret?.password) {
-          enqueueSnackbar(t('vault_no_password'), { variant: 'info' });
-          return;
-        }
-        await copy(full.secret.password);
-      } catch (failure) {
-        enqueueSnackbar(messageOf(t, failure), { variant: 'error' });
-      }
-    },
-    [session, copy, enqueueSnackbar, t],
-  );
-  return { onCopyUsername, onCopyPassword };
-};
 
 const NewVaultDialog = ({
   session,
@@ -246,7 +195,6 @@ type Props = { session: VaultSession; status: StatusAnswer };
 
 const VaultWorkspace = ({ session, status }: Props) => {
   const { t } = useTranslation();
-  const { enqueueSnackbar } = useSnackbar();
   const data = useVaultData(session);
   const vaultName = useVaultName();
   const actions = useCopyActions(session);
@@ -257,43 +205,15 @@ const VaultWorkspace = ({ session, status }: Props) => {
   const [members, setMembers] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState<VaultEntry | null>(null);
-  const [check, setCheck] = useState<KeyCheckState | null>(null);
   const columns = useMemo(() => itemColumns(t, actions), [t, actions]);
   const { vault, vaults, items, loadVaults, loadItems } = data;
+  const keyCheck = useVaultKeyCheck(session, () => void loadVaults());
 
   const openItem = (item: Item) => {
     const owner = vaults?.find((entry) => entry.id === item.vaultId);
     if (owner && item.meta) {
       setOpened({ vault: owner, itemId: item.id });
     }
-  };
-
-  /** The key of this vault came from keys other than the ones known for that person. */
-  const checkKeys = async (entry: VaultEntry, problem: KeysChanged) => {
-    let name = `#${problem.userId}`;
-    try {
-      const detail = await session.run((client) => client.vault(entry.id));
-      const granter = detail.memberList.find(
-        (member) => member.user_id === problem.userId,
-      );
-      name = granter?.name || granter?.username || name;
-    } catch {
-      // The number says who, too.
-    }
-    setCheck(keyCheckOf(problem, name));
-  };
-
-  const acceptKeys = () => {
-    if (!check) {
-      return;
-    }
-    try {
-      session.client.acceptKeys(check.userId, check.shown);
-    } catch (failure) {
-      enqueueSnackbar(messageOf(t, failure), { variant: 'error' });
-    }
-    setCheck(null);
-    void loadVaults();
   };
 
   if (vaults === null) {
@@ -308,177 +228,26 @@ const VaultWorkspace = ({ session, status }: Props) => {
     <>
       <LookupPanel session={session} vaults={vaults} onOpen={openItem} />
       <div className="vault-columns">
-        <PanelCard
-          title={t('vault_vaults')}
-          testId="vault-list"
-          foldable={false}
-          actions={
-            status.permissions.share && (
-              <PillButton
-                label={t('vault_new')}
-                icon={<PlusLg size={12} />}
-                onClick={() => setCreating(true)}
-                testId="vault-new"
-              />
-            )
-          }
-        >
-          <ul className="vault-list">
-            {vaults.map((entry) => (
-              <li key={entry.id}>
-                <button
-                  type="button"
-                  className={
-                    entry.id === vault?.id
-                      ? 'vault-list-entry vault-list-entry--active'
-                      : 'vault-list-entry'
-                  }
-                  aria-current={entry.id === vault?.id}
-                  onClick={() => data.select(entry.id)}
-                  {...repeatedTestId('vault-entry', entry.id)}
-                >
-                  {entry.kind === 'personal' ? (
-                    <PersonLock size={15} />
-                  ) : (
-                    <People size={15} />
-                  )}
-                  <span className="vault-list-name">{vaultName(entry)}</span>
-                  {entry.pending && (
-                    <Badge bg="warning" text="dark">
-                      {t('vault_pending')}
-                    </Badge>
-                  )}
-                  {(entry.problem || entry.rotationRequired) && (
-                    <ExclamationTriangle
-                      size={14}
-                      className="vault-warn"
-                      title={t(
-                        entry.problem
-                          ? 'vault_problem'
-                          : 'vault_rotation_required',
-                      )}
-                    />
-                  )}
-                </button>
-              </li>
-            ))}
-          </ul>
-          {!status.permissions.share && (
-            <span className="vault-hint">{t('vault_no_share_hint')}</span>
-          )}
-        </PanelCard>
-
+        <VaultListPanel
+          vaults={vaults}
+          activeId={vault?.id}
+          canShare={status.permissions.share}
+          onSelect={data.select}
+          onNew={() => setCreating(true)}
+        />
         {vault && (
-          <PanelCard
-            title={vaultName(vault)}
-            testId="vault-items-panel"
-            foldable={false}
-            actions={
-              <>
-                <span className="vault-hint" data-testid="vault-role">
-                  {t(`vault_role_${vault.role}`)}
-                </span>
-                {vault.kind === 'shared' && (
-                  <PillButton
-                    label={t('vault_members')}
-                    icon={<People size={12} />}
-                    onClick={() => setMembers(vault.id)}
-                    testId="vault-members-open"
-                  />
-                )}
-                {data.usable && vault.role !== 'reader' && items !== null && (
-                  <PillButton
-                    label={t('vault_import')}
-                    icon={<Upload size={12} />}
-                    onClick={() => setImporting(vault)}
-                    testId="vault-import-open"
-                  />
-                )}
-                {data.usable && vault.role !== 'reader' && (
-                  <PillButton
-                    label={t('vault_item_new')}
-                    icon={<PlusLg size={12} />}
-                    variant="accent"
-                    onClick={() => setOpened({ vault, itemId: null })}
-                    testId="vault-item-new"
-                  />
-                )}
-              </>
-            }
-          >
-            {vault.pending && (
-              <Alert
-                variant="info"
-                className="vault-note"
-                data-testid="vault-pending"
-              >
-                {t('vault_pending_text')}
-              </Alert>
-            )}
-            {vault.problem && (
-              <Alert
-                variant="danger"
-                className="vault-note"
-                data-testid="vault-problem"
-              >
-                {messageOf(t, vault.problem)}{' '}
-                {vault.problem instanceof KeysChanged && (
-                  <Button
-                    size="sm"
-                    variant="outline-danger"
-                    onClick={() =>
-                      void checkKeys(vault, vault.problem as KeysChanged)
-                    }
-                    data-testid="vault-problem-check"
-                  >
-                    {t('vault_keycheck_open')}
-                  </Button>
-                )}
-              </Alert>
-            )}
-            {vault.rotationRequired && !vault.problem && !vault.pending && (
-              <Alert
-                variant="warning"
-                className="vault-note"
-                data-testid="vault-rotation-note"
-              >
-                {t(
-                  vault.role === 'manager'
-                    ? 'vault_rotation_required_manager'
-                    : 'vault_rotation_required',
-                )}
-              </Alert>
-            )}
-            <ErrorNote error={data.itemsError} testId="vault-items-error" />
-            {data.usable && !data.itemsError && items === null && (
-              <Spinner size="sm" />
-            )}
-            {items !== null && (
-              <SearchableDataTable
-                columns={columns}
-                data={items}
-                testId="vault-items"
-                labels={{
-                  placeholder: t('vault_search'),
-                  count: (shown: number, total: number) =>
-                    t('vault_search_count', { shown, total }),
-                  noMatches: t('vault_search_none'),
-                }}
-                onRowClicked={openItem}
-                pointerOnHover
-                highlightOnHover
-                defaultSortFieldId="name"
-                pagination
-                paginationPerPage={25}
-                mobileColumns={['name', 'actions']}
-                noDataComponent={
-                  <div className="progeo-table-empty">
-                    {t('vault_items_none')}
-                  </div>
-                }
-              />
-            )}
-          </PanelCard>
+          <VaultItemsPanel
+            vault={vault}
+            usable={data.usable}
+            items={items}
+            itemsError={data.itemsError}
+            columns={columns}
+            onMembers={() => setMembers(vault.id)}
+            onImport={() => setImporting(vault)}
+            onNewItem={() => setOpened({ vault, itemId: null })}
+            onOpenItem={openItem}
+            onCheckKeys={(problem) => void keyCheck.checkKeys(vault, problem)}
+          />
         )}
       </div>
 
@@ -518,11 +287,11 @@ const VaultWorkspace = ({ session, status }: Props) => {
           onCreated={(id) => void loadVaults(id)}
         />
       )}
-      {check && (
+      {keyCheck.check && (
         <KeyCheck
-          check={check}
-          onAccept={acceptKeys}
-          onCancel={() => setCheck(null)}
+          check={keyCheck.check}
+          onAccept={keyCheck.acceptKeys}
+          onCancel={keyCheck.cancel}
         />
       )}
     </>

@@ -29,7 +29,7 @@ export const CHARACTER_SETS = {
   symbols: '!#$%&*+-=?@^_~.,:;',
 } as const;
 
-export type CharacterSet = keyof typeof CHARACTER_SETS;
+type CharacterSet = keyof typeof CHARACTER_SETS;
 export const CHARACTER_SET_NAMES = Object.keys(
   CHARACTER_SETS,
 ) as CharacterSet[];
@@ -84,7 +84,7 @@ export const generatePassword = (
 export const MASTER_MIN_LENGTH = 12;
 const MASTER_MIN_BITS = 50;
 
-export type Strength = {
+type Strength = {
   /** A rough upper estimate - it knows repeats and runs, no words. */
   bits: number;
   /** 0 weak, 1 fair, 2 good, 3 strong. */

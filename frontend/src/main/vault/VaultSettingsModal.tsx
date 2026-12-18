@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useSnackbar } from 'notistack';
 import { masterPasswordProblem } from './passwords';
 import { NewMasterPassword, ResetDialog } from './VaultGate';
-import { useCopy } from './VaultItemModal';
+import { useCopy } from './useCopy';
 import {
   DerivationProgress,
   ErrorNote,

@@ -21,7 +21,7 @@ import {
 export const ALL = 'all';
 /** ?seed= as the server takes it: a non-negative integer of at most 18 digits. */
 const SEED_PATTERN = /^\d{1,18}$/;
-const ORIGINS: readonly EventOrigin[] = ['manual', 'detected'];
+const ORIGINS: readonly EventOrigin[] = ['manual', 'detected', 'heatmap'];
 const COMPLETES = ['1', '0'] as const;
 
 const COLUMN_BY_ORDERING_FIELD = Object.fromEntries(

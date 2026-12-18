@@ -8,7 +8,7 @@ import { dimensionText, localDelta } from './heatmapV2Model';
 
 export type Point = { x: number; y: number };
 
-export type Reference = {
+type Reference = {
   id: number;
   name: string;
   x: number;
@@ -19,7 +19,7 @@ export type Reference = {
   axes: boolean;
 };
 
-export type Suspect = {
+type Suspect = {
   id: number;
   name: string;
   x: number;
@@ -29,7 +29,7 @@ export type Suspect = {
 };
 
 /** A label moved by hand: offset in image pixels from its automatic place. */
-export type Offset = { dx: number; dy: number };
+type Offset = { dx: number; dy: number };
 
 export type Markers = {
   refs: Reference[];
@@ -140,7 +140,7 @@ export const usersOf = (markers: Markers, ref: number) => markers.suspects.filte
 
 // -- dimensions ------------------------------------------------------------------
 
-export type Dimension = {
+type Dimension = {
   key: string;
   suspect: number;
   axis: 'x' | 'y';

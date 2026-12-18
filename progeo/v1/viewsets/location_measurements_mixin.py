@@ -42,6 +42,7 @@ from progeo.helper.heatmap_frames import HEAT_PROFILES, aligned_series, device_s
 from progeo.helper.project_db_partitions import PARTITION_TIME_ZONE
 from progeo.helper.project_dbs import location_db
 from progeo.helper.request_params import datetime_param, int_param
+from progeo.helper.setting_changes import changes_of
 from progeo.tasks import render_heatmap_video
 from progeo.v1.models import (
     ProgeoDevice,
@@ -999,6 +1000,23 @@ class LocationMeasurementsMixin:
             return RequestFailed({"reason": KIND_REASON})
         location, account = self._location(request, pk)
         return RequestSuccess(measurement_range_of(location, account, request.user, kind))
+
+    @require_module_permissions("module_locations_enabled", "module_measurements_enabled")
+    @action(detail=True, url_path="setting-changes", methods=["GET"])
+    def setting_changes(self, request, pk=None, *args, **kwargs):
+        """{"changes": [...]}: when the location's alarm threshold or a
+        device's pull resistance changed (helper/setting_changes.py), oldest
+        first - the Zeitreihe and the Analyse page draw a line at each.
+        ?device=<id>: only that device's pull resistance changes (and the
+        threshold's)."""
+        device = request.query_params.get("device")
+        try:
+            device_ids = None if device in (None, "") else [int(device)]
+        except (TypeError, ValueError):
+            return RequestFailed({"reason": "device must be an integer"})
+        location, account = self._location(request, pk)
+        db_name = location_db(location, account)
+        return RequestSuccess({"changes": changes_of(location, db_name, device_ids)})
 
     @require_module_permissions("module_locations_enabled", "module_measurements_enabled")
     @action(detail=True, url_path="latest-measurement", methods=["GET"])

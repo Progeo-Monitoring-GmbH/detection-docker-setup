@@ -5,12 +5,9 @@
  * heartbeat comes every 20 s). Closed as forbidden (4403 - no manuSensor
  * permission): no reconnect.
  */
-import { getWsBaseUrl } from '../../backendUrl';
+import { connectLiveSocket } from '../liveSocket';
 import { type LiveMessage, MANUSENSOR_SOCKET_PATH, parseLiveMessage } from './moduleAccess';
 
-const SOCKET_WATCHDOG_MS = 60_000;
-const RECONNECT_MIN_MS = 5_000;
-const RECONNECT_MAX_MS = 120_000;
 const CLOSE_FORBIDDEN = 4403;
 
 /** The SPA's login (a JWT) - a browser can't send headers with a websocket. */
@@ -23,51 +20,18 @@ const authToken = () => {
 };
 
 export const connectManuSensorSocket = (onMessage: (message: LiveMessage) => void) => {
-  let disposed = false;
-  let socket: WebSocket | null = null;
-  let watchdog: number | undefined;
-  let reconnectTimer: number | undefined;
-  let reconnectDelay = RECONNECT_MIN_MS;
-  const armWatchdog = () => {
-    window.clearTimeout(watchdog);
-    watchdog = window.setTimeout(() => socket?.close(), SOCKET_WATCHDOG_MS);
-  };
-  const connect = () => {
-    if (disposed || typeof WebSocket === 'undefined') {
-      return;
-    }
-    const ws = new WebSocket(`${getWsBaseUrl()}${MANUSENSOR_SOCKET_PATH}`);
-    socket = ws;
-    ws.onopen = () => {
-      reconnectDelay = RECONNECT_MIN_MS;
-      armWatchdog();
-      ws.send(JSON.stringify({ type: 'auth', token: authToken() }));
-    };
-    ws.onmessage = (event) => {
-      armWatchdog();
-      const message = parseLiveMessage(event.data);
+  const { close } = connectLiveSocket({
+    path: MANUSENSOR_SOCKET_PATH,
+    onOpen: (ws) => ws.send(JSON.stringify({ type: 'auth', token: authToken() })),
+    onMessage: (data) => {
+      const message = parseLiveMessage(data);
       if (message) {
         onMessage(message);
       }
-    };
-    ws.onclose = (event) => {
-      window.clearTimeout(watchdog);
-      if (disposed || event.code === CLOSE_FORBIDDEN) {
-        return;
-      }
-      // Dropped, or not logged in yet (4401): again later, with the token then.
-      reconnectTimer = window.setTimeout(connect, reconnectDelay);
-      reconnectDelay = Math.min(reconnectDelay * 2, RECONNECT_MAX_MS);
-    };
-  };
-  connect();
-
-  return {
-    close: () => {
-      disposed = true;
-      window.clearTimeout(watchdog);
-      window.clearTimeout(reconnectTimer);
-      socket?.close();
     },
-  };
+    // Dropped, or not logged in yet (4401): again later, with the token then -
+    // but never once forbidden.
+    stopOn: (code) => code === CLOSE_FORBIDDEN,
+  });
+  return { close };
 };

@@ -209,6 +209,7 @@ const AnalyseHeatmapCard = (props: AnalyseHeatmapCardProps) => {
               rangeDays={props.rangeDays}
               selectedPositions={props.selectedPositions}
               onSensorClick={props.onSensorClick}
+              isStaff={props.isStaff}
             />
           </>
         ) : heatmapLoading && !shownHeatmap ? (

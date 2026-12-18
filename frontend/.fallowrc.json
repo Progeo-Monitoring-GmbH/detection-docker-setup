@@ -3,10 +3,13 @@
   // Paths as "**/src/..." globs: they match both from frontend/ (the CLI) and
   // from the repo root (the VS Code extension, fallow.configPath in
   // .vscode/settings.json points here).
-  // Reached only through resolve.alias in vite.config.ts.
   "entry": [
-    "**/src/plotly.ts",
+    // Reached only through resolve.alias in vite.config.ts.
     "**/src/plotly-no-maplibre.css",
+    // Plain Node scripts started by manage.py (e2e_screenshots via
+    // docker/e2e_screens/run.sh, measure_portal).
+    "**/e2e/screenshots/capture.mjs",
+    "**/e2e/perf/measure-portal.mjs",
     // The browser extension of the password manager (extension/build.mjs).
     "**/extension/src/popup/main.tsx",
     "**/extension/src/background.ts"
@@ -31,7 +34,9 @@
     "ignore": [
       // The screenshot tooling's mock backend: one dispatcher over every
       // mocked endpoint, a lookup table by nature - not app code.
-      "**/e2e/screenshots/**"
+      "**/e2e/screenshots/**",
+      // The same for the vault specs: the fake vault server's route().
+      "**/src/main/vault/vaultServer.fixtures.ts"
     ]
   },
   "ignoreExports": [

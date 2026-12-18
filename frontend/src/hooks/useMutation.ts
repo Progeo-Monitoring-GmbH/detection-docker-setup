@@ -10,7 +10,7 @@ import {
 import { useLatestRef } from '../components/ui/useLatestRef';
 import type { RequestError } from './useRequest';
 
-export type MutationOptions<T> = {
+type MutationOptions<T> = {
   /** The success snackbar. Without it a success is silent. */
   success?: string;
   /** The error snackbar: "<failure>: <the backend's reason>". Without it a

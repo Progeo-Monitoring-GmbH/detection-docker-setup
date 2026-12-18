@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { Button } from 'react-bootstrap';
 import { Bullseye } from 'react-bootstrap-icons';
@@ -35,6 +36,12 @@ type MarkMeasureEventButtonProps = {
   /** Today's sensor number of each pair (its plan point) - null: none known. */
   sensorNumbers: (number | null)[];
 };
+
+/** The selected sensors' names: today's sensor number, else "input <pair + 1>". */
+export const markedSensorLabels = (pairIndices: number[], sensorNumbers: (number | null)[], t: TFunction) =>
+  pairIndices.map((pair, index) =>
+    sensorNumbers[index] != null ? String(sensorNumbers[index]) : t('me_mark_input', { input: pair + 1 }),
+  );
 
 /** The toast after a manual event was created - linking to it on the measure
  * events page (the toasts sit outside the router: the link navigates itself). */
@@ -91,11 +98,7 @@ const MarkMeasureEventButton = ({
     return null;
   }
   const problem = manualRegionProblem(range, pairIndices.length);
-  const labels = pairIndices.map((pair, index) =>
-    sensorNumbers[index] != null
-      ? String(sensorNumbers[index])
-      : t('me_mark_input', { input: pair + 1 }),
-  );
+  const labels = markedSensorLabels(pairIndices, sensorNumbers, t);
 
   const confirm = () => {
     setSaving(true);

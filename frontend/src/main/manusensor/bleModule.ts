@@ -33,7 +33,7 @@ type GattServer = {
   disconnect(): void;
   getPrimaryService(uuid: string): Promise<Service>;
 };
-export type BleDevice = EventTarget & { id: string; name?: string; gatt?: GattServer };
+type BleDevice = EventTarget & { id: string; name?: string; gatt?: GattServer };
 type RequestOptions =
   | { filters: { name?: string; namePrefix?: string; services?: string[] }[]; optionalServices: string[] }
   | { acceptAllDevices: true; optionalServices: string[] };
@@ -63,7 +63,7 @@ export const bluetoothSupport = (): Support => {
 
 export type ConnectionState = 'getrennt' | 'verbinde' | 'verbunden' | 'verloren';
 
-export type BleListener = {
+type BleListener = {
   onMessage: (message: ModuleMessage) => void;
   onState: (state: ConnectionState, name: string | null) => void;
   /** A message was cut off (the link's MTU is too small for the module's JSON). */

@@ -2,7 +2,7 @@ import type { AuthContextType } from '../../../../hooks/CoreAuthProvider';
 import axiosConfig from '../../../axiosConfig';
 import { apiError, httpStatus } from '../manusensorApi';
 
-export type CallResult<T> =
+type CallResult<T> =
   | { ok: true; data: T }
   | {
       ok: false;

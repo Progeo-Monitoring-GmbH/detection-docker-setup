@@ -306,17 +306,307 @@ type MenuProps = {
   onClose: () => void;
 };
 
+type Apply = (update: (markers: Markers) => Markers) => void;
+type Reference = Markers['refs'][number];
+type Suspect = Markers['suspects'][number];
+
+/** What every step of the menu gets: the menu, the name being typed and the actions. */
+type StepProps = {
+  state: MenuState;
+  markers: Markers;
+  text: string;
+  setText: (text: string) => void;
+  /** Changes the markers and closes the menu. */
+  apply: Apply;
+  /** Goes to a form with `initial` as its text. */
+  ask: (next: Step, initial?: string) => void;
+  setStep: (step: Step) => void;
+  onAlign: (ref: number) => void;
+  onClose: () => void;
+};
+
+/** An entry of the menu. */
+const MenuItem = ({ label, onClick, testId, disabled = false }: { label: string; onClick: () => void; testId?: string; disabled?: boolean }) => (
+  <button type="button" className="dropdown-item" onClick={onClick} disabled={disabled} data-testid={testId}>
+    {label}
+  </button>
+);
+
+/** Closes the menu without a change. */
+const CancelButton = ({ onClose }: { onClose: () => void }) => {
+  const { t } = useTranslation();
+  return (
+    <Button size="sm" variant="outline-secondary" onClick={onClose}>
+      {t('heatmap_v2_marker_cancel')}
+    </Button>
+  );
+};
+
+/** The name of a new or renamed marker - Enter confirms. */
+const NameField = ({ text, setText, onEnter, placeholder }: Pick<StepProps, 'text' | 'setText'> & { onEnter: () => void; placeholder: string }) => {
+  const { t } = useTranslation();
+  return (
+    <Form.Control
+      size="sm"
+      autoFocus
+      value={text}
+      placeholder={placeholder}
+      onChange={(event) => setText(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') onEnter();
+      }}
+      aria-label={t('heatmap_v2_marker_name')}
+      data-testid="heatmap-v2-marker-name"
+    />
+  );
+};
+
+/** A new reference point at the clicked place, with its name. */
+const ReferenceForm = ({ state, markers, text, setText, apply, onClose }: StepProps) => {
+  const { t } = useTranslation();
+  const done = () => apply((m) => addReference(m, state.at, text));
+  return (
+    <div className="heatmap-v2-menu-form">
+      <div className="dropdown-header">{t('heatmap_v2_marker_set_reference')}</div>
+      <NameField text={text} setText={setText} onEnter={done} placeholder={`B${markers.refs.reduce((max, r) => Math.max(max, r.id), 0) + 1}`} />
+      <div className="heatmap-v2-menu-buttons">
+        <Button size="sm" onClick={done} data-testid="heatmap-v2-marker-confirm">
+          {t('heatmap_v2_marker_ok')}
+        </Button>
+        <CancelButton onClose={onClose} />
+      </div>
+    </div>
+  );
+};
+
+/** Which reference a new suspected spot is measured from: the active one, another or none. */
+const SuspectChoices = ({ markers, add, onClose }: Pick<StepProps, 'markers' | 'onClose'> & { add: (refId: number | null) => void }) => {
+  const { t } = useTranslation();
+  const active = markers.refs.find((r) => r.id === markers.active);
+  const others = markers.refs.filter((r) => r.id !== markers.active);
+  return (
+    <div className="heatmap-v2-menu-choices">
+      {active && (
+        <Button size="sm" onClick={() => add(active.id)} data-testid="heatmap-v2-marker-confirm">
+          {t('heatmap_v2_marker_with_reference', { label: referenceLabel(active) })}
+        </Button>
+      )}
+      {others.map((r) => (
+        <Button key={r.id} size="sm" variant="outline-primary" onClick={() => add(r.id)}>
+          {t('heatmap_v2_marker_with_reference', { label: referenceLabel(r) })}
+        </Button>
+      ))}
+      <Button size="sm" variant="outline-secondary" onClick={() => add(null)} data-testid="heatmap-v2-marker-no-reference">
+        {t('heatmap_v2_marker_no_reference')}
+      </Button>
+      <CancelButton onClose={onClose} />
+    </div>
+  );
+};
+
+/** A new suspected spot at the clicked place, with its name and reference. */
+const SuspectForm = ({ state, markers, text, setText, apply, onClose }: StepProps) => {
+  const { t } = useTranslation();
+  const add = (refId: number | null) => apply((m) => addSuspect(m, state.at, text, refId));
+  return (
+    <div className="heatmap-v2-menu-form">
+      <div className="dropdown-header">{t('heatmap_v2_marker_set_suspect')}</div>
+      <NameField text={text} setText={setText} onEnter={() => add(markers.active)} placeholder={`V${markers.suspects.reduce((max, s) => Math.max(max, s.id), 0) + 1}`} />
+      {markers.refs.length ? (
+        <SuspectChoices markers={markers} add={add} onClose={onClose} />
+      ) : (
+        <div className="heatmap-v2-menu-buttons">
+          <Button size="sm" onClick={() => add(null)} data-testid="heatmap-v2-marker-confirm">
+            {t('heatmap_v2_marker_ok')}
+          </Button>
+          <CancelButton onClose={onClose} />
+        </div>
+      )}
+    </div>
+  );
+};
+
+type Targets = { reference?: Reference; suspect?: Suspect };
+
+/** A reference point's or suspected spot's new name. */
+const RenameForm = ({ reference, suspect, text, setText, apply, onClose }: StepProps & Targets) => {
+  const { t } = useTranslation();
+  const done = () =>
+    apply((m) => (reference ? updateReference(m, reference.id, { name: text }) : updateSuspect(m, suspect!.id, { name: text })));
+  return (
+    <div className="heatmap-v2-menu-form">
+      <div className="dropdown-header">{t('heatmap_v2_marker_rename')}</div>
+      <NameField text={text} setText={setText} onEnter={done} placeholder={reference ? `B${reference.id}` : `V${suspect!.id}`} />
+      <div className="heatmap-v2-menu-buttons">
+        <Button size="sm" onClick={done}>
+          {t('heatmap_v2_marker_ok')}
+        </Button>
+        <CancelButton onClose={onClose} />
+      </div>
+    </div>
+  );
+};
+
+/** A reference's angle typed in (degrees, decimal comma or point). */
+const AngleForm = ({ reference, text, setText, apply, onClose }: StepProps & { reference: Reference }) => {
+  const { t } = useTranslation();
+  const value = Number(text.replace(',', '.'));
+  const done = () => {
+    if (Number.isFinite(value)) apply((m) => updateReference(m, reference.id, { angle: value }));
+  };
+  return (
+    <div className="heatmap-v2-menu-form">
+      <div className="dropdown-header">{t('heatmap_v2_marker_angle')}</div>
+      <Form.Control
+        size="sm"
+        autoFocus
+        inputMode="decimal"
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') done();
+        }}
+        isInvalid={text.trim() !== '' && !Number.isFinite(value)}
+        aria-label={t('heatmap_v2_marker_angle')}
+        data-testid="heatmap-v2-marker-angle"
+      />
+      <div className="heatmap-v2-menu-buttons">
+        <Button size="sm" onClick={done} disabled={!Number.isFinite(value) || text.trim() === ''}>
+          {t('heatmap_v2_marker_ok')}
+        </Button>
+        <CancelButton onClose={onClose} />
+      </div>
+    </div>
+  );
+};
+
+/** Removing a reference that suspected spots are measured from: asked first. */
+const RemoveConfirm = ({ reference, markers, apply, onClose }: StepProps & { reference: Reference }) => {
+  const { t } = useTranslation();
+  return (
+    <div className="heatmap-v2-menu-form">
+      <div className="heatmap-v2-menu-text">
+        {t('heatmap_v2_marker_remove_confirm', { label: referenceLabel(reference), count: usersOf(markers, reference.id) })}
+      </div>
+      <div className="heatmap-v2-menu-buttons">
+        <Button size="sm" variant="danger" onClick={() => apply((m) => removeReference(m, reference.id))} data-testid="heatmap-v2-marker-confirm">
+          {t('heatmap_v2_marker_remove')}
+        </Button>
+        <CancelButton onClose={onClose} />
+      </div>
+    </div>
+  );
+};
+
+/** A reference point's entries: activate, rename, angle, align, lock, axes, remove. */
+const ReferenceActions = ({ reference: ref, markers, apply, ask, setStep, onAlign, onClose }: StepProps & { reference: Reference }) => {
+  const { t } = useTranslation();
+  return (
+    <>
+      <div className="dropdown-header">
+        <strong>{referenceLabel(ref)}</strong> · {ref.angle.toFixed(1)}°
+      </div>
+      {markers.active !== ref.id && <MenuItem label={t('heatmap_v2_marker_activate')} onClick={() => apply((m) => ({ ...m, active: ref.id }))} />}
+      <MenuItem label={t('heatmap_v2_marker_rename')} onClick={() => ask('rename', ref.name)} />
+      <MenuItem label={t('heatmap_v2_marker_angle')} onClick={() => ask('angle', String(ref.angle))} testId="heatmap-v2-marker-angle-item" disabled={ref.locked} />
+      <MenuItem
+        label={t('heatmap_v2_marker_align_point')}
+        onClick={() => {
+          onAlign(ref.id);
+          onClose();
+        }}
+        disabled={ref.locked}
+      />
+      <MenuItem label={t('heatmap_v2_marker_reset_angle')} onClick={() => apply((m) => updateReference(m, ref.id, { angle: 0 }))} disabled={ref.locked || ref.angle === 0} />
+      <MenuItem
+        label={ref.locked ? t('heatmap_v2_marker_unlock') : t('heatmap_v2_marker_lock')}
+        onClick={() => apply((m) => updateReference(m, ref.id, { locked: !ref.locked }))}
+      />
+      <MenuItem
+        label={ref.axes ? t('heatmap_v2_marker_axes_hide') : t('heatmap_v2_marker_axes_show')}
+        onClick={() => apply((m) => updateReference(m, ref.id, { axes: !ref.axes }))}
+      />
+      <div className="dropdown-divider" />
+      <MenuItem
+        label={t('heatmap_v2_marker_remove')}
+        onClick={() => (usersOf(markers, ref.id) ? setStep('confirm') : apply((m) => removeReference(m, ref.id)))}
+        testId="heatmap-v2-marker-remove"
+      />
+    </>
+  );
+};
+
+/** A suspected spot's entries: rename, measure from the active reference or none, remove. */
+const SuspectActions = ({ suspect, markers, apply, ask }: StepProps & { suspect: Suspect }) => {
+  const { t } = useTranslation();
+  const own = markers.refs.find((r) => r.id === suspect.ref);
+  const active = markers.refs.find((r) => r.id === markers.active);
+  return (
+    <>
+      <div className="dropdown-header">
+        <strong>{suspectLabel(suspect)}</strong>
+        {own ? ` · ${referenceLabel(own)}` : ` · ${t('heatmap_v2_marker_no_reference')}`}
+      </div>
+      <MenuItem label={t('heatmap_v2_marker_rename')} onClick={() => ask('rename', suspect.name)} />
+      {active && active.id !== suspect.ref && (
+        <MenuItem
+          label={t('heatmap_v2_marker_with_reference', { label: referenceLabel(active) })}
+          onClick={() => apply((m) => assignSuspect(m, suspect.id, active.id))}
+          testId="heatmap-v2-marker-assign"
+        />
+      )}
+      {suspect.ref != null && <MenuItem label={t('heatmap_v2_marker_no_reference')} onClick={() => apply((m) => assignSuspect(m, suspect.id, null))} />}
+      <div className="dropdown-divider" />
+      <MenuItem label={t('heatmap_v2_marker_remove')} onClick={() => apply((m) => removeSuspect(m, suspect.id))} testId="heatmap-v2-marker-remove" />
+    </>
+  );
+};
+
+/** The plan's entries: a new reference or suspected spot, the automatic label layout, clear all. */
+const PlanActions = ({ markers, apply, ask }: StepProps) => {
+  const { t } = useTranslation();
+  const any = markers.refs.length + markers.suspects.length > 0;
+  return (
+    <>
+      <MenuItem label={t('heatmap_v2_marker_set_reference')} onClick={() => ask('ref')} testId="heatmap-v2-marker-add-ref" />
+      <MenuItem label={t('heatmap_v2_marker_set_suspect')} onClick={() => ask('suspect')} testId="heatmap-v2-marker-add-suspect" />
+      {Object.keys(markers.offsets).length > 0 && <MenuItem label={t('heatmap_v2_marker_auto_layout')} onClick={() => apply((m) => ({ ...m, offsets: {} }))} />}
+      {any && (
+        <>
+          <div className="dropdown-divider" />
+          <MenuItem label={t('heatmap_v2_marker_clear')} onClick={() => apply(() => EMPTY_MARKERS)} />
+        </>
+      )}
+    </>
+  );
+};
+
+/** The right-clicked reference point or suspected spot (if it still exists). */
+const targetsOf = ({ target }: MenuState, markers: Markers): Targets => ({
+  reference: target?.kind === 'ref' ? markers.refs.find((r) => r.id === target.id) : undefined,
+  suspect: target?.kind === 'suspect' ? markers.suspects.find((s) => s.id === target.id) : undefined,
+});
+
+/** The menu's content for its step and the right-clicked marker. */
+const MenuBody = (props: StepProps & { step: Step }) => {
+  const { step } = props;
+  const { reference, suspect } = targetsOf(props.state, props.markers);
+  if (step === 'ref') return <ReferenceForm {...props} />;
+  if (step === 'suspect') return <SuspectForm {...props} />;
+  if (step === 'rename' && (reference || suspect)) return <RenameForm {...props} reference={reference} suspect={suspect} />;
+  if (step === 'angle' && reference) return <AngleForm {...props} reference={reference} />;
+  if (step === 'confirm' && reference) return <RemoveConfirm {...props} reference={reference} />;
+  if (reference) return <ReferenceActions {...props} reference={reference} />;
+  if (suspect) return <SuspectActions {...props} suspect={suspect} />;
+  return <PlanActions {...props} />;
+};
+
 /** The right-click menu at the pointer, kept inside the window (spec 9). */
 export const MarkerMenu = ({ state, markers, onChange, onAlign, onClose }: MenuProps) => {
-  const { t } = useTranslation();
   const box = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState<Step>('main');
   const [text, setText] = useState('');
   const [place, setPlace] = useState({ left: state.clientX, top: state.clientY });
-
-  const ref = state.target?.kind === 'ref' ? markers.refs.find((r) => r.id === state.target!.id) : undefined;
-  const suspect = state.target?.kind === 'suspect' ? markers.suspects.find((s) => s.id === state.target!.id) : undefined;
-  const active = markers.refs.find((r) => r.id === markers.active);
 
   useLayoutEffect(() => {
     const element = box.current;
@@ -351,209 +641,6 @@ export const MarkerMenu = ({ state, markers, onChange, onAlign, onClose }: MenuP
     setText(initial);
     setStep(next);
   };
-  const item = (label: string, action: () => void, testId?: string, disabled = false) => (
-    <button type="button" className="dropdown-item" onClick={action} disabled={disabled} data-testid={testId}>
-      {label}
-    </button>
-  );
-  const cancel = (
-    <Button size="sm" variant="outline-secondary" onClick={onClose}>
-      {t('heatmap_v2_marker_cancel')}
-    </Button>
-  );
-  const nameField = (onEnter: () => void, placeholder: string) => (
-    <Form.Control
-      size="sm"
-      autoFocus
-      value={text}
-      placeholder={placeholder}
-      onChange={(event) => setText(event.target.value)}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') onEnter();
-      }}
-      aria-label={t('heatmap_v2_marker_name')}
-      data-testid="heatmap-v2-marker-name"
-    />
-  );
-
-  let body;
-  if (step === 'ref') {
-    const done = () => apply((m) => addReference(m, state.at, text));
-    body = (
-      <div className="heatmap-v2-menu-form">
-        <div className="dropdown-header">{t('heatmap_v2_marker_set_reference')}</div>
-        {nameField(done, `B${markers.refs.reduce((max, r) => Math.max(max, r.id), 0) + 1}`)}
-        <div className="heatmap-v2-menu-buttons">
-          <Button size="sm" onClick={done} data-testid="heatmap-v2-marker-confirm">
-            {t('heatmap_v2_marker_ok')}
-          </Button>
-          {cancel}
-        </div>
-      </div>
-    );
-  } else if (step === 'suspect') {
-    const add = (refId: number | null) => apply((m) => addSuspect(m, state.at, text, refId));
-    const others = markers.refs.filter((r) => r.id !== markers.active);
-    body = (
-      <div className="heatmap-v2-menu-form">
-        <div className="dropdown-header">{t('heatmap_v2_marker_set_suspect')}</div>
-        {nameField(() => add(markers.active), `V${markers.suspects.reduce((max, s) => Math.max(max, s.id), 0) + 1}`)}
-        {markers.refs.length ? (
-          <div className="heatmap-v2-menu-choices">
-            {active && (
-              <Button size="sm" onClick={() => add(active.id)} data-testid="heatmap-v2-marker-confirm">
-                {t('heatmap_v2_marker_with_reference', { label: referenceLabel(active) })}
-              </Button>
-            )}
-            {others.map((r) => (
-              <Button key={r.id} size="sm" variant="outline-primary" onClick={() => add(r.id)}>
-                {t('heatmap_v2_marker_with_reference', { label: referenceLabel(r) })}
-              </Button>
-            ))}
-            <Button size="sm" variant="outline-secondary" onClick={() => add(null)} data-testid="heatmap-v2-marker-no-reference">
-              {t('heatmap_v2_marker_no_reference')}
-            </Button>
-            {cancel}
-          </div>
-        ) : (
-          <div className="heatmap-v2-menu-buttons">
-            <Button size="sm" onClick={() => add(null)} data-testid="heatmap-v2-marker-confirm">
-              {t('heatmap_v2_marker_ok')}
-            </Button>
-            {cancel}
-          </div>
-        )}
-      </div>
-    );
-  } else if (step === 'rename' && (ref || suspect)) {
-    const done = () =>
-      apply((m) => (ref ? updateReference(m, ref.id, { name: text }) : updateSuspect(m, suspect!.id, { name: text })));
-    body = (
-      <div className="heatmap-v2-menu-form">
-        <div className="dropdown-header">{t('heatmap_v2_marker_rename')}</div>
-        {nameField(done, ref ? `B${ref.id}` : `V${suspect!.id}`)}
-        <div className="heatmap-v2-menu-buttons">
-          <Button size="sm" onClick={done}>
-            {t('heatmap_v2_marker_ok')}
-          </Button>
-          {cancel}
-        </div>
-      </div>
-    );
-  } else if (step === 'angle' && ref) {
-    const value = Number(text.replace(',', '.'));
-    const done = () => {
-      if (Number.isFinite(value)) apply((m) => updateReference(m, ref.id, { angle: value }));
-    };
-    body = (
-      <div className="heatmap-v2-menu-form">
-        <div className="dropdown-header">{t('heatmap_v2_marker_angle')}</div>
-        <Form.Control
-          size="sm"
-          autoFocus
-          inputMode="decimal"
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') done();
-          }}
-          isInvalid={text.trim() !== '' && !Number.isFinite(value)}
-          aria-label={t('heatmap_v2_marker_angle')}
-          data-testid="heatmap-v2-marker-angle"
-        />
-        <div className="heatmap-v2-menu-buttons">
-          <Button size="sm" onClick={done} disabled={!Number.isFinite(value) || text.trim() === ''}>
-            {t('heatmap_v2_marker_ok')}
-          </Button>
-          {cancel}
-        </div>
-      </div>
-    );
-  } else if (step === 'confirm' && ref) {
-    body = (
-      <div className="heatmap-v2-menu-form">
-        <div className="heatmap-v2-menu-text">
-          {t('heatmap_v2_marker_remove_confirm', { label: referenceLabel(ref), count: usersOf(markers, ref.id) })}
-        </div>
-        <div className="heatmap-v2-menu-buttons">
-          <Button size="sm" variant="danger" onClick={() => apply((m) => removeReference(m, ref.id))} data-testid="heatmap-v2-marker-confirm">
-            {t('heatmap_v2_marker_remove')}
-          </Button>
-          {cancel}
-        </div>
-      </div>
-    );
-  } else if (ref) {
-    body = (
-      <>
-        <div className="dropdown-header">
-          <strong>{referenceLabel(ref)}</strong> · {ref.angle.toFixed(1)}°
-        </div>
-        {markers.active !== ref.id && item(t('heatmap_v2_marker_activate'), () => apply((m) => ({ ...m, active: ref.id })))}
-        {item(t('heatmap_v2_marker_rename'), () => ask('rename', ref.name))}
-        {item(t('heatmap_v2_marker_angle'), () => ask('angle', String(ref.angle)), 'heatmap-v2-marker-angle-item', ref.locked)}
-        {item(
-          t('heatmap_v2_marker_align_point'),
-          () => {
-            onAlign(ref.id);
-            onClose();
-          },
-          undefined,
-          ref.locked,
-        )}
-        {item(t('heatmap_v2_marker_reset_angle'), () => apply((m) => updateReference(m, ref.id, { angle: 0 })), undefined, ref.locked || ref.angle === 0)}
-        {item(ref.locked ? t('heatmap_v2_marker_unlock') : t('heatmap_v2_marker_lock'), () =>
-          apply((m) => updateReference(m, ref.id, { locked: !ref.locked })),
-        )}
-        {item(ref.axes ? t('heatmap_v2_marker_axes_hide') : t('heatmap_v2_marker_axes_show'), () =>
-          apply((m) => updateReference(m, ref.id, { axes: !ref.axes })),
-        )}
-        <div className="dropdown-divider" />
-        {item(
-          t('heatmap_v2_marker_remove'),
-          () => (usersOf(markers, ref.id) ? setStep('confirm') : apply((m) => removeReference(m, ref.id))),
-          'heatmap-v2-marker-remove',
-        )}
-      </>
-    );
-  } else if (suspect) {
-    const own = markers.refs.find((r) => r.id === suspect.ref);
-    body = (
-      <>
-        <div className="dropdown-header">
-          <strong>{suspectLabel(suspect)}</strong>
-          {own ? ` · ${referenceLabel(own)}` : ` · ${t('heatmap_v2_marker_no_reference')}`}
-        </div>
-        {item(t('heatmap_v2_marker_rename'), () => ask('rename', suspect.name))}
-        {active &&
-          active.id !== suspect.ref &&
-          item(
-            t('heatmap_v2_marker_with_reference', { label: referenceLabel(active) }),
-            () => apply((m) => assignSuspect(m, suspect.id, active.id)),
-            'heatmap-v2-marker-assign',
-          )}
-        {suspect.ref != null && item(t('heatmap_v2_marker_no_reference'), () => apply((m) => assignSuspect(m, suspect.id, null)))}
-        <div className="dropdown-divider" />
-        {item(t('heatmap_v2_marker_remove'), () => apply((m) => removeSuspect(m, suspect.id)), 'heatmap-v2-marker-remove')}
-      </>
-    );
-  } else {
-    const any = markers.refs.length + markers.suspects.length > 0;
-    body = (
-      <>
-        {item(t('heatmap_v2_marker_set_reference'), () => ask('ref'), 'heatmap-v2-marker-add-ref')}
-        {item(t('heatmap_v2_marker_set_suspect'), () => ask('suspect'), 'heatmap-v2-marker-add-suspect')}
-        {Object.keys(markers.offsets).length > 0 && item(t('heatmap_v2_marker_auto_layout'), () => apply((m) => ({ ...m, offsets: {} })))}
-        {any && (
-          <>
-            <div className="dropdown-divider" />
-            {item(t('heatmap_v2_marker_clear'), () => apply(() => EMPTY_MARKERS))}
-          </>
-        )}
-      </>
-    );
-  }
-
   return (
     <div
       ref={box}
@@ -563,7 +650,18 @@ export const MarkerMenu = ({ state, markers, onChange, onAlign, onClose }: MenuP
       onContextMenu={(event) => event.preventDefault()}
       data-testid="heatmap-v2-marker-menu"
     >
-      {body}
+      <MenuBody
+        step={step}
+        setStep={setStep}
+        state={state}
+        markers={markers}
+        text={text}
+        setText={setText}
+        apply={apply}
+        ask={ask}
+        onAlign={onAlign}
+        onClose={onClose}
+      />
     </div>
   );
 };

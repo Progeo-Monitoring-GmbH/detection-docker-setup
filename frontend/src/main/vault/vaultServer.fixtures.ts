@@ -29,13 +29,13 @@ import { KDF_FLOOR, type KdfParams, verifySignature } from './vaultCrypto';
  * server that lies (its state is public for that).
  */
 
-export type Keyset = PublicKeys & {
+type Keyset = PublicKeys & {
   kdf: KdfParams;
   authVerifier: string;
   protected_private_keys: string;
 };
 
-export type FakeUser = {
+type FakeUser = {
   id: number;
   username: string;
   name: string;
@@ -45,7 +45,7 @@ export type FakeUser = {
   keyset: Keyset | null;
 };
 
-export type FakeMember = {
+type FakeMember = {
   role: Role;
   wrapped_key: string;
   key_version: number;
@@ -55,7 +55,7 @@ export type FakeMember = {
   grant_signature: string;
 };
 
-export type FakeVault = {
+type FakeVault = {
   id: string;
   kind: 'personal' | 'shared';
   name: string;
@@ -64,7 +64,7 @@ export type FakeVault = {
   members: Map<number, FakeMember>;
 };
 
-export type FakeItem = ItemAnswer & { secret: string; tags: string[] };
+type FakeItem = ItemAnswer & { secret: string; tags: string[] };
 
 const ENCRYPTED = /^pgv1\.a256gcm\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{22,}$/;
 const UUID =

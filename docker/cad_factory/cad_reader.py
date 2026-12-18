@@ -32,8 +32,11 @@ A PDF export of a plan becomes a Lageplan image instead:
     docker compose run --rm progeo-cad_factory media/uploads/plan.pdf --png-out out/plan.png
 
 renders the first page with drawings on the plan's layers (PDF_PLAN_LAYERS,
-exported from CAD as PDF layers), cropped to them - without frame, title
-block and legend; a PDF without those layers as its whole first page.
+exported from CAD as PDF layers) - else the first page - whole, as large as
+the original: nothing is cut off, the user crops the Lageplan in the wizard
+(helper/lageplan_edit.py). Only what the page shows counts: drawings its
+clipping hides (the rest of a plan placed in a viewport of a sheet) are
+left out (_visible_drawings).
 On the way it reads the sensors drawn on the page and prints them as one
 JSON object on stdout: smartex dm bands ("dm NNN", read_pdf_dm_bands) and
 smartex mx-va sensors with their measuring fields ("mx NN" crossed boxes in
@@ -73,9 +76,10 @@ HEARTBEAT_SECONDS = 15
 PDF_PLAN_LAYERS = (
     "DKS_Konstruktion", "DKS_Kostruktion", "DKS_MPLE", "DKS_Vorlauf", "DKS_Entry", ROUTE_LAYER, "DKS_Dachaufbauten",
 )
-# Longer side of the rendered Lageplan; space around the plan, share of its longer side.
+# Longer side of the rendered Lageplan (the whole page).
 PDF_MAX_PIXELS = 5000
-PDF_MARGIN = 0.02
+# A stroke this close (pt) outside the clipping still shows (its line width).
+PDF_CLIP_TOLERANCE = 0.5
 # The dm bands of a plan PDF are its orange strokes (RGB 0..1: e.g. 1/0.5/0) -
 # not the red leads (DKS_Vorlauf, 1/0/0) or anything else.
 PDF_ORANGE_MIN_RED = 0.8
@@ -94,12 +98,14 @@ PDF_LENGTH_TOLERANCE = 0.15
 
 # smartex mx-va (read_pdf_mx_fields): every sensor ("Anschlussset") is a blue
 # crossed box labelled "mx NN" on MX_MARKER_LAYER, lying inside its
-# measuring field - a green outline on MX_FIELD_LAYER. Without those layers
-# the colours decide (RGB 0..1).
+# measuring field - a green outline on MX_FIELD_LAYERS (both spellings
+# occur). The colours count as well (RGB 0..1): drawings often put a box
+# on no layer, or the fields on another one (e.g. "DKS_F-120_Fleece").
 MX_MARKER_LAYER = "DKS_MX_Anschlusset"
-MX_FIELD_LAYER = "DKS_Messegmente"
+MX_FIELD_LAYERS = ("DKS_Messegmente", "DKS_Messsegmente")
 MX_LABEL_RE = re.compile(r"^\s*mx\s*0*(\d+)\s*$", re.IGNORECASE)
 MX_BLUE_MIN = 0.7          # blue at least, red at most MX_OTHER_MAX
+MX_BLUE_MAX_GREEN = 0.6    # and green at most this - not the cyan counter electrodes (0/1/1)
 MX_GREEN_MIN = 0.6         # green at least, red and blue at most MX_OTHER_MAX
 MX_OTHER_MAX = 0.4
 # Strokes closer than this (pt) touch - corners of a box, a glyph's strokes.
@@ -510,9 +516,10 @@ def _is_pdf_orange(color) -> bool:
 def _pdf_bands(page) -> list[list[tuple[float, float]]]:
     """The orange strokes of a PDF page as polylines (unrotated page
     coordinates) - a drawing's connected line pieces are one band; a curve
-    counts from its start to its end."""
+    counts from its start to its end. Drawings the page's clipping hides
+    are left out (_visible_drawings)."""
     bands = []
-    for drawing in page.get_drawings():
+    for drawing, _clip in _visible_drawings(page):
         if not _is_pdf_orange(drawing.get("color")):
             continue
         chain = []
@@ -693,7 +700,8 @@ def read_pdf_dm_bands(page, clip) -> dict | None:
 # -- smartex mx-va -------------------------------------------------------------------
 
 def _is_mx_blue(color) -> bool:
-    return bool(color) and len(color) >= 3 and color[2] >= MX_BLUE_MIN and color[0] <= MX_OTHER_MAX
+    return (bool(color) and len(color) >= 3 and color[2] >= MX_BLUE_MIN and color[0] <= MX_OTHER_MAX
+            and color[1] <= MX_BLUE_MAX_GREEN)
 
 
 def _is_mx_green(color) -> bool:
@@ -701,10 +709,75 @@ def _is_mx_green(color) -> bool:
             and color[0] <= MX_OTHER_MAX and color[2] <= MX_OTHER_MAX)
 
 
-def _drawing_segments(drawing) -> list:
+def _shows_in(rect, clip) -> bool:
+    """Whether `rect` (a drawing's, empty for a straight horizontal or
+    vertical line) reaches into `clip` (None: no clipping)."""
+    if clip is None:
+        return True
+    if clip.x0 >= clip.x1 or clip.y0 >= clip.y1:
+        return False  # an empty clipping shows nothing
+    tolerance = PDF_CLIP_TOLERANCE
+    return (rect.x1 >= clip.x0 - tolerance and rect.x0 <= clip.x1 + tolerance
+            and rect.y1 >= clip.y0 - tolerance and rect.y0 <= clip.y1 + tolerance)
+
+
+def _visible_drawings(page) -> list:
+    """The page's drawn paths with the clipping they show in: [(drawing,
+    clip)] - clip the rect of the innermost clipping around it (PyMuPDF's
+    "scissor" is already cut to the ones outside it), None without one.
+    Paths the clipping hides entirely are left out: a sheet showing a plan
+    in a viewport (a PDF placed with a clipping) still holds the rest of
+    that plan - invisible lines that would cut the fields apart."""
+    clips: dict[int, object] = {}  # nesting level -> scissor of the clipping
+    visible = []
+    for drawing in page.get_drawings(extended=True):
+        level = drawing.get("level", 0)
+        # A clipping ends where the nesting returns to its level.
+        for ended in [key for key in clips if key >= level]:
+            del clips[ended]
+        kind = drawing.get("type") or ""
+        if kind.startswith("clip"):
+            clips[level] = drawing["scissor"]
+            continue
+        if kind == "group":
+            continue
+        clip = clips[max(clips)] if clips else None
+        if _shows_in(drawing["rect"], clip):
+            visible.append((drawing, clip))
+    return visible
+
+
+def _clipped(segment, clip):
+    """`segment` ((x, y), (x, y)) cut to the rect `clip` (PDF_CLIP_TOLERANCE
+    wider) - None when nothing of it shows (Liang-Barsky)."""
+    if clip is None:
+        return segment
+    (x0, y0), (x1, y1) = segment
+    dx, dy = x1 - x0, y1 - y0
+    tolerance = PDF_CLIP_TOLERANCE
+    t0, t1 = 0.0, 1.0
+    for p, q in ((-dx, x0 - clip.x0 + tolerance), (dx, clip.x1 + tolerance - x0),
+                 (-dy, y0 - clip.y0 + tolerance), (dy, clip.y1 + tolerance - y0)):
+        if p == 0:
+            if q < 0:
+                return None  # parallel to this edge and outside it
+            continue
+        t = q / p
+        if p < 0:
+            t0 = max(t0, t)
+        else:
+            t1 = min(t1, t)
+        if t0 > t1:
+            return None
+    if t0 == 0.0 and t1 == 1.0:
+        return segment
+    return (x0 + t0 * dx, y0 + t0 * dy), (x0 + t1 * dx, y0 + t1 * dy)
+
+
+def _drawing_segments(drawing, clip=None) -> list:
     """The straight pieces of a PDF drawing, ((x, y), (x, y)) in unrotated page
     coordinates - rectangles and quads by their sides, a curve from its start
-    to its end."""
+    to its end - cut to `clip` (_visible_drawings), hidden pieces left out."""
     segments = []
     for item in drawing["items"]:
         if item[0] == "l":
@@ -717,17 +790,34 @@ def _drawing_segments(drawing) -> list:
             corners = [item[1].ul, item[1].ur, item[1].lr, item[1].ll, item[1].ul]
         else:
             continue
-        segments += [((a.x, a.y), (b.x, b.y)) for a, b in itertools.pairwise(corners) if (a.x, a.y) != (b.x, b.y)]
+        for a, b in itertools.pairwise(corners):
+            if (a.x, a.y) == (b.x, b.y):
+                continue
+            segment = _clipped(((a.x, a.y), (b.x, b.y)), clip)
+            if segment is not None:
+                segments.append(segment)
     return segments
 
 
-def _mx_layer_segments(drawings, layer: str, colour) -> list:
-    """The segments of the drawings on `layer` - a page without that layer:
-    of the drawings whose stroke passes `colour`."""
-    chosen = [drawing for drawing in drawings if (drawing.get("layer") or "").startswith(layer)]
-    if not chosen:
-        chosen = [drawing for drawing in drawings if colour(drawing.get("color"))]
-    return [segment for drawing in chosen for segment in _drawing_segments(drawing)]
+def _on_layer(drawing, layers) -> bool:
+    return (drawing.get("layer") or "").startswith(layers)
+
+
+def _mx_layer_segments(visible, layers, colour, *, other_layers: bool = True) -> list:
+    """The visible segments (_visible_drawings: [(drawing, clip)]) of the
+    drawings on `layers` (a name or a tuple of names) and of those whose
+    stroke passes `colour` - a CAD export puts a box on no layer now and
+    then, the fields on a layer of their own. Without `other_layers` only
+    those on no layer pass by their colour."""
+    def chosen(drawing):
+        if _on_layer(drawing, layers):
+            return True
+        if not other_layers and drawing.get("layer"):
+            return False
+        return colour(drawing.get("color"))
+
+    return [segment for drawing, clip in visible if chosen(drawing)
+            for segment in _drawing_segments(drawing, clip)]
 
 
 def _crossing(a, b) -> bool:
@@ -921,11 +1011,12 @@ def _mx_labels_at(strokes: list, angle: int, gap: float) -> list[tuple[int | Non
 def read_pdf_mx_fields(page, clip) -> dict | None:
     """The smartex mx-va sensors of a plan PDF page and their measuring fields.
 
-    A sensor is a crossed box (MX_MARKER_LAYER, else blue strokes) - its
+    A sensor is a crossed box (MX_MARKER_LAYER or blue strokes) - its
     position the box's middle - labelled "mx NN" next to it: PDF text, or
     the label drawn as lines in the CAD's single stroke font (read by
     MX_GLYPHS). Every label goes to the closest box (closest pairs first).
-    The fields are the green outlines (MX_FIELD_LAYER, else green strokes),
+    The fields are the green outlines (MX_FIELD_LAYERS or green strokes),
+    only as far as the page shows them (_visible_drawings),
     handed on as plain segments - the backend finds the field around each
     sensor (helper/mx_va_plan.py). Positions are fractions of the image
     render_pdf_plan writes for `clip` (0..1, x right, y down).
@@ -938,9 +1029,11 @@ def read_pdf_mx_fields(page, clip) -> dict | None:
     boxes, or with neither the marker layer nor a readable label (no mx-va plan)."""
     import pymupdf
 
-    drawings = page.get_drawings()
-    has_layer = any((drawing.get("layer") or "").startswith(MX_MARKER_LAYER) for drawing in drawings)
-    blue = _mx_layer_segments(drawings, MX_MARKER_LAYER, _is_mx_blue)
+    visible = _visible_drawings(page)
+    has_layer = any(_on_layer(drawing, MX_MARKER_LAYER) for drawing, _clip in visible)
+    # With the marker layer, a blue stroke on another layer is something
+    # else (a lead, a label) - one on no layer is a box the export left out.
+    blue = _mx_layer_segments(visible, MX_MARKER_LAYER, _is_mx_blue, other_layers=not has_layer)
     boxes, in_boxes = [], set()
     for group in _touching_groups(blue):
         box = _mx_box([blue[index] for index in group]) if len(group) >= 6 else None
@@ -995,7 +1088,7 @@ def read_pdf_mx_fields(page, clip) -> dict | None:
         else:
             markers[number] = {"pos": number, "x": x, "y": y}
     fields = []
-    for a, b in _mx_layer_segments(drawings, MX_FIELD_LAYER, _is_mx_green):
+    for a, b in _mx_layer_segments(visible, MX_FIELD_LAYERS, _is_mx_green):
         (x1, y1), (x2, y2) = fraction(a), fraction(b)
         fields.append([round(x1, 5), round(y1, 5), round(x2, 5), round(y2, 5)])
     return {
@@ -1042,34 +1135,26 @@ def render_pdf_plan_with_sensors(path: str, png_out: str, max_pixels: int = PDF_
     with doc:
         if not doc.page_count:
             raise CadReadError("The PDF has no pages.")
-        page, plan_box, count, layers = doc[0], None, 0, set()
+        page, count, layers = doc[0], 0, set()
         for candidate in doc:
-            xs, ys, count, layers = [], [], 0, set()
+            count, layers = 0, set()
             for drawing in candidate.get_drawings():
                 layer = drawing.get("layer") or ""
                 if layer.startswith(PDF_PLAN_LAYERS):
-                    # Not Rect |= : the rect of a horizontal or vertical line (a
-                    # dm band) is empty to pymupdf, and a union skips it.
-                    rect = drawing["rect"]
-                    xs += (rect.x0, rect.x1)
-                    ys += (rect.y0, rect.y1)
                     count += 1
                     layers.add(layer)
             if count:
-                # Drawings are in unrotated page coordinates, the clip in rotated ones.
-                box = pymupdf.Rect(min(xs), min(ys), max(xs), max(ys))
-                page, plan_box = candidate, box * candidate.rotation_matrix
+                page = candidate
                 break
 
-        if plan_box is None:
-            clip = page.rect
-            what = f"page 1 of {doc.page_count} (no plan layers {', '.join(PDF_PLAN_LAYERS)} - the whole page)"
-        else:
-            margin = PDF_MARGIN * max(plan_box.width, plan_box.height)
-            clip = pymupdf.Rect(plan_box.x0 - margin, plan_box.y0 - margin, plan_box.x1 + margin, plan_box.y1 + margin)
-            clip &= page.rect
-            what = (f"page {page.number + 1} of {doc.page_count}, cropped to {count} drawings "
+        # The whole page, as large as the original - nothing is cut off, the
+        # user crops the Lageplan in the wizard.
+        clip = page.rect
+        if count:
+            what = (f"page {page.number + 1} of {doc.page_count}, the whole page with {count} drawings "
                     f"on the plan layers {', '.join(sorted(layers))}")
+        else:
+            what = f"page 1 of {doc.page_count} (no plan layers {', '.join(PDF_PLAN_LAYERS)} - the whole page)"
 
         zoom = max_pixels / max(clip.width, clip.height)
         pixmap = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=clip, alpha=False)

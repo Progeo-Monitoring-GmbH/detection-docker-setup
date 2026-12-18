@@ -19,12 +19,14 @@ CLASS_CHOICES = [(klass, klass) for klass in CLASSES]
 
 
 class EventOrigin(models.TextChoices):
-    """Where an event comes from: found by a search run, or a region a
-    reviewer marked by hand (store.create_manual_event) - a search run never
-    changes or deletes a manual one."""
+    """Where an event comes from: found by a search run, a region a reviewer
+    marked by hand (store.create_manual_event), or a heatmap maximum that
+    stood out (store.save_heatmap_event, helper/heatmap_peak_events.py) - a
+    search run never changes or deletes one that it didn't find itself."""
 
     DETECTED = "detected", "detected"
     MANUAL = "manual", "manual"
+    HEATMAP = "heatmap", "heatmap"
 
 
 class ProgeoMeasureEventScan(models.Model):

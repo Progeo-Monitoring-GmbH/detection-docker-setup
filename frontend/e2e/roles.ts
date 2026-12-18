@@ -76,7 +76,7 @@ export const apiUrl = (baseURL: string | undefined, path: string) =>
   `${(process.env.E2E_API_URL || baseURL || '').replace(/\/$/, '')}${path}`;
 
 /** Request headers of a stored session (none when logged out). */
-export const authHeaders = (stateFile: string | null): Record<string, string> => {
+const authHeaders = (stateFile: string | null): Record<string, string> => {
   const token = stateFile ? tokenOf(stateFile) : null;
   return token ? { Authorization: `Bearer ${token}` } : {};
 };

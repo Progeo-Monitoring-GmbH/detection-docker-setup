@@ -83,6 +83,9 @@ export const SEMANTIC = {
   loss: '#c44d26',
   /** Mean or other summary lines over all series. */
   summary: '#9e9696',
+  /** A setting the plots read against changed (the location's threshold,
+   * a device's pull resistance): dash-dotted violet line at its time. */
+  settingChange: '#7b3fa0',
 } as const;
 
 /** Line widths and dashes of the semantic lines (Plotly dash names). */
@@ -91,6 +94,7 @@ export const SEMANTIC_LINE = {
   reference: { color: SEMANTIC.reference, width: 1.5, dash: 'dash' as const },
   frame: { color: SEMANTIC.frame, width: 1.5, dash: 'solid' as const },
   selection: { color: SEMANTIC.selection, width: 1.5, dash: 'dash' as const },
+  settingChange: { color: SEMANTIC.settingChange, width: 1.5, dash: 'dashdot' as const },
 };
 
 /** Series lines are 2 px. */

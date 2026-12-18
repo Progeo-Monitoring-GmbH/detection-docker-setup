@@ -7,7 +7,7 @@
 import type { MeasurementAnswer, MeasurementRequest } from './manusensorApi';
 import type { Warning } from './moduleProtocol';
 
-export type SendState = 'wartet' | 'gesendet' | 'abgelehnt';
+type SendState = 'wartet' | 'gesendet' | 'abgelehnt';
 
 export type LoggedMeasurement = {
   request: MeasurementRequest;

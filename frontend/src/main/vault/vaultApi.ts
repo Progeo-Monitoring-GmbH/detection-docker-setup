@@ -137,7 +137,7 @@ export type UnlockAnswer = PublicKeys & {
   activity?: UnlockActivity;
 };
 
-export type VaultKeyAnswer = {
+type VaultKeyAnswer = {
   wrapped_key: string;
   key_version: number;
   grant_signature: string;

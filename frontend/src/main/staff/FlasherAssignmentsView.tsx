@@ -15,7 +15,7 @@ import { useFlasherAssignments } from './useFlasherAssignments';
 import './StaffInsights.css';
 import './FlasherAssignmentsView.css';
 
-export type FlasherTab = 'assignments' | 'photos';
+type FlasherTab = 'assignments' | 'photos';
 
 /** The tab of the URL (?tab=photos) - the assignments by default. */
 const flasherTabOf = (params: URLSearchParams): FlasherTab =>

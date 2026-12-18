@@ -32,7 +32,7 @@ export type ModuleCommand = 'messen' | 'status' | 'read';
 export const MEASURE_TIMEOUT_MS = 6_000;
 
 export type RStatus = 'ok' | 'offen' | 'kurzschluss';
-export type Trigger = 'app' | 'taster';
+type Trigger = 'app' | 'taster';
 
 export type ModuleMessage =
   | {
@@ -259,7 +259,7 @@ export const sameSensor = (
   b: Pick<Identification, 'projekt' | 'sensor'>,
 ) => a.projekt === b.projekt && a.sensor === b.sensor;
 
-export type TagContent =
+type TagContent =
   | { kind: 'sensor'; projekt: string | null; sensor: string; band: string | null }
   | { kind: 'empty' }
   | { kind: 'invalid' };
@@ -367,7 +367,7 @@ const MAX_SPREAD = 0.02;
 
 export type LiveSample = { r: number | null; status: RStatus };
 
-export type AverageResult =
+type AverageResult =
   | { kind: 'ok'; r: number; samples: number }
   | { kind: 'defect'; status: 'offen' | 'kurzschluss'; samples: number }
   | { kind: 'too_few' }

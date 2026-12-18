@@ -1,36 +1,27 @@
 import { useEffect, useState } from 'react';
 import { Button, Form, Spinner } from 'react-bootstrap';
 import { ArrowCounterclockwise, Eraser, Save, XCircle } from 'react-bootstrap-icons';
-import { useSnackbar } from 'notistack';
-import { useAuth } from '../../hooks/CoreAuthProvider';
-import axiosConfig from '../axiosConfig';
 import ConfirmDialog from '../components/ui/kit/ConfirmDialog';
 import PillButton from '../components/ui/kit/PillButton';
-import { showRequestError, showSuccessBar } from '../components/ui/Snackbar.jsx';
 import { repeatedTestId } from '../testIds';
 import {
-  asAnswer,
   clearDraft,
   coverage,
   deviceColor,
-  type DeviceInputsAnswer,
   draftsFrom,
   inputRuns,
   type InputsDraft,
-  isDirty,
   isLinear,
   numberRanges,
   resetDraft,
-  savePayload,
   type Segment,
   segmentsOf,
   withInputCount,
   withRun,
 } from './deviceInputs';
 import { Notice, StepCard } from './LageplanWizardComponents';
+import { type DeviceInputs, useDeviceInputs } from './useDeviceInputs';
 import './DeviceInputsStep.css';
-
-const URL = '/v1/status/measure_points/device_inputs/';
 
 /** The overview: the location's sensor numbers on top, coloured by the device
  * measuring them; below each device's inputs; bands join the inputs to the
@@ -164,6 +155,32 @@ const segmentTag = (segment: Segment, doubled: Set<number>) => {
 
 const numberValue = (value: string) => (value.trim() === '' ? null : Number(value));
 
+type Direction = Segment['direction'];
+
+/** A section's first sensor as typed: empty for a free one. */
+const startText = (start: number | null) => (start == null ? '' : String(start));
+
+/** Inputs low-high counting from `first` (null: free) - every sensor number stays 1 or above. */
+const validSection = (low: number | null, high: number | null, first: number | null, direction: Direction) =>
+  low != null && high != null && low >= 1 && high >= low
+  && (first == null || (first >= 1 && (direction === 'up' || first - (high - low) >= 1)));
+
+/** The last sensor a section measures, null without a first sensor or a range. */
+const lastSensor = (low: number | null, high: number | null, first: number | null, direction: Direction) => {
+  if (first == null || low == null || high == null) {
+    return null;
+  }
+  return direction === 'up' ? first + (high - low) : first - (high - low);
+};
+
+/** The typed fields differ from the section they started from. */
+const sectionChanged = (
+  segment: Segment,
+  fields: { from: string; to: string; start: string; direction: Direction },
+) =>
+  fields.from !== String(segment.from) || fields.to !== String(segment.to)
+  || fields.start !== startText(segment.start) || fields.direction !== segment.direction;
+
 /** One section of a device: inputs from-to measure sensors from start on, up
  * or down - or nothing (start empty: free). Applied when changed. */
 const SegmentRow = ({
@@ -179,17 +196,14 @@ const SegmentRow = ({
 }) => {
   const [from, setFrom] = useState(String(segment.from));
   const [to, setTo] = useState(String(segment.to));
-  const [start, setStart] = useState(segment.start == null ? '' : String(segment.start));
+  const [start, setStart] = useState(startText(segment.start));
   const [direction, setDirection] = useState(segment.direction);
   const low = numberValue(from);
   const high = numberValue(to);
   const first = numberValue(start);
-  const valid = low != null && high != null && low >= 1 && high >= low
-    && (first == null || (first >= 1 && (direction === 'up' || first - (high - low) >= 1)));
-  const changed = from !== String(segment.from) || to !== String(segment.to)
-    || start !== (segment.start == null ? '' : String(segment.start)) || direction !== segment.direction;
-  const last = first == null || low == null || high == null ? null
-    : direction === 'up' ? first + (high - low) : first - (high - low);
+  const valid = validSection(low, high, first, direction);
+  const changed = sectionChanged(segment, { from, to, start, direction });
+  const last = lastSensor(low, high, first, direction);
   const tag = segmentTag(segment, doubled);
   const key = `${deviceId}-${segment.from}`;
 
@@ -255,8 +269,7 @@ const NewSegmentRow = ({
   const low = numberValue(from);
   const high = numberValue(to);
   const first = numberValue(start);
-  const valid = low != null && high != null && first != null && low >= 1 && high >= low && first >= 1
-    && (direction === 'up' || first - (high - low) >= 1);
+  const valid = first != null && validSection(low, high, first, direction);
   return (
     <div className="device-inputs-segment device-inputs-segment--new"
       {...repeatedTestId('device-inputs-new', deviceId)}>
@@ -361,6 +374,131 @@ type DeviceInputsStepProps = {
   onSaved?: () => void;
 };
 
+/** The summary's tail: every sensor on an input, or how many have none. */
+const coverageNote = (sensorCount: number, missing: number[], doubled: number[]) =>
+  (sensorCount > 0 && missing.length === 0 && doubled.length === 0 ? ' · all assigned' : '')
+  + (missing.length > 0 ? ` · ${missing.length} without input` : '');
+
+/** The drafts' buttons: Discard (when changed), Reset, Clear and Save. */
+const DraftActions = ({ inputs, onSave }: { inputs: DeviceInputs; onSave: () => void }) => {
+  const { answer, setDrafts, saving, dirty, doubled } = inputs;
+  return (
+    <>
+      {dirty && (
+        <PillButton
+          variant="ghost"
+          icon={<XCircle size={13} />}
+          label="Discard"
+          title="Back to what is saved"
+          onClick={() => answer && setDrafts(draftsFrom(answer))}
+          disabled={saving}
+          testId="device-inputs-discard"
+        />
+      )}
+      <PillButton
+        variant="ghost"
+        icon={<ArrowCounterclockwise size={13} />}
+        label="Reset"
+        title="Every device counts from its first sensor number again, input by input - save to keep it"
+        onClick={() => setDrafts((current) => current.map(resetDraft))}
+        disabled={saving}
+        testId="device-inputs-reset"
+      />
+      <PillButton
+        variant="ghost"
+        icon={<Eraser size={13} />}
+        label="Clear"
+        title="Every input free - then add sections or apply a Klemmliste; save to keep it"
+        onClick={() => setDrafts((current) => current.map(clearDraft))}
+        disabled={saving}
+        testId="device-inputs-clear"
+      />
+      <PillButton
+        icon={saving ? <Spinner size="sm" animation="border" /> : <Save size={13} />}
+        label="Save"
+        variant={dirty ? 'accent' : undefined}
+        title="Save which sensor each input measures - and connect the points to their devices"
+        onClick={onSave}
+        disabled={saving || !dirty || doubled.length > 0}
+        testId="device-inputs-save"
+      />
+    </>
+  );
+};
+
+/** The editor: chips per device, the overview, what is missing or doubled, each device's sections. */
+const DeviceInputsEditor = ({
+  inputs,
+  confirmIncomplete,
+  setConfirmIncomplete,
+}: {
+  inputs: DeviceInputs;
+  confirmIncomplete: boolean;
+  setConfirmIncomplete: (show: boolean) => void;
+}) => {
+  const { drafts, setDrafts, sensors, missing, doubled, save } = inputs;
+  const doubledSet = new Set(doubled);
+  return (
+    <div className="device-inputs" data-testid="device-inputs">
+      <div className="lageplan-muted lageplan-muted--small">
+        Which sensor each input of the devices measures. A Klemmliste fills this for all devices - its units go
+        to the devices whose MUX boards fit them - and replaces what was set here. Correct it here in sections;
+        free inputs measure nothing. Reset counts every device from its first sensor again, Clear frees every
+        input - both only once saved.
+      </div>
+      <div className="device-inputs-chips">
+        {drafts.map((draft, index) => (
+          <span key={draft.deviceId} className="device-inputs-chip">
+            <i className="device-inputs-dot" style={{ background: deviceColor(index) }} />
+            <b>{draft.label}</b> · {draft.inputs.filter((sensor) => sensor != null).length} sensor(s)
+          </span>
+        ))}
+      </div>
+      <DeviceInputsOverview drafts={drafts} sensors={sensors} />
+      {missing.length > 0 && (
+        <Notice tone="warning" testId="device-inputs-missing">
+          {missing.length} measure point(s) are measured by no input: {numberRanges(missing)}
+        </Notice>
+      )}
+      {doubled.length > 0 && (
+        <Notice tone="danger" testId="device-inputs-doubled">
+          Sensor(s) on two inputs - fix them before saving: {numberRanges(doubled)}
+        </Notice>
+      )}
+      <ConfirmDialog
+        testId="device-inputs-incomplete"
+        show={confirmIncomplete}
+        title="Save an incomplete assignment?"
+        message={
+          <>
+            <b>{missing.length} measure point(s)</b> are measured by no input:{' '}
+            <b>{numberRanges(missing)}</b>. They stay without device - and without readings - until an input
+            measures them. Save anyway?
+          </>
+        }
+        confirmLabel="Save anyway"
+        cancelLabel="Keep editing"
+        danger={false}
+        onCancel={() => setConfirmIncomplete(false)}
+        onConfirm={() => {
+          setConfirmIncomplete(false);
+          save();
+        }}
+      />
+      {drafts.map((draft, index) => (
+        <DeviceSections
+          key={draft.deviceId}
+          draft={draft}
+          index={index}
+          doubled={doubledSet}
+          onChange={(next) =>
+            setDrafts((current) => current.map((item) => (item.deviceId === next.deviceId ? next : item)))}
+        />
+      ))}
+    </div>
+  );
+};
+
 /**
  * Step 8 of the Lageplan wizard: which sensor each input of the location's
  * devices measures (backend measure_points/device_inputs). The overview on
@@ -370,188 +508,42 @@ type DeviceInputsStepProps = {
  * free) and Discard (back to what is saved) change the drafts - Save writes.
  */
 const DeviceInputsStep = ({ locationId, reloadKey = 0, onSaved }: DeviceInputsStepProps) => {
-  const auth = useAuth();
-  const { enqueueSnackbar } = useSnackbar();
-  const [answer, setAnswer] = useState<DeviceInputsAnswer | null>(null);
-  const [drafts, setDrafts] = useState<InputsDraft[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const inputs = useDeviceInputs(locationId, reloadKey, onSaved);
+  const { answer, drafts, loading, sensors, missing, doubled, dirty, save } = inputs;
   // Saving with measure points no input measures asks first.
   const [confirmIncomplete, setConfirmIncomplete] = useState(false);
-
-  const show = (data: unknown) => {
-    const loaded = asAnswer(data);
-    setAnswer(loaded);
-    setDrafts(loaded ? draftsFrom(loaded) : []);
-  };
-
-  useEffect(() => {
-    setLoading(true);
-    void axiosConfig.perform_get(
-      auth,
-      `${URL}?location_id=${locationId}`,
-      (response) => {
-        show(response?.data);
-        setLoading(false);
-      },
-      (error) => {
-        showRequestError(enqueueSnackbar, 'Could not load the device inputs', error);
-        setLoading(false);
-      },
-    );
-    // auth changes with the path - the location and reloads decide.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [locationId, reloadKey]);
-
-  const sensors = answer?.sensors ?? [];
-  const { missing, doubled } = coverage(drafts, sensors);
-  const doubledSet = new Set(doubled);
-  const dirty = isDirty(drafts, answer);
-
-  const save = () => {
-    setSaving(true);
-    void axiosConfig.perform_post(
-      auth,
-      URL,
-      savePayload(locationId, drafts),
-      (response) => {
-        show(response?.data);
-        setSaving(false);
-        showSuccessBar(enqueueSnackbar,
-          `Device inputs saved - ${Number(response?.data?.connected ?? 0)} measure point(s) on their devices.`);
-        onSaved?.();
-      },
-      (error) => {
-        showRequestError(enqueueSnackbar, 'Could not save the device inputs', error);
-        setSaving(false);
-      },
-    );
-  };
+  const hasDrafts = drafts.length > 0;
 
   return (
     <StepCard
       number={8}
       step="devices"
       title="Device"
-      done={drafts.length > 0 && !dirty && missing.length === 0 && doubled.length === 0}
+      done={hasDrafts && !dirty && missing.length === 0 && doubled.length === 0}
       actions={
         <>
           <span className="lageplan-muted" data-testid="device-inputs-summary">
             {drafts.length} device(s) · {sensors.length} sensor(s)
-            {sensors.length > 0 && missing.length === 0 && doubled.length === 0 ? ' · all assigned' : ''}
-            {missing.length > 0 ? ` · ${missing.length} without input` : ''}
+            {coverageNote(sensors.length, missing, doubled)}
           </span>
-          {drafts.length > 0 && dirty && (
-            <PillButton
-              variant="ghost"
-              icon={<XCircle size={13} />}
-              label="Discard"
-              title="Back to what is saved"
-              onClick={() => answer && setDrafts(draftsFrom(answer))}
-              disabled={saving}
-              testId="device-inputs-discard"
-            />
-          )}
-          {drafts.length > 0 && (
-            <PillButton
-              variant="ghost"
-              icon={<ArrowCounterclockwise size={13} />}
-              label="Reset"
-              title="Every device counts from its first sensor number again, input by input - save to keep it"
-              onClick={() => setDrafts((current) => current.map(resetDraft))}
-              disabled={saving}
-              testId="device-inputs-reset"
-            />
-          )}
-          {drafts.length > 0 && (
-            <PillButton
-              variant="ghost"
-              icon={<Eraser size={13} />}
-              label="Clear"
-              title="Every input free - then add sections or apply a Klemmliste; save to keep it"
-              onClick={() => setDrafts((current) => current.map(clearDraft))}
-              disabled={saving}
-              testId="device-inputs-clear"
-            />
-          )}
-          {drafts.length > 0 && (
-            <PillButton
-              icon={saving ? <Spinner size="sm" animation="border" /> : <Save size={13} />}
-              label="Save"
-              variant={dirty ? 'accent' : undefined}
-              title="Save which sensor each input measures - and connect the points to their devices"
-              onClick={() => (missing.length ? setConfirmIncomplete(true) : save())}
-              disabled={saving || !dirty || doubled.length > 0}
-              testId="device-inputs-save"
-            />
+          {hasDrafts && (
+            <DraftActions inputs={inputs} onSave={() => (missing.length ? setConfirmIncomplete(true) : save())} />
           )}
         </>
       }
     >
       {loading && !answer ? (
         <Spinner size="sm" animation="border" data-testid="device-inputs-loading" />
-      ) : drafts.length === 0 ? (
+      ) : !hasDrafts ? (
         <Notice testId="device-inputs-no-devices">
           No devices are connected to this location - the points are imported without device.
         </Notice>
       ) : (
-        <div className="device-inputs" data-testid="device-inputs">
-          <div className="lageplan-muted lageplan-muted--small">
-            Which sensor each input of the devices measures. A Klemmliste fills this for all devices - its units go
-            to the devices whose MUX boards fit them - and replaces what was set here. Correct it here in sections;
-            free inputs measure nothing. Reset counts every device from its first sensor again, Clear frees every
-            input - both only once saved.
-          </div>
-          <div className="device-inputs-chips">
-            {drafts.map((draft, index) => (
-              <span key={draft.deviceId} className="device-inputs-chip">
-                <i className="device-inputs-dot" style={{ background: deviceColor(index) }} />
-                <b>{draft.label}</b> · {draft.inputs.filter((sensor) => sensor != null).length} sensor(s)
-              </span>
-            ))}
-          </div>
-          <DeviceInputsOverview drafts={drafts} sensors={sensors} />
-          {missing.length > 0 && (
-            <Notice tone="warning" testId="device-inputs-missing">
-              {missing.length} measure point(s) are measured by no input: {numberRanges(missing)}
-            </Notice>
-          )}
-          {doubled.length > 0 && (
-            <Notice tone="danger" testId="device-inputs-doubled">
-              Sensor(s) on two inputs - fix them before saving: {numberRanges(doubled)}
-            </Notice>
-          )}
-          <ConfirmDialog
-            testId="device-inputs-incomplete"
-            show={confirmIncomplete}
-            title="Save an incomplete assignment?"
-            message={
-              <>
-                <b>{missing.length} measure point(s)</b> are measured by no input:{' '}
-                <b>{numberRanges(missing)}</b>. They stay without device - and without readings - until an input
-                measures them. Save anyway?
-              </>
-            }
-            confirmLabel="Save anyway"
-            cancelLabel="Keep editing"
-            danger={false}
-            onCancel={() => setConfirmIncomplete(false)}
-            onConfirm={() => {
-              setConfirmIncomplete(false);
-              save();
-            }}
-          />
-          {drafts.map((draft, index) => (
-            <DeviceSections
-              key={draft.deviceId}
-              draft={draft}
-              index={index}
-              doubled={doubledSet}
-              onChange={(next) =>
-                setDrafts((current) => current.map((item) => (item.deviceId === next.deviceId ? next : item)))}
-            />
-          ))}
-        </div>
+        <DeviceInputsEditor
+          inputs={inputs}
+          confirmIncomplete={confirmIncomplete}
+          setConfirmIncomplete={setConfirmIncomplete}
+        />
       )}
     </StepCard>
   );

@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { useAuth } from '../../hooks/CoreAuthProvider';
 import axiosConfig from '../axiosConfig';
 import { internalPath } from '../internalPath';
 import AuthPage, { AuthLinks, authButtonClass } from '../components/auth/AuthPage';
+import { useForwardLogin } from '../components/auth/useForwardLogin';
 import { OtpReason, otpReason } from './twoFactor';
 
 /**
@@ -16,7 +16,7 @@ import { OtpReason, otpReason } from './twoFactor';
  */
 const MagicLinkLogin = () => {
   const { token } = useParams();
-  const auth = useAuth();
+  const login = useForwardLogin();
   const navigate = useNavigate();
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
@@ -33,11 +33,7 @@ const MagicLinkLogin = () => {
       undefined,
       '/api/auth-support/login-link/exchange/',
       otpStep ? { token, otp: otp.trim() } : { token },
-      (response) => {
-        auth.loginWithTokens(response.data.access, response.data.refresh);
-        // Only paths inside the app - never another origin.
-        navigate(internalPath(response.data.forward) ?? '/', { replace: true });
-      },
+      (response) => login(response.data),
       (err) => {
         setBusy(false);
         const data = err?.response?.data;

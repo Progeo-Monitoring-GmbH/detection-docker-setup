@@ -9,6 +9,7 @@ import type { SensorNaming } from '../components/device/sensorNaming';
 import PanelCard from '../components/ui/kit/PanelCard';
 import PillButton from '../components/ui/kit/PillButton';
 import type { ProfileRange } from './NoiseProfilePanel';
+import type { ChangeLine } from './settingChanges';
 
 type AnalyseMeasurementsCardProps = {
   devices: { id: number; display_name: string }[];
@@ -20,6 +21,9 @@ type AnalyseMeasurementsCardProps = {
   sensorNaming: SensorNaming | null;
   /** Spans without a measurement for over 24 h - gray on the third plot. */
   offlineSpans: { from: number; to: number }[];
+  /** A line on the lowest plot at every change of the threshold or the
+   * shown device's pull resistance (settingChanges.ts). */
+  changeLines?: readonly ChangeLine[];
   canSwitchSensors: boolean;
   sensors: number[];
   /** A hovered measure event's sensors (pair index): pointed out on the plots. */
@@ -235,6 +239,7 @@ const MeasurementsChart = ({
   onProfileRangeChange,
   sensorNaming,
   offlineSpans,
+  changeLines,
 }: AnalyseMeasurementsCardProps) => (
   <MeasurementSamplesCompareChart
     rows={shownMeasurements}
@@ -259,6 +264,7 @@ const MeasurementsChart = ({
     onRangeSelect={offerNoiseProfiles ? onProfileRangeChange : null}
     sensorNaming={sensorNaming}
     offlineSpans={offlineSpans}
+    changeLines={changeLines}
   />
 );
 

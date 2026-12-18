@@ -138,6 +138,14 @@ celery_instance.conf.beat_schedule = {
         # -> ProgeoRainEvent; at :40, clear of the alarm runs (:05, :10, :20).
         "schedule": crontab(minute=40),
     },
+    "update-heatmap-peaks-six-hourly": {
+        "task": "progeo.tasks.update_heatmap_peaks",
+        # The heatmap v2 maxima of the 6-hour block just over (00-06, 06-12,
+        # ... local time) for every surface location's plans
+        # (helper/heatmap_peak_history.py). An hour into the next block, at
+        # :33 - clear of the alarm runs (:27, :36) and the rain fetch (:40).
+        "schedule": crontab(hour="1,7,13,19", minute=33),
+    },
     "refresh-demo-account-every-3-days": {
         "task": "progeo.tasks.refresh_demo_account",
         # The demo's measurements end at the time of the last run - regenerate

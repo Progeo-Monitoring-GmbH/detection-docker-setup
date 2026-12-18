@@ -18,6 +18,7 @@ import {
   type SensorListRow,
   type SensorType,
 } from './draginoSensors';
+import { sensorColumn } from './DraginoSensorsParts';
 
 const BADGE: Record<ListRowStatus, string> = {
   new: 'success',
@@ -37,19 +38,7 @@ const listColumns = (t: TFunction): SearchableColumn<SensorListRow>[] => [
     width: '70px',
     cell: (row) => <span className="small text-muted">{row.row}</span>,
   },
-  {
-    name: t('dragino_col_sensor'),
-    selector: (row) => row.label ?? row.imei,
-    sortable: true,
-    grow: 2,
-    cell: (row) => (
-      <div className="small">
-        <div className="fw-bold">{row.label ?? '–'}</div>
-        <code className="text-muted">{row.imei}</code>
-      </div>
-    ),
-    searchText: (row) => `${row.label ?? ''} ${row.imei} ${row.iccid ?? ''}`,
-  },
+  sensorColumn(t),
   {
     name: t('dragino_list_col_point'),
     selector: (row) => row.measure_point ?? 0,

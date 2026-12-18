@@ -7,7 +7,7 @@ import { showRequestError } from '../ui/Snackbar.jsx';
 import type { Exclusions, V2Request, V2Response } from './heatmapV2Types';
 
 /** Why there is no heatmap: the server's code (uncalibrated, no_plan, no_data, unsupported) or "failed". */
-export type V2Problem = { code: string; reason: string };
+type V2Problem = { code: string; reason: string };
 
 const queryOf = (request: V2Request) => {
   const params = new URLSearchParams({

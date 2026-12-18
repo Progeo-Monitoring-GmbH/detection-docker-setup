@@ -366,6 +366,9 @@ export type MeasurementSamplesCompareChartProps = {
   sensorNaming?: SensorNaming | null;
   /** Spans (ms) a device sent nothing for over 24 h - gray on the third plot. */
   offlineSpans?: readonly { from: number; to: number }[];
+  /** When the location's threshold or a device's pull resistance changed
+   * (main/settingChanges.ts): a vertical line on the third plot each. */
+  changeLines?: readonly { key: string; time: number; label: string }[];
   /** data-testid of the chart (its Card; with `hideChrome` only its parts
    * carry ids), e.g. "<testId>-figure", "<testId>-sensor-chip". */
   testId?: string;

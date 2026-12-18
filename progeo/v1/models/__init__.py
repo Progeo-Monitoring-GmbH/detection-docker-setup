@@ -58,6 +58,7 @@ from progeo.v1.models.devices import (
     ProgeoMeasurePoint,
     ProgeoNoiseProfile,
     ProgeoSensorMapping,
+    ProgeoSettingChange,
 )
 from progeo.v1.models.measurements import (
     ProgeoCouplingRun,
@@ -65,6 +66,7 @@ from progeo.v1.models.measurements import (
     ProgeoRainEvent,
 )
 from progeo.v1.models.outdoor_climate import ProgeoOutdoorClimate
+from progeo.v1.models.heatmap_peaks import ProgeoHeatmapPeaks
 from progeo.v1.models.measure_events import (
     EventOrigin,
     ProgeoMeasureEvent,
@@ -153,6 +155,7 @@ __all__ = [
     "ProgeoEscalation",
     "ProgeoEscalationEntry",
     "ProgeoFavoriteLocation",
+    "ProgeoHeatmapPeaks",
     "ProgeoLageplan",
     "ProgeoLocation",
     "ProgeoMeasureEvent",
@@ -171,6 +174,7 @@ __all__ = [
     "ProgeoReadinessSnapshot",
     "ProgeoRecentLocation",
     "ProgeoSensorMapping",
+    "ProgeoSettingChange",
     "ProgeoSitePhoto",
     "ProgeoSyncObject",
     "RootModel",
@@ -193,4 +197,5 @@ from progeo.helper import (  # noqa: F401
     permission_version,
     project_db_signals,
     readiness_qa,
+    setting_changes,
 )

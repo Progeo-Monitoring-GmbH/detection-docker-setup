@@ -11,7 +11,7 @@ export const ACTIVITY_URL = '/v1/notification-case/activity/';
 
 const HOUR = 3600000;
 
-export type ActivityEventKind =
+type ActivityEventKind =
   | 'opened'
   | 'reopened'
   | 'stage'
@@ -84,7 +84,7 @@ export const rangeOf = (range: GanttRange, now: number) => ({
 });
 
 export type GanttPhase = 'detected' | 'notified' | 'reminder' | 'escalated' | 'recovering' | 'muted';
-export type Segment = { phase: GanttPhase; start: number; end: number };
+type Segment = { phase: GanttPhase; start: number; end: number };
 
 const isSent = (point: FlowCase['points'][number]): point is FlowSent => point.type === 'sent';
 const isPlanned = (point: FlowCase['points'][number]): point is FlowPlanned => point.type === 'planned';

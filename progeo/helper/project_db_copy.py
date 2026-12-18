@@ -104,6 +104,7 @@ def project_filters(project, source=DEFAULT_DB_ALIAS):
         ProgeoCouplingRun,
         ProgeoDevice,
         ProgeoDeviceCommand,
+        ProgeoHeatmapPeaks,
         ProgeoLageplan,
         ProgeoMeasureEvent,
         ProgeoMeasureEventReview,
@@ -114,6 +115,7 @@ def project_filters(project, source=DEFAULT_DB_ALIAS):
         ProgeoOutdoorClimate,
         ProgeoRainEvent,
         ProgeoSensorMapping,
+        ProgeoSettingChange,
     )
 
     ids = project_location_ids(project, source)
@@ -192,6 +194,8 @@ def project_filters(project, source=DEFAULT_DB_ALIAS):
         ProgeoAlarm: (sql.SQL("{} IN ({})").format(_column(ProgeoAlarm, "measurement"), measurements), [ids, orphans]),
         ProgeoRainEvent: by_location(ProgeoRainEvent),
         ProgeoOutdoorClimate: by_location(ProgeoOutdoorClimate),
+        ProgeoHeatmapPeaks: by_location(ProgeoHeatmapPeaks),
+        ProgeoSettingChange: by_location(ProgeoSettingChange),
         ProgeoMeasureEventScan: (scan_where, scan_params),
         ProgeoMeasureEvent: (
             sql.SQL("{} IN ({})").format(_column(ProgeoMeasureEvent, "device"), devices), [ids, orphans]

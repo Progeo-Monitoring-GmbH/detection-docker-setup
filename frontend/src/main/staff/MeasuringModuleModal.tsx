@@ -11,6 +11,7 @@ import {
   FactorySensorModalFooter,
 } from './FactorySensorModalFrame';
 import ModuleHistory from './ModuleHistory';
+import ModuleIdField from './ModuleIdField';
 import {
   MEASURING_MODULES_URL,
   MODULE_USES,
@@ -85,17 +86,12 @@ const MeasuringModuleModal = ({ module, onHide, onSaved }: Props) => {
     >
       <Form className="fs-form" onSubmit={(event) => event.preventDefault()}>
         {!module && (
-          <Form.Group>
-            <Form.Label>{t('mq_field_module')}</Form.Label>
-            <Form.Control
-              value={modul}
-              onChange={(event) => setModul(event.target.value)}
-              placeholder="A1B2C3"
-              isInvalid={modul.trim() !== '' && !moduleId}
-              data-testid="measuring-module-id"
-            />
-            <Form.Text>{t('mm_field_module_hint')}</Form.Text>
-          </Form.Group>
+          <ModuleIdField
+            value={modul}
+            onChange={setModul}
+            hint={t('mm_field_module_hint')}
+            testId="measuring-module-id"
+          />
         )}
         <Form.Group>
           <Form.Label>{t('mm_field_name')}</Form.Label>

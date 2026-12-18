@@ -308,17 +308,17 @@ export const DetailHead = ({ index, event }: DetailHeadProps) => {
         <dt>{t('me_col_onset')}</dt>
         <dd>
           <b>{formatDate(event.onset_at)}</b>
-          {event.origin === 'manual' && (
+          {event.origin !== 'detected' && (
             <span
               className="badge me-manual-badge"
               title={
-                event.created_by
+                event.origin === 'manual' && event.created_by
                   ? t('me_manual_by', { user: event.created_by })
-                  : t('me_manual_title')
+                  : t(`me_${event.origin}_title`)
               }
-              data-testid="measure-events-detail-manual"
+              data-testid={`measure-events-detail-${event.origin}`}
             >
-              {t('me_manual')}
+              {t(`me_${event.origin}`)}
             </span>
           )}
         </dd>

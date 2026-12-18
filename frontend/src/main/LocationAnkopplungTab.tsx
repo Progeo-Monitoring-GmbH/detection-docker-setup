@@ -10,11 +10,11 @@ import SearchableDataTable, {
   selectedRowStyle,
   type SearchableColumn,
 } from '../components/ui/kit/SearchableDataTable';
+import { byNumberNullsLast as byNumber } from '../components/ui/kit/sortNullsLast';
 import { repeatedTestId } from '../testIds';
 import type { PortalOutletContext } from './LocationPortalLayout';
 import { formatDate } from './dateFormat';
 import {
-  byNumber,
   couplingRows,
   electrodesOf,
   formatMillivolt,

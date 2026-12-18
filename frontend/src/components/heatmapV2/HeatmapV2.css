@@ -11,7 +11,8 @@
   grid-template-areas:
     'main'
     'side'
-    'table';
+    'table'
+    'tracks';
   gap: 12px 18px;
   padding: 8px 12px 12px;
 }
@@ -21,7 +22,8 @@
     grid-template-columns: minmax(0, 1fr) clamp(320px, 32cqw, 520px);
     grid-template-areas:
       'main side'
-      'table table';
+      'table table'
+      'tracks tracks';
   }
 
   .heatmap-v2 .heatmap-v2-side {
@@ -333,6 +335,97 @@
   color: var(--bs-secondary-color);
 }
 
+/* The course of the stored maxima (staff): a white halo under every line,
+ * the conspicuous ones (measure events) in red, the picked one bold blue. */
+.heatmap-v2-track {
+  cursor: pointer;
+}
+
+.heatmap-v2-track polyline {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.heatmap-v2-track .heatmap-v2-track-halo {
+  stroke: #ffffff;
+  opacity: 0.8;
+}
+
+.heatmap-v2-track .heatmap-v2-track-line {
+  stroke: #4b5563;
+}
+
+.heatmap-v2-track .heatmap-v2-track-dot {
+  fill: #4b5563;
+}
+
+.heatmap-v2-track text {
+  fill: #4b5563;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: #ffffff;
+  stroke-width: 0.3em;
+}
+
+.heatmap-v2-track.heatmap-v2-track--conspicuous .heatmap-v2-track-line {
+  stroke: #c0392b;
+}
+
+.heatmap-v2-track.heatmap-v2-track--conspicuous .heatmap-v2-track-dot,
+.heatmap-v2-track.heatmap-v2-track--conspicuous text {
+  fill: #c0392b;
+}
+
+.heatmap-v2-track.heatmap-v2-track--selected .heatmap-v2-track-line {
+  stroke: #094b81;
+}
+
+.heatmap-v2-track.heatmap-v2-track--selected .heatmap-v2-track-dot,
+.heatmap-v2-track.heatmap-v2-track--selected text {
+  fill: #094b81;
+}
+
+.heatmap-v2-tracks-area {
+  grid-area: tracks;
+  min-width: 0;
+}
+
+.heatmap-v2-tracks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.heatmap-v2-tracks-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.heatmap-v2-tracks-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.heatmap-v2-tracks .badge.heatmap-v2-track-badge {
+  margin-left: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #c0392b;
+  background: transparent;
+  border: 1px solid currentColor;
+}
+
+.heatmap-v2-track-events {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-weight: 700;
+}
+
 .heatmap-v2-peaklist {
   margin: 0;
   padding-left: 1.2rem;
@@ -354,4 +447,9 @@
   .heatmap-v2-group {
     display: none;
   }
+}
+
+.rdt_TableRow.heatmap-v2-track-row--selected {
+  background: #e7f0f8;
+  box-shadow: inset 3px 0 0 #094b81;
 }

@@ -25,7 +25,7 @@ import type { OrderSession, SheetRow } from './useOrderSession';
 import { MEASURES, type Measure, type Reading, type WerkMe } from './werkApi';
 
 /** A cell the worker types into: ①, ② or ③ or the Metrierung. */
-export type Column = Measure | 'metrierung';
+type Column = Measure | 'metrierung';
 export type Cell = { id: string; column: Column };
 
 const cellKey = (cell: Cell) => `${cell.id}:${cell.column}`;

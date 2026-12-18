@@ -90,7 +90,7 @@ export const eventLanesOf = (
     const name = [
       t(`me_class_${kind}`),
       event.predicted_score != null ? formatScore(event.predicted_score) : null,
-      event.origin === 'manual' ? t('me_manual') : null,
+      event.origin !== 'detected' ? t(`me_${event.origin}`) : null,
     ]
       .filter(Boolean)
       .join(' · ');

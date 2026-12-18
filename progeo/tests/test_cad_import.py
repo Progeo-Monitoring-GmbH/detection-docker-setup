@@ -249,40 +249,41 @@ def _pdf(path, layers):
     return str(path)
 
 
-def test_a_plan_pdf_is_cropped_to_the_plan_layers(cad_reader, tmp_path):
+def test_a_plan_pdf_is_rendered_as_its_whole_page(cad_reader, tmp_path):
+    """Nothing is cut off (frame, title block, legend stay) - the user crops
+    the Lageplan in the wizard."""
     pymupdf = pytest.importorskip("pymupdf")
     png = tmp_path / "plan.png"
 
     description = cad_reader.render_pdf_plan(_pdf(tmp_path / "plan.pdf", ["DKS_MPLE", "DKS_Konstruktion 2"]),
                                              str(png), max_pixels=1000)
 
-    # The plan with 2 % margin (8 pt): 416 x 216 pt, the longer side 1000 px
-    # (MuPDF rounds the pixmap outward by a pixel).
+    # The page, 842 x 595 pt, its longer side 1000 px.
     pixmap = pymupdf.Pixmap(str(png))
-    assert (pixmap.width, pixmap.height) == (1001, 520)
+    assert (pixmap.width, pixmap.height) == (1000, 707)
     assert description == (
-        "page 1 of 1, cropped to 4 drawings on the plan layers DKS_Konstruktion 2, DKS_MPLE: 1001 x 520 px"
+        "page 1 of 1, the whole page with 4 drawings on the plan layers DKS_Konstruktion 2, DKS_MPLE: 1000 x 707 px"
     )
 
 
-def test_a_plan_pdf_crop_includes_straight_bands_and_the_misspelt_construction_layer(cad_reader, tmp_path):
-    """A horizontal dm band has an empty rect to pymupdf - it still widens the
-    crop; "DKS_Kostruktion" (a CAD typo) counts as the construction layer."""
+def test_the_page_with_the_plan_layers_is_rendered_and_the_misspelt_construction_layer_counts(cad_reader, tmp_path):
+    """The first page holding drawings on the plan layers is the plan -
+    "DKS_Kostruktion" (a CAD typo) counts as the construction layer."""
     pymupdf = pytest.importorskip("pymupdf")
     path, png = tmp_path / "plan.pdf", tmp_path / "plan.png"
     doc = pymupdf.open()
-    page = doc.new_page(width=842, height=595)
-    page.draw_rect(pymupdf.Rect(10, 10, 832, 585))
+    doc.new_page(width=842, height=595).insert_text((100, 100), "cover sheet")
+    page = doc.new_page(width=595, height=842)
     page.draw_rect(pymupdf.Rect(100, 100, 500, 300), oc=doc.add_ocg("DKS_Kostruktion"))
     page.draw_line((100, 400), (500, 400), oc=doc.add_ocg("DKS_MPLE"))
     doc.save(path)
 
     description = cad_reader.render_pdf_plan(str(path), str(png), max_pixels=1000)
 
-    # 400 x 300 pt plus 2 % margin (8 pt): 416 x 316 pt.
     pixmap = pymupdf.Pixmap(str(png))
-    assert (pixmap.width, pixmap.height) == (1001, 760)
-    assert "cropped to 2 drawings on the plan layers DKS_Kostruktion, DKS_MPLE" in description
+    assert (pixmap.width, pixmap.height) == (707, 1000)
+    assert description.startswith(
+        "page 2 of 2, the whole page with 2 drawings on the plan layers DKS_Kostruktion, DKS_MPLE")
 
 
 def _dm_pdf(path):
@@ -318,9 +319,9 @@ def test_a_dm_plan_pdf_gives_each_label_its_band_starting_at_the_label(cad_reade
 
     out, err = capsys.readouterr()
     dm = json.loads(out)
-    # The plan with 2 % margin (8 pt): x 92..508, y 92..308 - fractions of that.
+    # Fractions of the whole page (842 x 595 pt).
     def fraction(x, y):
-        return pytest.approx((x - 92) / 416, abs=1e-4), pytest.approx((y - 92) / 216, abs=1e-4)
+        return pytest.approx(x / 842, abs=1e-4), pytest.approx(y / 595, abs=1e-4)
 
     bands = {row["pos"]: row for row in dm["dm_bands"]}
     assert sorted(bands) == [1, 2, 3]
@@ -786,10 +787,10 @@ def test_a_dm_plan_pdf_upload_places_its_sensors_end_to_end(api_client, events, 
     assert sorted(points) == [1, 2, 3]
     assert {point.lageplan_id for point in points.values()} == {job["result"]["lageplan_id"]}
     # dm 002: the vertical band, its rotated label at the lower end (y=280) - the
-    # start; the flipped plan stores ny upwards. Plan: x 92..508, y 92..308.
+    # start; the flipped plan stores ny upwards. The whole page: 842 x 595 pt.
     band = points[2]
-    assert (band.nx, band.ny) == pytest.approx(((450 - 92) / 416, 1 - (280 - 92) / 216), abs=1e-3)
-    assert (band.nx_end, band.ny_end) == pytest.approx(((450 - 92) / 416, 1 - (120 - 92) / 216), abs=1e-3)
+    assert (band.nx, band.ny) == pytest.approx((450 / 842, 1 - 280 / 595), abs=1e-3)
+    assert (band.nx_end, band.ny_end) == pytest.approx((450 / 842, 1 - 120 / 595), abs=1e-3)
 
 
 def test_lageplan_job_leaves_the_points_of_another_location_type(location, events, tmp_path, monkeypatch):

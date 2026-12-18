@@ -1,44 +1,20 @@
 import { useMemo, useState } from 'react';
-import { Badge, Button, Col, Form, Row, Spinner } from 'react-bootstrap';
-import { CheckCircleFill, DashCircle, XCircleFill } from 'react-bootstrap-icons';
+import { Badge, Button, Form, Spinner } from 'react-bootstrap';
 import { useSnackbar } from 'notistack';
 import { useAuth } from '../../hooks/CoreAuthProvider.tsx';
 import usePermissions from '../../hooks/usePermissions';
 import { errorReason, showRequestError } from '../components/ui/Snackbar.jsx';
-import ConfirmDialog from '../components/ui/kit/ConfirmDialog';
 import DeleteIconButton from '../components/ui/kit/DeleteIconButton';
 import FoldPanel from '../components/ui/kit/FoldPanel';
 import SearchableDataTable, { type SearchableColumn } from '../components/ui/kit/SearchableDataTable';
 import { useMutation } from '../hooks/useMutation';
 import { useRequest } from '../hooks/useRequest';
-import { childTestId, repeatedTestId, testId } from '../testIds';
-import { PASSWORD_MASK, TestFeedback, type TestResult } from './interfaceParts';
+import { repeatedTestId } from '../testIds';
+import SmtpServerCard from './SmtpServerCard';
+import { FAILURE, type PingResult, type SmtpServer } from './smtpServers';
 import './SmtpServersPanel.css';
 
 const KEY_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
-
-/** One SMTP server of GET /v1/interface/smtp/servers/: the main config
- * (key "") or a white-label owner's login (helper/smtp_servers.py). */
-export type SmtpServer = {
-  key: string;
-  label: string;
-  main: boolean;
-  default: boolean;
-  projects: number;
-  users: number;
-  sender?: string;
-  sender_name?: string;
-  reply_to?: string;
-  bcc?: string;
-  server?: string;
-  port?: number | string;
-  username?: string;
-  password?: string;
-  domain?: string;
-  company?: string;
-};
-
-export type PingResult = { ok: boolean; ms: number | null; error: string | null };
 
 type ProjectAssignment = {
   project_id: string;
@@ -61,217 +37,6 @@ type AssignmentRow = {
 
 const serverName = (servers: SmtpServer[], key: string) =>
   servers.find((server) => server.key === key)?.label ?? (key || 'Main SMTP server');
-
-/**
- * The result of the automatic reachability check of a server (TCP connect +
- * SMTP greeting, GET /v1/interface/smtp/ping/): green check, red cross with
- * the error as hover text, a spinner while it runs.
- */
-const PingIcon = ({ result, pinging, testKey }: { result?: PingResult; pinging: boolean; testKey: string }) => {
-  const props = repeatedTestId('smtp-server-ping', testKey);
-  if (pinging) {
-    return <Spinner size="sm" animation="border" className="smtp-ping-icon" title="Checking…" {...props} data-state="pinging" />;
-  }
-  if (!result) {
-    return (
-      <span className="smtp-ping-icon smtp-ping--none" title="No server configured" {...props} data-state="none">
-        <DashCircle aria-label="not checked" />
-      </span>
-    );
-  }
-  const title = result.ok ? `Reachable (${result.ms} ms)` : `Not reachable: ${result.error ?? '?'}`;
-  return (
-    <span
-      className={`smtp-ping-icon ${result.ok ? 'smtp-ping--ok' : 'smtp-ping--failed'}`}
-      title={title}
-      {...props}
-      data-state={result.ok ? 'ok' : 'failed'}
-    >
-      {result.ok ? <CheckCircleFill aria-label={title} /> : <XCircleFill aria-label={title} />}
-    </span>
-  );
-};
-
-/** The snackbar of a failed write: "Request failed: <reason>". */
-const FAILURE = 'Request failed';
-
-const OWNER_FIELDS: { key: keyof SmtpServer; label: string; md: number; type?: string; placeholder?: string }[] = [
-  { key: 'sender_name', label: 'Sender name', md: 4, placeholder: 'Your monitoring portal' },
-  { key: 'sender', label: 'Sender address', md: 4, placeholder: 'noreply@progeo.com' },
-  { key: 'reply_to', label: 'Reply-To', md: 4 },
-  { key: 'server', label: 'Server', md: 5, placeholder: 'smtp.progeo.com' },
-  { key: 'port', label: 'Port', md: 2, type: 'number' },
-  { key: 'username', label: 'Username', md: 3 },
-  { key: 'password', label: 'Password', md: 2, type: 'password' },
-];
-
-/** One server: the owner's form (save / test / delete), or for the main
- * config its summary and the test - it is edited in the SMTP Server panel. */
-const SmtpServerCard = ({
-  server,
-  ping,
-  pinging,
-  canEdit,
-  onChanged,
-}: {
-  server: SmtpServer;
-  ping?: PingResult;
-  pinging: boolean;
-  canEdit: boolean;
-  onChanged: () => void;
-}) => {
-  const { run } = useMutation();
-  const [form, setForm] = useState<SmtpServer>({ ...server, password: '' });
-  const [busy, setBusy] = useState<'save' | 'test' | 'delete' | null>(null);
-  const [result, setResult] = useState<TestResult | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const key = server.key || 'main';
-  const id = testId('smtp-server', key);
-  const base = `/v1/interface/smtp/servers/${server.key}/`;
-
-  const test = () => {
-    setBusy('test');
-    setResult(null);
-    const url = server.main ? '/v1/interface/smtp/test/' : `${base}test/`;
-    void run(url, server.main ? {} : { ...form }, {
-      failure: FAILURE,
-      onSuccess: (response) => {
-        setResult((response?.data?.test || {}) as TestResult);
-        setBusy(null);
-      },
-      onError: () => setBusy(null),
-    });
-  };
-  const save = () => {
-    setBusy('save');
-    void run(base, { ...server, ...form }, {
-      success: `SMTP server ${server.label} saved.`,
-      failure: FAILURE,
-      onSuccess: () => {
-        setBusy(null);
-        onChanged();
-      },
-      onError: () => setBusy(null),
-    });
-  };
-  const remove = () => {
-    setBusy('delete');
-    void run(`${base}delete/`, {}, {
-      success: `SMTP server ${server.label} deleted.`,
-      failure: FAILURE,
-      onSuccess: () => {
-        setBusy(null);
-        setConfirmDelete(false);
-        onChanged();
-      },
-      onError: () => setBusy(null),
-    });
-  };
-
-  const title = (
-    <span className="d-inline-flex align-items-center gap-2">
-      <PingIcon result={server.server ? ping : undefined} pinging={pinging && Boolean(server.server)} testKey={key} />
-      <span className="fw-bold">{server.label}</span>
-      <span className="text-muted small">
-        {server.server ? `${server.server}:${server.port ?? 587}` : 'no server'}
-      </span>
-    </span>
-  );
-  const actions = (
-    <span className="d-inline-flex gap-1 align-items-center">
-      {server.default && <Badge bg="primary" data-testid={childTestId(id, 'default')}>Default</Badge>}
-      {server.projects > 0 && <Badge bg="secondary">{server.projects} projects</Badge>}
-      {server.users > 0 && <Badge bg="secondary">{server.users} users</Badge>}
-    </span>
-  );
-
-  return (
-    <FoldPanel testId={id} title={title} actions={actions}>
-      {server.main ? (
-        <p className="small text-muted mb-0">
-          Sender <span className="fw-bold">{server.sender || '–'}</span>, login{' '}
-          <span className="fw-bold">{server.username || '–'}</span>. Edited in the
-          SMTP Server panel above.
-        </p>
-      ) : (
-        <>
-          {(server.company || server.domain) && (
-            <p className="small text-muted">
-              <span className="fw-bold">{server.company || server.label}</span>
-              {server.domain ? ` · ${server.domain}` : ''}
-            </p>
-          )}
-          <Row className="g-3">
-            {OWNER_FIELDS.map((field) => (
-              <Col md={field.md} key={field.key}>
-                <Form.Label className="small text-muted">{field.label}</Form.Label>
-                <Form.Control
-                  size="sm"
-                  type={field.type ?? 'text'}
-                  placeholder={field.key === 'password' ? (server.password ? PASSWORD_MASK : '') : field.placeholder}
-                  value={String(form[field.key] ?? '')}
-                  onChange={(event) => setForm((prev) => ({ ...prev, [field.key]: event.target.value }))}
-                  data-testid={childTestId(id, field.key)}
-                  disabled={!canEdit}
-                />
-              </Col>
-            ))}
-          </Row>
-        </>
-      )}
-      <div className="d-flex gap-2 align-items-center mt-3 flex-wrap">
-        {canEdit && !server.main && (
-          <Button size="sm" variant="primary" onClick={save} disabled={busy !== null} data-testid={childTestId(id, 'save')}>
-            {busy === 'save' ? 'Saving…' : 'Save'}
-          </Button>
-        )}
-        <Button
-          size="sm"
-          variant="outline-secondary"
-          onClick={test}
-          disabled={busy !== null}
-          title="Connects to the server, checks TLS and login. No mail is sent."
-          data-testid={childTestId(id, 'test')}
-        >
-          {busy === 'test' ? (
-            <>
-              <Spinner size="sm" animation="border" className="me-1" />
-              Testing…
-            </>
-          ) : (
-            'Test connection'
-          )}
-        </Button>
-        {canEdit && !server.main && (
-          <DeleteIconButton
-            label={`Delete SMTP server ${server.label}`}
-            onClick={() => setConfirmDelete(true)}
-            disabled={busy !== null}
-            testId={childTestId(id, 'delete')}
-          />
-        )}
-      </div>
-      <TestFeedback result={result} testId={childTestId(id, 'test-result')} compact />
-      <ConfirmDialog
-        testId={childTestId(id, 'delete-dialog')}
-        show={confirmDelete}
-        title={`Delete SMTP server ${server.label}?`}
-        message={
-          <>
-            Its <span className="fw-bold">{server.projects}</span> project and{' '}
-            <span className="fw-bold">{server.users}</span> user assignments go too –
-            those mails are then sent by the default server.
-          </>
-        }
-        confirmLabel="Delete"
-        cancelLabel="Cancel"
-        confirming={busy === 'delete'}
-        onConfirm={remove}
-        onCancel={() => setConfirmDelete(false)}
-      />
-    </FoldPanel>
-  );
-};
 
 /** Which projects / users each server sends for: change, remove, add. */
 const AssignmentsTable = ({

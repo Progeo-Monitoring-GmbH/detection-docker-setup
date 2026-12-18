@@ -16,7 +16,7 @@ import type { SensorHeatmapResponse } from '../components/device/sensorHeatmapTy
 /** Whole histories are a few MB each: the last few locations only. */
 const MAX_ENTRIES = 6;
 
-export type CachedHistory = {
+type CachedHistory = {
   history: SensorHeatmapResponse;
   loadedAt: number;
 };

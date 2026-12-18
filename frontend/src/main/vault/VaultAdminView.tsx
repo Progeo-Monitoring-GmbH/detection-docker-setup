@@ -25,7 +25,7 @@ import {
 } from './vaultApi';
 import VaultAuditTable from './VaultAuditTable';
 import { vaultEnvironment } from './vaultHttp';
-import { codeOf, messageOf } from './vaultMessages';
+import { codeOf, messageOf, nameOf } from './vaultMessages';
 import { ErrorNote } from './VaultParts';
 import '../staff/StaffInsights.css';
 import './VaultView.css';
@@ -72,9 +72,6 @@ type Confirm =
   | { kind: 'orphan'; vault: AdminVault }
   | { kind: 'reset'; userId: number; name: string; lost: boolean }
   | { kind: 'sessions'; userId: number; name: string };
-
-const nameOf = (member: AdminMember) =>
-  member.name || member.username || `#${member.user_id}`;
 
 const VaultAdminView = () => {
   const { t } = useTranslation();

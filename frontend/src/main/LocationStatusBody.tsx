@@ -1,8 +1,9 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useMemo } from 'react';
 import { Spinner } from 'react-bootstrap';
 import { useTranslation } from 'react-i18next';
 import SegmentedControl from '../components/ui/kit/SegmentedControl';
 import LocationStatusRoof from './LocationStatusRoof';
+import { changeLines } from './settingChanges';
 import { anlageStatusOf } from './locationStatusData';
 import type { LocationDetail } from './locationTypes';
 import { productStatusProfile } from './projectType';
@@ -22,6 +23,7 @@ import {
   useShowMoment,
   type useStatusViewSettings,
 } from './useStatusViewSettings';
+import useSettingChanges from './useSettingChanges';
 import ZeitreihePanel from './ZeitreihePanel';
 import './LocationStatusView.css';
 
@@ -69,7 +71,8 @@ const StatusSwitches = ({
   );
 };
 
-/** The Zeitreihe - staff: with the battery chart (device maintenance). */
+/** The Zeitreihe (with a line at every change of the threshold or a pull
+ * resistance) - staff: with the battery chart (device maintenance). */
 const StatusZeitreihe = ({
   requestedIds,
   battery,
@@ -77,26 +80,31 @@ const StatusZeitreihe = ({
   days,
   demo,
   ...panel
-}: Omit<Parameters<typeof ZeitreihePanel>[0], 'requestedIds'> & {
+}: Omit<Parameters<typeof ZeitreihePanel>[0], 'requestedIds' | 'changeLines'> & {
   requestedIds: string[] | undefined;
   battery: boolean;
   locationId: number;
   days: number;
   demo: boolean;
-}) => (
-  <>
-    <ZeitreihePanel {...panel} requestedIds={requestedIds ?? null} />
-    {battery && (
-      <Suspense fallback={<Spinner size="sm" />}>
-        <LocationBatteryVoltagePanel
-          locationId={locationId}
-          days={days}
-          demo={demo}
-        />
-      </Suspense>
-    )}
-  </>
-);
+}) => {
+  const { t } = useTranslation();
+  const changes = useSettingChanges(locationId, { demo });
+  const lines = useMemo(() => changeLines(changes, t), [changes, t]);
+  return (
+    <>
+      <ZeitreihePanel {...panel} requestedIds={requestedIds ?? null} changeLines={lines} />
+      {battery && (
+        <Suspense fallback={<Spinner size="sm" />}>
+          <LocationBatteryVoltagePanel
+            locationId={locationId}
+            days={days}
+            demo={demo}
+          />
+        </Suspense>
+      )}
+    </>
+  );
+};
 
 /**
  * The status page of an object with samples (not smartex io): the KPIs, the

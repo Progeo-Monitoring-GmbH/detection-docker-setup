@@ -1,19 +1,15 @@
-import { type ReactNode, useMemo, useState } from 'react';
-import { Form, Spinner } from 'react-bootstrap';
-import { Bluetooth, CheckCircleFill, ExclamationTriangleFill, Tag } from 'react-bootstrap-icons';
+import type { ReactNode } from 'react';
+import { Spinner } from 'react-bootstrap';
+import { Bluetooth, ExclamationTriangleFill, Tag } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
 import PanelCard from '../../components/ui/kit/PanelCard';
 import PillButton from '../../components/ui/kit/PillButton';
 import { StatusBadge } from '../staff/FactorySensorStatus';
 import type { Support } from './bleModule';
-import type { ProjectChoice, ProjectSensors, SensorChoice } from './manusensorApi';
 import { type LoggedMeasurement, shownVerdict } from './measurementLog';
-import { BATTERY_MIN_MV, formatOhm, formatVolts, hasNfcReader, normalizeSensor } from './moduleProtocol';
-import type { Chosen, Pending } from './useKontrollmessung';
+import { BATTERY_MIN_MV, formatOhm, formatVolts, hasNfcReader } from './moduleProtocol';
+import type { Pending } from './useKontrollmessung';
 import type { ModuleState } from './useModule';
-
-/** Sensors shown at once in the picker (the app: 50). */
-const MAX_CHOICES = 50;
 
 const formatPercent = (value: number | null, locale: string) =>
   value == null ? '–' : `${value > 0 ? '+' : ''}${value.toLocaleString(locale, { maximumFractionDigits: 1 })} %`;
@@ -51,7 +47,12 @@ type ModuleProps = {
   children?: ReactNode;
 };
 
+type ModuleProblem = NonNullable<ModuleState['problem']>;
+
 const HELP_STEPS = ['ms_help_busy', 'ms_help_pairing', 'ms_help_permission', 'ms_help_module'];
+
+/** Problems shown with the module's own message. */
+const DETAILED_PROBLEMS = ['belegt', 'unbekannt', 'falsches_modul'];
 
 /** "Modul wird nicht gefunden?" - what keeps the browser from the module (open after a failed try). */
 const ConnectHelp = ({ open, onEveryDevice }: { open: boolean; onEveryDevice: () => void }) => {
@@ -76,70 +77,73 @@ const ConnectHelp = ({ open, onEveryDevice }: { open: boolean; onEveryDevice: ()
   );
 };
 
-/** The measuring module: connect through the browser's chooser, its state, battery and firmware. */
-export const ModulePanel = ({ state, support, onConnect, onDisconnect, children }: ModuleProps) => {
+/** The module card's action: connect while separated, else disconnect. */
+const ModuleAction = ({ state, support, onConnect, onDisconnect }: Omit<ModuleProps, 'children'>) => {
+  const { t } = useTranslation();
+  if (state.connection !== 'getrennt') {
+    return <PillButton label={t('ms_module_disconnect')} onClick={onDisconnect} testId="manusensor-disconnect" />;
+  }
+  return (
+    <PillButton
+      variant="accent"
+      icon={<Bluetooth aria-hidden />}
+      label={t('ms_module_connect')}
+      onClick={() => onConnect()}
+      disabled={support !== 'ok'}
+      testId="manusensor-connect"
+    />
+  );
+};
+
+/** The module's connection, id, battery, firmware and USB power in one line. */
+const ModuleStateLine = ({ state }: { state: ModuleState }) => {
   const { t, i18n } = useTranslation();
   const { connection, info } = state;
-  const lowBattery = info.batteryMv != null && info.batteryMv < BATTERY_MIN_MV;
   const id = info.dev ?? state.name;
   return (
-    <PanelCard
-      title={t('ms_module_title')}
-      testId="manusensor-module"
-      actions={
-        connection === 'getrennt' ? (
-          <PillButton
-            variant="accent"
-            icon={<Bluetooth aria-hidden />}
-            label={t('ms_module_connect')}
-            onClick={() => onConnect()}
-            disabled={support !== 'ok'}
-            testId="manusensor-connect"
-          />
-        ) : (
-          <PillButton label={t('ms_module_disconnect')} onClick={onDisconnect} testId="manusensor-disconnect" />
-        )
-      }
+    <div className={`ms-module ms-module--${connection}`} data-testid="manusensor-module-state">
+      <span className="ms-dot" aria-hidden />
+      <strong>{t(`ms_connection_${connection}`)}</strong>
+      {id && connection !== 'getrennt' && <span>{t('ms_module_id', { id })}</span>}
+      {info.batteryMv != null && (
+        <span>{t('ms_module_battery', { value: formatVolts(info.batteryMv, i18n.language) })}</span>
+      )}
+      {info.firmware && <span>{t('ms_module_firmware', { value: info.firmware })}</span>}
+      {info.usb && <span>{t('ms_module_usb')}</span>}
+    </div>
+  );
+};
+
+/** Why connecting failed - a cancelled chooser is only info. */
+const ModuleProblemNotice = ({ problem }: { problem: ModuleProblem }) => {
+  const { t } = useTranslation();
+  return (
+    <div
+      className={`ms-notice ms-notice--${problem.kind === 'abgebrochen' ? 'info' : 'error'}`}
+      data-testid="manusensor-problem"
+      data-test-key={problem.kind}
     >
-      <div className={`ms-module ms-module--${connection}`} data-testid="manusensor-module-state">
-        <span className="ms-dot" aria-hidden />
-        <strong>{t(`ms_connection_${connection}`)}</strong>
-        {id && connection !== 'getrennt' && <span>{t('ms_module_id', { id })}</span>}
-        {info.batteryMv != null && (
-          <span>{t('ms_module_battery', { value: formatVolts(info.batteryMv, i18n.language) })}</span>
-        )}
-        {info.firmware && <span>{t('ms_module_firmware', { value: info.firmware })}</span>}
-        {info.usb && <span>{t('ms_module_usb')}</span>}
-      </div>
-      {children}
-      {connection === 'getrennt' && support === 'ok' && <p className="ms-hint">{t('ms_module_hint')}</p>}
-      {state.problem && (
-        <div
-          className={`ms-notice ms-notice--${state.problem.kind === 'abgebrochen' ? 'info' : 'error'}`}
-          data-testid="manusensor-problem"
-          data-test-key={state.problem.kind}
-        >
-          <span>
-            {t(`ms_problem_${state.problem.kind}`)}
-            {['belegt', 'unbekannt', 'falsches_modul'].includes(state.problem.kind) && (
-              <span className="ms-problem-detail"> ({state.problem.message})</span>
-            )}
-          </span>
-        </div>
-      )}
-      {connection !== 'verbunden' && support === 'ok' && (
-        // Opened anew (key) when a try fails - the user may have closed it before.
-        <ConnectHelp
-          key={state.problem?.kind ?? 'none'}
-          open={Boolean(state.problem)}
-          onEveryDevice={() => onConnect(true)}
-        />
-      )}
+      <span>
+        {t(`ms_problem_${problem.kind}`)}
+        {DETAILED_PROBLEMS.includes(problem.kind) && <span className="ms-problem-detail"> ({problem.message})</span>}
+      </span>
+    </div>
+  );
+};
+
+/** The connected module's warnings: battery, NFC reader, old firmware, cut messages. */
+const ModuleWarnings = ({ state }: { state: ModuleState }) => {
+  const { t } = useTranslation();
+  const { info } = state;
+  const lowBattery = info.batteryMv != null && info.batteryMv < BATTERY_MIN_MV;
+  // A module without reader says "nfc":false as well - no fault there.
+  const withReader = hasNfcReader(state.name);
+  return (
+    <>
       {lowBattery && <div className="ms-notice ms-notice--warning">{t('ms_warning_akku')}</div>}
-      {connection === 'verbunden' && !info.nfcReady && (
-        // A module without reader says "nfc":false as well - no fault there.
-        <div className={`ms-notice ms-notice--${hasNfcReader(state.name) ? 'warning' : 'info'}`}>
-          {t(hasNfcReader(state.name) ? 'ms_module_nfc_broken' : 'ms_module_no_nfc')}
+      {state.connection === 'verbunden' && !info.nfcReady && (
+        <div className={`ms-notice ms-notice--${withReader ? 'warning' : 'info'}`}>
+          {t(withReader ? 'ms_module_nfc_broken' : 'ms_module_no_nfc')}
         </div>
       )}
       {info.v1 === false && <div className="ms-notice ms-notice--info">{t('ms_module_old_firmware')}</div>}
@@ -148,205 +152,33 @@ export const ModulePanel = ({ state, support, onConnect, onDisconnect, children 
           {t('ms_module_cut_messages')}
         </div>
       )}
-    </PanelCard>
+    </>
   );
 };
 
-type SensorProps = {
-  projects: ProjectChoice[] | null;
-  projectsError: string | null;
-  sensors: ProjectSensors | null;
-  sensorsLoading: boolean;
-  sensorsError: string | null;
-  project: string | null;
-  setProject: (project: string | null) => void;
-  chosen: Chosen | null;
-  onChoose: (sensor: string, band: string | null) => void;
-  onClear: () => void;
-  tagNotice: 'unlesbar' | 'ohne_projekt' | null;
-};
-
-const matches = (sensor: SensorChoice, query: string) => {
-  if (!query) {
-    return true;
-  }
-  const q = query.trim().toLowerCase();
+/** The measuring module: connect through the browser's chooser, its state, battery and firmware. */
+export const ModulePanel = ({ state, support, onConnect, onDisconnect, children }: ModuleProps) => {
+  const { t } = useTranslation();
+  const { connection } = state;
   return (
-    sensor.sensor.includes(q) ||
-    String(Number(sensor.sensor)) === q ||
-    Boolean(sensor.band?.toLowerCase().includes(q)) ||
-    Boolean(sensor.airtable_nr?.toLowerCase().includes(q))
-  );
-};
-
-/** The chosen sensor: its factory values, or why they don't fit. */
-const ChosenSensor = ({
-  chosen,
-  sensors,
-  onClear,
-}: {
-  chosen: Chosen;
-  sensors: ProjectSensors | null;
-  onClear: () => void;
-}) => {
-  const { t, i18n } = useTranslation();
-  const listed = sensors?.projekt === chosen.id.projekt ? sensors : null;
-  const info = listed?.sensoren.find((s) => s.sensor === chosen.id.sensor) ?? null;
-  const mismatch = Boolean(chosen.id.tagUid && info?.tag_uid && chosen.id.tagUid !== info.tag_uid);
-  return (
-    <div className="ms-chosen" data-testid="manusensor-chosen">
-      <div className="ms-chosen-head">
-        <div>
-          <div className="ms-chosen-sensor">{t('ms_sensor_number', { sensor: chosen.id.sensor })}</div>
-          <div className="ms-muted">
-            {t('ms_project_number', { projekt: chosen.id.projekt })}
-            {(chosen.id.band ?? info?.band) && ` · ${t('ms_band', { band: chosen.id.band ?? info?.band })}`}
-            {chosen.source === 'tag' && (
-              <span className="ms-source">
-                <Tag aria-hidden /> {t('ms_from_tag')}
-              </span>
-            )}
-          </div>
-        </div>
-        <PillButton label={t('ms_change')} onClick={onClear} testId="manusensor-clear" />
-      </div>
-      {listed && info && (
-        <div className="ms-check ms-check--ok" data-testid="manusensor-check">
-          <CheckCircleFill aria-hidden />{' '}
-          {info.r_werk_ohm != null
-            ? t('ms_check_found', { value: formatOhm(info.r_werk_ohm, i18n.language) })
-            : t('ms_check_found_without_r')}
-        </div>
+    <PanelCard
+      title={t('ms_module_title')}
+      testId="manusensor-module"
+      actions={<ModuleAction state={state} support={support} onConnect={onConnect} onDisconnect={onDisconnect} />}
+    >
+      <ModuleStateLine state={state} />
+      {children}
+      {connection === 'getrennt' && support === 'ok' && <p className="ms-hint">{t('ms_module_hint')}</p>}
+      {state.problem && <ModuleProblemNotice problem={state.problem} />}
+      {connection !== 'verbunden' && support === 'ok' && (
+        // Opened anew (key) when a try fails - the user may have closed it before.
+        <ConnectHelp
+          key={state.problem?.kind ?? 'none'}
+          open={Boolean(state.problem)}
+          onEveryDevice={() => onConnect(true)}
+        />
       )}
-      {listed && !info && (
-        <div className="ms-check ms-check--warning" data-testid="manusensor-check">
-          <ExclamationTriangleFill aria-hidden /> {t('ms_check_unknown')}
-        </div>
-      )}
-      {mismatch && (
-        <div className="ms-check ms-check--warning" data-testid="manusensor-uid-mismatch">
-          <ExclamationTriangleFill aria-hidden /> {t('ms_check_uid_mismatch')}
-        </div>
-      )}
-    </div>
-  );
-};
-
-/** B1: the project, then the sensor - from the lists, by its number, or the tag on the module. */
-export const SensorPanel = ({
-  projects,
-  projectsError,
-  sensors,
-  sensorsLoading,
-  sensorsError,
-  project,
-  setProject,
-  chosen,
-  onChoose,
-  onClear,
-  tagNotice,
-}: SensorProps) => {
-  const { t, i18n } = useTranslation();
-  const [query, setQuery] = useState('');
-  const list = sensors?.projekt === project ? sensors : null;
-  const shown = useMemo(() => (list?.sensoren ?? []).filter((s) => matches(s, query)), [list, query]);
-  const typed = normalizeSensor(query);
-  const typedListed = Boolean(typed && list?.sensoren.some((s) => s.sensor === typed));
-  // A project from a tag that isn't in the picker (yet) stays choosable.
-  const options = projects ?? [];
-  const extra = project && !options.some((p) => p.projekt === project) ? [project] : [];
-
-  return (
-    <PanelCard title={t('ms_sensor_title')} testId="manusensor-sensor">
-      <Form.Group className="mb-3" controlId="manusensor-project">
-        <Form.Label>{t('ms_project_label')}</Form.Label>
-        <Form.Select
-          value={project ?? ''}
-          onChange={(event) => {
-            setProject(event.target.value || null);
-            setQuery('');
-          }}
-          data-testid="manusensor-project"
-        >
-          <option value="">{projects ? t('ms_project_choose') : t('ms_loading')}</option>
-          {extra.map((p) => (
-            <option key={p} value={p}>
-              {p}
-            </option>
-          ))}
-          {options.map((p) => (
-            <option key={p.projekt} value={p.projekt}>
-              {p.name ? `${p.projekt} – ${p.name}` : p.projekt} (
-              {t('ms_project_measured', { gemessen: p.gemessen, sensoren: p.sensoren })})
-            </option>
-          ))}
-        </Form.Select>
-        {projectsError && <div className="ms-notice ms-notice--error">{projectsError}</div>}
-        {projects?.length === 0 && <div className="ms-hint">{t('ms_project_none')}</div>}
-      </Form.Group>
-
-      {tagNotice && (
-        <div className="ms-notice ms-notice--warning" data-testid="manusensor-tag-notice">
-          {t(tagNotice === 'unlesbar' ? 'ms_tag_unreadable' : 'ms_tag_without_project')}
-        </div>
-      )}
-
-      {chosen ? (
-        <ChosenSensor chosen={chosen} sensors={list} onClear={onClear} />
-      ) : (
-        project && (
-          <div data-testid="manusensor-sensor-picker">
-            <Form.Label htmlFor="manusensor-sensor-search">{t('ms_sensor_label')}</Form.Label>
-            <Form.Control
-              id="manusensor-sensor-search"
-              type="search"
-              inputMode="numeric"
-              placeholder={t('ms_sensor_search')}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              data-testid="manusensor-sensor-search"
-            />
-            {sensorsLoading && !list && <Spinner size="sm" className="mt-2" />}
-            {sensorsError && <div className="ms-notice ms-notice--error">{sensorsError}</div>}
-            {typed && !typedListed && list && (
-              <PillButton
-                className="mt-2"
-                label={t('ms_sensor_take_typed', { sensor: typed })}
-                onClick={() => onChoose(typed, null)}
-                testId="manusensor-take-typed"
-              />
-            )}
-            {list && (
-              <ul className="ms-sensor-list">
-                {shown.slice(0, MAX_CHOICES).map((s) => (
-                  <li key={s.id}>
-                    <button
-                      type="button"
-                      onClick={() => onChoose(s.sensor, s.band)}
-                      data-testid="manusensor-sensor-choice"
-                      data-test-key={s.sensor}
-                    >
-                      <strong>{s.sensor}</strong>
-                      {s.band && <span>{t('ms_band', { band: s.band })}</span>}
-                      <span className="ms-muted">R_Werk {formatOhm(s.r_werk_ohm, i18n.language)}</span>
-                      {s.letzte_messung && (
-                        <span className="ms-measured" title={t('ms_sensor_measured')}>
-                          <CheckCircleFill aria-hidden /> {t('ms_sensor_measured')}
-                        </span>
-                      )}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {list && shown.length > MAX_CHOICES && (
-              <div className="ms-hint">{t('ms_sensor_more', { count: shown.length - MAX_CHOICES })}</div>
-            )}
-            {list && !list.sensoren.length && <div className="ms-hint">{t('ms_sensor_none')}</div>}
-          </div>
-        )
-      )}
-      {!project && !chosen && <p className="ms-hint">{t('ms_sensor_hint')}</p>}
+      <ModuleWarnings state={state} />
     </PanelCard>
   );
 };

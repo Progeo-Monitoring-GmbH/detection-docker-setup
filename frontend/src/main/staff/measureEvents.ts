@@ -43,8 +43,11 @@ export const RATING_LEVELS = [0, 25, 50, 75, 100] as const;
 export type RatingLevel = (typeof RATING_LEVELS)[number];
 export type Ratings = Partial<Record<EventClass, RatingLevel>>;
 
-/** Where an event comes from: a search run, or a region a reviewer marked. */
-export type EventOrigin = 'detected' | 'manual';
+/**
+ * Where an event comes from: a search run, a region a reviewer marked, or a
+ * conspicuous heatmap maximum (z >= 4 over 24 h, recorded by the peak history).
+ */
+export type EventOrigin = 'detected' | 'manual' | 'heatmap';
 
 /** A row of the list (the index of the events, one per event). */
 export type MeasureEventRow = {

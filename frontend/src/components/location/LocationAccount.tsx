@@ -33,10 +33,10 @@ import './LocationAccount.css';
  * account_id) - a move writes it there, so every table follows at once. The
  * names come from GET /v1/location/accounts/, loaded once for superusers.
  */
-export type AccountChoice = { id: number; name: string | null };
+type AccountChoice = { id: number; name: string | null };
 
 /** The location of a row: its id and name, its account (id, and the name the row already has). */
-export type LocationAccountRef = {
+type LocationAccountRef = {
   id: number;
   name?: string | null;
   accountId?: number | null;

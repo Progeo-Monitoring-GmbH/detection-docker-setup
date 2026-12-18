@@ -1,9 +1,8 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { useAuth } from '../../hooks/CoreAuthProvider';
 import AuthPage from '../components/auth/AuthPage';
-import { internalPath } from '../internalPath';
+import { useForwardLogin } from '../components/auth/useForwardLogin';
 import {
   NewPasswordForm,
   OtpField,
@@ -25,8 +24,7 @@ import {
  */
 const PasswordResetConfirm = () => {
   const { token } = useParams();
-  const auth = useAuth();
-  const navigate = useNavigate();
+  const login = useForwardLogin();
   const { t } = useTranslation();
   const { state, setState, identity, firstName, otpRequired } = useTokenCheck(
     token,
@@ -41,11 +39,7 @@ const PasswordResetConfirm = () => {
       event,
       '/api/auth-support/password-reset/confirm/',
       { token, otp: otp.trim(), password },
-      (response) => {
-        auth.loginWithTokens(response.data.access, response.data.refresh);
-        // Only paths inside the app - never another origin.
-        navigate(internalPath(response.data.forward) ?? '/', { replace: true });
-      },
+      (response) => login(response.data),
       (err) => {
         const reason = err?.response?.data?.reason;
         if (reason === 'otp_invalid') {

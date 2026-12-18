@@ -58,7 +58,7 @@ export type Env = {
 export type FillOutcome = FillResult | { ok: false; reason: 'no_access' };
 
 /** A login offered for the page - no secret in it. */
-export type Offer = {
+type Offer = {
   id: string;
   name: string;
   username: string;

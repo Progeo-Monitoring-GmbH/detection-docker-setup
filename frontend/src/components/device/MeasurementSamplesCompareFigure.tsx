@@ -24,6 +24,7 @@ import {
   fullAxisOf,
 } from './measurementSamplesCompareHover';
 import {
+  type ChangeLine,
   compareLayout,
   compareShapes,
   highlightedTraces,
@@ -53,6 +54,22 @@ const PLOT_CONFIG = { ...PLOT_CONFIG_NO_MODEBAR, scrollZoom: true };
 const HELP_ABOVE_PX = 28;
 
 const NO_SPANS: readonly { from: number; to: number }[] = [];
+const NO_LINES: readonly ChangeLine[] = [];
+
+/** The setting change lines within the period's frames - one outside would
+ * stretch the time axis. */
+const useChangeLinesInView = ({ chart, model }: Omit<SectionProps, 'testId'>) => {
+  const lines = chart.changeLines ?? NO_LINES;
+  const { frames } = model.slider;
+  return React.useMemo(() => {
+    if (!lines.length || !frames.length) {
+      return NO_LINES;
+    }
+    const from = frames[0].ms;
+    const to = frames[frames.length - 1].ms;
+    return lines.filter(({ time }) => time >= from && time <= to);
+  }, [lines, frames]);
+};
 
 type SectionProps = {
   chart: MeasurementSamplesCompareChartProps;
@@ -95,6 +112,7 @@ const useFigureShapes = (
   { chart, model }: Omit<SectionProps, 'testId'>,
   geometry: FigureGeometry['geometry'],
   historySeries: TimeSeries | null,
+  changeLines: readonly ChangeLine[],
 ) => {
   const { selectedSensors, styleOf } = model.selection;
   const { threshold, sensorThresholds } = model.scaled;
@@ -121,10 +139,12 @@ const useFigureShapes = (
             : null,
         geometry,
         offlineSpans,
+        changeLines,
         selectedRange,
         currentFrame,
       }),
     [
+      changeLines,
       currentFrame,
       historySeries,
       frames,
@@ -152,10 +172,12 @@ const useFigureLayout = ({
   historySeries,
 }: Omit<PlotProps, 'hover' | 'sensorSeries' | 'testId'>) => {
   const { t } = useTranslation();
+  const changeLines = useChangeLinesInView({ chart, model });
   const shapes = useFigureShapes(
     { chart, model },
     figure.geometry,
     historySeries,
+    changeLines,
   );
   return compareLayout({
     margin: figure.margin,
@@ -163,6 +185,7 @@ const useFigureLayout = ({
     shapes,
     geometry: figure.geometry,
     noSensors: model.selection.selectedSensors.length === 0,
+    changeLines,
     sumMode: toggles.sumMode,
     showSumDiff: toggles.showSumDiff,
     history: historySeries != null,

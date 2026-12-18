@@ -11,7 +11,7 @@ import {
   type RStatus,
 } from './moduleProtocol';
 
-export type ModuleInfo = {
+type ModuleInfo = {
   dev: string | null;
   firmware: string | null;
   batteryMv: number | null;
@@ -22,7 +22,7 @@ export type ModuleInfo = {
 };
 
 /** A notice of the module for the page - a text key of the locale and its values. */
-export type ModuleNotice = { key: string; values?: Record<string, string | number> };
+type ModuleNotice = { key: string; values?: Record<string, string | number> };
 
 export type ModuleState = {
   connection: ConnectionState;

@@ -17,7 +17,8 @@ vi.mock('../axiosConfig', () => ({
 }));
 vi.mock('notistack', () => ({ useSnackbar: () => ({ enqueueSnackbar: vi.fn() }) }));
 
-const { default: SensorMappingPanel, asAnswer } = await import('./SensorMappingPanel');
+const { default: SensorMappingPanel } = await import('./SensorMappingPanel');
+const { asAnswer } = await import('./sensorMapping');
 
 const ANSWER = {
   device_id: 8,

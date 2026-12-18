@@ -45,7 +45,7 @@ export type ModuleFields = {
   notizen: string;
 };
 
-export type ModuleStatus = 'aktiv' | 'neu' | 'ausgemustert';
+type ModuleStatus = 'aktiv' | 'neu' | 'ausgemustert';
 
 /** Retired; else "neu" while an auto-registered module has no name yet. */
 export const moduleStatus = (module: MeasuringModule): ModuleStatus => {

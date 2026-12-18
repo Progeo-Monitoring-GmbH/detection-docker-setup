@@ -31,7 +31,7 @@ export type DraginoSensor = {
   warnings?: SensorWarning[];
 };
 
-export type SensorWarning = 'battery_low' | 'silent';
+type SensorWarning = 'battery_low' | 'silent';
 
 /** The alarm limits (settings DRAGINO_*), sent with the sensor list. */
 export type DraginoLimits = {

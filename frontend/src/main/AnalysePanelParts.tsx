@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import AnalyseActions from './AnalyseActions';
 import AnalyseDeviceSection from './AnalyseDeviceSection';
@@ -10,10 +11,12 @@ import { pageKeyHintsOf, pageTipsOf } from './analysePageHelp';
 import type { LocationDetail } from './locationTypes';
 import type { ProfileRange } from './NoiseProfilePanel';
 import { productStatusProfile } from './projectType';
+import { changeLines } from './settingChanges';
 import type { TimeRange } from './timeRanges';
 import type { AnalysePanelState } from './useAnalysePanel';
 import { SENSOR_HISTORY_DAYS } from './useAnalyseLoads';
 import type { useAnalysePeriod } from './useAnalyseSettings';
+import useSettingChanges from './useSettingChanges';
 
 const MOBILE_WIDTH = 860;
 
@@ -154,8 +157,13 @@ type DevicesProps = {
 
 /** The leak heatmap and the measurements of the location's devices. */
 export const AnalysePanelDevices = ({ panel, location, locationId, range, period }: DevicesProps) => {
+  const { t } = useTranslation();
   const { data, frames, isStaff, device } = panel;
   const { plans, loads, heatmapLoad } = data;
+  // The threshold's changes and the shown device's pull resistance ones -
+  // every device's with all of them.
+  const changes = useSettingChanges(locationId, { deviceId: device.allDevices ? null : loads.shownDevice });
+  const lines = useMemo(() => changeLines(changes, t), [changes, t]);
   // The alarm thresholds on the first measurement plot: the location's (the
   // shown device's sensors' own ones: sensorThresholds).
   const alarmThreshold = heatmapLoad.heatmap?.location?.alarm_threshold ?? location?.alarm_threshold ?? null;
@@ -203,6 +211,7 @@ export const AnalysePanelDevices = ({ panel, location, locationId, range, period
       onAllDevicesChange={panel.showAllDevices}
       sensorNaming={data.sensorNaming}
       onNoiseChanged={data.invalidateHeatmap}
+      changeLines={lines}
     />
   );
 };

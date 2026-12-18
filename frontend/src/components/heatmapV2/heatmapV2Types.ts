@@ -12,7 +12,7 @@ export type V2Quality = {
   reference_samples: number;
 };
 
-export type V2Value = {
+type V2Value = {
   /** The point's value of the frame (the reference's `dsp`). */
   dsp: number;
   samples: number;
@@ -20,7 +20,7 @@ export type V2Value = {
   quality: V2Quality;
 };
 
-export type V2Meta = {
+type V2Meta = {
   mode: TimeMode;
   from: number | null;
   to: number | null;
@@ -79,7 +79,7 @@ export type V2Plan = {
   heat_limitations?: V2HeatLimit[];
 };
 
-export type V2HeatLimit = {
+type V2HeatLimit = {
   id: string;
   name: string;
   kind: 'area' | 'cutout' | 'barrier';

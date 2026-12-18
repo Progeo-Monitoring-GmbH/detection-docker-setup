@@ -62,8 +62,9 @@ AREA_MODULES = {
         verwaltung_overview_perf project_portal device_kinds device_inputs mx_va_plan
     """,
     "measurements": """
-        archived_measurements catch_up_legacy_files climate_heatmap evaluate_measurement heatmap_cache heatmap_slices heatmap_video
-        heat_limitations_api location_climate measurement_history noise_profiles sensor_mapping
+        archived_measurements catch_up_legacy_files climate_heatmap evaluate_measurement heatmap_cache heatmap_field
+        heatmap_peak_events heatmap_peak_history heatmap_slices heatmap_video
+        heat_limitations_api location_climate measurement_history noise_profiles sensor_mapping setting_changes
     """,
     "notifications": """
         bounces_and_notifications notification_cases notification_timeline email_and_sms_helpers measurement_notice messenger matrix_setup

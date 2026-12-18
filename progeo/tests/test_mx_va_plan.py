@@ -98,6 +98,64 @@ def test_the_sensors_of_an_mx_va_pdf_are_read_with_their_field_lines(cad_reader,
     assert len(read["mx_fields"]) == 9
 
 
+def test_field_lines_the_page_hides_are_left_out(cad_reader, tmp_path):
+    """A sheet shows a plan in a viewport (a PDF placed with a clipping): the
+    rest of that plan - here a green grid beside the viewport and a line
+    running out of it - is still in the PDF, but must not cut the fields."""
+    pymupdf = pytest.importorskip("pymupdf")
+    source_path = _mx_pdf(tmp_path / "mxva.pdf", cad_reader, text_labels=True)
+    with pymupdf.open(source_path) as source:
+        page = source[0]
+        fields = source.add_ocg("DKS_Messegmente")
+        page.draw_rect(pymupdf.Rect(600, 100, 800, 250), color=GREEN, oc=fields)
+        page.draw_line((700, 100), (700, 250), color=GREEN, oc=fields)
+        page.draw_line((400, 520), (700, 520), color=GREEN, oc=fields)
+        source.save(tmp_path / "source.pdf")
+    sheet = pymupdf.open()
+    with pymupdf.open(tmp_path / "source.pdf") as source:
+        # The viewport: x 0..560 of the plan, at its place on the sheet.
+        sheet.new_page(width=PAGE[0], height=PAGE[1]).show_pdf_page(
+            pymupdf.Rect(0, 0, 560, PAGE[1]), source, 0, clip=pymupdf.Rect(0, 0, 560, PAGE[1]))
+    sheet.save(tmp_path / "sheet.pdf")
+    with pymupdf.open(tmp_path / "sheet.pdf") as opened:
+        read = cad_reader.read_pdf_mx_fields(opened[0], opened[0].rect)
+
+    # mx 21 (x 650) lies beside the viewport, the others are read.
+    assert [row["pos"] for row in read["mx_markers"]] == [3, 7, 12]
+    # The two rectangles and the divider, and the line cut where the viewport ends.
+    assert len(read["mx_fields"]) == 10
+    cut = [line for line in read["mx_fields"] if line[1] == line[3] == pytest.approx(520 / 595, abs=1e-4)]
+    assert len(cut) == 1
+    assert sorted((cut[0][0], cut[0][2])) == [pytest.approx(400 / 842, abs=1e-4),
+                                             pytest.approx(560.5 / 842, abs=1e-3)]
+
+
+def test_boxes_and_fields_off_their_layers_count_by_colour(cad_reader, tmp_path):
+    """With the marker layer present: a box the export put on no layer still
+    counts, a cyan counter electrode (no layer either) touching a box
+    doesn't hide it, a blue box on another layer (the legend) is none. The
+    fields count on both spellings of their layer and in green on any other
+    ("DKS_F-120_Fleece")."""
+    pymupdf = pytest.importorskip("pymupdf")
+    path = tmp_path / "mxva.pdf"
+    doc = pymupdf.open()
+    page = doc.new_page(width=PAGE[0], height=PAGE[1])
+    markers, legend = doc.add_ocg("DKS_MX_Anschlusset"), doc.add_ocg("DKS_Legende")
+    page.draw_rect(pymupdf.Rect(100, 100, 300, 250), color=GREEN, oc=doc.add_ocg("DKS_Messsegmente"))
+    page.draw_rect(pymupdf.Rect(300, 100, 500, 250), color=GREEN, oc=doc.add_ocg("DKS_F-120_Fleece"))
+    for number, centre, oc in ((7, (200, 170), markers), (8, (400, 170), 0), (9, (700, 500), legend)):
+        _box(page, centre, oc)
+        page.insert_text((centre[0] - 0.5, centre[1] + 10), f"mx {number:02d}", fontsize=5, color=BLUE, oc=oc)
+    # The counter electrode of mx 07 runs along the lower side of its box.
+    page.draw_rect(pymupdf.Rect(120, 173.05, 280, 230), color=(0, 1, 1))
+    doc.save(path)
+    with pymupdf.open(path) as opened:
+        read = cad_reader.read_pdf_mx_fields(opened[0], opened[0].rect)
+
+    assert [row["pos"] for row in read["mx_markers"]] == [7, 8]
+    assert len(read["mx_fields"]) == 8
+
+
 def test_a_label_that_cant_be_read_is_named_not_guessed(cad_reader, tmp_path):
     pymupdf = pytest.importorskip("pymupdf")
     path = tmp_path / "mxva.pdf"

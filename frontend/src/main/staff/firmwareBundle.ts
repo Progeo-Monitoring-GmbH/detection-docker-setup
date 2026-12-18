@@ -23,7 +23,7 @@ const BUNDLE_DEVICE = 'esp32s3-lcd349';
 const BUNDLE_CHIP = 'esp32s3';
 
 /** Why a bundle is refused - the dialog names it in the user's language (mf_bundle_<code>). */
-export type BundleProblem = 'size' | 'sha256' | 'signature' | 'zip' | 'manifest' | 'device' | 'image';
+type BundleProblem = 'size' | 'sha256' | 'signature' | 'zip' | 'manifest' | 'device' | 'image';
 
 export class BundleError extends Error {
   constructor(
@@ -36,7 +36,7 @@ export class BundleError extends Error {
 
 export type FlashSegment = { name: string; address: number; data: Uint8Array };
 
-export type CheckedBundle = { bundleId: string; firmware: string; segments: FlashSegment[] };
+type CheckedBundle = { bundleId: string; firmware: string; segments: FlashSegment[] };
 
 type Expected = { size: number; sha256: string; sig: string };
 

@@ -118,6 +118,20 @@
   font-size: 12.5px;
 }
 
+/* The setting change lines' entry - right of the threshold's. */
+.threshold-trend-legend-change {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #6b6a64;
+  font-size: 12.5px;
+}
+
+/* A setting change line: its label shows on hover (<title>). */
+.threshold-trend-change {
+  cursor: help;
+}
+
 .threshold-trend-swatch {
   flex-shrink: 0;
 }

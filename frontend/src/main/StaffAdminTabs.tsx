@@ -12,7 +12,7 @@ import StaffNotificationCases from './StaffNotificationCases';
 
 /* The panels of /staff/ for staff, grouped by topic into tabs. */
 
-export type StaffTab = 'users' | 'notifications' | 'permissions';
+type StaffTab = 'users' | 'notifications' | 'permissions';
 
 /** The tab of the URL: ?tab=..., or the notifications for ?case=<id> (Alarmablauf links). */
 export const staffTabOf = (params: URLSearchParams): StaffTab => {

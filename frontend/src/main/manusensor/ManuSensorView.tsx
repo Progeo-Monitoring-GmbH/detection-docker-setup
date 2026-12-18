@@ -10,10 +10,10 @@ import {
   ModulePanel,
   PendingCard,
   ResultCard,
-  SensorPanel,
   SupportNotice,
   TodayPanel,
 } from './ManuSensorParts';
+import { SensorPanel } from './SensorPanel';
 import { useKontrollmessung } from './useKontrollmessung';
 import { useManuSensorLive } from './useManuSensorLive';
 import { useModuleReservation } from './useModuleReservation';

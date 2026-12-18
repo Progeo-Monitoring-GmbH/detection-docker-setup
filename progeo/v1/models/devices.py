@@ -257,6 +257,40 @@ class ProgeoSensorMapping(models.Model):
         return f"🔢 device {self.device_id} from {self.valid_from:%Y-%m-%d %H:%M} ({self.origin})"
 
 
+class ProgeoSettingChange(models.Model):
+    """A change of a setting the measurements are shown against: the
+    location's alarm_threshold or a device's pull_resistance - from then on
+    the plots read differently, so the Zeitreihe and the Analyse page draw a
+    vertical line at `changed_at`. Recorded by a pre_save signal whenever
+    the stored value changes (helper/setting_changes.py); lives in the
+    location's project database, next to its measurements.
+
+    `device_id` / `changed_by_id` are plain ids: a device moved to another
+    project database (project_db_move) and a deleted user must not take the
+    history with them."""
+
+    class Field(models.TextChoices):
+        ALARM_THRESHOLD = "alarm_threshold", "Alarm threshold"
+        PULL_RESISTANCE = "pull_resistance", "Pull resistance"
+
+    location = models.ForeignKey(ProgeoLocation, on_delete=models.CASCADE, related_name="setting_changes")
+    # The device of a pull_resistance change; None for the location's threshold.
+    device_id = models.IntegerField(null=True, blank=True)
+    field = models.CharField(max_length=32, choices=Field.choices)
+    old_value = models.FloatField(null=True, blank=True)
+    new_value = models.FloatField(null=True, blank=True)
+    changed_at = models.DateTimeField(default=timezone.now)
+    # The user of the request that saved it; None: a task, command or device.
+    changed_by_id = models.IntegerField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["location_id", "changed_at", "id"]
+        indexes = [models.Index(fields=["location", "changed_at"], name="progeo_settingchange_loc_at")]
+
+    def __str__(self):
+        return f"⚙ location {self.location_id} {self.field}: {self.old_value} -> {self.new_value} ({self.changed_at:%Y-%m-%d %H:%M})"
+
+
 class ProgeoMeasurePoint(ProgeoModel, auto_prefetch.Model):
     location = models.ForeignKey(ProgeoLocation, on_delete=models.CASCADE, related_name="points", null=True, blank=True)
     lageplan = models.ForeignKey(ProgeoLageplan, on_delete=models.CASCADE, related_name="lageplaene", null=True, blank=True)

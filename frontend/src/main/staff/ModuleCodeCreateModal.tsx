@@ -16,6 +16,7 @@ import {
   FactorySensorModalError,
   FactorySensorModalFooter,
 } from './FactorySensorModalFrame';
+import ModuleIdField from './ModuleIdField';
 
 const PRINT_CSS = `
 figure { margin: 0; text-align: center; font-family: sans-serif; }
@@ -139,17 +140,12 @@ const ModuleCodeCreateModal = ({ candidates, onHide, onCreated }: Props) => {
       }
     >
       <Form className="fs-form" onSubmit={(event) => event.preventDefault()}>
-        <Form.Group>
-          <Form.Label>{t('mq_field_module')}</Form.Label>
-          <Form.Control
-            value={modul}
-            onChange={(event) => setModul(event.target.value)}
-            placeholder="A1B2C3"
-            isInvalid={modul.trim() !== '' && !moduleId}
-            data-testid="module-code-module"
-          />
-          <Form.Text>{t('mq_field_module_hint')}</Form.Text>
-        </Form.Group>
+        <ModuleIdField
+          value={modul}
+          onChange={setModul}
+          hint={t('mq_field_module_hint')}
+          testId="module-code-module"
+        />
         <Form.Group>
           <Form.Label>{t('mq_field_user')}</Form.Label>
           <Form.Select value={user} onChange={(event) => setUser(event.target.value)} data-testid="module-code-user">

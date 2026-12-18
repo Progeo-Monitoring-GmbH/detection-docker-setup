@@ -397,3 +397,42 @@ describe('ThresholdTrendChart selected series', () => {
     expect(polylines()[1].getAttribute('stroke-width')).toBe('1.8');
   });
 });
+
+describe('ThresholdTrendChart setting change markers', () => {
+  const series = [makeSeries('a', [[0, 50], [60 * MIN, 80], [120 * MIN, 90]])];
+  const renderWithMarkers = (markers: { key: string; time: number; label: string }[]) =>
+    act(() => {
+      root.render(
+        <ThresholdTrendChart
+          series={series}
+          hiddenSeries={new Set()}
+          onToggleSeries={vi.fn()}
+          emptyLabel="No data"
+          meanOfLabel={(count) => `mean of ${count}`}
+          thresholdLabel="Threshold (1x)"
+          markers={markers}
+          markerLabel="Setting changed"
+          testId="trend"
+        />,
+      );
+    });
+  const changes = () => Array.from(container.querySelectorAll('[data-testid="trend-change"]'));
+
+  it('draws a line with its label for each change within the plotted span', () => {
+    renderWithMarkers([
+      { key: '1', time: BASE + 30 * MIN, label: 'Alarmschwelle: 100 → 180' },
+      { key: '2', time: BASE + 90 * MIN, label: 'Pull-Widerstand Nord: 100k → 10k' },
+    ]);
+
+    expect(changes().map((change) => change.getAttribute('data-test-key'))).toEqual(['1', '2']);
+    expect(changes()[0].querySelector('title')?.textContent).toBe('Alarmschwelle: 100 → 180');
+    expect(container.querySelector('[data-testid="trend-legend-change"]')?.textContent).toBe('Setting changed');
+  });
+
+  it('leaves out changes outside the data - and then the legend entry', () => {
+    renderWithMarkers([{ key: '1', time: BASE - 24 * 60 * MIN, label: 'old' }]);
+
+    expect(changes()).toEqual([]);
+    expect(container.querySelector('[data-testid="trend-legend-change"]')).toBeNull();
+  });
+});

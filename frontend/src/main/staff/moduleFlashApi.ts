@@ -14,8 +14,6 @@ export const flashUrl = (modul: string) => `${moduleUrl(modul)}flash/`;
 export const flashResultUrl = (modul: string, flash: number) => `${moduleUrl(modul)}flash/${flash}/ergebnis/`;
 export const moduleHistoryUrl = (modul: string) => `${moduleUrl(modul)}verlauf/`;
 
-/** The hardware the backend notes for a flashed display module. */
-const LCD349_HARDWARE = 'ESP32S3_LCD349_Rx';
 /** The module's limits (firmware src/main.cpp, backend module_configs.py). */
 export const MAX_NETWORKS = 5;
 
@@ -39,7 +37,7 @@ export type ModuleConfigs = { konfigurationen: ModuleConfig[] };
 /** A network as sent: pwd null keeps the stored password (PATCH). */
 export type NetworkInput = { ssid: string; pwd: string | null };
 
-export type FirmwareBundle = {
+type FirmwareBundle = {
   id: string;
   release: string | null;
   firmware: string | null;
@@ -57,7 +55,7 @@ export type FirmwareBundles = { bundles: FirmwareBundle[]; vorgabe: string | nul
 /** POST .../flash/: the line for the module's console - it holds the module's token and the passwords. */
 export type FlashStart = { flash: number; modul: string; config_line: string; server: string };
 
-export type FlashRow = {
+type FlashRow = {
   id: number;
   konfig: number | null;
   konfig_name: string;
@@ -72,7 +70,7 @@ export type FlashRow = {
   fehler: string | null;
 };
 
-export type UploadRow = {
+type UploadRow = {
   id: string;
   gemessen_am: string | null;
   empfangen_am: string | null;

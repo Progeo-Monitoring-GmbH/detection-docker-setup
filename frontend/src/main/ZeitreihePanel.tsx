@@ -3,6 +3,7 @@ import { Spinner } from 'react-bootstrap';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../hooks/CoreAuthProvider.tsx';
 import ThresholdTrendChart from '../components/device/ThresholdTrendChart';
+import type { TrendMarker } from '../components/device/ThresholdTrendModel';
 import PanelCard from '../components/ui/kit/PanelCard';
 import PlotHelp from '../components/ui/PlotHelp';
 import { staffFlags } from './access';
@@ -25,6 +26,7 @@ import {
 } from './ZeitreiheParts';
 
 const NO_HIDDEN = new Set<string>();
+const NO_CHANGES: readonly TrendMarker[] = [];
 
 type TableKind = 'triggered' | 'active' | 'silent';
 
@@ -69,6 +71,7 @@ const ZeitreihePanel = ({
   selectedSensorId = null,
   requestedIds = null,
   onShownChange,
+  changeLines = NO_CHANGES,
 }: {
   loading: boolean;
   sensors: ZeitreiheSensor[];
@@ -80,6 +83,9 @@ const ZeitreihePanel = ({
   /** The entries shown, whenever they change - the page keeps them for an
    * escalation (statusViewState.ts). */
   onShownChange?: (ids: string[]) => void;
+  /** When the threshold or a pull resistance changed: a vertical line each
+   * (useSettingChanges / settingChanges.ts). */
+  changeLines?: readonly TrendMarker[];
 }) => {
   const { t, i18n } = useTranslation();
   const { unit: readingUnit } = useReadingUnit();
@@ -161,6 +167,8 @@ const ZeitreihePanel = ({
             }
             meanOfLabel={(count) => t('status_zeitreihe_mean_of', { count })}
             thresholdLabel={t('status_zeitreihe_threshold_legend')}
+            markers={changeLines}
+            markerLabel={t('setting_change_legend')}
             highlightedId={highlighted}
             onHighlight={setHighlighted}
             smooth={smooth}

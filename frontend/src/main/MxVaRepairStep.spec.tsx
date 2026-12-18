@@ -3,7 +3,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import axiosConfig from '../axiosConfig';
-import MxVaRepairStep, { repairSummary, sensorList, type MxVaRepairResult } from './MxVaRepairStep';
+import { repairSummary, sensorList, type MxVaRepairResult } from './mxVaRepair';
+import MxVaRepairStep from './MxVaRepairStep';
 
 vi.mock('../../hooks/CoreAuthProvider', () => ({ useAuth: () => ({}) }));
 vi.mock('notistack', () => ({ enqueueSnackbar: vi.fn() }));

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { highlightedTraces, sensorUid } from './measurementSamplesComparePlotly';
+import {
+  compareLayout,
+  compareShapes,
+  highlightedTraces,
+  sensorUid,
+} from './measurementSamplesComparePlotly';
 
 type Trace = { uid: string; xaxis?: string; line: { width: number }; opacity?: number };
 
@@ -35,5 +40,56 @@ describe('highlightedTraces', () => {
     expect(result[2].opacity).toBeUndefined();
     expect(result[3].opacity).toBe(0.3);
     expect(result[0]).toBe(traces[0]);
+  });
+});
+
+describe('setting change lines', () => {
+  const geometry = { height: 600, sensors: [0.55, 0.9] as [number, number], sum: [0, 0.4] as [number, number], toolbarTop: 0 };
+  const lines = [{ key: '7', time: 1_700_000_000_000, label: 'Alarmschwelle: 100 → 180' }];
+
+  it('draws a dash-dotted line across the third plot only', () => {
+    const shapes = compareShapes({
+      thresholdArea: { top: null, lines: [] },
+      thresholdLineColors: '',
+      period: null,
+      geometry,
+      offlineSpans: [],
+      changeLines: lines,
+      selectedRange: null,
+      currentFrame: null,
+    });
+
+    expect(shapes).toEqual([
+      expect.objectContaining({
+        type: 'line',
+        xref: 'x2',
+        yref: 'paper',
+        x0: lines[0].time,
+        x1: lines[0].time,
+        y0: 0,
+        y1: 0.4,
+        line: expect.objectContaining({ dash: 'dashdot' }),
+      }),
+    ]);
+  });
+
+  it('puts a marker with the change as hover text on top of each line', () => {
+    const layout = compareLayout({
+      margin: { l: 0, r: 0, t: 0, b: 0 },
+      uiRevision: 'x',
+      shapes: [],
+      geometry,
+      noSensors: false,
+      changeLines: lines,
+      sumMode: 'sum',
+      showSumDiff: false,
+      history: false,
+      t: (key: string) => key,
+      axisTitle: (text: string) => text,
+    });
+
+    expect(layout.annotations).toEqual([
+      expect.objectContaining({ xref: 'x2', x: lines[0].time, y: 0.4, hovertext: 'Alarmschwelle: 100 → 180' }),
+    ]);
   });
 });

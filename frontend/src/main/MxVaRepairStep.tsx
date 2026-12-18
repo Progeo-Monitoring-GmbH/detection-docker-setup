@@ -1,12 +1,9 @@
-import { useState } from 'react';
 import { Spinner } from 'react-bootstrap';
-import { enqueueSnackbar } from 'notistack';
-import { useAuth } from '../../hooks/CoreAuthProvider';
-import axiosConfig from '../axiosConfig';
 import PillButton from '../components/ui/kit/PillButton';
 import { mxFieldsOf } from '../components/device/mxFields';
 import type { HeatLimitation } from '../components/device/sensorHeatmapTypes';
-import { requestReason } from './lageplanWizardUtils';
+import { type MxVaRepairResult, nothingToRepair, repairSummary, sensorList } from './mxVaRepair';
+import { useMxVaRepair } from './useMxVaRepair';
 import './MxVaRepairStep.css';
 
 /**
@@ -18,35 +15,34 @@ import './MxVaRepairStep.css';
  * the field) and creates the missing ones (measure_points/mx_va/repair).
  */
 
-export type MxVaRepairResult = {
-  fields: number;
-  sensors: number;
-  /** Sensor numbers: on their field / moved back (or to move) / created (or to create). */
-  ok: number[];
-  moved: number[];
-  created: number[];
-  applied: boolean;
-};
+/** A button's label and spinner while its request runs. */
+const runningProps = (running: boolean, label: string, runningLabel: string) => ({
+  label: running ? runningLabel : label,
+  icon: running ? <Spinner size="sm" animation="border" /> : undefined,
+});
 
-/** "mx 01, mx 07" - at most `limit` numbers, the rest as "…". */
-export const sensorList = (numbers: number[], limit = 12) =>
-  numbers.length
-    ? numbers
-        .slice(0, limit)
-        .map((number) => `mx ${String(number).padStart(2, '0')}`)
-        .join(', ') + (numbers.length > limit ? ', …' : '')
-    : '–';
-
-/** What a check found - and whether a repair has anything to do. */
-export const repairSummary = (result: MxVaRepairResult) => {
-  const pending = result.moved.length + result.created.length;
-  if (result.applied) {
-    return `${result.moved.length} sensor(s) moved back onto their field, ${result.created.length} created.`;
-  }
-  return pending
-    ? `${pending} of ${result.sensors} sensor(s) need a repair.`
-    : `All ${result.sensors} sensor(s) lie on their field.`;
-};
+/** What the last check or repair found, sensor by sensor. */
+const RepairResult = ({ result }: { result: MxVaRepairResult }) => (
+  <div className="mx-va-repair-result" data-testid="mx-va-repair-result">
+    <div>
+      <strong>{repairSummary(result)}</strong>
+    </div>
+    <dl className="mx-va-repair-list">
+      <dt>On their field</dt>
+      <dd data-testid="mx-va-repair-ok">
+        <strong>{result.ok.length}</strong>
+      </dd>
+      <dt>{result.applied ? 'Moved back' : 'Off their field'}</dt>
+      <dd data-testid="mx-va-repair-moved">
+        <strong>{sensorList(result.moved)}</strong>
+      </dd>
+      <dt>{result.applied ? 'Created' : 'Missing'}</dt>
+      <dd data-testid="mx-va-repair-created">
+        <strong>{sensorList(result.created)}</strong>
+      </dd>
+    </dl>
+  </div>
+);
 
 const MxVaRepairStep = ({
   locationId,
@@ -60,37 +56,8 @@ const MxVaRepairStep = ({
   canEdit: boolean;
   onStored: () => void;
 }) => {
-  const auth = useAuth();
-  const [result, setResult] = useState<MxVaRepairResult | null>(null);
-  const [busy, setBusy] = useState<'check' | 'repair' | null>(null);
-  const [error, setError] = useState('');
+  const { result, busy, error, run } = useMxVaRepair(locationId, plan, onStored);
   const fields = mxFieldsOf(plan?.heat_limitations);
-
-  const run = (apply: boolean) => {
-    if (locationId === null || !plan) {
-      return;
-    }
-    setBusy(apply ? 'repair' : 'check');
-    setError('');
-    void axiosConfig.perform_post(
-      auth,
-      '/v1/status/measure_points/mx_va/repair/',
-      { location_id: locationId, lageplan_id: plan.id, apply },
-      (response) => {
-        const answer = response?.data as MxVaRepairResult;
-        setResult(answer);
-        setBusy(null);
-        if (apply) {
-          enqueueSnackbar(`Auto-Repair: ${repairSummary(answer)}`, { variant: 'success' });
-          onStored();
-        }
-      },
-      (requestError) => {
-        setError(`The Auto-Repair failed: ${requestReason(requestError)}`);
-        setBusy(null);
-      },
-    );
-  };
 
   if (!plan?.url) {
     return (
@@ -108,7 +75,7 @@ const MxVaRepairStep = ({
     );
   }
 
-  const pending = result && !result.applied ? result.moved.length + result.created.length : 0;
+  const blocked = busy !== null || locationId === null;
   return (
     <div className="mx-va-repair" data-testid="mx-va-repair">
       <div className="lageplan-muted">
@@ -122,18 +89,16 @@ const MxVaRepairStep = ({
           <strong>{fields.reduce((count, field) => count + field.sensors.length, 0)}</strong> sensor(s) on this plan
         </span>
         <PillButton
-          label={busy === 'check' ? 'Checking…' : 'Check'}
-          icon={busy === 'check' ? <Spinner size="sm" animation="border" /> : undefined}
+          {...runningProps(busy === 'check', 'Check', 'Checking…')}
           onClick={() => run(false)}
-          disabled={busy !== null || locationId === null}
+          disabled={blocked}
           testId="mx-va-repair-check"
         />
         <PillButton
           variant="accent"
-          label={busy === 'repair' ? 'Repairing…' : 'Repair'}
-          icon={busy === 'repair' ? <Spinner size="sm" animation="border" /> : undefined}
+          {...runningProps(busy === 'repair', 'Repair', 'Repairing…')}
           onClick={() => run(true)}
-          disabled={!canEdit || busy !== null || locationId === null || (result !== null && !result.applied && !pending)}
+          disabled={!canEdit || blocked || nothingToRepair(result)}
           title={canEdit ? undefined : 'The repair needs the permission to edit devices.'}
           testId="mx-va-repair-apply"
         />
@@ -143,27 +108,7 @@ const MxVaRepairStep = ({
           {error}
         </div>
       )}
-      {result && (
-        <div className="mx-va-repair-result" data-testid="mx-va-repair-result">
-          <div>
-            <strong>{repairSummary(result)}</strong>
-          </div>
-          <dl className="mx-va-repair-list">
-            <dt>On their field</dt>
-            <dd data-testid="mx-va-repair-ok">
-              <strong>{result.ok.length}</strong>
-            </dd>
-            <dt>{result.applied ? 'Moved back' : 'Off their field'}</dt>
-            <dd data-testid="mx-va-repair-moved">
-              <strong>{sensorList(result.moved)}</strong>
-            </dd>
-            <dt>{result.applied ? 'Created' : 'Missing'}</dt>
-            <dd data-testid="mx-va-repair-created">
-              <strong>{sensorList(result.created)}</strong>
-            </dd>
-          </dl>
-        </div>
-      )}
+      {result && <RepairResult result={result} />}
     </div>
   );
 };

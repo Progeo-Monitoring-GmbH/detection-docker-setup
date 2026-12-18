@@ -2,10 +2,15 @@
 (helper/heatmap_slices.py) and the location's excluded measure points.
 
 GET  /v1/location/<pk>/heatmap_v2/            the frames, the plan and the points
+GET  /v1/location/<pk>/heatmap_peaks/         the stored maxima and their tracks (staff)
 GET  /v1/location/<pk>/heatmap_exclusions/    {"version", "points"}
 POST /v1/location/<pk>/heatmap_exclusions/    {"version", "points"} - refused (409)
                                               when the version is stale
 """
+from dataclasses import asdict
+from datetime import timedelta
+
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -14,6 +19,10 @@ from progeo.decorator import has_module_permissions, permission_denied_response,
 from progeo.helper.account_db import account_db
 from progeo.helper.basics import RequestFailed, RequestSuccess
 from progeo.helper.heatmap_frames import device_starts
+from progeo.helper.heatmap_peak_events import STREAK_MIN, Z_MIN
+from progeo.helper.heatmap_peak_history import BLOCK_HOURS
+from progeo.helper.heatmap_peak_tracks import snapshot_rows, tracks_of
+from progeo.helper.heatmap_peaks import ALGO_VERSION, REFERENCE, PeakError, plan_context
 from progeo.helper.heatmap_plan import plan_geometry, plan_points
 from progeo.helper.heatmap_slices import (
     MAX_RUNS,
@@ -26,12 +35,16 @@ from progeo.helper.heatmap_slices import (
     exclusions_of,
     from_ms,
     location_devices,
+    ms,
     save_exclusions,
 )
 from progeo.helper.project_dbs import location_db
-from progeo.v1.models import ProgeoLageplan, ProgeoMeasurement
+from progeo.v1.models import ProgeoHeatmapPeaks, ProgeoLageplan, ProgeoMeasurement
 
 MODES = ("average", "animation", "difference")
+#: The stored maxima: the period asked for by default, and at most.
+PEAK_DAYS = 30
+MAX_PEAK_DAYS = 400
 
 
 def _ms_param(request, name):
@@ -42,6 +55,22 @@ def _ms_param(request, name):
         return from_ms(int(value))
     except (TypeError, ValueError, OverflowError, OSError):
         raise ValueError(f"{name} must be epoch milliseconds") from None
+
+
+def _plan_of(params, location, db_name):
+    """(plan, None) of ?lageplan= (default: the location's first plan), or (None, the failed response)."""
+    plans = ProgeoLageplan.objects.using(db_name).filter(location=location)
+    lageplan_id = params.get("lageplan")
+    if lageplan_id not in (None, ""):
+        try:
+            plan = plans.filter(pk=int(lageplan_id)).first()
+        except (TypeError, ValueError):
+            return None, RequestFailed({"reason": "lageplan must be an integer"})
+    else:
+        plan = plans.order_by(*ProgeoLageplan.ORDER).first()
+    if plan is None:
+        return None, RequestFailed({"reason": "No Lageplan at this location", "code": "no_plan"})
+    return plan, None
 
 
 class HeatmapV2Mixin:
@@ -83,17 +112,9 @@ class HeatmapV2Mixin:
         if drawing is None:
             return RequestFailed({"reason": "Heatmap v2 is not available for this product", "code": "unsupported"})
 
-        plans = ProgeoLageplan.objects.using(db_name).filter(location=location)
-        lageplan_id = params.get("lageplan")
-        if lageplan_id not in (None, ""):
-            try:
-                plan = plans.filter(pk=int(lageplan_id)).first()
-            except (TypeError, ValueError):
-                return RequestFailed({"reason": "lageplan must be an integer"})
-        else:
-            plan = plans.order_by(*ProgeoLageplan.ORDER).first()
-        if plan is None:
-            return RequestFailed({"reason": "No Lageplan at this location", "code": "no_plan"})
+        plan, failed = _plan_of(params, location, db_name)
+        if failed:
+            return failed
         geometry = plan_geometry(plan)
         if not geometry["calibrated"]:
             return RequestFailed({"reason": "The Lageplan has no scale (meters per pixel)", "code": "uncalibrated",
@@ -123,6 +144,61 @@ class HeatmapV2Mixin:
                  "values": {str(nr): value for nr, value in frame["values"].items() if nr in on_plan}}
                 for frame in frames
             ],
+        })
+
+    @require_module_permissions("module_locations_enabled", "module_measurements_enabled")
+    @action(detail=True, url_path="heatmap_peaks", methods=["GET"])
+    def heatmap_peaks(self, request, pk=None, *args, **kwargs):
+        """The stored maxima of a plan (helper/heatmap_peak_history.py, REFERENCE
+        configuration) and their tracks: ?lageplan=<id>&from=<ms>&to=<ms> - by
+        default the last PEAK_DAYS days, at most MAX_PEAK_DAYS. Only the
+        snapshots of the plan's current configuration hash; "other_config":
+        how many of an earlier one lie in the period (rebuilt by the next
+        run). Staff only: the tracks lead to measure events."""
+        user = request.user
+        if not (user.is_staff or user.is_superuser):
+            return RequestFailed({"reason": "Staff access required"}, status=403)
+        try:
+            until = _ms_param(request, "to") or from_ms(ms(timezone.now()))
+            since = _ms_param(request, "from") or until - timedelta(days=PEAK_DAYS)
+        except ValueError as error:
+            return RequestFailed({"reason": str(error)})
+        if not since < until or until - since > timedelta(days=MAX_PEAK_DAYS):
+            return RequestFailed({"reason": f"from must lie before to, at most {MAX_PEAK_DAYS} days"})
+
+        location, account = self._location(request, pk)
+        db_name = location_db(location, account)
+        if drawing_of(location.project_type) != "surface":
+            return RequestFailed({"reason": "No maxima for this product", "code": "unsupported"})
+        plan, failed = _plan_of(request.query_params, location, db_name)
+        if failed:
+            return failed
+        queryset = ProgeoMeasurement.for_account(account, using=db_name, user=user).filter(device__location=location)
+        try:
+            # As the history computes it (helper/heatmap_peak_history.py): the location's own exclusions.
+            context = plan_context(location, db_name, plan, queryset)
+        except PeakError as error:
+            return RequestFailed({"reason": str(error), "code": error.code})
+
+        period = ProgeoHeatmapPeaks.objects.using(db_name).filter(lageplan_id=plan.pk, at__gte=since, at__lte=until)
+        rows = list(period.filter(config_hash=context.hash).order_by("at"))
+        newest = rows[-1] if rows else None
+        return RequestSuccess({
+            "location_id": location.pk,
+            "lageplan_id": plan.pk,
+            "from": ms(since),
+            "to": ms(until),
+            "config": asdict(REFERENCE),
+            "config_hash": context.hash,
+            "algo_version": ALGO_VERSION,
+            "block_hours": BLOCK_HOURS,
+            "z_min": Z_MIN,
+            "streak_min": STREAK_MIN,
+            "unit": newest.unit if newest else None,
+            "spacing": newest.spacing if newest else None,
+            "other_config": period.exclude(config_hash=context.hash).count(),
+            "snapshots": snapshot_rows(rows),
+            "tracks": tracks_of(rows),
         })
 
     @require_module_permissions("module_locations_enabled", "module_measurements_enabled")

@@ -9,14 +9,14 @@
 /** ProgeoLocation.PROJECT_TYPE_CHOICES.GEOLOGGER - the only product with Ankopplung runs. */
 export const GEOLOGGER_PROJECT_TYPE = 2;
 
-export type CouplingDevice = {
+type CouplingDevice = {
   id: number;
   name: string;
   /** Point names by sensor_order - 1. */
   points: string[];
 };
 
-export type CouplingRun = {
+type CouplingRun = {
   id: number;
   device: number;
   measured: string;
@@ -102,13 +102,3 @@ export const couplingRows = (answer: CouplingAnswer | null): CouplingRow[] => {
 
 /** mV with two decimals, "–" for none. */
 export const formatMillivolt = (value: number | null | undefined) => (value == null ? '–' : value.toFixed(2));
-
-/** Ascending, nulls last (DataTable reverses it for descending). */
-export const byNumber = <T,>(pick: (row: T) => number | null) => (a: T, b: T) => {
-  const left = pick(a);
-  const right = pick(b);
-  if (left == null || right == null) {
-    return left == null && right == null ? 0 : left == null ? 1 : -1;
-  }
-  return left - right;
-};

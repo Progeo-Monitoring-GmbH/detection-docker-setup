@@ -12,7 +12,7 @@ const CONSOLE_BAUD = 115200;
 const WRITE_CHUNK = 64;
 const WRITE_PAUSE_MS = 4;
 
-export type ConfigState = {
+type ConfigState = {
   server: string;
   token: boolean;
   wlan: string[];
@@ -20,7 +20,7 @@ export type ConfigState = {
   mode: string;
 };
 
-export type ConfigAnswer = { dev: string; ok: boolean; msg: string; fw: string; state: ConfigState };
+type ConfigAnswer = { dev: string; ok: boolean; msg: string; fw: string; state: ConfigState };
 
 export class ConsoleTimeout extends Error {}
 

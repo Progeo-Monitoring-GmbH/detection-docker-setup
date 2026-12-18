@@ -12,7 +12,7 @@ export const sensorsUrl = (projekt: string) => `${site(projekt)}/sensor/`;
 /** Without the slash, as the app sends it (the route takes both). */
 export const measurementsUrl = (projekt: string) => `${site(projekt)}/messungen`;
 
-export type Verdict = 'ok' | 'pruefen' | 'defekt' | 'unbekannt';
+type Verdict = 'ok' | 'pruefen' | 'defekt' | 'unbekannt';
 
 /** GET /v1/werk/projekte/ */
 export type ProjectChoice = {
@@ -48,7 +48,7 @@ export type MeasurementAnswer = {
   status: Verdict;
 };
 
-export type ApiError = { fehler: string; meldung: string; feld?: string };
+type ApiError = { fehler: string; meldung: string; feld?: string };
 
 /** The page's platform in the measurement (the app: "android" / "ios"). */
 const PLATFORM = 'web';

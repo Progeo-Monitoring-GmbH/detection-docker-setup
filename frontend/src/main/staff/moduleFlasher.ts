@@ -45,7 +45,7 @@ const moduleIdFromMac = (mac: string): string | null => {
 };
 
 /** One line of esptool's log for the dialog's details (never a secret: esptool sees none). */
-export type FlashLog = (line: string) => void;
+type FlashLog = (line: string) => void;
 
 export const connectChip = async (port: SerialPort, log: FlashLog): Promise<ChipConnection> => {
   const { ESPLoader, Transport } = await import('esptool-js');

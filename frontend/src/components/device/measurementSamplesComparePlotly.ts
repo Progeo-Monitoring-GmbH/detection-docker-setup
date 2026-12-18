@@ -349,6 +349,40 @@ const timeMarkerShapes = (
   });
 };
 
+/** A vertical line at `time` (epoch ms) - a changed threshold or pull
+ * resistance (main/settingChanges.ts); `label` is its hover text. */
+export type ChangeLine = { key: string; time: number; label: string };
+
+/** The setting changes' lines across the third (lowest) plot - above its
+ * bars, which would hide them. */
+const changeShapes = (geometry: PlotGeometry, lines: readonly ChangeLine[]): Shape[] =>
+  lines.map(({ time }) => ({
+    type: 'line',
+    layer: 'above',
+    xref: 'x2',
+    yref: 'paper',
+    x0: time,
+    x1: time,
+    y0: geometry.sum[0],
+    y1: geometry.sum[1],
+    line: SEMANTIC_LINE.settingChange,
+  }));
+
+/** A small triangle at the top of each change line - hovering it names the
+ * change (shapes have no hover text). */
+const changeAnnotations = (geometry: PlotGeometry, lines: readonly ChangeLine[]) =>
+  lines.map(({ time, label }) => ({
+    xref: 'x2',
+    yref: 'paper',
+    x: time,
+    y: geometry.sum[1],
+    yanchor: 'top' as const,
+    text: '▼',
+    showarrow: false,
+    font: { color: SEMANTIC.settingChange, size: 12 },
+    hovertext: label,
+  }));
+
 type ShapeInput = {
   thresholdArea: { top: number | null; lines: { value: number }[] };
   /** The threshold lines' colours, joined by "|" (a stable memo key). */
@@ -357,6 +391,8 @@ type ShapeInput = {
   period: { from: number; to: number } | null;
   geometry: PlotGeometry;
   offlineSpans: readonly { from: number; to: number }[];
+  /** Setting changes within the plotted period - a line on the third plot. */
+  changeLines: readonly ChangeLine[];
   selectedRange: { from: number; to: number } | null;
   currentFrame: Frame | null;
 };
@@ -376,6 +412,7 @@ export const compareShapes = (input: ShapeInput): Shape[] => {
     ...input.offlineSpans.map(({ from, to }) =>
       timeBand('x2', geometry.sum, from, to, OFFLINE_COLOR),
     ),
+    ...changeShapes(geometry, input.changeLines),
     ...timeMarkerShapes(geometry, input.selectedRange, input.currentFrame),
   ];
 };
@@ -401,6 +438,8 @@ type LayoutInput = {
   geometry: PlotGeometry;
   /** No sensor selected: the second plot shows a hint instead. */
   noSensors: boolean;
+  /** The setting changes on the third plot (compareShapes): their hover markers. */
+  changeLines: readonly ChangeLine[];
   sumMode: SumMode;
   showSumDiff: boolean;
   /** The second plot shows the longer history on its own time axis. */
@@ -511,19 +550,22 @@ export const compareLayout = (input: LayoutInput) => {
     hoverlabel: hoverLabel,
     uirevision: input.uiRevision,
     shapes: input.shapes,
-    annotations: noSensors
-      ? [
-          {
-            xref: 'paper',
-            yref: 'paper',
-            x: 0.5,
-            y: (geometry.sensors[0] + geometry.sensors[1]) / 2,
-            text: t('measurement_compare_sensor_hint'),
-            showarrow: false,
-            opacity: 0.7,
-          },
-        ]
-      : [],
+    annotations: [
+      ...(noSensors
+        ? [
+            {
+              xref: 'paper',
+              yref: 'paper',
+              x: 0.5,
+              y: (geometry.sensors[0] + geometry.sensors[1]) / 2,
+              text: t('measurement_compare_sensor_hint'),
+              showarrow: false,
+              opacity: 0.7,
+            },
+          ]
+        : []),
+      ...changeAnnotations(geometry, input.changeLines),
+    ],
     ...sumAxes(input),
     ...sensorAxes(input),
     // The third plot's own legend (Plotly's typings know only one).

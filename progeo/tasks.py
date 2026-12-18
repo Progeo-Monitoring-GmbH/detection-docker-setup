@@ -916,6 +916,16 @@ def fetch_rain_events(location_id=None, hours=None):
 
 
 @shared_task
+def update_heatmap_peaks(location_id=None, days=None, rebuild=False):
+    """Every 6 hours: the heatmap v2 maxima of the block just over for every
+    calibrated plan of every surface location (helper/heatmap_peak_history.py)
+    - stored as ProgeoHeatmapPeaks with their tracks."""
+    from progeo.helper.heatmap_peak_history import update_all
+
+    return update_all(location_id=location_id, days=days, rebuild=rebuild)
+
+
+@shared_task
 def refresh_demo_account():
     """`manage.py demo_account`: regenerates the demo locations with
     measurements up to now, so the public demo never looks stale. Account,

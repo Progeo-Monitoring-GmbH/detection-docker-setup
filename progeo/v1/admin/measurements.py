@@ -11,7 +11,7 @@ from progeo.v1.admin.base import (
     register_models,
 )
 from progeo.v1.admin_tools import IdFilter, LocationTextFilter, pretty_json
-from progeo.v1.models import ProgeoMeasurement, ProgeoOutdoorClimate, ProgeoRainEvent
+from progeo.v1.models import ProgeoMeasurement, ProgeoOutdoorClimate, ProgeoRainEvent, ProgeoSettingChange
 
 
 class MeasurementLocationTextFilter(LocationTextFilter):
@@ -147,11 +147,31 @@ class ProgeoOutdoorClimateAdmin(LocationColumnMixin, MultiDBModelAdmin):
         return False
 
 
+class ProgeoSettingChangeAdmin(LocationColumnMixin, MultiDBModelAdmin):
+    """Changes of a location's alarm threshold / a device's pull resistance -
+    read only: save signals record them (helper/setting_changes.py), the
+    Zeitreihe and the Analyse page draw a line at each."""
+    list_display = ("changed_at", "location_display", "field", "device_id", "old_value", "new_value", "changed_by_id")
+    list_filter = (LocationTextFilter, "field", ("changed_at", admin.DateFieldListFilter))
+    search_fields = ("location__name", "location__project_id__exact")
+    list_prefetch_related = ("location",)
+    fields = ("location", "field", "device_id", "old_value", "new_value", "changed_at", "changed_by_id")
+    readonly_fields = fields
+    ordering = ("-changed_at",)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
 # ==============================================================================================
 
 
 register_models.extend([
     {"model": ProgeoRainEvent, "admin": ProgeoRainEventAdmin, "custom": True},
     {"model": ProgeoOutdoorClimate, "admin": ProgeoOutdoorClimateAdmin, "custom": True},
+    {"model": ProgeoSettingChange, "admin": ProgeoSettingChangeAdmin, "custom": True},
     {"model": ProgeoMeasurement, "admin": ProgeoMeasurementAdmin, "custom": True},
 ])

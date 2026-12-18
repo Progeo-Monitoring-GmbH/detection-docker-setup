@@ -95,10 +95,18 @@ def release_request(token):
     _request.reset(token)
 
 
-def _request_staff_user():
+def request_user():
+    """The logged-in user of the request this thread / task works on (bound
+    by ReadinessTouchMiddleware) - None outside a request or anonymous. Also
+    read by helper/setting_changes.py (who changed a threshold)."""
     request = _request.get()
     user = getattr(request, "user", None) if request is not None else None
-    return user if user is not None and getattr(user, "is_authenticated", False) and is_staff_admin(user) else None
+    return user if user is not None and getattr(user, "is_authenticated", False) else None
+
+
+def _request_staff_user():
+    user = request_user()
+    return user if user is not None and is_staff_admin(user) else None
 
 
 def touch(location_id, user, using=None, at=None, part=None):

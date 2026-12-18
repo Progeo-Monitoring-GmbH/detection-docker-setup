@@ -7,7 +7,7 @@ import { MIN_POINTS } from '../components/auth/patternLogic';
  * (backend LoginOptionsView): the login by drawing a pattern is switched on
  * per installation (PATTERN_LOGIN_ENABLED in .env).
  */
-export interface LoginOptions {
+interface LoginOptions {
   patternLogin: boolean;
   patternMinPoints: number;
 }

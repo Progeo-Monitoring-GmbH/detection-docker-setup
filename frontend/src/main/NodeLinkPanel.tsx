@@ -12,10 +12,10 @@ import { formatDate } from './dateFormat';
 import { BusyLabel } from './interfaceParts';
 
 /** One object a sync run could not bring in step (helper/node_link.py). */
-export type NodeSyncProblem = { kind: string; uid: string; name: string; code: string; reason: string };
+type NodeSyncProblem = { kind: string; uid: string; name: string; code: string; reason: string };
 
 /** The last sync run - its counts, or why it failed. */
-export type NodeSyncRun = {
+type NodeSyncRun = {
   ok: boolean;
   at?: string;
   trigger?: string;

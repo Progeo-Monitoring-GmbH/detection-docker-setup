@@ -703,7 +703,7 @@ const reviewImage = {
  * Variants of the data for one dialog's screenshot (routes.mjs `scenario`) -
  * the pages themselves keep the usual answers.
  */
-export const SCENARIOS = {
+const SCENARIOS = {
   /** StaffMessaging: the circuit breaker stopped the SMS. */
   'breaker-tripped': {
     breaker: {

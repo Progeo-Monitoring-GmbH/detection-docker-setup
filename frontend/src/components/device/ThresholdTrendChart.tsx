@@ -7,6 +7,7 @@ import {
   nearestPoint,
   type ThresholdTrendSeries,
   toRatioSeries,
+  type TrendMarker,
   type TrendScale,
   trendView,
   VB_H,
@@ -15,6 +16,8 @@ import {
   X1,
 } from './ThresholdTrendModel';
 import {
+  markersInView,
+  TrendChangeLines,
   TrendHoverMarker,
   TrendLegend,
   TrendRatioGrid,
@@ -50,6 +53,12 @@ type ThresholdTrendChartProps = {
   primaryLabel?: string;
   /** Locale of the time axis labels and the ratios - "1,00x" in German (default: the browser's). */
   locale?: string;
+  /** Vertical lines - when the location's threshold or a device's pull
+   * resistance changed (main/settingChanges.ts); only those in the plotted
+   * span are drawn, they don't widen it. */
+  markers?: readonly TrendMarker[];
+  /** Legend text of the markers - listed while some are in view. */
+  markerLabel?: string;
   /** data-testid of the chart; its parts are "<testId>-plot", "-series" / "-legend-entry" (key: the series id), ... */
   testId?: string;
 };
@@ -111,12 +120,13 @@ type TrendView = ReturnType<typeof trendView>;
 
 type PlotAreaProps = Pick<ThresholdTrendChartProps, 'meanOfLabel' | 'onHighlight' | 'locale'> & {
   view: TrendView;
+  markers: readonly TrendMarker[];
   primaryId: string | null;
   testId: string;
 };
 
 /** The SVG with grid, time axis, threshold and series lines, and the tooltip of the hovered point. */
-const TrendPlotArea = ({ view, primaryId, meanOfLabel, onHighlight, locale, testId }: PlotAreaProps) => {
+const TrendPlotArea = ({ view, markers, primaryId, meanOfLabel, onHighlight, locale, testId }: PlotAreaProps) => {
   const { highlight, scale, displaySeries, axis } = view;
   const { hover, onMouseMove, onMouseLeave } = useTrendHover(displaySeries, scale, onHighlight);
   return (
@@ -130,6 +140,7 @@ const TrendPlotArea = ({ view, primaryId, meanOfLabel, onHighlight, locale, test
         <TrendRatioGrid scale={scale} locale={locale} />
         <TrendTimeAxis axis={axis} testId={testId} />
         <TrendThresholdLine scale={scale} testId={testId} />
+        <TrendChangeLines markers={markers} scale={scale} testId={testId} />
         {displaySeries.map((entry) => (
           <TrendSeriesLine
             key={entry.id}
@@ -155,6 +166,8 @@ const TrendPlotArea = ({ view, primaryId, meanOfLabel, onHighlight, locale, test
   );
 };
 
+const NO_MARKERS: readonly TrendMarker[] = [];
+
 type TrendPlotProps = ThresholdTrendChartProps & { ratioSeries: ReturnType<typeof toRatioSeries> };
 
 const TrendPlot = ({
@@ -169,13 +182,17 @@ const TrendPlot = ({
   primaryId = null,
   primaryLabel,
   locale,
+  markers = NO_MARKERS,
+  markerLabel,
   testId = 'threshold-trend',
 }: TrendPlotProps) => {
   const view = trendView(ratioSeries, { hiddenSeries, highlightedId, smooth, locale });
+  const markersShown = markersInView(markers, view.scale).length > 0;
   return (
     <div className="threshold-trend" data-testid={testId}>
       <TrendPlotArea
         view={view}
+        markers={markers}
         primaryId={primaryId}
         meanOfLabel={meanOfLabel}
         onHighlight={onHighlight}
@@ -191,6 +208,7 @@ const TrendPlot = ({
         primaryId={primaryId}
         primaryLabel={primaryLabel}
         thresholdLabel={thresholdLabel}
+        changeLabel={markersShown ? markerLabel : null}
         testId={testId}
       />
     </div>

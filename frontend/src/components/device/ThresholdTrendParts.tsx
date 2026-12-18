@@ -7,6 +7,7 @@ import {
   formatRatio,
   formatTime,
   type HoverInfo,
+  type TrendMarker,
   type TrendScale,
   VB_H,
   VB_W,
@@ -22,6 +23,10 @@ const FADED_OPACITY = 0.18;
 const THRESHOLD_COLOR = SEMANTIC.threshold;
 /** The threshold line is dotted - set apart from the solid series lines. */
 const THRESHOLD_DASH = '2 3';
+
+const CHANGE_COLOR = SEMANTIC.settingChange;
+/** A setting change's line: dash-dotted - apart from the dotted threshold. */
+const CHANGE_DASH = '6 3 1.5 3';
 
 const MINOR_LABEL_Y = Y1 + 13;
 const SPAN_LABEL_Y = Y1 + 31;
@@ -65,6 +70,45 @@ export const TrendRatioGrid = ({ scale, locale }: { scale: TrendScale; locale?: 
     </>
   );
 };
+
+/** The markers within the plotted time span. */
+export const markersInView = (markers: readonly TrendMarker[], { minTime, maxTime }: TrendScale) =>
+  markers.filter((marker) => marker.time >= minTime && marker.time <= maxTime);
+
+/**
+ * A vertical dash-dotted line per marker (a changed threshold or pull
+ * resistance) with a small triangle on top - hovering either shows its
+ * label. Under the series, like the threshold line.
+ */
+export const TrendChangeLines = ({
+  markers,
+  scale,
+  testId,
+}: {
+  markers: readonly TrendMarker[];
+  scale: TrendScale;
+  testId: string;
+}) => (
+  <g data-testid={childTestId(testId, 'changes')}>
+    {markersInView(markers, scale).map((marker) => {
+      const x = scale.toX(marker.time);
+      return (
+        <g
+          key={marker.key}
+          className="threshold-trend-change"
+          data-testid={childTestId(testId, 'change')}
+          data-test-key={marker.key}
+        >
+          <title>{marker.label}</title>
+          <line x1={x} x2={x} y1={Y0} y2={Y1} stroke={CHANGE_COLOR} strokeWidth={1.5} strokeDasharray={CHANGE_DASH} />
+          {/* Wider and invisible: the thin line is easy to hover. */}
+          <line x1={x} x2={x} y1={Y0} y2={Y1} stroke="transparent" strokeWidth={8} />
+          <path d={`M${x - 4},${Y0 - 8} L${x + 4},${Y0 - 8} L${x},${Y0} Z`} fill={CHANGE_COLOR} />
+        </g>
+      );
+    })}
+  </g>
+);
 
 /** The dotted 1x line - drawn over the time axis, under the series. */
 export const TrendThresholdLine = ({ scale, testId }: { scale: TrendScale; testId: string }) => (
@@ -225,6 +269,8 @@ type LegendProps = {
   primaryId: string | null;
   primaryLabel?: string;
   thresholdLabel: string;
+  /** Legend text of the setting change lines - shown when some are in view. */
+  changeLabel?: string | null;
   testId: string;
 };
 
@@ -264,6 +310,12 @@ export const TrendLegend = (props: LegendProps) => {
         <LegendSwatch color={THRESHOLD_COLOR} width={1.6} dash={THRESHOLD_DASH} />
         {props.thresholdLabel}
       </span>
+      {props.changeLabel && (
+        <span className="threshold-trend-legend-change" data-testid={childTestId(testId, 'legend-change')}>
+          <LegendSwatch color={CHANGE_COLOR} width={1.6} dash={CHANGE_DASH} />
+          {props.changeLabel}
+        </span>
+      )}
     </div>
   );
 };

@@ -10,8 +10,7 @@ import DeviceConfigPanel, {
 } from '../components/device/DeviceConfigPanel';
 import LegacyGprsConfigPanel from '../components/device/LegacyGprsConfigPanel';
 import type { PortalOutletContext } from './LocationPortalLayout';
-import { getProjectTypeLabel } from './projectType';
-import { useProjectTypeOptions } from './projectTypeOptions';
+import { useProjectTypeLabels } from './projectTypeOptions';
 import { repeatedTestId, testId } from '../testIds';
 import { useRequest } from '../hooks/useRequest';
 import { useLocationFieldDraft } from './useLocationFieldDraft';
@@ -45,14 +44,7 @@ const ProductField = ({
     (value) => ({ project_type: value === '' ? null : Number(value) }),
   );
   // Failing is non-fatal: the read-only label below works without the options.
-  const projectTypeOptions = useProjectTypeOptions();
-
-  const projectTypeLabel = (value: number | null) =>
-    getProjectTypeLabel(
-      t,
-      value,
-      projectTypeOptions.find((option) => option.value === value)?.label,
-    );
+  const { options: projectTypeOptions, labelOf: projectTypeLabel } = useProjectTypeLabels();
 
   return canEditProduct && projectTypeOptions.length > 0 ? (
     <label className="einstell-field">

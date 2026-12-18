@@ -37,20 +37,20 @@ const ProjectCell = ({ row }: CellProps) => (
   </span>
 );
 
-/** The onset - a manual event (marked on the chart) with its badge. */
+/** The onset - a manual event (marked on the chart) or a heatmap one with its badge. */
 const OnsetCell = ({ row }: CellProps) => {
   const { t } = useTranslation();
   return (
     <span {...ROW_CLICK}>
       <b {...ROW_CLICK}>{formatDate(row.onset_at)}</b>
-      {row.origin === 'manual' && (
+      {row.origin !== 'detected' && (
         <span
           {...ROW_CLICK}
           className="badge me-manual-badge"
-          title={t('me_manual_title')}
-          {...repeatedTestId('measure-events-manual', row.id)}
+          title={t(`me_${row.origin}_title`)}
+          {...repeatedTestId(`measure-events-${row.origin}`, row.id)}
         >
-          {t('me_manual')}
+          {t(`me_${row.origin}`)}
         </span>
       )}
     </span>

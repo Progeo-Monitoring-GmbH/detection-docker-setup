@@ -117,7 +117,7 @@ export type ChartFrame = {
 
 /** One heat limitation's field: its heat (field mode: with its coverage)
  * and per grid cell (gy * columns + gx) whether it shows it. */
-export type AreaField = {
+type AreaField = {
   grid: Float64Array[];
   coverage: Float64Array[] | null;
   cells: Uint8Array;

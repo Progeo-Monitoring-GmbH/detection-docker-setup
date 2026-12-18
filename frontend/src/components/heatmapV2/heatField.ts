@@ -16,21 +16,20 @@
  */
 import {
   METHODS,
-  PLAN_H,
-  PLAN_W,
   coverage,
   hull,
   inside,
   model,
-  type Calibration,
+  rasterCells,
+  scoreHoldout,
   type Grid,
   type Method,
   type Model,
   type Point2,
+  type RasterView,
   type Site,
   type Validation,
   type ValidationRow,
-  type View,
 } from './potentialInterpolation';
 
 export type Limits = {
@@ -191,7 +190,7 @@ export type FieldNotes = {
   incomplete: boolean;
 };
 
-export type Field = {
+type Field = {
   spacing: number;
   /** Whether the plan's heat limitations are used (else the points' hull). */
   limited: boolean;
@@ -312,37 +311,12 @@ export const buildField = (sites: Site[], fit: Fit, limits: Limits = NO_LIMITS):
 
 // -- raster -------------------------------------------------------------------------------
 
-export type FieldRasterJob = {
-  k: Calibration;
-  view: View;
-  width: number;
-  height: number;
-  fade?: boolean;
-  plan?: { w: number; h: number };
-};
-
 /** The field at the cell centres of `view`; mask 0 outside it, else 210 (or faded 55..210). */
-export const rasterField = (job: FieldRasterJob, field: Field): Grid => {
-  const { k, view, width, height, fade } = job;
-  const planW = job.plan?.w ?? PLAN_W;
-  const planH = job.plan?.h ?? PLAN_H;
-  const values = new Float64Array(width * height);
-  const mask = new Uint8Array(width * height);
-  let peak = { value: -Infinity, x: 0, y: 0 };
-  for (let j = 0; j < height; j += 1) {
-    for (let i = 0; i < width; i += 1) {
-      const x = k[0] + ((view.x + ((i + 0.5) * view.w) / width) / planW) * (k[1] - k[0]);
-      const y = k[3] - ((view.y + ((j + 0.5) * view.h) / height) / planH) * (k[3] - k[2]);
-      const hit = field.sample(x, y);
-      if (!hit) continue;
-      const idx = j * width + i;
-      values[idx] = hit.value;
-      mask[idx] = fade ? Math.round(55 + 155 * hit.coverage) : 210;
-      if (hit.value > peak.value) peak = { value: hit.value, x, y };
-    }
-  }
-  return { values, mask, peak, width, height };
-};
+export const rasterField = (job: RasterView & { fade?: boolean }, field: Field): Grid =>
+  rasterCells(job, (x, y) => {
+    const hit = field.sample(x, y);
+    return hit && { value: hit.value, mask: job.fade ? Math.round(55 + 155 * hit.coverage) : 210 };
+  });
 
 // -- comparison of the methods (spec 7.2) per area ----------------------------------------------
 
@@ -371,15 +345,9 @@ export const validateGroups = (
         outside += 1;
         continue;
       }
-      try {
-        const errors = METHODS.map((m) => Math.abs(model(train, m, options.lambda, options.count).evaluate(test.x, test.y) - test.value));
-        if (!errors.every(Number.isFinite)) throw Error('Ungültiger Schätzwert');
-        rows.forEach((row, j) => {
-          row.sum += errors[j];
-          row.max = Math.max(row.max, errors[j]);
-        });
+      if (scoreHoldout(rows, train, test, options.lambda, options.count)) {
         used += 1;
-      } catch {
+      } else {
         failed += 1;
       }
     }

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -6,6 +6,7 @@ import { Eye, EyeSlash } from 'react-bootstrap-icons';
 import { useAuth } from '../../../hooks/CoreAuthProvider';
 import { oidcLoginHint } from '../../main/oidcForward';
 import { useLoginOptions } from '../../main/loginOptions';
+import { useRetryCountdown } from '../../main/loginThrottle';
 import { isLoginPath } from '../../internalPath';
 import AuthPage, { AuthLinks, authButtonClass } from './AuthPage';
 
@@ -37,20 +38,12 @@ const LoginForm = () => {
   // Wrong email/password (or the login failed otherwise).
   const [failed, setFailed] = useState(false);
   // Too many failed attempts: seconds until the next may be sent.
-  const [retryAfter, setRetryAfter] = useState(0);
+  const [retryAfter, setRetryAfter] = useRetryCountdown();
   const auth = useAuth();
   const { t } = useTranslation();
   // Login by drawing a pattern: only where the installation offers it.
   const loginOptions = useLoginOptions();
   const { search } = useLocation();
-
-  useEffect(() => {
-    if (retryAfter <= 0) {
-      return undefined;
-    }
-    const timer = window.setTimeout(() => setRetryAfter((left) => left - 1), 1000);
-    return () => window.clearTimeout(timer);
-  }, [retryAfter]);
 
   const throttled = retryAfter > 0;
   const busy = formState.isSubmitting || throttled;

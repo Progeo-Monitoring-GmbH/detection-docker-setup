@@ -3,7 +3,7 @@ import { useAuth } from '../../../../hooks/CoreAuthProvider';
 import { werkCall } from './werkCall';
 import { ME_URL, type WerkMe } from './werkApi';
 
-export type WerkMeState =
+type WerkMeState =
   | { phase: 'loading'; me: null; meldung: null }
   | { phase: 'ok'; me: WerkMe; meldung: null }
   /** 403: no factory account (staff, superuser or group "Werk"). */

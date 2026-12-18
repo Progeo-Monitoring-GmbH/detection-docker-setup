@@ -231,7 +231,7 @@ class CubicModel:
         n = len(sx)
         if n < 3:
             raise FieldError("Mindestens drei nicht kollineare Messpunkte erforderlich.")
-        if len(hull(list(zip(sx.tolist(), sy.tolist())))) < 3:
+        if len(hull(list(zip(sx.tolist(), sy.tolist(), strict=True)))) < 3:
             raise FieldError("Die Messpunkte liegen auf einer Linie.")
         self.x0, self.y0 = float(sx.min()), float(sy.min())
         self.scale = float(max((sx - self.x0).max(), (sy - self.y0).max()))
@@ -357,7 +357,7 @@ class Field:
             whole = model(self.sx, self.sy, self.sv, method, lam)  # its errors reach the caller
             everything = list(range(len(self.sx)))
             self.parts = [_Part(None, None, everything, whole,
-                                hull(list(zip(self.sx.tolist(), self.sy.tolist()))))]
+                                hull(list(zip(self.sx.tolist(), self.sy.tolist(), strict=True))))]
         self._barriers = [
             (line[i], line[i + 1], _box(line[i:i + 2])) for line in limits.barriers for i in range(len(line) - 1)
         ]

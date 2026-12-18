@@ -69,7 +69,7 @@ export type MeasurementRange = {
 };
 
 /** One device's entry in MeasurementRange.devices (ISO times or null). */
-export type DeviceSchedule = {
+type DeviceSchedule = {
   last: string | null;
   next: string | null;
   offline_after: string | null;

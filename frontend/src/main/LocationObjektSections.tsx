@@ -5,10 +5,9 @@ import PhoneInput from '../components/ui/PhoneInput';
 import { dialForLanguage } from '../components/ui/phone';
 import type { LocationDetail } from './locationTypes';
 import { formatDate, formatRelativeTime } from './dateFormat';
-import { getProjectTypeLabel } from './projectType';
 import { CUSTOMER_PROJECT_NR_MAX_LENGTH, onlineSince } from './objektForm';
 import type { FormState } from './objektForm';
-import { useProjectTypeOptions } from './projectTypeOptions';
+import { useProjectTypeLabels } from './projectTypeOptions';
 
 /** The form, a setter per field, and the loaded location (read-only figures). */
 type SectionProps = {
@@ -88,13 +87,7 @@ export const ProductSection = ({
   canEditProduct,
 }: SectionProps & { canEditProduct: boolean }) => {
   const { t } = useTranslation();
-  const projectTypeOptions = useProjectTypeOptions();
-  const projectTypeLabel = (value: number | null) =>
-    getProjectTypeLabel(
-      t,
-      value,
-      projectTypeOptions.find((option) => option.value === value)?.label,
-    );
+  const { options: projectTypeOptions, labelOf: projectTypeLabel } = useProjectTypeLabels();
   return (
     <PanelCard title={t('objekt_section_product')} testId="objekt-product">
       <div className="objekt-grid">

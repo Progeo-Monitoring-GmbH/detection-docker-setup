@@ -15,8 +15,8 @@ export const LOCAL_COUNTS = [6, 12, 24] as const
 export const DEFAULT_LAMBDA = 0.001
 export const DEFAULT_LOCAL_COUNT = 12
 /** The logical plan size of the reference: every raster and the maxima search refer to it. */
-export const PLAN_W = 602
-export const PLAN_H = 402
+const PLAN_W = 602
+const PLAN_H = 402
 
 /** Calibration [X0, X1, Y0, Y1] in metres (koordsys.txt). */
 export type Calibration = [number, number, number, number]
@@ -206,7 +206,7 @@ export function color(t: number): [number, number, number] {
   return [1, 2, 3].map((k) => Math.round(a[k] + f * (b[k] - a[k]))) as [number, number, number]
 }
 
-export type Support = { spacing: number; contains: (p: Point2) => boolean }
+type Support = { spacing: number; contains: (p: Point2) => boolean }
 
 /** Local neighbour hulls (radius 2.5·s, s = mean nearest distance) - the surface's area. */
 export function support(points: Point2[]): Support {
@@ -242,6 +242,103 @@ export function support(points: Point2[]): Support {
 
 type Half = { a: number; b: number; c: number; value: number }
 
+/** The part of `poly` with a·x + b·y <= c. */
+function clipPolygon(poly: Point2[], a: number, b: number, c: number): Point2[] {
+  let prev = poly[poly.length - 1]
+  let s = a * prev.x + b * prev.y - c
+  const out: Point2[] = []
+  for (const v of poly) {
+    const t = a * v.x + b * v.y - c
+    if (s > 0 !== t > 0) {
+      const f = s / (s - t)
+      out.push({ x: prev.x + f * (v.x - prev.x), y: prev.y + f * (v.y - prev.y) })
+    }
+    if (t <= 0) out.push(v)
+    s = t
+    prev = v
+  }
+  return out
+}
+
+function polygonArea(poly: Point2[]): number {
+  let sum = 0
+  for (let i = 2; i < poly.length; i++) sum += cross(poly[0], poly[i - 1], poly[i])
+  return Math.abs(sum)
+}
+
+/** `q` on the hull edge a-b: the value between the two enclosing sites on it (a site's own at one) - else undefined. */
+function alongEdge(q: Point2, a: Point2, b: Point2, points: Site[], scale: number): number | undefined {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const len = Math.hypot(dx, dy)
+  if (Math.abs(cross(a, b, q)) > 1e-11 * scale * len) return undefined
+  let lo = -Infinity
+  let hi = Infinity
+  let u: number | undefined
+  let v: number | undefined
+  for (const p of points) {
+    if (Math.abs(cross(a, b, p)) > 1e-11 * scale * len) continue
+    const t = ((p.x - q.x) * dx + (p.y - q.y) * dy) / len
+    if (Math.abs(t) < 1e-11 * scale) return p.value
+    if (t < 0 && t > lo) {
+      lo = t
+      u = p.value
+    }
+    if (t > 0 && t < hi) {
+      hi = t
+      v = p.value
+    }
+  }
+  return u !== undefined && v !== undefined ? (u * hi - v * lo) / (hi - lo) : undefined
+}
+
+/**
+ * The Voronoi cell of (x, y) inserted among `nearest` (sorted by distance)
+ * and the bisectors that cut it - or the value of a site at (x, y).
+ */
+function insertedCell(x: number, y: number, nearest: { p: Site; d: number }[], side: number): { cell: Point2[]; candidates: Half[] } | { value: number } {
+  let cell: Point2[] = [
+    { x: -1e5, y: -1e5 },
+    { x: 1e5, y: -1e5 },
+    { x: 1e5, y: 1e5 },
+    { x: -1e5, y: 1e5 },
+  ]
+  const candidates: Half[] = []
+  let limit = Infinity
+  for (const { p, d } of nearest) {
+    if (d > limit) break
+    const a = p.x - x
+    const b = p.y - y
+    const c = (a * a + b * b) / 2
+    if (c < 1e-24) return { value: p.value }
+    if (!cell.some((v) => a * v.x + b * v.y > c)) continue
+    candidates.push({ a, b, c, value: p.value })
+    cell = clipPolygon(cell, a, b, c)
+    let r2 = 0
+    for (const v of cell) r2 = Math.max(r2, v.x * v.x + v.y * v.y)
+    limit = 2 * Math.sqrt(r2) + 1 / (side * Math.SQRT2)
+  }
+  return { cell, candidates }
+}
+
+/** Sibson: the candidates' values weighted by the part of the inserted cell each one gives up. */
+function sibson(cell: Point2[], candidates: Half[]): number {
+  let total = 0
+  let sum = 0
+  for (const p of candidates) {
+    let part = cell
+    for (const r of candidates) {
+      if (r === p) continue
+      part = clipPolygon(part, r.a - p.a, r.b - p.b, r.c - p.c)
+      if (part.length < 3) break
+    }
+    const w = polygonArea(part)
+    sum += p.value * w
+    total += w
+  }
+  return total > 0 ? sum / total : NaN
+}
+
 /** Natural neighbour (Sibson): the inserted Voronoi cell intersected with the original cells. */
 function fitNatural(points: Site[]): Model {
   const h = hull(points)
@@ -252,26 +349,15 @@ function fitNatural(points: Site[]): Model {
   const sites = points.map((p) => ({ x: (p.x - x0) / scale, y: (p.y - y0) / scale, value: p.value }))
   const bins = new Map<number, { p: Site; d: number }[]>()
   const side = Math.min(48, Math.ceil(Math.sqrt(points.length)))
-  const clip = (poly: Point2[], a: number, b: number, c: number) => {
-    let prev = poly[poly.length - 1]
-    let s = a * prev.x + b * prev.y - c
-    const out: Point2[] = []
-    for (const v of poly) {
-      const t = a * v.x + b * v.y - c
-      if (s > 0 !== t > 0) {
-        const f = s / (s - t)
-        out.push({ x: prev.x + f * (v.x - prev.x), y: prev.y + f * (v.y - prev.y) })
-      }
-      if (t <= 0) out.push(v)
-      s = t
-      prev = v
+  // The sites by distance from the centre of bin (i, j) - computed once per bin.
+  const nearest = (i: number, j: number) => {
+    const key = j * (side + 2) + i
+    if (!bins.has(key)) {
+      const cx = (i + 0.5) / side
+      const cy = (j + 0.5) / side
+      bins.set(key, sites.map((p) => ({ p, d: Math.hypot(p.x - cx, p.y - cy) })).sort((a, b) => a.d - b.d))
     }
-    return out
-  }
-  const area = (poly: Point2[]) => {
-    let sum = 0
-    for (let i = 2; i < poly.length; i++) sum += cross(poly[0], poly[i - 1], poly[i])
-    return Math.abs(sum)
+    return bins.get(key)!
   }
   return {
     hull: h,
@@ -282,80 +368,11 @@ function fitNatural(points: Site[]): Model {
       y = (y - y0) / scale
       // Hull edges have an unbounded cell: use the two enclosing edge sites.
       for (let i = 0; i < h.length; i++) {
-        const a = h[i]
-        const b = h[(i + 1) % h.length]
-        const dx = b.x - a.x
-        const dy = b.y - a.y
-        const len = Math.hypot(dx, dy)
-        if (Math.abs(cross(a, b, q)) > 1e-11 * scale * len) continue
-        let lo = -Infinity
-        let hi = Infinity
-        let u: number | undefined
-        let v: number | undefined
-        for (const p of points) {
-          if (Math.abs(cross(a, b, p)) > 1e-11 * scale * len) continue
-          const t = ((p.x - q.x) * dx + (p.y - q.y) * dy) / len
-          if (Math.abs(t) < 1e-11 * scale) return p.value
-          if (t < 0 && t > lo) {
-            lo = t
-            u = p.value
-          }
-          if (t > 0 && t < hi) {
-            hi = t
-            v = p.value
-          }
-        }
-        if (u !== undefined && v !== undefined) return (u * hi - v * lo) / (hi - lo)
+        const value = alongEdge(q, h[i], h[(i + 1) % h.length], points, scale)
+        if (value !== undefined) return value
       }
-      const i = Math.floor(x * side)
-      const j = Math.floor(y * side)
-      const key = j * (side + 2) + i
-      if (!bins.has(key)) {
-        const cx = (i + 0.5) / side
-        const cy = (j + 0.5) / side
-        bins.set(key, sites.map((p) => ({ p, d: Math.hypot(p.x - cx, p.y - cy) })).sort((a, b) => a.d - b.d))
-      }
-      let cell: Point2[] = [
-        { x: -1e5, y: -1e5 },
-        { x: 1e5, y: -1e5 },
-        { x: 1e5, y: 1e5 },
-        { x: -1e5, y: 1e5 },
-      ]
-      const candidates: Half[] = []
-      let limit = Infinity
-      for (const { p, d } of bins.get(key)!) {
-        if (d > limit) break
-        const a = p.x - x
-        const b = p.y - y
-        const c = (a * a + b * b) / 2
-        if (c < 1e-24) return p.value
-        let cuts = false
-        for (const v of cell)
-          if (a * v.x + b * v.y > c) {
-            cuts = true
-            break
-          }
-        if (!cuts) continue
-        candidates.push({ a, b, c, value: p.value })
-        cell = clip(cell, a, b, c)
-        let r2 = 0
-        for (const v of cell) r2 = Math.max(r2, v.x * v.x + v.y * v.y)
-        limit = 2 * Math.sqrt(r2) + 1 / (side * Math.SQRT2)
-      }
-      let total = 0
-      let sum = 0
-      for (const p of candidates) {
-        let part = cell
-        for (const r of candidates) {
-          if (r === p) continue
-          part = clip(part, r.a - p.a, r.b - p.b, r.c - p.c)
-          if (part.length < 3) break
-        }
-        const w = area(part)
-        sum += p.value * w
-        total += w
-      }
-      return total > 0 ? sum / total : NaN
+      const inserted = insertedCell(x, y, nearest(Math.floor(x * side), Math.floor(y * side)), side)
+      return 'value' in inserted ? inserted.value : sibson(inserted.cell, inserted.candidates)
     },
   }
 }
@@ -416,15 +433,18 @@ export function coverage(points: Point2[], x: number, y: number, spacing: number
   return clamp(1 - (0.65 * Math.sqrt(a) + 0.35 * Math.sqrt(c) - 0.5 * spacing) / (1.5 * spacing))
 }
 
-export type RasterJob = {
-  points: Site[]
+/** A raster's cells: `view` of the plan at `width` × `height`. */
+export type RasterView = {
   k: Calibration
   view: View
   width: number
   height: number
-  fade?: boolean
   /** The logical plan the view refers to (default the reference's 602 × 402). */
   plan?: { w: number; h: number }
+}
+type RasterJob = RasterView & {
+  points: Site[]
+  fade?: boolean
 }
 export type Grid = {
   values: Float64Array
@@ -434,9 +454,9 @@ export type Grid = {
   height: number
 }
 
-/** Model values at the cell centres of `view`; mask 0 outside hull ∩ support, else 210 (or faded 55..210). */
-export function raster(job: RasterJob, fitted: Model, domain: Support): Grid {
-  const { points, k, view, width, height, fade } = job
+/** `cell(x, y)` at the cell centres of `job.view` (metres); null leaves the cell out (mask 0). */
+export function rasterCells(job: RasterView, cell: (x: number, y: number) => { value: number; mask: number } | null): Grid {
+  const { k, view, width, height } = job
   const planW = job.plan?.w ?? PLAN_W
   const planH = job.plan?.h ?? PLAN_H
   const values = new Float64Array(width * height)
@@ -446,16 +466,26 @@ export function raster(job: RasterJob, fitted: Model, domain: Support): Grid {
     for (let i = 0; i < width; i++) {
       const x = k[0] + ((view.x + ((i + 0.5) * view.w) / width) / planW) * (k[1] - k[0])
       const y = k[3] - ((view.y + ((j + 0.5) * view.h) / height) / planH) * (k[3] - k[2])
-      const q = { x, y }
+      const hit = cell(x, y)
+      if (!hit) continue
       const idx = j * width + i
-      if (!inside(q, fitted.hull) || !domain.contains(q)) continue
-      const v = fitted.evaluate(x, y)
-      if (!Number.isFinite(v)) throw Error('Interpolation liefert keinen gültigen Wert.')
-      values[idx] = v
-      mask[idx] = fade ? Math.round(55 + 155 * coverage(points, x, y, domain.spacing)) : 210
-      if (v > peak.value) peak = { value: v, x, y }
+      values[idx] = hit.value
+      mask[idx] = hit.mask
+      if (hit.value > peak.value) peak = { value: hit.value, x, y }
     }
   return { values, mask, peak, width, height }
+}
+
+/** Model values at the cell centres of `view`; mask 0 outside hull ∩ support, else 210 (or faded 55..210). */
+export function raster(job: RasterJob, fitted: Model, domain: Support): Grid {
+  const { points, fade } = job
+  return rasterCells(job, (x, y) => {
+    const q = { x, y }
+    if (!inside(q, fitted.hull) || !domain.contains(q)) return null
+    const value = fitted.evaluate(x, y)
+    if (!Number.isFinite(value)) throw Error('Interpolation liefert keinen gültigen Wert.')
+    return { value, mask: fade ? Math.round(55 + 155 * coverage(points, x, y, domain.spacing)) : 210 }
+  })
 }
 
 export type Peak = { x: number; y: number; value: number; edge: boolean }
@@ -513,6 +543,21 @@ export function maxima(grid: Grid, job: { points: Site[]; k: Calibration; spacin
 export type ValidationRow = { method: Method; sum: number; max: number }
 export type Validation = { rows: ValidationRow[]; used: number; outside: number; failed: number }
 
+/** Adds every method's error at `test` (fitted on `train`) to `rows`; false if a method fails there. */
+export function scoreHoldout(rows: ValidationRow[], train: Site[], test: Site, lambda?: number, count?: number): boolean {
+  try {
+    const errors = METHODS.map((m) => Math.abs(model(train, m, lambda, count).evaluate(test.x, test.y) - test.value))
+    if (!errors.every(Number.isFinite)) return false
+    rows.forEach((row, j) => {
+      row.sum += errors[j]
+      row.max = Math.max(row.max, errors[j])
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** Leave-one-out cross validation of all five methods (spec 7.2). */
 export function validate(
   job: { points: Site[]; lambda?: number; count?: number },
@@ -531,17 +576,8 @@ export function validate(
       outside++
       continue
     }
-    try {
-      const errors = METHODS.map((m) => Math.abs(model(train, m, lambda, count).evaluate(test.x, test.y) - test.value))
-      if (!errors.every(Number.isFinite)) throw Error('Ungültiger Schätzwert')
-      rows.forEach((row, j) => {
-        row.sum += errors[j]
-        row.max = Math.max(row.max, errors[j])
-      })
-      used++
-    } catch {
-      failed++
-    }
+    if (scoreHoldout(rows, train, test, lambda, count)) used++
+    else failed++
   }
   return { rows, used, outside, failed }
 }

@@ -43,7 +43,7 @@ import { type AccessRule, CUSTOMER_ADMIN, routeRule } from '../../main/access';
  */
 
 /** What decides a page's visibility beyond its route rule. */
-export type HubContext = {
+type HubContext = {
   /** ProGeo-Admins: /management/ and /create/. */
   canCreateLocation: boolean;
   /** The user's locations - null while unknown (or not asked, see HubTabBar). */
@@ -418,7 +418,7 @@ const HUB_GROUPS: HubGroupDef[] = [
   },
 ];
 
-export type HubPage = {
+type HubPage = {
   key: string;
   /** Its caption as a sidebar link of its own. */
   label: string;

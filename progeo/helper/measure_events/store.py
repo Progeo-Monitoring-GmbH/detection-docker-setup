@@ -452,7 +452,8 @@ def _time_overlap(a, b):
 
 
 def _is_manual(event) -> bool:
-    return getattr(event, "origin", EventOrigin.DETECTED) == EventOrigin.MANUAL
+    """Not found by a search run (manual or heatmap): a search run never changes or deletes it."""
+    return getattr(event, "origin", EventOrigin.DETECTED) != EventOrigin.DETECTED
 
 
 def _matches(new, old, min_overlap):
@@ -635,7 +636,7 @@ def _old_events(db, device, start, end, params):
     old = ProgeoMeasureEvent.objects.using(db).filter(device_id=device.pk)
     if start is not None:
         # (An empty Q() would swallow the other side of the "|" - so only with a start.)
-        old = old.filter(Q(onset_at__gte=start - OPEN_END) | Q(origin=EventOrigin.MANUAL, end_at__gte=start)
+        old = old.filter(Q(onset_at__gte=start - OPEN_END) | (~Q(origin=EventOrigin.DETECTED) & Q(end_at__gte=start))
                          | Q(origin=EventOrigin.DETECTED, predicted=CORRUPT,
                              end_at__gte=start - _corrupt_reach(params)))
     if end is not None:
@@ -805,10 +806,37 @@ def create_manual_event(db: str, device, start: datetime, end: datetime, sensor_
     without project, no measurements of the sensors in the region."""
     from progeo.helper.project_db_signals import ensure_users_in
 
-    from .scan import positions_of, rain_starts_of  # scan imports this module
-
     start, end = _manual_region(start, end)
     orders, pair_indices = _manual_sensors(sensor_orders, pair_indices)
+    project_id, found, pairs, orders = _region_found(db, device, start, end, orders, pair_indices)
+
+    # A staff user created moments ago is not mirrored into the project database yet.
+    ensure_users_in(db, [user.pk])
+    event = ProgeoMeasureEvent(device_id=device.pk, onset_at=found.onset_at, peak_at=found.peak_at,
+                               end_at=found.end_at, pair_indices=pairs, sensor_orders=orders,
+                               origin=EventOrigin.MANUAL, created_by_id=user.pk)
+    _fill(event, found, None, DETECTOR_VERSION, timezone.now())
+    event.complete = True  # the reviewer set its end
+    event.save(using=db)
+    try:
+        sync_index(db, project_id, [event])
+    except BaseException:
+        # Not left behind unindexed: a retry of the reviewer would duplicate it.
+        ProgeoMeasureEvent.objects.using(db).filter(pk=event.pk).delete()
+        raise
+    # The scoreboard's flat points for the region (recorded in "default", never raises).
+    readiness_qa.region_marked(user, project_id, event.pk, device.location_id, at=event.created)
+    return event
+
+
+def _region_found(db, device, start, end, orders, pair_indices):
+    """(project id, detection, pair indices, sensor orders) of exactly the
+    region [start, end] on the sensors `orders` (mapped to the pairs at
+    `start`) or `pair_indices` - the features and scores a manual or heatmap
+    event takes (pipeline.region_event). ValueError: a device without EP/WP
+    pairs or project, no measurements of the sensors in the region."""
+    from .scan import positions_of, rain_starts_of  # scan imports this module
+
     if not is_pair_device(device):
         raise ValueError("device: measures no EP/WP pairs")
     project_id = _project_id_of(db, device)
@@ -837,23 +865,42 @@ def create_manual_event(db: str, device, start: datetime, end: datetime, sensor_
                                  climate_ts=climate_ts, dew=dew, device_climate=(device_ts, device_dew))
     except REGION_ERRORS as error:
         raise ValueError(f"region: features cannot be computed from these measurements ({error})") from None
+    return project_id, found, pairs, orders
 
-    # A staff user created moments ago is not mirrored into the project database yet.
-    ensure_users_in(db, [user.pk])
-    event = ProgeoMeasureEvent(device_id=device.pk, onset_at=found.onset_at, peak_at=found.peak_at,
-                               end_at=found.end_at, pair_indices=pairs, sensor_orders=orders,
-                               origin=EventOrigin.MANUAL, created_by_id=user.pk)
+
+def save_heatmap_event(db: str, device, start: datetime, end: datetime, sensor_orders: list[int], event=None,
+                       complete: bool = False):
+    """The event of a heatmap maximum that stood out (origin "heatmap",
+    helper/heatmap_peak_events.py) over [start, end] on `sensor_orders`:
+    created when `event` is None, else moved to the new end - its sensors
+    stay those it was created with. Features and scores of exactly that
+    region, like a manual one's; `complete` once the maximum is over. A
+    reviewed event is frozen and returned unchanged; one longer than
+    MANUAL_MAX_SPAN keeps its first 14 days and is complete. A search run
+    never changes or deletes it. Saved and indexed - a failing index
+    removes a new event again. ValueError as _region_found."""
+    if event is not None and (event.review_count > 0 or event.reviews.using(db).exists()):
+        return event
+    start, end = naive(start), naive(end)
+    if end - start > MANUAL_MAX_SPAN:
+        end, complete = start + MANUAL_MAX_SPAN, True
+    start, end = _manual_region(start, end)
+    orders = list(event.sensor_orders) if event is not None else _int_list(sensor_orders, "sensor_orders", 1)
+    project_id, found, pairs, orders = _region_found(db, device, start, end, orders, None)
+    created = event is None
+    if created:
+        event = ProgeoMeasureEvent(device_id=device.pk, origin=EventOrigin.HEATMAP)
+    event.onset_at, event.peak_at, event.end_at = found.onset_at, found.peak_at, found.end_at
+    event.pair_indices, event.sensor_orders = pairs, orders
     _fill(event, found, None, DETECTOR_VERSION, timezone.now())
-    event.complete = True  # the reviewer set its end
+    event.complete = bool(complete)
     event.save(using=db)
     try:
         sync_index(db, project_id, [event])
     except BaseException:
-        # Not left behind unindexed: a retry of the reviewer would duplicate it.
-        ProgeoMeasureEvent.objects.using(db).filter(pk=event.pk).delete()
+        if created:
+            ProgeoMeasureEvent.objects.using(db).filter(pk=event.pk).delete()
         raise
-    # The scoreboard's flat points for the region (recorded in "default", never raises).
-    readiness_qa.region_marked(user, project_id, event.pk, device.location_id, at=event.created)
     return event
 
 

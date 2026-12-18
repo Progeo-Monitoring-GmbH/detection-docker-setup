@@ -185,32 +185,51 @@ export type MxImport = {
   notes?: string[];
 };
 
+const sentence = (note: string) => `${note.charAt(0).toUpperCase()}${note.slice(1)}.`;
+
+/** The mx-va sensors without a closed field - none without any. */
+const withoutFieldNotes = (missing: number[] | undefined) =>
+  missing?.length
+    ? [`Without a closed field: ${missing.map((number) => `mx ${String(number).padStart(2, '0')}`).join(', ')}.`]
+    : [];
+
+/** What the mx-va import placed, then the sensors without a field and its notes. */
+const mxAppliedMessage = (mxImport: MxImport) => {
+  const placed = `${mxImport.sensors ?? 0} mx-va sensor(s) placed in ${mxImport.fields ?? 0} field(s) (${mxImport.moved?.length ?? 0} moved, ${mxImport.created?.length ?? 0} new).`;
+  const notes = [
+    ...withoutFieldNotes(mxImport.without_field),
+    ...(mxImport.notes ?? []).map(sentence),
+  ];
+  return [placed, ...notes].join(' ');
+};
+
+/** What the dm import placed, then the bands of an odd length (8 at most). */
+const dmAppliedMessage = (dmImport: DmImport) => {
+  const placed = `${dmImport.sensors ?? 0} dm sensor(s) placed on their bands (${dmImport.moved ?? 0} moved, ${dmImport.created ?? 0} new).`;
+  const odd = dmImport.length_outliers ?? [];
+  if (!odd.length) return placed;
+  const listed = odd.slice(0, 8).map((number) => `dm ${number}`).join(', ');
+  return `${placed} Check the length of ${listed}${odd.length > 8 ? ', …' : ''} - hold E and drag an end to fix it.`;
+};
+
+/** An import's part of the upload toast - null when it was skipped or missing. */
+const importMessage = <T extends DmImport | MxImport>(
+  kind: string,
+  result: T | undefined,
+  applied: (result: T) => string,
+) => {
+  if (result?.state === 'applied') return applied(result);
+  if (result?.state === 'failed') return `The ${kind} sensors could not be placed: ${result.message}`;
+  return null;
+};
+
 /** The toast after a plan upload - with what its dm or mx-va sensors did. */
 export const uploadMessage = (label: string, dmImport?: DmImport, mxImport?: MxImport) => {
   const uploaded = `Lageplan "${label}" uploaded and selected.`;
-  if (mxImport?.state === 'applied') {
-    const placed = `${uploaded} ${mxImport.sensors ?? 0} mx-va sensor(s) placed in ${mxImport.fields ?? 0} field(s) (${mxImport.moved?.length ?? 0} moved, ${mxImport.created?.length ?? 0} new).`;
-    const missing = mxImport.without_field ?? [];
-    const notes = [
-      ...(missing.length ? [`Without a closed field: ${missing.map((number) => `mx ${String(number).padStart(2, '0')}`).join(', ')}.`] : []),
-      ...(mxImport.notes ?? []).map((note) => `${note.charAt(0).toUpperCase()}${note.slice(1)}.`),
-    ];
-    return [placed, ...notes].join(' ');
-  }
-  if (mxImport?.state === 'failed') {
-    return `${uploaded} The mx-va sensors could not be placed: ${mxImport.message}`;
-  }
-  if (dmImport?.state === 'applied') {
-    const placed = `${uploaded} ${dmImport.sensors ?? 0} dm sensor(s) placed on their bands (${dmImport.moved ?? 0} moved, ${dmImport.created ?? 0} new).`;
-    const odd = dmImport.length_outliers ?? [];
-    return odd.length
-      ? `${placed} Check the length of ${odd.slice(0, 8).map((number) => `dm ${number}`).join(', ')}${odd.length > 8 ? ', …' : ''} - hold E and drag an end to fix it.`
-      : placed;
-  }
-  if (dmImport?.state === 'failed') {
-    return `${uploaded} The dm sensors could not be placed: ${dmImport.message}`;
-  }
-  return uploaded;
+  const detail =
+    importMessage('mx-va', mxImport, mxAppliedMessage) ??
+    importMessage('dm', dmImport, dmAppliedMessage);
+  return detail ? `${uploaded} ${detail}` : uploaded;
 };
 
 /** The toast after storing the scale. */

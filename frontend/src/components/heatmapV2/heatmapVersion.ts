@@ -9,20 +9,21 @@ const heatmapV2Available = (projectType: number | null | undefined) => projectTy
 
 const stored = (): HeatmapVersion => {
   try {
-    return localStorage.getItem(STORAGE_KEY) === 'v1' ? 'v1' : 'v2';
+    return localStorage.getItem(STORAGE_KEY) === 'v2' ? 'v2' : 'v1';
   } catch {
-    return 'v2';
+    return 'v1';
   }
 };
 
 /**
- * Which heatmap the Analyse page shows: v2 is the default; only staff can
- * switch to v1 (kept in the browser). A product without v2 always gets v1.
+ * Which heatmap the Analyse page shows: v1 is the default for everyone;
+ * only staff can switch to v2 (kept in the browser). A product without v2
+ * always gets v1.
  */
 export const useHeatmapVersion = (isStaff: boolean, projectType: number | null | undefined) => {
   const [picked, setPicked] = useState<HeatmapVersion>(stored);
   const available = heatmapV2Available(projectType);
-  const version: HeatmapVersion = !available ? 'v1' : isStaff ? picked : 'v2';
+  const version: HeatmapVersion = available && isStaff ? picked : 'v1';
   const pick = (next: HeatmapVersion) => {
     setPicked(next);
     try {

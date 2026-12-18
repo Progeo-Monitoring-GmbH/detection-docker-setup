@@ -73,3 +73,7 @@ export const messageOf = (t: TFunction, error: unknown): string => {
 /** A fingerprint in groups of four - easier to read out and compare. */
 export const groupedFingerprint = (fingerprint: string | null | undefined) =>
   (fingerprint ?? '').replace(/(.{4})(?=.)/g, '$1 ');
+
+/** A person's name - the user name or the number without one. */
+export const nameOf = (person: { name: string; username: string; user_id: number }) =>
+  person.name || person.username || `#${person.user_id}`;

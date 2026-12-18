@@ -16,7 +16,7 @@ import axiosConfig from '../axiosConfig';
 import PillSelect from '../components/ui/kit/PillSelect';
 import { errorReason, showErrorBar } from '../components/ui/Snackbar.jsx';
 import { formatDate } from './dateFormat';
-import { useMarkedEventToast } from './MarkMeasureEventButton';
+import { markedSensorLabels, useMarkedEventToast } from './MarkMeasureEventButton';
 import {
   DEFAULT_POINT_SPAN_HOURS,
   MANUAL_EVENT_URL,
@@ -183,9 +183,7 @@ const MarkPointEvent = (props: MarkPointEventProps) => {
 
   const range = pointRange(time, hours);
   const problem = manualRegionProblem(range, pairIndices.length);
-  const labels = pairIndices.map((pair, index) =>
-    sensorNumbers[index] != null ? String(sensorNumbers[index]) : t('me_mark_input', { input: pair + 1 }),
-  );
+  const labels = markedSensorLabels(pairIndices, sensorNumbers, t);
   const rating = stage === 'rate';
   // Leaving the rating before it is done: the event stays - the toast links to it.
   const leaveRating = () => {

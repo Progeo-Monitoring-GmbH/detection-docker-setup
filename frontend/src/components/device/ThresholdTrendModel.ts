@@ -24,6 +24,10 @@ export type ThresholdTrendSeries = {
   preview?: boolean;
 };
 
+/** A vertical line at `time` (epoch ms) - e.g. a changed threshold or pull
+ * resistance (main/settingChanges.ts); `label` shows on hover. */
+export type TrendMarker = { key: string; time: number; label: string };
+
 // Series hues deliberately avoid red/orange/green: those already mean
 // "over / under threshold" in the background bands and the orange threshold
 // line. The first five validated for colour-vision deficiency (dataviz

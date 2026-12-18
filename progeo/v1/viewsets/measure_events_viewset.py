@@ -153,7 +153,7 @@ def _is_day(value):
 
 def _filtered(request):
     """(index rows matching the list's filters, None) - ?project, ?predicted,
-    ?complete=1|0, ?origin=detected|manual, ?mine=unreviewed (default: not rated by the user) | all,
+    ?complete=1|0, ?origin=detected|manual|heatmap, ?mine=unreviewed (default: not rated by the user) | all,
     ?search (location name, device label, project id) - or (None, the 400
     response). The list, the summary and delete-matching share them."""
     params = request.query_params
@@ -168,7 +168,7 @@ def _filtered(request):
         rows = rows.filter(complete=params["complete"] == "1")
     if params.get("origin"):
         if params["origin"] not in EventOrigin.values:
-            return None, RequestFailed({"reason": "origin: detected or manual expected"})
+            return None, RequestFailed({"reason": f"origin: one of {', '.join(EventOrigin.values)} expected"})
         rows = rows.filter(origin=params["origin"])
     if params.get("mine", "unreviewed") != "all":
         rows = rows.filter(~Q(reviewer_ids__contains=[request.user.id]))

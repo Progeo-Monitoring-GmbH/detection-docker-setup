@@ -42,7 +42,7 @@ export const usePlanImage = (url: string | null | undefined) => {
   return src;
 };
 
-export type ImageSize = { width: number; height: number };
+type ImageSize = { width: number; height: number };
 
 /** The natural size of an image (null until it loaded). */
 export const useImageSize = (src: string | null): ImageSize | null => {
