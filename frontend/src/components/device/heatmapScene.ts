@@ -8,7 +8,7 @@ import { plotTheme } from '../../styles/plotTheme';
 import { canvasFont } from '../../styles/fonts';
 import { DISABLED_SENSOR_FILL } from './disabledSensors';
 import { heatAlphaAt, heatColorAt, heatPixels, toScreen, type View } from './heatmapCanvas';
-import type { ChartFrame, ChartLayout } from './heatmapChart';
+import type { ChartFrame, ChartLayout, ChartSensor } from './heatmapChart';
 import type { ColorBar } from './heatmapScale';
 import { INK } from '../../styles/chartTheme';
 
@@ -276,6 +276,9 @@ const MARKER_COLORS = {
   disabled: DISABLED_SENSOR_FILL,
 } as const;
 
+/** The fill of a marker (and a band line) in its state - ProGeo blue without one. */
+const stateColor = (state: MarkerState) => (state ? MARKER_COLORS[state] : plotTheme.brandBlue);
+
 const drawMarker = (
   ctx: CanvasRenderingContext2D,
   sx: number,
@@ -318,7 +321,7 @@ const drawMarker = (
   }
   ctx.beginPath();
   ctx.arc(sx, sy, over ? MARKER_RADIUS + 1 : MARKER_RADIUS, 0, Math.PI * 2);
-  ctx.fillStyle = state ? MARKER_COLORS[state] : plotTheme.brandBlue;
+  ctx.fillStyle = stateColor(state);
   ctx.fill();
   ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 1;
@@ -347,22 +350,48 @@ const drawMarkerLabel = (
 const isPointedOut = (overlay: SceneOverlay, index: number) =>
   overlay.highlighted === index || (overlay.emphasized?.has(index) ?? false);
 
+/** How sensor `index` stands out in the overlay - the focused one is selected too. */
+const sensorFlags = (overlay: SceneOverlay, index: number) => {
+  const focused = overlay.focused === index;
+  return {
+    pointedOut: isPointedOut(overlay, index),
+    hovered: overlay.hovered === index,
+    focused,
+    selected: focused || (overlay.selected?.has(index) ?? false),
+  };
+};
+
+type SensorFlags = ReturnType<typeof sensorFlags>;
+
+/** The ring of a selected sensor: white when focused, else lila - none when not selected. */
+const ringOf = ({ focused, selected }: SensorFlags) => (focused ? 'focused' : selected ? 'active' : null);
+
+/** Whether a sensor's marker shows even without the dots: highlighted, hovered or selected. */
+const standsOut = ({ pointedOut, hovered, selected }: SensorFlags) => pointedOut || hovered || selected;
+
+/** A dm sensor with the end of its band line on the plan. */
+type BandSensor = ChartSensor & { wxEnd: number; wyEnd: number };
+
+/** Whether the sensor is a band (smartex® dm) with its end placed. */
+const hasBand = (sensor: ChartSensor): sensor is BandSensor => sensor.wxEnd != null && sensor.wyEnd != null;
+
+/** The colours of ringOf's rings. */
+const RING_COLORS = { focused: FOCUS_RING_COLOR, active: ACTIVE_RING_COLOR } as const;
+
 /** The band lines (smartex® dm) at screen size: white-rimmed, red where the
  * sensor reads above its threshold, wider when hovered or highlighted. */
 const drawLines = (ctx: CanvasRenderingContext2D, scene: Scene, view: View, overlay: SceneOverlay) => {
   ctx.save();
   ctx.lineCap = 'round';
   scene.layout.sensors.forEach((sensor, index) => {
-    if (sensor.wxEnd == null || sensor.wyEnd == null) {
+    if (!hasBand(sensor)) {
       return;
     }
     const [x0, y0] = toScreen(view, sensor.wx, sensor.wy);
     const [x1, y1] = toScreen(view, sensor.wxEnd, sensor.wyEnd);
-    const state = markerState(scene, index);
-    const pointedOut = isPointedOut(overlay, index);
-    const emphasized = overlay.hovered === index || pointedOut;
-    const focused = overlay.focused === index;
-    const selected = focused || (overlay.selected?.has(index) ?? false);
+    const flags = sensorFlags(overlay, index);
+    const ring = ringOf(flags);
+    const emphasized = flags.hovered || flags.pointedOut;
     const stroke = (color: string, width: number) => {
       ctx.strokeStyle = color;
       ctx.lineWidth = width;
@@ -373,14 +402,11 @@ const drawLines = (ctx: CanvasRenderingContext2D, scene: Scene, view: View, over
     };
     // An active line: a lila border instead of the white one; the focused
     // one a white border with a dark outline.
-    if (focused) {
+    if (ring === 'focused') {
       stroke(FOCUS_RING_OUTLINE, 11);
     }
-    stroke(focused ? FOCUS_RING_COLOR : selected ? ACTIVE_RING_COLOR : '#ffffff', selected ? 9 : emphasized ? 8 : 5);
-    stroke(
-      pointedOut ? plotTheme.brandOrange : state ? MARKER_COLORS[state] : plotTheme.brandBlue,
-      emphasized ? 5 : 3,
-    );
+    stroke(ring ? RING_COLORS[ring] : '#ffffff', ring ? 9 : emphasized ? 8 : 5);
+    stroke(flags.pointedOut ? plotTheme.brandOrange : stateColor(markerState(scene, index)), emphasized ? 5 : 3);
   });
   ctx.restore();
 };
@@ -406,6 +432,37 @@ const drawLineLabel = (
   ctx.restore();
 };
 
+/** The sensor indices in drawing order: the focused one above its
+ * neighbours, the emphasized ones (a measure event's) above the rest, the
+ * highlighted one on top. */
+const drawOrder = (overlay: SceneOverlay, count: number) => {
+  const order = Array.from({ length: count }, (_, index) => index);
+  const toTop = (index: number) => order.push(...order.splice(order.indexOf(index), 1));
+  if (overlay.focused != null && overlay.focused !== overlay.highlighted && overlay.focused < count) {
+    toTop(overlay.focused);
+  }
+  for (const index of overlay.emphasized ?? []) {
+    if (index !== overlay.highlighted && index < count) {
+      toTop(index);
+    }
+  }
+  if (overlay.highlighted != null) {
+    toTop(overlay.highlighted);
+  }
+  return order;
+};
+
+/** The middle of a band line on screen - where its label sits. */
+const bandMiddle = (view: View, sensor: BandSensor) =>
+  toScreen(view, (sensor.wx + sensor.wxEnd) / 2, (sensor.wy + sensor.wyEnd) / 2);
+
+/** Whether a marker at (sx, sy) lies more than its reach (20 px) off the canvas. */
+const offCanvas = (sx: number, sy: number, { width, height }: SceneSize) =>
+  sx < -20 || sy < -20 || sx > width + 20 || sy > height + 20;
+
+/** How a marker stands out: highlighted from outside before hovered. */
+const emphasisOf = ({ pointedOut, hovered }: SensorFlags) => (pointedOut ? 'highlighted' : hovered ? 'hovered' : null);
+
 /** Sensor markers (screen size at any zoom) - the highlighted one last, on
  * top of its neighbours' labels; markers off screen are skipped. Without
  * `showSensors` only the hovered, highlighted and selected one; without
@@ -416,44 +473,23 @@ const drawSensors = (
   ctx: CanvasRenderingContext2D,
   scene: Scene,
   view: View,
-  { width, height }: SceneSize,
+  size: SceneSize,
   overlay: SceneOverlay,
 ) => {
   const { sensors } = scene.layout;
-  const order = sensors.map((_, index) => index);
-  // The focused sensor above its neighbours, the highlighted one on top.
-  if (overlay.focused != null && overlay.focused !== overlay.highlighted && overlay.focused < order.length) {
-    order.push(...order.splice(overlay.focused, 1));
-  }
-  // The emphasized ones (a measure event's) above the rest, the highlighted one on top.
-  for (const index of overlay.emphasized ?? []) {
-    if (index !== overlay.highlighted && index < order.length) {
-      order.push(...order.splice(order.indexOf(index), 1));
-    }
-  }
-  if (overlay.highlighted != null) {
-    order.push(...order.splice(order.indexOf(overlay.highlighted), 1));
-  }
   ctx.save();
   ctx.font = LABEL_FONT;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'bottom';
-  order.forEach((index) => {
+  drawOrder(overlay, sensors.length).forEach((index) => {
     const sensor = sensors[index];
-    const asLine = scene.showLines && sensor.wxEnd != null && sensor.wyEnd != null;
-    // A band line's label sits in its middle.
-    const [sx, sy] = asLine
-      ? toScreen(view, (sensor.wx + (sensor.wxEnd as number)) / 2, (sensor.wy + (sensor.wyEnd as number)) / 2)
-      : toScreen(view, sensor.wx, sensor.wy);
-    if (sx < -20 || sy < -20 || sx > width + 20 || sy > height + 20) {
+    const asLine = scene.showLines && hasBand(sensor);
+    const [sx, sy] = asLine ? bandMiddle(view, sensor) : toScreen(view, sensor.wx, sensor.wy);
+    if (offCanvas(sx, sy, size)) {
       return;
     }
-    const highlighted = isPointedOut(overlay, index);
-    const hovered = overlay.hovered === index;
-    const focused = overlay.focused === index;
-    const selected = focused || (overlay.selected?.has(index) ?? false);
-    // Without the dots: still the hovered, highlighted and selected ones.
-    const withMarker = scene.showSensors || highlighted || hovered || selected;
+    const flags = sensorFlags(overlay, index);
+    const highlighted = flags.pointedOut;
     // The labels are a toggle of their own (off by default).
     const withLabel = scene.showLabels || highlighted;
     if (asLine) {
@@ -462,8 +498,8 @@ const drawSensors = (
       }
       return;
     }
-    if (withMarker) {
-      drawMarker(ctx, sx, sy, highlighted ? 'highlighted' : hovered ? 'hovered' : null, markerState(scene, index), focused ? 'focused' : selected ? 'active' : null);
+    if (scene.showSensors || standsOut(flags)) {
+      drawMarker(ctx, sx, sy, emphasisOf(flags), markerState(scene, index), ringOf(flags));
     }
     if (withLabel) {
       drawMarkerLabel(ctx, scene.sensorText(index), sx, sy, highlighted);

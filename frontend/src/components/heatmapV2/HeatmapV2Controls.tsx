@@ -1,7 +1,7 @@
 import { Button, Form, Spinner } from 'react-bootstrap';
 import { useTranslation } from 'react-i18next';
 import SegmentedControl from '../ui/kit/SegmentedControl';
-import type { MapLayers } from './HeatmapV2Map';
+import type { MapLayers } from './heatmapV2MapCanvas';
 import { ValidationResult } from './HeatmapV2Parts';
 import type { Display } from './heatmapV2Model';
 import type { ChangeSettings, Settings } from './heatmapV2Settings';

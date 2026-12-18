@@ -5,24 +5,18 @@ import { usePlanViewBox } from '../components/device/usePlanViewBox';
 import PillButton from '../components/ui/kit/PillButton';
 import SearchableDataTable, { ROW_CLICK } from '../components/ui/kit/SearchableDataTable';
 import { repeatedTestId } from '../testIds';
-import DmTransferCanvas, { type CanvasMode, type CanvasPicks } from './DmTransferCanvas';
+import DmTransferCanvas, { type CanvasMode } from './DmTransferCanvas';
 import {
-  assignLine,
   type BandLine,
   type BandProposal,
-  drawLine,
   type Fraction,
-  joinLines,
   lineOf,
-  moveEnd,
   type PlanSize,
-  pointLookup,
-  removeLine,
-  splitLine,
   STATUS_LABELS,
   STATUSES,
 } from './dmTransferBands';
 import { type BandEditor } from './useBandEdit';
+import { type Selection, useBandPicks } from './useBandPicks';
 
 /**
  * The bands of dm-Transfer on the plan and in a table - and their editing,
@@ -30,9 +24,6 @@ import { type BandEditor } from './useBandEdit';
  * dragged (shorter or longer), a band split or joined, a loose piece given
  * to a measure point, a band drawn or removed. Every edit can be undone.
  */
-
-/** A measure point (its band, if it has one) or a loose piece. */
-type Selection = { sensor: number } | { line: string } | null;
 
 const MODE_HINTS: Record<CanvasMode, string> = {
   select:
@@ -137,128 +128,136 @@ type EditorProps = {
   editable: boolean;
 };
 
-/** The edit actions of the toolbar and the keys. */
-const useEditActions = (
-  editor: BandEditor,
-  proposals: BandProposal[],
-  selection: Selection,
-  setSelection: (selection: Selection) => void,
-) => {
-  const selectedKey =
-    selection && 'line' in selection
-      ? (editor.edit.lines.find((line) => line.key === selection.line)?.key ?? null)
-      : selection
-        ? (lineOf(editor.edit, selection.sensor)?.key ?? null)
-        : null;
-  const remove = () => {
-    if (selectedKey) {
-      editor.apply((edit) => removeLine(edit, selectedKey));
-      if (selection && 'line' in selection) {
-        setSelection(null);
-      }
-    }
-  };
-  const discard = () => {
-    editor.discard(proposals);
-    setSelection(null);
-  };
-  return { selectedKey, remove, discard };
+type BandPicks = ReturnType<typeof useBandPicks>;
+
+/** The tools (split, join, draw), the edits and what is selected. */
+const DmTransferToolbar = ({
+  edit,
+  editor,
+  editable,
+  label,
+}: {
+  edit: BandPicks;
+  editor: BandEditor;
+  editable: boolean;
+  label: string;
+}) => (
+  <div className="dm-transfer-toolbar">
+    <PillButton
+      label="Split"
+      icon={<Scissors />}
+      variant="ghost"
+      active={edit.mode === 'split'}
+      onClick={() => edit.toggleMode('split')}
+      disabled={!editable}
+      title="Split a band in two"
+      testId="dm-transfer-split"
+    />
+    <PillButton
+      label="Join"
+      icon={<Link45deg />}
+      variant="ghost"
+      active={edit.mode === 'join'}
+      onClick={() => edit.toggleMode('join')}
+      disabled={!editable || (!edit.selectedLine && edit.selectedSensor === null)}
+      title="Join the selected band with another band or a loose piece"
+      testId="dm-transfer-join"
+    />
+    <PillButton
+      label="Draw band"
+      icon={<Pencil />}
+      variant="ghost"
+      active={edit.mode === 'draw'}
+      onClick={() => edit.toggleMode('draw')}
+      disabled={!editable || edit.selectedSensor === null}
+      title="Draw the band of the selected measure point (in place of its band)"
+      testId="dm-transfer-draw"
+    />
+    <PillButton
+      label="Remove"
+      icon={<Trash />}
+      variant="ghost"
+      onClick={edit.remove}
+      disabled={!editable || !edit.selectedKey}
+      title="Remove the selected band or piece (Delete)"
+      testId="dm-transfer-remove"
+    />
+    <PillButton
+      label="Undo"
+      icon={<Arrow90degLeft />}
+      variant="ghost"
+      onClick={editor.undo}
+      disabled={!editable || !editor.canUndo}
+      title="Undo the last edit (Ctrl + Z)"
+      testId="dm-transfer-undo"
+    />
+    <PillButton
+      label="Discard edits"
+      variant="ghost"
+      onClick={edit.discard}
+      disabled={!editable || !editor.edit.edited.length}
+      title="Back to the detected bands"
+      testId="dm-transfer-discard"
+    />
+    <span className="dm-transfer-selection lageplan-muted" data-testid="dm-transfer-selection">
+      {label}
+    </span>
+  </div>
+);
+
+/** The measure points and their bands - a row hovered highlights its point, a click selects it. */
+const DmTransferTable = ({
+  rows,
+  selectedSensor,
+  onHighlight,
+  onRowClicked,
+}: {
+  rows: BandProposal[];
+  selectedSensor: number | null;
+  onHighlight: (sensor: number | null) => void;
+  onRowClicked: (row: BandProposal) => void;
+}) => {
+  const conditionalRowStyles = useMemo(
+    () => [
+      {
+        when: (row: BandProposal) => row.id === selectedSensor,
+        style: { backgroundColor: 'var(--progeo-track-soft)' },
+      },
+    ],
+    [selectedSensor],
+  );
+  return (
+    <div onMouseLeave={() => onHighlight(null)}>
+      <SearchableDataTable
+        columns={columns}
+        data={rows}
+        hideSearch
+        keyField="id"
+        dense
+        highlightOnHover
+        pointerOnHover
+        pagination={rows.length > ROWS_PER_PAGE}
+        paginationPerPage={ROWS_PER_PAGE}
+        defaultSortFieldId="sensor"
+        onRowMouseEnter={(row) => onHighlight(row.id)}
+        onRowClicked={onRowClicked}
+        conditionalRowStyles={conditionalRowStyles}
+      />
+    </div>
+  );
 };
 
 const DmTransferEditor = ({ src, size, proposals, rows, editor, editable }: EditorProps) => {
   const svgRef = useRef<SVGSVGElement>(null);
   const view = usePlanViewBox(svgRef, size.width, size.height);
-  const [selection, setSelection] = useState<Selection>(null);
-  const [mode, setMode] = useState<CanvasMode>('select');
-  const [draft, setDraft] = useState<Fraction | null>(null);
+  const edit = useBandPicks(editor, proposals, size);
+  const { selection, selectedSensor, mode, draft, done } = edit;
   const [highlighted, setHighlighted] = useState<number | null>(null);
-  const pointOf = useMemo(() => pointLookup(proposals), [proposals]);
   const rowsById = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
-  const { selectedKey, remove, discard } = useEditActions(editor, proposals, selection, setSelection);
-  const selectedSensor = selection && 'sensor' in selection ? selection.sensor : null;
   const lines = editor.edit.lines;
-  const selectedLine = lines.find((line) => line.key === selectedKey) ?? null;
-
-  const done = () => {
-    setMode('select');
-    setDraft(null);
-  };
-  const selectLine = (line: BandLine) =>
-    setSelection(line.sensor !== null ? { sensor: line.sensor } : { line: line.key });
-  const toggleMode = (next: CanvasMode) => {
-    setDraft(null);
-    setMode((current) => (current === next ? 'select' : next));
-  };
-
-  const joinTo = (line: BandLine) => {
-    if (selectedLine && selectedLine.key !== line.key) {
-      const sensor = selectedLine.sensor ?? line.sensor;
-      const key = selectedLine.key;
-      editor.apply((edit) => joinLines(edit, key, line.key, size, pointOf));
-      setSelection(sensor !== null ? { sensor } : { line: key });
-    } else if (!selectedLine && selectedSensor !== null) {
-      // A measure point without a band takes the line clicked.
-      editor.apply((edit) => assignLine(edit, line.key, selectedSensor, size, pointOf));
-    }
-    done();
-  };
-
-  const onPlan = (at: Fraction) => {
-    if (mode === 'draw' && selectedSensor !== null) {
-      if (!draft) {
-        setDraft(at);
-        return;
-      }
-      const from = draft;
-      editor.apply((edit) => drawLine(edit, selectedSensor, from, at, size, pointOf));
-    } else if (mode === 'select') {
-      setSelection(null);
-    }
-    done();
-  };
-
-  const picks: CanvasPicks = {
-    onLine: (line, at) => {
-      if (mode === 'split') {
-        editor.apply((edit) => splitLine(edit, line.key, at, size, pointOf));
-        selectLine(line);
-        done();
-      } else if (mode === 'join') {
-        joinTo(line);
-      } else if (mode === 'draw') {
-        onPlan(at);
-      } else {
-        selectLine(line);
-      }
-    },
-    onPoint: (sensor) => {
-      const pointLine = lineOf(editor.edit, sensor);
-      if (mode === 'draw') {
-        const point = pointOf(sensor);
-        if (point) {
-          onPlan(point);
-        }
-      } else if (mode === 'join' && selectedLine?.sensor === null) {
-        // A loose piece given to the measure point clicked.
-        const key = selectedLine.key;
-        editor.apply((edit) => assignLine(edit, key, sensor, size, pointOf));
-        setSelection({ sensor });
-        done();
-      } else if (mode === 'join' && pointLine) {
-        joinTo(pointLine);
-      } else {
-        setSelection({ sensor });
-        done();
-      }
-    },
-    onPlan,
-    onDragBegin: editor.begin,
-    onDragMove: (key, which, to, free) => editor.update((edit) => moveEnd(edit, key, which, to, size, free)),
-    onHighlight: setHighlighted,
-  };
 
   const onRowClicked = (row: BandProposal) => {
-    setSelection({ sensor: row.id });
+    edit.setSelection({ sensor: row.id });
     done();
     const area = focusArea(row, lineOf(editor.edit, row.id), size);
     if (area) {
@@ -271,7 +270,7 @@ const DmTransferEditor = ({ src, size, proposals, rows, editor, editable }: Edit
       done();
     } else if ((event.key === 'Delete' || event.key === 'Backspace') && editable) {
       event.preventDefault();
-      remove();
+      edit.remove();
     } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && editable) {
       event.preventDefault();
       editor.undo();
@@ -279,81 +278,16 @@ const DmTransferEditor = ({ src, size, proposals, rows, editor, editable }: Edit
   };
 
   const looseCount = lines.filter((line) => line.sensor === null).length;
-  const conditionalRowStyles = useMemo(
-    () => [
-      {
-        when: (row: BandProposal) => row.id === selectedSensor,
-        style: { backgroundColor: 'var(--progeo-track-soft)' },
-      },
-    ],
-    [selectedSensor],
-  );
 
   return (
     // Focusable for its keys (Escape, Delete, Ctrl + Z) - a click on the plan focuses it.
     <div className="dm-transfer-editor" tabIndex={0} onKeyDown={onKeyDown} data-testid="dm-transfer-editor">
-      <div className="dm-transfer-toolbar">
-        <PillButton
-          label="Split"
-          icon={<Scissors />}
-          variant="ghost"
-          active={mode === 'split'}
-          onClick={() => toggleMode('split')}
-          disabled={!editable}
-          title="Split a band in two"
-          testId="dm-transfer-split"
-        />
-        <PillButton
-          label="Join"
-          icon={<Link45deg />}
-          variant="ghost"
-          active={mode === 'join'}
-          onClick={() => toggleMode('join')}
-          disabled={!editable || (!selectedLine && selectedSensor === null)}
-          title="Join the selected band with another band or a loose piece"
-          testId="dm-transfer-join"
-        />
-        <PillButton
-          label="Draw band"
-          icon={<Pencil />}
-          variant="ghost"
-          active={mode === 'draw'}
-          onClick={() => toggleMode('draw')}
-          disabled={!editable || selectedSensor === null}
-          title="Draw the band of the selected measure point (in place of its band)"
-          testId="dm-transfer-draw"
-        />
-        <PillButton
-          label="Remove"
-          icon={<Trash />}
-          variant="ghost"
-          onClick={remove}
-          disabled={!editable || !selectedKey}
-          title="Remove the selected band or piece (Delete)"
-          testId="dm-transfer-remove"
-        />
-        <PillButton
-          label="Undo"
-          icon={<Arrow90degLeft />}
-          variant="ghost"
-          onClick={editor.undo}
-          disabled={!editable || !editor.canUndo}
-          title="Undo the last edit (Ctrl + Z)"
-          testId="dm-transfer-undo"
-        />
-        <PillButton
-          label="Discard edits"
-          variant="ghost"
-          onClick={discard}
-          disabled={!editable || !editor.edit.edited.length}
-          title="Back to the detected bands"
-          testId="dm-transfer-discard"
-        />
-        <span className="dm-transfer-selection lageplan-muted" data-testid="dm-transfer-selection">
-          {selectionLabel(selection, rowsById)}
-          {looseCount > 0 ? ` · ${looseCount} loose piece(s), not stored` : ''}
-        </span>
-      </div>
+      <DmTransferToolbar
+        edit={edit}
+        editor={editor}
+        editable={editable}
+        label={`${selectionLabel(selection, rowsById)}${looseCount > 0 ? ` · ${looseCount} loose piece(s), not stored` : ''}`}
+      />
       <div className="lageplan-muted dm-transfer-hint" data-testid="dm-transfer-hint">
         {mode === 'draw' && draft ? "Click the band's other end." : MODE_HINTS[mode]}
       </div>
@@ -364,31 +298,20 @@ const DmTransferEditor = ({ src, size, proposals, rows, editor, editable }: Edit
         svgRef={svgRef}
         rows={rowsById}
         lines={lines}
-        selectedKey={selectedKey}
+        selectedKey={edit.selectedKey}
         selectedSensor={selectedSensor}
         highlighted={highlighted}
         mode={mode}
         draft={draft}
         editable={editable}
-        picks={picks}
+        picks={{ ...edit.picks, onHighlight: setHighlighted }}
       />
-      <div onMouseLeave={() => setHighlighted(null)}>
-        <SearchableDataTable
-          columns={columns}
-          data={rows}
-          hideSearch
-          keyField="id"
-          dense
-          highlightOnHover
-          pointerOnHover
-          pagination={rows.length > ROWS_PER_PAGE}
-          paginationPerPage={ROWS_PER_PAGE}
-          defaultSortFieldId="sensor"
-          onRowMouseEnter={(row) => setHighlighted(row.id)}
-          onRowClicked={onRowClicked}
-          conditionalRowStyles={conditionalRowStyles}
-        />
-      </div>
+      <DmTransferTable
+        rows={rows}
+        selectedSensor={selectedSensor}
+        onHighlight={setHighlighted}
+        onRowClicked={onRowClicked}
+      />
     </div>
   );
 };

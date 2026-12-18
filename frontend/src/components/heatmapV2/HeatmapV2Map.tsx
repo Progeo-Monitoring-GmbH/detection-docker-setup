@@ -11,20 +11,10 @@ import { createPortal } from 'react-dom';
 import { Button, ButtonGroup } from 'react-bootstrap';
 import { useTranslation } from 'react-i18next';
 import { getBackendUrl } from '../../backendUrl';
-import { formatDate } from '../../main/dateFormat';
 import { useLageplanImageState } from '../device/useLageplanImage';
 import { WheelZoomHint, useWheelHint, useZoomWheel } from '../ui/wheelZoom';
-import { color, type Grid, type Peak, type View } from './potentialInterpolation';
-import {
-  colorPosition,
-  localDelta,
-  metersToPixel,
-  paintGrid,
-  pixelToMeters,
-  type ColorSettings,
-  type Row,
-  type Segment,
-} from './heatmapV2Model';
+import type { Peak, View } from './potentialInterpolation';
+import { localDelta, pixelToMeters, type ColorSettings, type Row } from './heatmapV2Model';
 import type { V2Plan } from './heatmapV2Types';
 import type { MapTrack } from './heatmapV2PeakHistory';
 import { MarkerLayer, MarkerMenu, type MarkerTarget, type MenuState } from './HeatmapV2MarkerLayer';
@@ -37,23 +27,11 @@ import {
   type Markers,
   type Point,
 } from './heatmapV2Markers';
+import { drawCircles, drawPlan, drawSurface, type MapLayers } from './heatmapV2MapCanvas';
+import { PeakLayer, PointLayer, TrackLayer } from './HeatmapV2MapLayers';
 import './HeatmapV2.css';
 
 const MAX_ZOOM = 32;
-
-export type MapLayers = {
-  grid: Grid | null;
-  /** |∇v| per grid cell (gradient view). */
-  gradient: Float64Array | null;
-  gradientLimit: number;
-  contours: Segment[];
-  contourColor: 'auto' | 'black' | 'white';
-  contourWidth: number;
-  showSurface: boolean;
-  transparency: number;
-  fade: boolean;
-  threshold: number | null;
-};
 
 type HeatmapV2MapProps = {
   plan: V2Plan;
@@ -108,38 +86,58 @@ const clampView = (plan: V2Plan, view: View): View => ({
   y: Math.min(Math.max(0, view.y), plan.height - view.h),
 });
 
-/** The hue of a selected point: (MP × 137.508°) mod 360 - independent of order and time (spec 8). */
-const selectionHue = (nr: number) => (nr * 137.508) % 360;
+/** The drag's start view moved along with the pointer, kept inside the plan. */
+const panned = (plan: V2Plan, start: Drag, view: View, px: number, py: number): View => {
+  const dx = ((px - start.x) * start.view.w) / view.w;
+  const dy = ((py - start.y) * start.view.h) / view.h;
+  return clampView(plan, { ...start.view, x: start.view.x - dx, y: start.view.y - dy });
+};
 
-const drawContours = (
-  context: CanvasRenderingContext2D,
-  segments: Segment[],
-  grid: Grid,
-  width: number,
-  height: number,
-  layers: MapLayers,
-) => {
-  const sx = width / grid.width;
-  const sy = height / grid.height;
-  const stroke = (main: boolean, colour: string, extra: number) => {
-    context.beginPath();
-    for (const s of segments) {
-      if ((s.index % 5 === 0) !== main) continue;
-      context.moveTo(s.x1 * sx, s.y1 * sy);
-      context.lineTo(s.x2 * sx, s.y2 * sy);
-    }
-    context.strokeStyle = colour;
-    context.lineWidth = layers.contourWidth * (main ? 1.9 : 1) + extra;
-    context.stroke();
-  };
-  for (const main of [false, true]) {
-    if (layers.contourColor === 'auto') {
-      stroke(main, 'rgba(0,0,0,0.55)', 1.2); // contrast outline
-      stroke(main, '#ffffff', 0);
-    } else {
-      stroke(main, layers.contourColor === 'black' ? '#000000' : '#ffffff', 0);
-    }
+/** The view a Shift + drag rectangle zooms to - null below 5 units a side (spec 4, in the reference's 602 × 402 plan). */
+const rectZoom = (plan: V2Plan, rect: View): View | null => {
+  const bigEnough = rect.w >= (5 * plan.width) / 602 && rect.h >= (5 * plan.height) / 402;
+  if (!bigEnough) return null;
+  // Centred on the rectangle, the plan's aspect kept, 1×-32×.
+  const aspect = plan.height / plan.width;
+  const w = Math.min(plan.width, Math.max(plan.width / MAX_ZOOM, rect.w, rect.h / aspect));
+  const h = w * aspect;
+  return clampView(plan, { x: rect.x + rect.w / 2 - w / 2, y: rect.y + rect.h / 2 - h / 2, w, h });
+};
+
+/** What a grab keeps: a cross' position minus the pointer `at`, a label's offset - nothing for an X handle. */
+const grabOffset = (target: MarkerTarget, markers: Markers, at: Point): Point | undefined => {
+  if (target.kind === 'label') {
+    const offset = markers.offsets[target.key];
+    return { x: offset?.dx ?? 0, y: offset?.dy ?? 0 };
   }
+  if (target.kind === 'handle') return undefined;
+  const crosses: (Point & { id: number })[] = target.kind === 'ref' ? markers.refs : markers.suspects;
+  const marker = crosses.find((m) => m.id === target.id);
+  return marker && { x: marker.x - at.x, y: marker.y - at.y };
+};
+
+/** The zoom buttons: in, out (at the view's centre) and the whole plan. */
+const ZoomBar = ({ plan, view, onViewChange }: Pick<HeatmapV2MapProps, 'plan' | 'view' | 'onViewChange'>) => {
+  const { t } = useTranslation();
+  const zoomCentre = (factor: number) => onViewChange(zoomed(plan, view, factor, view.x + view.w / 2, view.y + view.h / 2));
+  return (
+    <div className="heatmap-v2-zoombar">
+      <ButtonGroup size="sm">
+        <Button variant="outline-secondary" onClick={() => zoomCentre(1.5)} aria-label={t('heatmap_v2_zoom_in')}>
+          +
+        </Button>
+        <Button variant="outline-secondary" onClick={() => zoomCentre(1 / 1.5)} aria-label={t('heatmap_v2_zoom_out')}>
+          −
+        </Button>
+        <Button variant="outline-secondary" onClick={() => onViewChange(fullView(plan))} data-testid="heatmap-v2-full-view">
+          {t('heatmap_v2_full_view')}
+        </Button>
+      </ButtonGroup>
+      <span className="small text-muted">
+        {t('heatmap_v2_zoom_hint')} · {t('heatmap_v2_marker_hint')}
+      </span>
+    </div>
+  );
 };
 
 /**
@@ -234,51 +232,13 @@ const HeatmapV2Map = ({
     const canvas = canvasRef.current;
     const context = canvas?.getContext('2d');
     if (!canvas || !context) return;
-    const width = Math.round(cssWidth * dpr);
-    const height = Math.round(cssHeight * dpr);
-    canvas.width = width;
-    canvas.height = height;
-    context.clearRect(0, 0, width, height);
-    context.fillStyle = '#ffffff';
-    context.fillRect(0, 0, width, height);
-    if (image) context.drawImage(image, view.x, view.y, view.w, view.h, 0, 0, width, height);
-    const grid = layers.grid;
-    if (drawing === 'surface' && grid && range && layers.showSurface) {
-      const pixels = paintGrid(grid, settings, range, {
-        transparency: layers.transparency,
-        fade: layers.fade,
-        threshold: layers.threshold,
-        gradient: layers.gradient,
-        gradientLimit: layers.gradientLimit,
-      });
-      const off = document.createElement('canvas');
-      off.width = grid.width;
-      off.height = grid.height;
-      const offContext = off.getContext('2d');
-      if (offContext) {
-        offContext.putImageData(new ImageData(pixels, grid.width, grid.height), 0, 0);
-        context.imageSmoothingEnabled = true;
-        context.drawImage(off, 0, 0, width, height);
-      }
-    }
-    if (drawing === 'surface' && grid && layers.contours.length) {
-      drawContours(context, layers.contours, grid, width, height, layers);
-    }
-    if (drawing === 'circles' && range) {
-      const scale = width / view.w;
-      for (const row of rows) {
-        if (row.excluded || row.metric == null) continue;
-        if (layers.threshold != null && row.metric < layers.threshold) continue;
-        const [r, g, b] = color(colorPosition(row.metric, settings, range));
-        context.beginPath();
-        context.arc((row.px - view.x) * scale, (row.py - view.y) * scale, 10 * dpr, 0, 2 * Math.PI);
-        context.fillStyle = `rgba(${r},${g},${b},0.88)`;
-        context.fill();
-        context.lineWidth = dpr;
-        context.strokeStyle = '#8a8a8a';
-        context.stroke();
-      }
-    }
+    const size = { width: Math.round(cssWidth * dpr), height: Math.round(cssHeight * dpr), dpr, view };
+    canvas.width = size.width;
+    canvas.height = size.height;
+    drawPlan(context, image, size);
+    const colors = range && { settings, range };
+    if (drawing === 'surface') drawSurface(context, layers, colors, size);
+    else if (colors) drawCircles(context, rows, layers.threshold, colors, size);
   }, [image, view, cssWidth, cssHeight, dpr, layers, settings, range, drawing, rows]);
 
   const onPointerDown = (event: ReactPointerEvent) => {
@@ -291,16 +251,7 @@ const HeatmapV2Map = ({
   // A cross, an X handle or a label was grabbed: it follows the pointer, the plan stays.
   const onGrab = (target: MarkerTarget, event: ReactPointerEvent) => {
     const { px, py } = pointerPixel(event.clientX, event.clientY);
-    const at = pixelToMeters(plan, px, py);
-    let grab: Point | undefined;
-    if (target.kind === 'ref' || target.kind === 'suspect') {
-      const marker =
-        target.kind === 'ref' ? markers.refs.find((r) => r.id === target.id) : markers.suspects.find((s) => s.id === target.id);
-      if (marker) grab = { x: marker.x - at.x, y: marker.y - at.y };
-    } else if (target.kind === 'label') {
-      const offset = markers.offsets[target.key];
-      grab = { x: offset?.dx ?? 0, y: offset?.dy ?? 0 };
-    }
+    const grab = grabOffset(target, markers, pixelToMeters(plan, px, py));
     drag.current = { x: px, y: py, view, shift: false, moved: false, target, grab, origin: markers };
     frameRef.current?.setPointerCapture?.(event.pointerId);
   };
@@ -324,6 +275,17 @@ const HeatmapV2Map = ({
     }
   };
 
+  // A drag (once moved) moves its marker or the plan; Shift + drag spans the zoom rectangle.
+  const dragTo = (start: Drag, px: number, py: number, shift: boolean) => {
+    if (start.target) {
+      if (start.moved) dragMarker(start, px, py, shift);
+    } else if (start.shift) {
+      setRect({ x: Math.min(start.x, px), y: Math.min(start.y, py), w: Math.abs(px - start.x), h: Math.abs(py - start.y) });
+    } else if (start.moved) {
+      onViewChange(panned(plan, start, view, px, py));
+    }
+  };
+
   const openMenu = (target: MarkerTarget | null, event: ReactMouseEvent) => {
     event.preventDefault();
     setAligning(null);
@@ -340,69 +302,57 @@ const HeatmapV2Map = ({
   const openMarkerMenu = (target: MarkerTarget | null, event: ReactMouseEvent) =>
     openMenu(target?.kind === 'handle' ? { kind: 'ref', id: target.id } : target, event);
 
+  /** The tooltip at `meters`: the place, the value there and the signed local coordinates to the active reference (spec 9). */
+  const hoverText = (meters: Point) => {
+    const value = valueAt(meters.x, meters.y);
+    const active = markers.refs.find((r) => r.id === markers.active);
+    const local = active ? localDelta(active, meters, active.angle) : null;
+    return [
+      `x ${meters.x.toFixed(2)} m · y ${meters.y.toFixed(2)} m`,
+      value == null ? t('heatmap_v2_outside') : `≈ ${value.toFixed(2)} ${unit}`,
+      ...(active && local
+        ? [t('heatmap_v2_marker_local', { label: referenceLabel(active), x: local.x.toFixed(2), y: local.y.toFixed(2) })]
+        : []),
+    ];
+  };
+
   const onPointerMove = (event: ReactPointerEvent) => {
     const { px, py, left, top } = pointerPixel(event.clientX, event.clientY);
     const start = drag.current;
-    if (start?.target) {
-      start.moved = start.moved || Math.hypot(px - start.x, py - start.y) > view.w / 400;
-      if (start.moved) dragMarker(start, px, py, event.shiftKey);
-      return;
-    }
     if (start) {
-      start.moved = start.moved || Math.hypot(px - start.x, py - start.y) > view.w / 200;
-      if (start.shift) {
-        setRect({ x: Math.min(start.x, px), y: Math.min(start.y, py), w: Math.abs(px - start.x), h: Math.abs(py - start.y) });
-      } else if (start.moved) {
-        const dx = ((px - start.x) * start.view.w) / view.w;
-        const dy = ((py - start.y) * start.view.h) / view.h;
-        onViewChange(clampView(plan, { ...start.view, x: start.view.x - dx, y: start.view.y - dy }));
-      }
+      // A marker follows smaller moves than the plan.
+      const tolerance = view.w / (start.target ? 400 : 200);
+      start.moved = start.moved || Math.hypot(px - start.x, py - start.y) > tolerance;
+      dragTo(start, px, py, event.shiftKey);
       return;
     }
     if (menu) return;
-    const meters = pixelToMeters(plan, px, py);
-    const value = valueAt(meters.x, meters.y);
-    // Signed local coordinates to the active reference (spec 9).
-    const active = markers.refs.find((r) => r.id === markers.active);
-    const local = active ? localDelta(active, meters, active.angle) : null;
-    setHover({
-      left,
-      top,
-      text: [
-        `x ${meters.x.toFixed(2)} m · y ${meters.y.toFixed(2)} m`,
-        value == null ? t('heatmap_v2_outside') : `≈ ${value.toFixed(2)} ${unit}`,
-        ...(active && local
-          ? [t('heatmap_v2_marker_local', { label: referenceLabel(active), x: local.x.toFixed(2), y: local.y.toFixed(2) })]
-          : []),
-      ],
+    setHover({ left, top, text: hoverText(pixelToMeters(plan, px, py)) });
+  };
+
+  // Aligning: a click turns the reference's X axis towards the clicked point.
+  const alignAt = (id: number, event: ReactPointerEvent) => {
+    const { px, py } = pointerPixel(event.clientX, event.clientY);
+    const at = pixelToMeters(plan, px, py);
+    setAligning(null);
+    onMarkersChange((m) => {
+      const ref = m.refs.find((r) => r.id === id);
+      return ref ? updateReference(m, id, { angle: angleTowards(ref, at, event.shiftKey) }) : m;
     });
   };
+
   const onPointerUp = (event: ReactPointerEvent) => {
     const start = drag.current;
     drag.current = null;
-    if (start?.target) return;
-    // Aligning: a click (no drag) turns the reference's X axis towards it.
-    if (aligning != null && start && !start.moved) {
-      const { px, py } = pointerPixel(event.clientX, event.clientY);
-      const at = pixelToMeters(plan, px, py);
-      const id = aligning;
-      setAligning(null);
-      onMarkersChange((m) => {
-        const ref = m.refs.find((r) => r.id === id);
-        return ref ? updateReference(m, id, { angle: angleTowards(ref, at, event.shiftKey) }) : m;
-      });
+    if (!start || start.target) return;
+    if (aligning != null && !start.moved) {
+      alignAt(aligning, event);
       return;
     }
-    if (start?.shift && rect) {
+    if (start.shift && rect) {
       setRect(null);
-      // At least 5 units a side (spec 4), in the reference's 602-wide plan.
-      if (rect.w >= (5 * plan.width) / 602 && rect.h >= (5 * plan.height) / 402) {
-        // Centred on the rectangle, the plan's aspect kept, 1×-32×.
-        const aspect = plan.height / plan.width;
-        const w = Math.min(plan.width, Math.max(plan.width / MAX_ZOOM, rect.w, rect.h / aspect));
-        const h = w * aspect;
-        onViewChange(clampView(plan, { x: rect.x + rect.w / 2 - w / 2, y: rect.y + rect.h / 2 - h / 2, w, h }));
-      }
+      const zoom = rectZoom(plan, rect);
+      if (zoom) onViewChange(zoom);
     }
   };
 
@@ -414,22 +364,7 @@ const HeatmapV2Map = ({
 
   return (
     <div className="heatmap-v2-map">
-      <div className="heatmap-v2-zoombar">
-        <ButtonGroup size="sm">
-          <Button variant="outline-secondary" onClick={() => onViewChange(zoomed(plan, view, 1.5, view.x + view.w / 2, view.y + view.h / 2))} aria-label={t('heatmap_v2_zoom_in')}>
-            +
-          </Button>
-          <Button variant="outline-secondary" onClick={() => onViewChange(zoomed(plan, view, 1 / 1.5, view.x + view.w / 2, view.y + view.h / 2))} aria-label={t('heatmap_v2_zoom_out')}>
-            −
-          </Button>
-          <Button variant="outline-secondary" onClick={() => onViewChange(fullView(plan))} data-testid="heatmap-v2-full-view">
-            {t('heatmap_v2_full_view')}
-          </Button>
-        </ButtonGroup>
-        <span className="small text-muted">
-          {t('heatmap_v2_zoom_hint')} · {t('heatmap_v2_marker_hint')}
-        </span>
-      </div>
+      <ZoomBar plan={plan} view={view} onViewChange={onViewChange} />
       {aligning != null && (
         <div className="heatmap-v2-aligning small" data-testid="heatmap-v2-aligning">
           {t('heatmap_v2_marker_align_hint')}
@@ -450,67 +385,9 @@ const HeatmapV2Map = ({
       >
         <canvas ref={canvasRef} className="heatmap-v2-canvas" style={{ height: cssHeight }} />
         <svg className="heatmap-v2-overlay" viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`} style={{ height: cssHeight }}>
-          {visibleRows.map((row) => {
-            const isSelected = selected.has(row.nr);
-            if (!showPoints && !isSelected && !row.excluded) return null;
-            return (
-              <circle
-                key={row.nr}
-                cx={row.px}
-                cy={row.py}
-                r={(isSelected ? 6 : 4) * unitPx}
-                className={row.excluded ? 'heatmap-v2-point heatmap-v2-point--excluded' : 'heatmap-v2-point'}
-                stroke={isSelected ? `hsl(${selectionHue(row.nr)}, 70%, 42%)` : undefined}
-                strokeWidth={(isSelected ? 3 : 1) * unitPx}
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={() => onPointClick(row.nr)}
-              >
-                <title>
-                  {`MP ${row.nr}${row.name ? ` (${row.name})` : ''}: ${row.value == null ? '—' : row.value.toFixed(2)} · x ${row.x_m.toFixed(2)} m, y ${row.y_m.toFixed(2)} m${row.excluded ? ` · ${t('heatmap_v2_excluded')}` : ''}`}
-                </title>
-              </circle>
-            );
-          })}
-          {(tracks ?? []).map((track) => {
-            const pixels = track.path.map((at) => metersToPixel(plan, at.x, at.y));
-            const line = pixels.map(({ px, py }) => `${px},${py}`).join(' ');
-            const last = pixels[pixels.length - 1];
-            const first = track.path[0];
-            const end = track.path[track.path.length - 1];
-            const className = [
-              'heatmap-v2-track',
-              track.conspicuous && 'heatmap-v2-track--conspicuous',
-              track.selected && 'heatmap-v2-track--selected',
-            ]
-              .filter(Boolean)
-              .join(' ');
-            return (
-              <g
-                key={`t${track.track}`}
-                className={className}
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={() => onTrackClick?.(track.track)}
-                data-testid="heatmap-v2-track"
-              >
-                <title>{`T${track.track} · ${track.path.length} × · ${formatDate(first.at)} – ${formatDate(end.at)}`}</title>
-                <polyline className="heatmap-v2-track-halo" points={line} strokeWidth={(track.selected ? 7 : 5) * unitPx} />
-                <polyline className="heatmap-v2-track-line" points={line} strokeWidth={(track.selected ? 3.5 : 2) * unitPx} />
-                {pixels.map(({ px, py }, index) => (
-                  <circle key={index} className="heatmap-v2-track-dot" cx={px} cy={py} r={(index === pixels.length - 1 ? 4 : 2) * unitPx} />
-                ))}
-                <text x={last.px + 8 * unitPx} y={last.py + 4 * unitPx} fontSize={12 * unitPx}>{`T${track.track}`}</text>
-              </g>
-            );
-          })}
-          {(peaks ?? []).map((peak, index) => {
-            const { px, py } = metersToPixel(plan, peak.x, peak.y);
-            return (
-              <g key={`m${index}`} className="heatmap-v2-peak">
-                <circle cx={px} cy={py} r={9 * unitPx} strokeWidth={2.5 * unitPx} />
-                <text x={px + 11 * unitPx} y={py - 9 * unitPx} fontSize={13 * unitPx}>{`M${index + 1}`}</text>
-              </g>
-            );
-          })}
+          <PointLayer rows={visibleRows} showPoints={showPoints} selected={selected} unitPx={unitPx} onPointClick={onPointClick} />
+          <TrackLayer plan={plan} tracks={tracks ?? []} unitPx={unitPx} onTrackClick={onTrackClick} />
+          <PeakLayer plan={plan} peaks={peaks ?? []} unitPx={unitPx} />
           <MarkerLayer plan={plan} view={view} markers={markers} unitPx={unitPx} onGrab={onGrab} onMenu={openMarkerMenu} />
           {rect && (
             <rect x={rect.x} y={rect.y} width={rect.w} height={rect.h} className="heatmap-v2-rect" strokeWidth={unitPx} strokeDasharray={`${4 * unitPx} ${3 * unitPx}`} />

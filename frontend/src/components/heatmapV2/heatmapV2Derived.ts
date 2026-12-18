@@ -4,7 +4,7 @@
  * legend's lines and the table's file name. Pure functions. */
 import type { TFunction } from 'i18next';
 import { buildField, type Limits } from './heatField';
-import type { MapLayers } from './HeatmapV2Map';
+import type { MapLayers } from './heatmapV2MapCanvas';
 import { autoStep, contours, gradientGrid, type Display, type Row, type Segment } from './heatmapV2Model';
 import type { Settings } from './heatmapV2Settings';
 import type { V2Frame, V2Plan } from './heatmapV2Types';

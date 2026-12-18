@@ -33,6 +33,7 @@ import type {
   HeatSpread,
   SensorHeatmapLageplanData,
   SensorHeatmapLocation,
+  SensorHeatmapPoint,
   SensorHeatmapResponse,
 } from './sensorHeatmapTypes';
 import { formatNumber } from '../../main/numberFormat';
@@ -277,6 +278,16 @@ export const planLocation = (
   };
 };
 
+/** A stored number, NaN when missing (Number(null) would be 0). */
+const storedNumber = (value: unknown) => (value == null ? Number.NaN : Number(value));
+
+/** A dm sensor's band end in plot coordinates (y mirrored by `plotY`) - nulls for a point sensor. */
+const bandEnd = (point: SensorHeatmapPoint, plotY: (ny: number) => number) => {
+  const xEnd = storedNumber(point.x_end);
+  const yEnd = storedNumber(point.y_end);
+  return Number.isFinite(xEnd) && Number.isFinite(yEnd) ? { xEnd, yEnd: plotY(yEnd) } : { xEnd: null, yEnd: null };
+};
+
 /**
  * Sensors at their normalized (nx, ny) positions. The whole codebase treats
  * ny = 0 as the top of the lageplan, so the plot y coordinate is mirrored:
@@ -288,22 +299,19 @@ export const plotSensors = (
   flipY: boolean,
 ): PlotSensor[] => {
   const data = response?.data || {};
+  const plotY = (ny: number) => (flipY ? ny : 1 - ny);
   const placed = (response?.sensor_points || [])
     .map((point) => {
-      const threshold = Number(point.threshold);
-      const xEnd = point.x_end == null ? Number.NaN : Number(point.x_end);
-      const yEnd = point.y_end == null ? Number.NaN : Number(point.y_end);
-      const hasLine = Number.isFinite(xEnd) && Number.isFinite(yEnd);
+      const threshold = storedNumber(point.threshold);
       return {
         pos: point.pos,
         nx: Number(point.x) as number | null,
         ny: Number(point.y) as number | null,
         x: Number(point.x),
-        y: flipY ? Number(point.y) : 1 - Number(point.y),
-        xEnd: hasLine ? xEnd : null,
-        yEnd: hasLine ? (flipY ? yEnd : 1 - yEnd) : null,
+        y: plotY(Number(point.y)),
+        ...bandEnd(point, plotY),
         series: Array.isArray(data[String(point.pos)]) ? data[String(point.pos)] : [],
-        threshold: point.threshold != null && Number.isFinite(threshold) ? threshold : null,
+        threshold: Number.isFinite(threshold) ? threshold : null,
         name: point.name ?? null,
         device: point.device ?? null,
         label: point.label ?? null,

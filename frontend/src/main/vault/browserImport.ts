@@ -13,12 +13,34 @@ import type { Item, ItemMeta, ItemSecret } from './vaultClient';
  * one typed into the dialog (vaultClient.createItem).
  */
 
+/**
+ * A quoted field from `start` (just after its opening quote): its text, a
+ * doubled quote read as one, and where the text goes on after its closing
+ * quote. Without a closing quote it runs to the end of the text.
+ */
+const readQuoted = (source: string, start: number): [string, number] => {
+  let value = '';
+  let index = start;
+  while (index < source.length) {
+    const char = source[index];
+    if (char !== '"') {
+      value += char;
+      index += 1;
+    } else if (source[index + 1] === '"') {
+      value += '"';
+      index += 2;
+    } else {
+      return [value, index + 1];
+    }
+  }
+  return [value, index];
+};
+
 /** The rows of a CSV text (RFC 4180): quoted fields, doubled quotes, line breaks inside quotes. Empty lines are left out. */
 export const parseCsv = (text: string): string[][] => {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
-  let quoted = false;
   const endRow = () => {
     row.push(field);
     field = '';
@@ -29,24 +51,18 @@ export const parseCsv = (text: string): string[][] => {
   };
   // A byte order mark is no part of the first column's name.
   const source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-  for (let index = 0; index < source.length; index += 1) {
+  let index = 0;
+  while (index < source.length) {
     const char = source[index];
-    if (quoted) {
-      if (char !== '"') {
-        field += char;
-      } else if (source[index + 1] === '"') {
-        field += '"';
-        index += 1;
-      } else {
-        quoted = false;
-      }
-    } else if (char === '"' && field === '') {
-      quoted = true;
+    index += 1;
+    if (char === '"' && field === '') {
+      [field, index] = readQuoted(source, index);
     } else if (char === ',') {
       row.push(field);
       field = '';
     } else if (char === '\n' || char === '\r') {
-      if (char === '\r' && source[index + 1] === '\n') {
+      // CR LF is one line break.
+      if (char === '\r' && source[index] === '\n') {
         index += 1;
       }
       endRow();

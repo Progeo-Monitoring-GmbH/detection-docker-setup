@@ -72,8 +72,20 @@ export function fillLogin(
     passwords.find((input) => input.autocomplete !== 'new-password') ??
     null;
 
-  let usernameField: HTMLInputElement | null = null;
-  if (passwordField) {
+  const findUsername = (): HTMLInputElement | null => {
+    if (!passwordField) {
+      // A login in two steps: the first page asks for the name only.
+      return (
+        candidates.find(
+          (input) =>
+            isText(input) &&
+            (input.type.toLowerCase() === 'email' ||
+              /user|login|email|e-mail|benutzer|kennung|account/.test(
+                hint(input),
+              )),
+        ) ?? null
+      );
+    }
     // The text field before the password - in its form, if it has one.
     const before = candidates
       .slice(0, candidates.indexOf(passwordField))
@@ -81,20 +93,9 @@ export function fillLogin(
     const sameForm = before.filter(
       (input) => input.form === passwordField.form,
     );
-    usernameField =
-      (passwordField.form ? sameForm : before).slice(-1)[0] ?? null;
-  } else {
-    // A login in two steps: the first page asks for the name only.
-    usernameField =
-      candidates.find(
-        (input) =>
-          isText(input) &&
-          (input.type.toLowerCase() === 'email' ||
-            /user|login|email|e-mail|benutzer|kennung|account/.test(
-              hint(input),
-            )),
-      ) ?? null;
-  }
+    return (passwordField.form ? sameForm : before).slice(-1)[0] ?? null;
+  };
+  const usernameField = findUsername();
 
   const write = (input: HTMLInputElement, value: string) => {
     // The prototype's setter: pages built with React and the like replace

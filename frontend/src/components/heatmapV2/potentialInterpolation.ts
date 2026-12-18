@@ -114,6 +114,51 @@ export function fit(points: Site[], smoothing = 0): Model {
 
 type Blend = (t: number[], u: number, v: number, w: number, x: number, y: number) => number
 
+/** Whether v lies in (or on) the circumcircle of the counter-clockwise triangle a, b, c. */
+function inCircumcircle(a: Point2, b: Point2, c: Point2, v: Point2): boolean {
+  const ax = a.x - v.x
+  const ay = a.y - v.y
+  const bx = b.x - v.x
+  const by = b.y - v.y
+  const cx = c.x - v.x
+  const cy = c.y - v.y
+  const det =
+    (ax * ax + ay * ay) * (bx * cy - by * cx) - (bx * bx + by * by) * (ax * cy - ay * cx) + (cx * cx + cy * cy) * (ax * by - ay * bx)
+  return det >= -1e-14
+}
+
+/** Adds the edge a-b to the cavity's boundary - or drops it when a second removed triangle shares it. */
+function toggleEdge(edges: Map<string, [number, number]>, a: number, b: number) {
+  const key = Math.min(a, b) + ',' + Math.max(a, b)
+  if (edges.has(key)) edges.delete(key)
+  else edges.set(key, [a, b])
+}
+
+/** Bowyer-Watson step: the triangles whose circumcircle holds p[i] give way to a fan from p[i] to their cavity's boundary. */
+function insertSite(triangles: number[][], p: Point2[], i: number): number[][] {
+  const edges = new Map<string, [number, number]>()
+  const remaining: number[][] = []
+  for (const t of triangles) {
+    if (!inCircumcircle(p[t[0]], p[t[1]], p[t[2]], p[i])) {
+      remaining.push(t)
+      continue
+    }
+    for (let j = 0; j < 3; j++) toggleEdge(edges, t[j], t[(j + 1) % 3])
+  }
+  for (const [a, b] of edges.values()) {
+    const area = cross(p[a], p[b], p[i])
+    if (Math.abs(area) > 1e-14) remaining.push(area > 0 ? [a, b, i] : [b, a, i])
+  }
+  return remaining
+}
+
+/** Delaunay triangles of p[0..n) - p[n..n+2] is the super triangle, its corners are left out. */
+function delaunay(p: Point2[], n: number): number[][] {
+  let triangles = [[n, n + 1, n + 2]]
+  for (let i = 0; i < n; i++) triangles = insertSite(triangles, p, i)
+  return triangles.filter((t) => t.every((i) => i < n))
+}
+
 /** Delaunay (Bowyer-Watson), then barycentric linear interpolation - or `blend` per triangle. */
 function fitLinear(points: Site[], blend?: Blend): Model {
   const h = hull(points)
@@ -126,44 +171,7 @@ function fitLinear(points: Site[], blend?: Blend): Model {
   }))
   const n = p.length
   p.push({ x: -4096, y: -2048 }, { x: 4096, y: -2048 }, { x: 0, y: 4096 })
-  let triangles = [[n, n + 1, n + 2]]
-  const circleContains = (t: number[], v: Point2) => {
-    const a = p[t[0]]
-    const b = p[t[1]]
-    const c = p[t[2]]
-    const ax = a.x - v.x
-    const ay = a.y - v.y
-    const bx = b.x - v.x
-    const by = b.y - v.y
-    const cx = c.x - v.x
-    const cy = c.y - v.y
-    const det =
-      (ax * ax + ay * ay) * (bx * cy - by * cx) - (bx * bx + by * by) * (ax * cy - ay * cx) + (cx * cx + cy * cy) * (ax * by - ay * bx)
-    return det >= -1e-14
-  }
-  for (let i = 0; i < n; i++) {
-    const edges = new Map<string, [number, number]>()
-    const remaining: number[][] = []
-    for (const t of triangles) {
-      if (!circleContains(t, p[i])) {
-        remaining.push(t)
-        continue
-      }
-      for (let j = 0; j < 3; j++) {
-        const a = t[j]
-        const b = t[(j + 1) % 3]
-        const key = Math.min(a, b) + ',' + Math.max(a, b)
-        if (edges.has(key)) edges.delete(key)
-        else edges.set(key, [a, b])
-      }
-    }
-    for (const [a, b] of edges.values()) {
-      const area = cross(p[a], p[b], p[i])
-      if (Math.abs(area) > 1e-14) remaining.push(area > 0 ? [a, b, i] : [b, a, i])
-    }
-    triangles = remaining
-  }
-  triangles = triangles.filter((t) => t.every((i) => i < n))
+  const triangles = delaunay(p, n)
   if (!triangles.length) throw Error('Keine gültige Dreieckszerlegung möglich.')
   return {
     hull: h,
@@ -490,6 +498,52 @@ export function raster(job: RasterJob, fitted: Model, domain: Support): Grid {
 
 export type Peak = { x: number; y: number; value: number; edge: boolean }
 
+type Plateau = { cells: number[]; top: boolean; lower: boolean; edge: boolean }
+
+/** Whether the cell column x, row y lies on the raster. */
+const inRaster = (grid: Grid, x: number, y: number) => x >= 0 && x < grid.width && y >= 0 && y < grid.height
+
+/**
+ * The plateau of cell i - its 8-connected cells within `tol` of its value,
+ * marked in `seen` - and whether no neighbour is higher (top), one is lower,
+ * and it touches the raster's or the mask's edge.
+ */
+function plateauAt(grid: Grid, i: number, tol: number, seen: Uint8Array): Plateau {
+  const { width: w, values: v, mask } = grid
+  const cells = [i]
+  seen[i] = 1
+  let top = true
+  let lower = false
+  let edge = false
+  for (let j = 0; j < cells.length; j++) {
+    const z = cells[j]
+    const x = z % w
+    const y = Math.floor(z / w)
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const t = z + dy * w + dx
+        if (!inRaster(grid, x + dx, y + dy) || !mask[t]) edge = true
+        else if (v[t] > v[i] + tol) top = false
+        else if (v[t] < v[i] - tol) lower = true
+        else if (!seen[t]) {
+          seen[t] = 1
+          cells.push(t)
+        }
+      }
+  }
+  return { cells, top, lower, edge }
+}
+
+/** The highest peaks first, each at least `distance` from those kept - at most five. */
+function spreadPeaks(list: Peak[], distance: number): Peak[] {
+  const best: Peak[] = []
+  for (const p of list.sort((a, b) => b.value - a.value)) {
+    if (best.every((q) => Math.hypot(p.x - q.x, p.y - q.y) >= distance)) best.push(p)
+    if (best.length === 5) break
+  }
+  return best
+}
+
 /** Up to five local raster maxima (plateaus), at least 0.5·spacing apart, highest first. */
 export function maxima(grid: Grid, job: { points: Site[]; k: Calibration; spacing: number }): Peak[] {
   const { width: w, height: h, values: v, mask } = grid
@@ -499,45 +553,18 @@ export function maxima(grid: Grid, job: { points: Site[]; k: Calibration; spacin
   const seen = new Uint8Array(v.length)
   for (let i = 0; i < v.length; i++) {
     if (!mask[i] || seen[i]) continue
-    const plateau = [i]
-    seen[i] = 1
-    let top = true
-    let lower = false
-    let edge = false
-    for (let j = 0; j < plateau.length; j++) {
-      const z = plateau[j]
-      const x = z % w
-      const y = Math.floor(z / w)
-      for (let dy = -1; dy <= 1; dy++)
-        for (let dx = -1; dx <= 1; dx++) {
-          const t = z + dy * w + dx
-          if (x + dx < 0 || x + dx >= w || y + dy < 0 || y + dy >= h || !mask[t]) {
-            edge = true
-            continue
-          }
-          if (v[t] > v[i] + tol) top = false
-          else if (v[t] < v[i] - tol) lower = true
-          else if (!seen[t]) {
-            seen[t] = 1
-            plateau.push(t)
-          }
-        }
-    }
-    if (!top || !lower) continue
-    const z = plateau[Math.floor(plateau.length / 2)]
+    const plateau = plateauAt(grid, i, tol, seen)
+    if (!plateau.top || !plateau.lower) continue
+    // The plateau's middle cell (in fill order) stands for it.
+    const z = plateau.cells[Math.floor(plateau.cells.length / 2)]
     list.push({
       x: k[0] + (((z % w) + 0.5) / w) * (k[1] - k[0]),
       y: k[3] - ((Math.floor(z / w) + 0.5) / h) * (k[3] - k[2]),
       value: v[z],
-      edge,
+      edge: plateau.edge,
     })
   }
-  const best: Peak[] = []
-  for (const p of list.sort((a, b) => b.value - a.value)) {
-    if (best.every((q) => Math.hypot(p.x - q.x, p.y - q.y) >= job.spacing * 0.5)) best.push(p)
-    if (best.length === 5) break
-  }
-  return best
+  return spreadPeaks(list, job.spacing * 0.5)
 }
 
 export type ValidationRow = { method: Method; sum: number; max: number }

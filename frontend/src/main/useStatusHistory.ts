@@ -145,19 +145,15 @@ type HistoryArgs = {
 };
 
 /**
- * The histories loaded: the whole history for a period (the plan's frames
- * and the Zeitreihe are cut out of it, no request) - "Letzte Messung" needs
- * ten small frames (?latest=1) and reloads just those on new data - each
- * also in the picked heat profile (staff), only for the plan.
- *
- * The whole history of a large location takes seconds (megabytes): first
- * only the shown range is loaded (recentWindow, without waiting for the
- * measurement range) and shown, the whole history is asked for once that is
- * there - not alongside, the server would compute both at once - and
- * replaces it. A location visited before in this tab shows its last whole
- * history at once instead (historyCache.ts) and asks only for the fresh one.
+ * The whole history for a period (|WP - EP|). The whole history of a large
+ * location takes seconds (megabytes): first only the shown range is loaded
+ * (recentWindow, without waiting for the measurement range) and shown, the
+ * whole history is asked for once that is there - not alongside, the server
+ * would compute both at once - and replaces it. A location visited before in
+ * this tab shows its last whole history at once instead (historyCache.ts)
+ * and asks only for the fresh one. `periodSpec`: the window asked for.
  */
-const useHistorySources = (
+const usePeriodHistory = (
   {
     locationId,
     demo,
@@ -165,15 +161,11 @@ const useHistorySources = (
     isLatest,
     rangeDays,
     openedAt,
-    heatProfile,
     rangeRevision,
-    liveRevision,
     kind,
   }: HistoryArgs,
   historySpec: HeatmapWindow | null,
 ) => {
-  const latestSpec = isLatest && !isSmartexIo ? 'latest' : null;
-  const withProfile = heatProfile !== 'diff';
   const { user, viewAsUser } = useAuth();
   const periodKey = isSmartexIo ? null : historyCacheKey(user as { user_id?: unknown } | null, viewAsUser, demo, locationId, 'diff', kind);
   // The whole history has arrived once (or is kept from the last visit) -
@@ -206,7 +198,20 @@ const useHistorySources = (
     setPeriodLoaded(true);
   }
   // Without a range window (kept history, refused) only the whole one counts.
-  const periodShown = periodHere || recentSpec === null ? period : recent;
+  return { period: periodHere || recentSpec === null ? period : recent, periodSpec };
+};
+
+/**
+ * The histories loaded: the whole history for a period (usePeriodHistory -
+ * the plan's frames and the Zeitreihe are cut out of it, no request) -
+ * "Letzte Messung" needs ten small frames (?latest=1) and reloads just those
+ * on new data - each also in the picked heat profile (staff), only for the plan.
+ */
+const useHistorySources = (args: HistoryArgs, historySpec: HeatmapWindow | null) => {
+  const { locationId, demo, isSmartexIo, isLatest, heatProfile, rangeRevision, liveRevision, kind } = args;
+  const latestSpec = isLatest && !isSmartexIo ? 'latest' : null;
+  const withProfile = heatProfile !== 'diff';
+  const { period: periodShown, periodSpec } = usePeriodHistory(args, historySpec);
   const periodProfile = useLocationHistory(
     locationId,
     demo,

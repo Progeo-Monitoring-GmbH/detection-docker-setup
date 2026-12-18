@@ -134,18 +134,20 @@ export const canvasCaps = (input: {
   // Editing stored measure points (D / O / L / I) - not while placing by hand.
   const pointsEditable = alignable && input.locationId != null;
   const hasItems = input.itemCount > 0;
+  const itemsEditable = pointsEditable && hasItems;
   const canPlace = pointsEditable && input.onPointsPlaced != null && input.lageplanId != null;
+  const itemsPlaceable = canPlace && hasItems;
   return {
     canAlign: alignable && input.itemCount >= input.alignPins,
     canAutoAlign: alignable && hasItems && storedPlan,
     canScale: panel && input.onSaveScale != null,
     canEditImage: panel && input.onImageEdited != null && storedPlan,
-    canRemovePoints: pointsEditable && input.onPointsRemoved != null && hasItems,
-    canCut: pointsEditable && input.onCut != null && hasItems,
+    canRemovePoints: itemsEditable && input.onPointsRemoved != null,
+    canCut: itemsEditable && input.onCut != null,
     canPlace,
-    canGroup: canPlace && hasItems,
+    canGroup: itemsPlaceable,
     canInsert: canPlace && input.cutCount > 0,
-    canMoveEnds: canPlace && hasItems && Boolean(input.lineMode),
+    canMoveEnds: itemsPlaceable && Boolean(input.lineMode),
   };
 };
 

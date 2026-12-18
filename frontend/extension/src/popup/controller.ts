@@ -91,6 +91,9 @@ export type State =
       notice: UnlockActivity | null;
     };
 
+/** Why the vault is locked - shown with the master password field. */
+type LockedBy = Extract<State, { view: 'locked' }>['lockedBy'];
+
 const FALLBACK_IDLE_SECONDS = 300;
 const FALLBACK_MAX_SECONDS = 8 * 3600;
 
@@ -149,45 +152,66 @@ export class PopupController {
     );
     this.client = client;
 
-    let lockedBy: 'idle' | 'server' | null = null;
-    if (snapshot) {
-      const own = snapshot.userId === userId;
-      if (own && Date.now() < deadlineOf(snapshot)) {
-        try {
-          client.restoreUnlocked(snapshot);
-          this.idleMs = snapshot.idleMs;
-          this.expiresAt = snapshot.expiresAt;
-        } catch {
-          await env.clearSnapshot();
-        }
-      } else {
-        // Its time is up, or it is another user's.
-        await endSnapshot(snapshot, env.transport);
-        lockedBy = own ? 'idle' : null;
-      }
-    }
+    const lockedBy = snapshot ? await this.resume(client, snapshot, userId) : null;
     const restored = client.unlocked;
 
     try {
-      const status = await client.status();
-      if (status.policy.two_factor_required && !status.two_factor_enabled) {
-        this.block('two_factor');
-      } else if (!status.enrolled) {
-        this.block('not_enrolled');
-      } else if (client.unlocked) {
-        await this.showOffers();
-      } else {
-        if (restored) {
-          // The server ended the session meanwhile.
-          await env.clearSnapshot();
-          lockedBy = 'server';
-        }
-        this.set({ view: 'locked', username: this.username, lockedBy });
-      }
+      await this.showStatus(client, restored, lockedBy);
     } catch (error) {
       await this.failed(error);
     }
   };
+
+  /**
+   * The unlocked vault an earlier popup kept: taken up again while its time
+   * lasts. Else it is ended - the lock it says why (null: nothing to say).
+   */
+  private async resume(
+    client: ExtensionVaultClient,
+    snapshot: Snapshot,
+    userId: number,
+  ): Promise<LockedBy> {
+    const own = snapshot.userId === userId;
+    if (own && Date.now() < deadlineOf(snapshot)) {
+      try {
+        client.restoreUnlocked(snapshot);
+        this.idleMs = snapshot.idleMs;
+        this.expiresAt = snapshot.expiresAt;
+      } catch {
+        await this.env.clearSnapshot();
+      }
+      return null;
+    }
+    // Its time is up, or it is another user's.
+    await endSnapshot(snapshot, this.env.transport);
+    return own ? 'idle' : null;
+  }
+
+  /** What the server says about the user's vault: blocked, the logins for the page, or locked. */
+  private async showStatus(
+    client: ExtensionVaultClient,
+    restored: boolean,
+    lockedBy: LockedBy,
+  ) {
+    const status = await client.status();
+    if (status.policy.two_factor_required && !status.two_factor_enabled) {
+      this.block('two_factor');
+    } else if (!status.enrolled) {
+      this.block('not_enrolled');
+    } else if (client.unlocked) {
+      await this.showOffers();
+    } else {
+      if (restored) {
+        // The server ended the session meanwhile.
+        await this.env.clearSnapshot();
+      }
+      this.set({
+        view: 'locked',
+        username: this.username,
+        lockedBy: restored ? 'server' : lockedBy,
+      });
+    }
+  }
 
   private block(
     reason: 'two_factor' | 'not_enrolled' | 'error',

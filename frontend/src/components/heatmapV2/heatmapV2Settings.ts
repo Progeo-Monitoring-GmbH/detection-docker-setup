@@ -2,7 +2,7 @@
  * HeatmapV2.tsx, its controls (HeatmapV2Controls.tsx) and its hooks. */
 import { DEFAULT_COLOR, type ColorSettings } from './heatmapV2Model';
 import { DEFAULT_LAMBDA, DEFAULT_LOCAL_COUNT, type Method } from './potentialInterpolation';
-import type { MapLayers } from './HeatmapV2Map';
+import type { MapLayers } from './heatmapV2MapCanvas';
 
 export const DAY_MS = 86_400_000;
 

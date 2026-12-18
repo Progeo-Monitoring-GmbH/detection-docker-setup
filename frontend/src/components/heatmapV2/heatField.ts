@@ -278,25 +278,24 @@ export const buildField = (sites: Site[], fit: Fit, limits: Limits = NO_LIMITS):
   };
 
   const hulls = parts.map((part) => (part.polygon ? null : hull(part.sites)));
+  /** Whether p lies in part i: inside its area's outline, else inside its points' hull. */
+  const covers = (i: number, p: Point2) => {
+    const { polygon, box } = parts[i];
+    return polygon ? inBox(box!, p) && insidePolygon(polygon, p) : inside(p, hulls[i]!);
+  };
+  // Of the parts covering (x, y) with a finite value, the one with the densest points wins.
   const sample = (x: number, y: number) => {
     const p = { x, y };
     if (cutOut(p)) return null;
     let best: { value: number; coverage: number } | null = null;
-    let candidates = 0;
     for (let i = 0; i < parts.length; i += 1) {
-      const part = parts[i];
-      if (part.polygon) {
-        if (!inBox(part.box!, p) || !insidePolygon(part.polygon, p)) continue;
-      } else if (!inside(p, hulls[i]!)) continue;
-      const m = modelAt(part, p);
-      if (!m) continue;
-      const value = m.evaluate(x, y);
+      if (!covers(i, p)) continue;
+      const value = modelAt(parts[i], p)?.evaluate(x, y) ?? Number.NaN;
       if (!Number.isFinite(value)) continue;
-      const density = coverage(part.sites, x, y, spacing);
-      candidates += 1;
+      const density = coverage(parts[i].sites, x, y, spacing);
       if (!best || density > best.coverage) best = { value, coverage: density };
     }
-    return candidates ? best : null;
+    return best;
   };
 
   return {

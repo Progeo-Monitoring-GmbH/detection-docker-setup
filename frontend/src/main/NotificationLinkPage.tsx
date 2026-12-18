@@ -1,26 +1,28 @@
-import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import axiosConfig from '../axiosConfig';
+import type { TFunction } from 'i18next';
 import AuthPage, { AuthLinks, authButtonClass } from '../components/auth/AuthPage';
-
-type LinkInfo = {
-  kind: 'offline' | 'alarm';
-  project_nr: number;
-  project_name: string;
-  case_number: string;
-  state: 'open' | 'resolved';
-  resolution: string;
-  acknowledged: boolean;
-  unsubscribed: boolean;
-  address: string;
-};
-
-type Action = 'acknowledge' | 'unsubscribe';
+import {
+  kindTextsOf,
+  type LinkAction,
+  type LinkInfo,
+  useNotificationLink,
+} from './useNotificationLink';
 
 /** The link's action: ?action=acknowledge|unsubscribe. */
-const actionOf = (params: URLSearchParams): Action =>
+const actionOf = (params: URLSearchParams): LinkAction =>
   params.get('action') === 'unsubscribe' ? 'unsubscribe' : 'acknowledge';
+
+/** What the page says before the button (`done`: the action was just taken). */
+const introOf = (t: TFunction, info: LinkInfo, action: LinkAction, done: string) => {
+  if (action === 'unsubscribe') {
+    return info.unsubscribed && !done
+      ? t('notification_link_already_unsubscribed')
+      : t('notification_link_unsubscribe_intro', { kind: t(kindTextsOf(info.kind).kind), project: info.project_nr });
+  }
+  const texts = kindTextsOf(info.kind);
+  return info.state === 'resolved' ? t(texts.resolved) : t(texts.intro);
+};
 
 /**
  * Target of the acknowledge / unsubscribe links in notification mails
@@ -34,54 +36,8 @@ const NotificationLinkPage = () => {
   const { token } = useParams();
   const [params] = useSearchParams();
   const { t } = useTranslation();
-  const [info, setInfo] = useState<LinkInfo | null>(null);
-  const [invalid, setInvalid] = useState(!token);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [done, setDone] = useState<string>('');
-  const [action, setAction] = useState<Action>(actionOf(params));
-
-  useEffect(() => {
-    if (!token) {
-      return;
-    }
-    void axiosConfig.perform_post(
-      undefined,
-      '/api/auth-support/notifications/check/',
-      { token },
-      (response) => setInfo(response.data as LinkInfo),
-      () => setInvalid(true),
-    );
-  }, [token]);
-
-  const run = () => {
-    setBusy(true);
-    setError('');
-    const url = action === 'unsubscribe'
-      ? '/api/auth-support/notifications/unsubscribe/'
-      : '/api/auth-support/notifications/acknowledge/';
-    void axiosConfig.perform_post(
-      undefined,
-      url,
-      { token },
-      (response) => {
-        setBusy(false);
-        const data = response.data as LinkInfo & { state?: string; recipients_left?: boolean };
-        setInfo(data);
-        if (action === 'unsubscribe') {
-          setDone(t('notification_link_unsubscribed'));
-        } else if (data.kind === 'alarm') {
-          setDone(t('notification_link_alarm_acknowledged'));
-        } else {
-          setDone(t('notification_link_offline_acknowledged'));
-        }
-      },
-      (err) => {
-        setBusy(false);
-        setError(err?.response?.status === 429 ? t('auth_too_many_requests') : t('notification_link_failed'));
-      },
-    );
-  };
+  const { info, invalid, busy, error, done, action, run, switchToUnsubscribe } =
+    useNotificationLink(token, actionOf(params));
 
   if (invalid) {
     return (
@@ -98,27 +54,10 @@ const NotificationLinkPage = () => {
     return <AuthPage title={t('notification_link_title')} testId="page-notification-link" />;
   }
 
-  const kindLabel = info.kind === 'alarm' ? t('notification_kind_alarm') : t('notification_kind_offline');
-  const resolved = info.state === 'resolved';
-  let intro: string;
-  if (action === 'unsubscribe') {
-    intro = info.unsubscribed && !done
-      ? t('notification_link_already_unsubscribed')
-      : t('notification_link_unsubscribe_intro', { kind: kindLabel, project: info.project_nr });
-  } else if (info.kind === 'alarm') {
-    intro = resolved ? t('notification_link_alarm_already_done') : t('notification_link_alarm_intro');
-  } else {
-    intro = resolved ? t('notification_link_offline_resolved') : t('notification_link_offline_intro');
-  }
-  const canAct = !done && (action === 'unsubscribe' ? !info.unsubscribed : !resolved);
-  let buttonLabel: string;
-  if (action === 'unsubscribe') {
-    buttonLabel = t('notification_link_unsubscribe_button');
-  } else if (info.kind === 'alarm') {
-    buttonLabel = t('notification_link_alarm_button');
-  } else {
-    buttonLabel = t('notification_link_offline_button');
-  }
+  const unsubscribing = action === 'unsubscribe';
+  const kindLabel = t(kindTextsOf(info.kind).kind);
+  const canAct = !done && (unsubscribing ? !info.unsubscribed : info.state !== 'resolved');
+  const buttonLabel = unsubscribing ? t('notification_link_unsubscribe_button') : t(kindTextsOf(info.kind).button);
 
   return (
     <AuthPage title={t('notification_link_title')} testId="page-notification-link">
@@ -130,7 +69,7 @@ const NotificationLinkPage = () => {
       {done ? (
         <p data-testid="notification-link-done">{done}</p>
       ) : (
-        <p className="auth-muted" data-testid="notification-link-intro">{intro}</p>
+        <p className="auth-muted" data-testid="notification-link-intro">{introOf(t, info, action, done)}</p>
       )}
       {error && <p className="auth-error" data-testid="notification-link-error">{error}</p>}
       {canAct && (
@@ -138,18 +77,18 @@ const NotificationLinkPage = () => {
           type="button"
           disabled={busy}
           onClick={run}
-          className={authButtonClass(busy, action === 'unsubscribe', 'auth-button--block')}
+          className={authButtonClass(busy, unsubscribing, 'auth-button--block')}
           data-testid="notification-link-submit"
         >
           {buttonLabel}
         </button>
       )}
       <AuthLinks>
-        {action === 'acknowledge' && !info.unsubscribed && (
+        {!unsubscribing && !info.unsubscribed && (
           <button
             type="button"
             className="btn btn-link p-0"
-            onClick={() => { setAction('unsubscribe'); setDone(''); }}
+            onClick={switchToUnsubscribe}
             data-testid="notification-link-switch-unsubscribe"
           >
             {t('notification_link_switch_unsubscribe')}
