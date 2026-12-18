@@ -25,7 +25,8 @@ def _changes(location):
 @pytest.mark.django_db
 def test_a_threshold_change_through_the_api_is_recorded_with_its_user(api_client, location,
                                                                       django_capture_on_commit_callbacks):
-    user = f.make_user(perms=PERMS, accounts=[location.account])
+    # Changing the location needs the edit permission on top.
+    user = f.make_user(perms=(*PERMS, "module_locations_edit"), accounts=[location.account])
     api_client.force_authenticate(user=user)
 
     with django_capture_on_commit_callbacks(execute=True):
@@ -117,4 +118,6 @@ def test_the_endpoint_needs_access_to_the_location(api_client, location):
 
     response = api_client.get(f"/v1/location/{location.pk}/setting-changes/")
 
-    assert response.status_code in (403, 404)
+    # Like every location action: an unknown and a foreign location look the same.
+    assert response.status_code == 400
+    assert response.json().get("reason") == "Location not found"
