@@ -912,6 +912,14 @@ const en = {
   tfa_password_wrong: 'Current password is incorrect',
   tfa_already_enabled: 'Two-factor authentication is already set up.',
   login_pattern: 'Log in with a pattern',
+  login_qr_scan: 'Log in with QR code',
+  qr_scan_title: 'Scan QR code',
+  qr_scan_intro: 'Hold the camera over your login QR code.',
+  qr_scan_starting: 'Starting the camera …',
+  qr_scan_denied:
+    'No access to the camera. Allow it in your browser settings or log in with e-mail and password.',
+  qr_scan_unavailable: 'The camera could not be started. Log in with e-mail and password instead.',
+  qr_scan_foreign: 'This is not a login QR code.',
   pattern_login_title: 'Log in with a pattern',
   pattern_login_intro:
     'Draw your pattern in one stroke - no email address is needed.',

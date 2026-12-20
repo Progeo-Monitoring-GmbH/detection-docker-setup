@@ -313,6 +313,48 @@
   margin-top: 22px;
 }
 
+/* -- QR code scanner (main/QrScanLogin.tsx) ------------------------------- */
+
+/* The camera picture, square, with a frame where the code goes. */
+.auth-qr-scan {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--progeo-radius-panel);
+  background: #1f1d1d;
+}
+
+.auth-qr-scan-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.auth-qr-scan-frame {
+  position: absolute;
+  inset: 15%;
+  border: 3px solid rgba(255, 255, 255, 0.85);
+  border-radius: 12px;
+  box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.auth-qr-scan-starting {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 13px;
+}
+
+.auth-qr-scan-note {
+  margin: 12px 0 0;
+  text-align: center;
+}
+
 /* DE | EN in the card's top right corner (LanguageSwitch). */
 .auth-language {
   position: absolute;

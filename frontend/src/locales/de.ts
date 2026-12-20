@@ -951,6 +951,15 @@ const de: Record<keyof typeof en, string> = {
   tfa_already_enabled:
     'Die Zwei-Faktor-Anmeldung ist bereits eingerichtet.',
   login_pattern: 'Mit Muster anmelden',
+  login_qr_scan: 'Mit QR-Code anmelden',
+  qr_scan_title: 'QR-Code scannen',
+  qr_scan_intro: 'Halten Sie die Kamera auf Ihren Anmelde-QR-Code.',
+  qr_scan_starting: 'Kamera wird gestartet …',
+  qr_scan_denied:
+    'Kein Zugriff auf die Kamera. Erlauben Sie ihn in den Browser-Einstellungen oder melden Sie sich mit E-Mail und Passwort an.',
+  qr_scan_unavailable:
+    'Die Kamera konnte nicht gestartet werden. Melden Sie sich stattdessen mit E-Mail und Passwort an.',
+  qr_scan_foreign: 'Das ist kein Anmelde-QR-Code.',
   pattern_login_title: 'Mit Muster anmelden',
   pattern_login_intro:
     'Zeichnen Sie Ihr Muster in einem Zug - eine E-Mail-Adresse ist nicht nötig.',

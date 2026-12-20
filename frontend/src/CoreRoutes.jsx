@@ -38,6 +38,7 @@ const ModuleQrLogin = React.lazy(
   () => import('./main/manusensor/ModuleQrLogin.tsx'),
 );
 const PatternLogin = React.lazy(() => import('./main/PatternLogin.tsx'));
+const QrScanLogin = React.lazy(() => import('./main/QrScanLogin.tsx'));
 const NotificationLinkPage = React.lazy(
   () => import('./main/NotificationLinkPage.tsx'),
 );
@@ -195,6 +196,8 @@ const CoreRoutes = () => {
       <Route path="/login/qr/" element={<QrLogin />} />
       {/* The QR code on a measuring module (#<token>): logs in, reserves the module (/manusensor/). */}
       <Route path="/manusensor/qr/" element={<ModuleQrLogin />} />
+      {/* Scan one of those QR codes with the camera (login page, touch devices). */}
+      <Route path="/login/scan" element={<QrScanLogin />} />
       {/* Login by drawing a pattern - where PATTERN_LOGIN_ENABLED is set. */}
       <Route path="/login/pattern" element={<PatternLogin />} />
       {/* Acknowledge / unsubscribe links of notification mails - no login. */}

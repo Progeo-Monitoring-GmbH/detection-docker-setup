@@ -9,6 +9,7 @@ import { useLoginOptions } from '../../main/loginOptions';
 import { useRetryCountdown } from '../../main/loginThrottle';
 import { isLoginPath } from '../../internalPath';
 import AuthPage, { AuthLinks, authButtonClass } from './AuthPage';
+import { useCanScanQr } from './qrScan';
 
 /**
  * The portal's login: a card with the ProGeo logo and the sign-in form,
@@ -20,7 +21,9 @@ import AuthPage, { AuthLinks, authButtonClass } from './AuthPage';
  * are sent again with it (the form keeps their values meanwhile).
  *
  * Where the installation switched it on (PATTERN_LOGIN_ENABLED), a link
- * leads to the login by drawing a pattern (main/PatternLogin.tsx).
+ * leads to the login by drawing a pattern (main/PatternLogin.tsx). On
+ * phones and tablets another one scans a login QR code with the camera
+ * (main/QrScanLogin.tsx).
  *
  * After too many failed attempts the backend refuses the next ones for a
  * growing wait (429, main/loginThrottle.ts): the form counts it down and
@@ -44,6 +47,8 @@ const LoginForm = () => {
   // Login by drawing a pattern: only where the installation offers it.
   const loginOptions = useLoginOptions();
   const { search } = useLocation();
+  // Phones and tablets: scan a login QR code with the camera (/login/scan).
+  const canScanQr = useCanScanQr();
 
   const throttled = retryAfter > 0;
   const busy = formState.isSubmitting || throttled;
@@ -212,6 +217,11 @@ const LoginForm = () => {
       </form>
 
       <AuthLinks>
+        {canScanQr && (
+          <Link to="/login/scan" data-testid="login-qr-scan-link">
+            {t('login_qr_scan')}
+          </Link>
+        )}
         {loginOptions?.patternLogin && (
           <Link to={`/login/pattern${search}`} data-testid="login-pattern-link">
             {t('login_pattern')}

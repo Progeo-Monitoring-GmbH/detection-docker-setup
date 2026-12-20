@@ -75,6 +75,32 @@ describe('LoginForm', () => {
     expect(byTestId('login-pattern-link').getAttribute('href')).toBe('/login/pattern');
   });
 
+  it('offers scanning a login QR code only on touch devices with a camera', () => {
+    render();
+    expect(byTestId('login-qr-scan-link')).toBeNull();
+
+    const matchMedia = vi.fn((query) => ({
+      matches: query === '(pointer: coarse)',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    vi.stubGlobal('matchMedia', matchMedia);
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: () => Promise.reject(new Error('unused')) },
+    });
+    try {
+      act(() => root.unmount());
+      root = createRoot(container);
+      render();
+
+      expect(byTestId('login-qr-scan-link').getAttribute('href')).toBe('/login/scan');
+    } finally {
+      vi.unstubAllGlobals();
+      delete navigator.mediaDevices;
+    }
+  });
+
   it('shows the wrong-credentials error', async () => {
     auth.loginAction.mockResolvedValue('failed');
     render();
