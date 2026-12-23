@@ -313,7 +313,7 @@ services:
   # mas_init.py, in the Synapse image - the MAS image has no shell) and the
   # Signal bridge's config and appservice registration.
   progeo-matrix-init:
-    image: matrixdotorg/synapse:v1.167.0
+    image: matrixdotorg/synapse:v1.167.1
     container_name: progeo-matrix-init
     restart: 'no'
     profiles: ['messenger']
@@ -362,7 +362,7 @@ services:
   # of the Matrix server. Its only login is the ProGeo portal (OpenID Connect,
   # progeo/oidc.py) - every portal user gets an account on the first login.
   progeo-mas:
-    image: ghcr.io/element-hq/matrix-authentication-service:1.31.0
+    image: ghcr.io/element-hq/matrix-authentication-service:1.31.1
     container_name: progeo-mas
     restart: unless-stopped
     profiles: ['messenger']
@@ -383,7 +383,7 @@ services:
   # Matrix homeserver (Synapse) on MATRIX_DOMAIN. progeo-nginx terminates TLS;
   # the backend talks to http://progeo-matrix:8008. Logins: progeo-mas.
   progeo-matrix:
-    image: matrixdotorg/synapse:v1.167.0
+    image: matrixdotorg/synapse:v1.167.1
     container_name: progeo-matrix
     restart: unless-stopped
     profiles: ['messenger']
@@ -578,7 +578,7 @@ services:
       monitoring_net:
 
   progeo-alloy:
-    image: grafana/alloy:v1.22.1
+    image: grafana/alloy:v1.23.0
     container_name: progeo-alloy
     restart: unless-stopped
     profiles: ['monitoring']
