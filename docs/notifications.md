@@ -130,12 +130,12 @@ Preview the English mails with `python manage.py test_mail --templates --languag
 
 ## Mobile channel: SMS or ProGeo chat
 
-The notifications tab of an object has a card "Notifications on your phone" (`NotificationChannelCard`):
+SMS is the default. **ProGeo Chat** (our Matrix chat, only where the server has it) is set up in one dialog, for now offered to staff only: it signs the phone in by QR code, without a password, and at its end switches the messenger channel on for all of the user's subscriptions. WhatsApp is not offered (cost). Two ways lead to the dialog:
 
-1. The user enters the mobile number: a country code dropdown plus the number (`PhoneInput`).
-2. The user picks the channel: **SMS** (default) or **ProGeo Chat** (our Matrix chat, only where the server has it). WhatsApp is not offered (cost).
+- the banner on the notifications tab of an object (`MatrixPromoBanner`) - until they dismiss it or the chat is their primary channel
+- the button in Mein Konto (`MatrixChatSection`) - permanently (a new phone needs a login code, too)
 
-`POST /v1/user/notification-channel/ {mobile, channel}` stores the number. With SMS it switches the SMS channel on for every location the user gets notifications of (`notifications.switch_on_transport`), in addition to the channels chosen there. With the chat it opens the setup dialog; it signs the phone in by QR code, without a password, and at its end switches the messenger channel on for all of the user's subscriptions. Details: [docker/matrix/README.md](../docker/matrix/README.md).
+Details: [docker/matrix/README.md](../docker/matrix/README.md). `POST /v1/user/notification-channel/ {mobile, channel}` stores the mobile number; with SMS it also switches the SMS channel on for every location the user gets notifications of (`notifications.switch_on_transport`), in addition to the channels chosen there. The portal has no form for it at the moment.
 
 **Phone numbers** are stored in E.164 (`+4917112345678`, `helper/phone_numbers.py`): the user's mobile number, the object contact's phone and the access request's phone. A national number (`0171 …`) gets the German calling code. Values stored before stay as they are until they are changed; a new implausible number is refused (`phone_invalid`).
 

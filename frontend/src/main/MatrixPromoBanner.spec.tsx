@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
   user: { is_staff: false, is_superuser: false } as Record<string, unknown>,
-  permissions: new Set<string>(),
   matrix: { user_id: '@a:chat', homeserver: 'https://chat', apps: {}, connected_at: null, primary: false } as Record<
     string,
     unknown
@@ -16,9 +15,6 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock('../../hooks/CoreAuthProvider.tsx', () => ({ useAuth: () => ({ user: state.user }) }));
-vi.mock('../../hooks/usePermissions', () => ({
-  default: () => ({ hasPermission: (code: string) => state.permissions.has(code), isLoading: false }),
-}));
 vi.mock('../axiosConfig', () => ({
   default: {
     // The profile is a request shared with the top bar.
@@ -43,7 +39,6 @@ let root: Root;
 
 beforeEach(() => {
   state.user = { is_staff: false, is_superuser: false };
-  state.permissions = new Set();
   state.matrix = { user_id: '@a:chat', homeserver: 'https://chat', apps: {}, connected_at: null, primary: false };
   state.gets = 0;
   window.localStorage.clear();
@@ -69,15 +64,7 @@ describe('MatrixPromoBanner', () => {
     expect(container.querySelector('[data-testid="matrix-promo-open"]')!.textContent).toContain('matrix_setup_open');
   });
 
-  it('recommends it to customer admins', () => {
-    state.permissions = new Set(['module_customer_admin_enabled']);
-    render();
-
-    expect(banner()).not.toBeNull();
-  });
-
-  it('is not shown to other users - nor asks for their profile', () => {
-    state.permissions = new Set(['module_locations_enabled', 'module_locations_edit']);
+  it('is not shown to customers - nor asks for their profile', () => {
     render();
 
     expect(banner()).toBeNull();

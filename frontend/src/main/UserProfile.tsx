@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../hooks/CoreAuthProvider.tsx';
 import usePermissions from '../../hooks/usePermissions';
 import { isDemoUser } from './demo';
+import MatrixChatSection from './MatrixChatSection';
 import {
   useAccessRequest,
   useDeleteAccount,
@@ -51,13 +52,14 @@ type UserProfileModalProps = {
  * - The head shows the user's name (first + last, else the login name).
  * - Contact data: name, e-mail, mobile (PhoneInput, stored as E.164) and the
  *   language of the portal, the mails and the messenger messages.
- *   Messenger / ProGeo chat are not set up here.
  * - Access: "request access to another project" (a form mailed to the
  *   ProGeo staff, /v1/user/request-access/) and the password - buttons.
  * - Two-factor authentication: one button opens the setup dialog
  *   (TwoFactorSettings, with the current-password step).
  * - Login by pattern (only where the installation offers it,
  *   PATTERN_LOGIN_ENABLED): one button opens PatternLoginSettings.
+ * - ProGeo chat: one button opens the setup dialog with the login QR code for
+ *   Element X (MatrixChatSection).
  * - Delete account: self-service with a confirmation dialog that asks for
  *   the password (or a 2FA code for users without one).
  */
@@ -70,7 +72,9 @@ export const UserProfileModal = ({ show, onHide }: UserProfileModalProps) => {
   const form = useProfileForm(onHide, (data) =>
     qr.resetQrCode(Boolean(data.qr_code_exists)),
   );
-  const password = usePasswordForm(() => form.setHasUsablePassword(true));
+  const password = usePasswordForm(form.loginName, () =>
+    form.setHasUsablePassword(true),
+  );
   const link = usePasswordLink(form.email);
   const request = useAccessRequest();
   const del = useDeleteAccount(
@@ -160,6 +164,12 @@ export const UserProfileModal = ({ show, onHide }: UserProfileModalProps) => {
                   />
                 )}
                 {canShowQrCode && <QrCodeSection qr={qr} />}
+                {form.matrixAccount && (
+                  <MatrixChatSection
+                    account={form.matrixAccount}
+                    onAccountChange={form.setMatrixAccount}
+                  />
+                )}
                 <DeleteAccountSection onOpen={del.openDelete} />
               </>
             )}

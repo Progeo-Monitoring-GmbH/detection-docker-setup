@@ -3,7 +3,9 @@ import './kit.css';
 
 type PillButtonProps = {
   label: ReactNode;
-  onClick: () => void;
+  /** Not needed for a submit button: its form handles the submit. */
+  onClick?: () => void;
+  type?: 'button' | 'submit';
   active?: boolean;
   variant?: 'solid' | 'ghost' | 'accent' | 'surface';
   icon?: ReactNode;
@@ -32,6 +34,7 @@ type PillButtonProps = {
 const PillButton = ({
   label,
   onClick,
+  type = 'button',
   active = false,
   variant = 'solid',
   icon,
@@ -45,7 +48,7 @@ const PillButton = ({
   const classes = ['progeo-pill', `progeo-pill--${variant}`, active ? 'progeo-pill--active' : '', className];
   return (
     <button
-      type="button"
+      type={type}
       onClick={onClick}
       disabled={disabled}
       title={title}

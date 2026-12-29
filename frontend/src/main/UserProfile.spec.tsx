@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   profile: { username: 'erika', email: 'erika@progeo.com', language: 'de' } as Record<string, unknown>,
   qrFails: false,
   posts: [] as string[],
+  bodies: {} as Record<string, unknown>,
 }));
 vi.mock('../axiosConfig', () => ({
   default: {
@@ -27,11 +28,25 @@ vi.mock('../axiosConfig', () => ({
     perform_post: (
       _auth: unknown,
       url: string,
-      _data: unknown,
+      data: unknown,
       ok: (response: unknown) => void,
       failed: (error: unknown) => void,
     ) => {
       api.posts.push(url);
+      api.bodies[url] = data;
+      if (url === '/v1/user/password/change/') {
+        ok({ data: { access: 'a', refresh: 'r' } });
+      }
+      if (url === '/v1/user/matrix/qr/') {
+        ok({
+          data: {
+            link: 'https://mobile.element.io/element',
+            qr: QR,
+            expires_at: new Date(Date.now() + 600_000).toISOString(),
+            valid_seconds: 600,
+          },
+        });
+      }
       if (url === '/v1/user/password/link/') {
         ok({ data: { success: true, email: api.profile.email } });
       }
@@ -112,6 +127,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.unstubAllGlobals();
 });
 
 describe('login QR code in the user profile', () => {
@@ -244,5 +260,117 @@ describe('changing the password in the user profile', () => {
     expect(byTestId('user-profile-password-link')).toBeNull();
     click(byTestId('user-profile-change-password'));
     expect(byTestId('user-profile-current-password')).not.toBeNull();
+  });
+
+  describe("and the browser's saved password", () => {
+    const loginWithTokens = vi.fn();
+    const input = (id: string) => byTestId(id) as HTMLInputElement;
+    const type = (id: string, value: string) =>
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input(id), value);
+        input(id).dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    const openForm = () => {
+      hooks.auth = { user: { username: 'staff' }, canViewAsUser: true, loginWithTokens };
+      open({}, ['module_profile_mail_edit']);
+      click(byTestId('user-profile-change-password'));
+    };
+    const NEW_PASSWORD = 'Neu-Geheim-4711!x';
+    const save = () => {
+      type('user-profile-current-password', 'alt');
+      type('user-profile-new-password', NEW_PASSWORD);
+      type('user-profile-confirm-password', NEW_PASSWORD);
+      click(byTestId('user-profile-save-password'));
+    };
+
+    it('is a form that names the account and tells old and new password apart', () => {
+      openForm();
+      type('user-profile-email', 'getippt@progeo.com'); // not saved - not the login yet
+
+      const form = byTestId('user-profile-password-panel') as HTMLFormElement;
+      expect(form.tagName).toBe('FORM');
+      expect(input('user-profile-password-username').form).toBe(form);
+      expect(input('user-profile-password-username').autocomplete).toBe('username');
+      expect(input('user-profile-password-username').value).toBe('erika@progeo.com');
+      expect(input('user-profile-current-password').autocomplete).toBe('current-password');
+      expect(input('user-profile-new-password').autocomplete).toBe('new-password');
+      expect(input('user-profile-confirm-password').autocomplete).toBe('new-password');
+      expect((byTestId('user-profile-save-password') as HTMLButtonElement).type).toBe('submit');
+    });
+
+    it('offers the new password to the browser once it is saved', () => {
+      const store = vi.fn(() => Promise.resolve());
+      vi.stubGlobal('PasswordCredential', class { constructor(data: object) { Object.assign(this, data); } });
+      vi.stubGlobal('navigator', { credentials: { store } });
+      openForm();
+      expect(store).not.toHaveBeenCalled();
+      save();
+
+      expect(api.bodies['/v1/user/password/change/']).toEqual({ current_password: 'alt', new_password: NEW_PASSWORD });
+      expect(store).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id: 'erika@progeo.com', password: NEW_PASSWORD }),
+      );
+      expect(successes).toEqual(['profile_password_saved']);
+      expect(byTestId('user-profile-password-panel')).toBeNull();
+    });
+
+    it('saves it in browsers without PasswordCredential, too', () => {
+      openForm();
+      save();
+
+      expect(successes).toEqual(['profile_password_saved']);
+    });
+  });
+});
+
+describe('ProGeo chat in the user profile', () => {
+  const matrix = {
+    user_id: '@erika:matrix.progeo.com', homeserver: 'matrix.progeo.com', apps: {}, connected_at: null, primary: false,
+  };
+  const loginQr = () => byTestId('matrix-setup-login-qr') as HTMLImageElement | null;
+  const asStaff = () => {
+    hooks.auth = { user: { username: 'staff', is_staff: true }, canViewAsUser: true };
+  };
+
+  it('shows the login QR code for Element X - also when the chat is the primary channel already', () => {
+    asStaff();
+    open({ matrix: { ...matrix, connected_at: '2026-12-01T10:00:00Z', primary: true } }, []);
+    expect(byTestId('user-profile-chat-open')?.textContent).toContain('profile_chat_show_qr');
+    expect(api.posts).toEqual([]); // no code before the click
+
+    click(byTestId('user-profile-chat-open'));
+
+    expect(api.posts).toEqual(['/v1/user/matrix/qr/']);
+    expect(loginQr()?.getAttribute('src')).toBe(QR);
+  });
+
+  it('starts a new user with the app installation', () => {
+    asStaff();
+    open({ matrix }, []);
+    expect(byTestId('user-profile-chat-open')?.textContent).toContain('matrix_setup_open');
+
+    click(byTestId('user-profile-chat-open'));
+
+    expect(byTestId('matrix-setup-content-1')).not.toBeNull();
+    click(byTestId('matrix-setup-next-1'));
+    expect(loginQr()?.getAttribute('src')).toBe(QR);
+  });
+
+  it('is not offered to staff without a chat account (no chat server)', () => {
+    asStaff();
+    open({ matrix: null }, []);
+
+    expect(byTestId('user-profile-contact')).not.toBeNull();
+    expect(byTestId('user-profile-chat')).toBeNull();
+  });
+
+  it.each([
+    ['a customer admin', {}],
+    ['a customer who uses the chat already', { connected_at: '2026-12-01T10:00:00Z', primary: true }],
+  ])('is not offered to %s', (_who, state) => {
+    open({ matrix: { ...matrix, ...state } }, ['module_customer_admin_enabled']);
+
+    expect(byTestId('user-profile-contact')).not.toBeNull();
+    expect(byTestId('user-profile-chat')).toBeNull();
   });
 });

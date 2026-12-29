@@ -10,9 +10,11 @@ import {
   showInfoBar,
   showSuccessBar,
 } from '../components/ui/Snackbar.jsx';
+import { offerToSavePassword } from '../components/auth/savedPassword';
 import { evaluatePasswordStrength } from '../components/ui/PasswordStrengthMeter';
 import { isPhoneSavable } from '../components/ui/phone';
 import { isDemoReadOnlyError } from './demo';
+import type { MatrixAccount } from './MatrixSetupModal';
 import { serverErrorText } from './twoFactor';
 
 /*
@@ -34,6 +36,8 @@ type UserProfileResponse = {
   has_usable_password?: boolean;
   /** The user already has a login token: "QR-Code zeigen" instead of "QR-Code generieren". */
   qr_code_exists?: boolean;
+  /** The account on our Matrix server - null where there is none. */
+  matrix?: MatrixAccount | null;
 };
 
 /**
@@ -251,8 +255,8 @@ const usePasswordFormState = () => {
   };
 };
 
-/** The password form ('change' / 'set'); `onSaved` after a successful save. */
-export const usePasswordForm = (onSaved: () => void) => {
+/** The password form ('change' / 'set') of `loginName`; `onSaved` after a successful save. */
+export const usePasswordForm = (loginName: string, onSaved: () => void) => {
   const { auth, enqueueSnackbar, t } = useNotify();
   const [isSavingPassword, setIsSavingPassword] = React.useState(false);
   const {
@@ -280,6 +284,7 @@ export const usePasswordForm = (onSaved: () => void) => {
         if (response?.data?.access && response?.data?.refresh) {
           auth.loginWithTokens(response.data.access, response.data.refresh);
         }
+        offerToSavePassword(loginName, fields.newPassword);
         showSuccessBar(enqueueSnackbar, t('profile_password_saved'));
         resetPasswordForm();
         onSaved();
@@ -296,6 +301,7 @@ export const usePasswordForm = (onSaved: () => void) => {
   };
 
   return {
+    loginName,
     passwordMode,
     isSavingPassword,
     isPasswordInputValid: problem === null,
@@ -508,6 +514,9 @@ const useProfileLoader = (apply: (data: UserProfileResponse) => void) => {
   // The pattern login: offered to this account here / a pattern is set.
   const [patternAvailable, setPatternAvailable] = React.useState(false);
   const [patternSet, setPatternSet] = React.useState(false);
+  // As saved, not as typed in the contact data: what the browser's password manager knows.
+  const [loginName, setLoginName] = React.useState('');
+  const [matrixAccount, setMatrixAccount] = React.useState<MatrixAccount | null>(null);
 
   const loadProfile = React.useCallback(() => {
     setLoading(true);
@@ -520,6 +529,8 @@ const useProfileLoader = (apply: (data: UserProfileResponse) => void) => {
         setHasUsablePassword(data.has_usable_password !== false);
         setPatternAvailable(data.pattern_login?.available === true);
         setPatternSet(data.pattern_login?.set === true);
+        setLoginName(data.email || data.username || '');
+        setMatrixAccount(data.matrix || null);
         apply(data);
         setLoading(false);
       },
@@ -541,6 +552,9 @@ const useProfileLoader = (apply: (data: UserProfileResponse) => void) => {
     patternAvailable,
     patternSet,
     setPatternSet,
+    loginName,
+    matrixAccount,
+    setMatrixAccount,
     loadProfile,
   };
 };

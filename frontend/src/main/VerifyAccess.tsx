@@ -21,7 +21,7 @@ const useVerifyAccess = (token: string | undefined) => {
     '/api/auth-support/access-requests/verify/check/',
     'email',
   );
-  const { password, submit, setErrors, fieldProps } = useNewPassword();
+  const { password, submit, setErrors, fieldProps } = useNewPassword(identity);
 
   const onSubmit = (event: React.FormEvent) =>
     submit(

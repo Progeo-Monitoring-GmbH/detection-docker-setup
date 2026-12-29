@@ -3,7 +3,6 @@ import { ChatDotsFill, X } from 'react-bootstrap-icons';
 import { useTranslation } from 'react-i18next';
 
 import { useAuth } from '../../hooks/CoreAuthProvider.tsx';
-import usePermissions from '../../hooks/usePermissions';
 import axiosConfig from '../axiosConfig';
 import PillButton from '../components/ui/kit/PillButton';
 import { staffFlags } from './access';
@@ -20,13 +19,9 @@ const dismissed = () => {
   }
 };
 
-/** Who is offered the ProGeo chat here: staff (is_staff - not while viewing
- * as a normal user) and customer admins (module_customer_admin_enabled). */
-const useMatrixPromoAudience = () => {
-  const auth = useAuth();
-  const { hasPermission, isLoading } = usePermissions();
-  return !isLoading && (staffFlags(auth?.user).isStaff || hasPermission('module_customer_admin_enabled'));
-};
+/** Who is offered the ProGeo chat in the portal, here and in Mein Konto: for
+ * now only staff (is_staff - not while viewing as a normal user). */
+export const useMatrixPromoAudience = () => staffFlags(useAuth()?.user).isStaff;
 
 /** The user's Matrix account (once the banner may show at all) and the
  * dismissal of the banner, remembered in this browser. */
@@ -62,9 +57,10 @@ const useMatrixPromoState = (audience: boolean) => {
 
 /**
  * "Alarme sofort aufs Handy": recommends the ProGeo chat (Matrix) on the
- * notifications tab - to staff and customer admins, until the user made it
- * the primary channel or closed the banner (remembered in this browser).
- * Opens the setup dialog (MatrixSetupModal).
+ * notifications tab - to staff, until the user made it the primary channel
+ * or closed the banner (remembered in this browser).
+ * Opens the setup dialog (MatrixSetupModal) - as does Mein Konto, always
+ * (MatrixChatSection).
  */
 const MatrixPromoBanner = () => {
   const { t } = useTranslation();

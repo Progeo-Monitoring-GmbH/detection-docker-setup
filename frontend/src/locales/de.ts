@@ -110,6 +110,8 @@ const de: Record<keyof typeof en, string> = {
   profile_last_name: 'Name',
   profile_mobile: 'Mobil',
   profile_section_chat: 'ProGeo-Chat (Matrix)',
+  profile_chat_show_qr: 'QR-Code für Element X anzeigen',
+  profile_chat_hint: 'Damit melden Sie die Chat-App Element X auf Ihrem Handy an - ohne Passwort.',
   profile_section_access: 'Zugriff',
   profile_request_access: 'Zugriff auf weiteres Projekt anfragen',
   profile_request_access_intro:

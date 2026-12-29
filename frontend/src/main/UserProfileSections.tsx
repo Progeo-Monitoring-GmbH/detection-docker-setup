@@ -263,7 +263,11 @@ const PasswordHint = ({
   );
 };
 
-/** The open password form: the proof (password or 2FA code) and the new one. */
+/**
+ * The open password form: the proof (password or 2FA code) and the new one.
+ * A real form with the account's name and autocomplete tokens - that is what
+ * makes the browser offer to update its saved password.
+ */
 const PasswordPanel = ({
   password,
   twoFactorEnabled,
@@ -274,16 +278,31 @@ const PasswordPanel = ({
   const { t } = useTranslation();
   const isChange = password.passwordMode === 'change';
   return (
-    <div
+    <form
       className="profile-password-panel"
       data-testid="user-profile-password-panel"
+      onSubmit={(event) => {
+        event.preventDefault();
+        password.changePassword();
+      }}
     >
+      <input
+        type="text"
+        value={password.loginName}
+        readOnly
+        autoComplete="username"
+        tabIndex={-1}
+        aria-hidden="true"
+        className="visually-hidden"
+        data-testid="user-profile-password-username"
+      />
       {isChange ? (
         <LabeledInput
           label={t('profile_current_password')}
           value={password.currentPassword}
           onChange={password.setCurrentPassword}
           type="password"
+          autoComplete="current-password"
           testId="user-profile-current-password"
         />
       ) : (
@@ -310,6 +329,7 @@ const PasswordPanel = ({
         value={password.newPassword}
         onChange={password.setNewPassword}
         type="password"
+        autoComplete="new-password"
         testId="user-profile-new-password"
       />
       <PasswordStrengthMeter
@@ -321,11 +341,12 @@ const PasswordPanel = ({
         value={password.newPasswordConfirm}
         onChange={password.setNewPasswordConfirm}
         type="password"
+        autoComplete="new-password"
         testId="user-profile-confirm-password"
       />
       <PillButton
         variant="accent"
-        onClick={password.changePassword}
+        type="submit"
         disabled={password.isSavingPassword || !password.isPasswordInputValid}
         testId="user-profile-save-password"
         label={
@@ -334,7 +355,7 @@ const PasswordPanel = ({
             : t('profile_save_password')
         }
       />
-    </div>
+    </form>
   );
 };
 

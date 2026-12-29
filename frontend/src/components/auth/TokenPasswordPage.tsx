@@ -7,6 +7,7 @@ import { useAuth } from '../../../hooks/CoreAuthProvider';
 import axiosConfig from '../../axiosConfig';
 import { repeatedTestId } from '../../testIds';
 import AuthPage, { AuthLinks, authButtonClass } from './AuthPage';
+import { offerToSavePassword } from './savedPassword';
 
 /**
  * The parts every "choose your password" mail link shares (VerifyAccess,
@@ -64,9 +65,9 @@ type FailureError = RequestError & {
 /**
  * The new password twice, the errors and the busy flag - and `submit`,
  * which checks that both entries match and then POSTs `body` to `url`.
- * `fieldProps` goes onto NewPasswordForm.
+ * `fieldProps` goes onto NewPasswordForm. `identity`: the account's login name.
  */
-export const useNewPassword = () => {
+export const useNewPassword = (identity: string) => {
   const { t } = useTranslation();
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
@@ -87,10 +88,19 @@ export const useNewPassword = () => {
     }
     setErrors([]);
     setBusy(true);
-    void axiosConfig.perform_post(undefined, url, body, onSuccess, (err) => {
-      setBusy(false);
-      onFailure(err);
-    });
+    void axiosConfig.perform_post(
+      undefined,
+      url,
+      body,
+      (response: SuccessResponse) => {
+        offerToSavePassword(identity, password);
+        onSuccess(response);
+      },
+      (err) => {
+        setBusy(false);
+        onFailure(err);
+      },
+    );
   };
 
   return {
@@ -117,7 +127,7 @@ export const usePasswordSetupLogin = (
   const navigate = useNavigate();
   const { t } = useTranslation();
   const tokenCheck = useTokenCheck(token, checkUrl, 'username');
-  const { password, submit, setErrors, fieldProps } = useNewPassword();
+  const { password, submit, setErrors, fieldProps } = useNewPassword(tokenCheck.identity);
   const [otpStep, setOtpStep] = useState(false);
   const [otp, setOtp] = useState('');
 

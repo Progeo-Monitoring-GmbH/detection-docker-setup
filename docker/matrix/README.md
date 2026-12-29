@@ -21,8 +21,10 @@ numbers banned).
 ## Setup dialog and QR code login (recommended)
 
 The notifications tab of an object shows a banner offering ProGeo Chat
-([MatrixPromoBanner.tsx](../../frontend/src/main/MatrixPromoBanner.tsx)), only to staff (not while
-viewing as a normal user) and customer admins (`module_customer_admin_enabled`); it can be dismissed.
+([MatrixPromoBanner.tsx](../../frontend/src/main/MatrixPromoBanner.tsx)), for now only to staff (not
+while viewing as a normal user); it can be dismissed. This limits the offer in the portal, not the
+chat login: customers who use the chat already keep it, and the server accepts every active portal
+user (`may_use_matrix`).
 See also [docs/notifications.md](../../docs/notifications.md). The banner opens the dialog "ProGeo Chat einrichten" ([MatrixSetupModal.tsx](../../frontend/src/main/MatrixSetupModal.tsx)). It
 has three animated steps:
 
@@ -44,8 +46,12 @@ has three animated steps:
    the messenger channel on for every location the user gets alarm or offline notifications for. The
    mail channel stays on.
 
-The dialog notices the app login by itself (it polls `/v1/user/matrix/`). Mein Konto no longer has a
-chat section; the notifications tab is the one place to set the channel up.
+The dialog notices the app login by itself (it polls `/v1/user/matrix/`).
+
+**Mein Konto** has a permanent button to the same dialog
+([MatrixChatSection.tsx](../../frontend/src/main/MatrixChatSection.tsx)): the banner is gone once it was
+dismissed or the chat is the primary channel, but a new phone needs a login code then, too. It has
+the banner's audience (staff); for users of the chat the dialog opens at step 2, the login code.
 
 The animations are rendered by
 [scripts/tutorial/render_matrix_tutorial.py](../../scripts/tutorial/render_matrix_tutorial.py)

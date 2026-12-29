@@ -31,7 +31,7 @@ const PasswordResetConfirm = () => {
     '/api/auth-support/password-reset/check/',
     'username',
   );
-  const { password, submit, setErrors, fieldProps } = useNewPassword();
+  const { password, submit, setErrors, fieldProps } = useNewPassword(identity);
   const [otp, setOtp] = useState('');
 
   const onSubmit = (event: React.FormEvent) =>

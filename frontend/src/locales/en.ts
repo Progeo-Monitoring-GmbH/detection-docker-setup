@@ -102,6 +102,8 @@ const en = {
   profile_last_name: 'Last name',
   profile_mobile: 'Mobile number',
   profile_section_chat: 'ProGeo chat (Matrix)',
+  profile_chat_show_qr: 'Show QR code for Element X',
+  profile_chat_hint: 'It signs in the chat app Element X on your phone - no password needed.',
   profile_section_access: 'Access',
   profile_request_access: 'Request access to another project',
   profile_request_access_intro:
