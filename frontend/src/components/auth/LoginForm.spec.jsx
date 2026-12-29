@@ -95,10 +95,21 @@ describe('LoginForm', () => {
       render();
 
       expect(byTestId('login-qr-scan-link').getAttribute('href')).toBe('/login/scan');
+
+      act(() => root.unmount());
+      root = createRoot(container);
+      render('/login?forward=/map/');
+      expect(byTestId('login-qr-scan-link').getAttribute('href')).toBe('/login/scan?forward=/map/');
     } finally {
       vi.unstubAllGlobals();
       delete navigator.mediaDevices;
     }
+  });
+
+  it('hands the requested page on to the mailed login link', () => {
+    render('/login?forward=/map/');
+
+    expect(byTestId('login-magic-link-link').getAttribute('href')).toBe('/login/link?forward=/map/');
   });
 
   it('shows the wrong-credentials error', async () => {

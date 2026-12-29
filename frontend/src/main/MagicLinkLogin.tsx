@@ -5,6 +5,7 @@ import axiosConfig from '../axiosConfig';
 import { internalPath } from '../internalPath';
 import AuthPage, { AuthLinks, authButtonClass } from '../components/auth/AuthPage';
 import { useForwardLogin } from '../components/auth/useForwardLogin';
+import { takeChatForward } from './chatForward';
 import { OtpReason, otpReason } from './twoFactor';
 
 /**
@@ -13,6 +14,7 @@ import { OtpReason, otpReason } from './twoFactor';
  * of mail providers open every link of a mail and would use it up before
  * the customer gets there. Users with 2FA enter the code from their
  * authenticator app as a second step - the link stays valid meanwhile.
+ * Requested on the way into the chat app, it goes on there (chatForward.ts).
  */
 const MagicLinkLogin = () => {
   const { token } = useParams();
@@ -33,7 +35,7 @@ const MagicLinkLogin = () => {
       undefined,
       '/api/auth-support/login-link/exchange/',
       otpStep ? { token, otp: otp.trim() } : { token },
-      (response) => login(response.data),
+      (response) => login(response.data, takeChatForward()),
       (err) => {
         setBusy(false);
         const data = err?.response?.data;

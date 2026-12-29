@@ -14,12 +14,8 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from pymodbus.datastore import (
-	ModbusDeviceContext,
-	ModbusSequentialDataBlock,
-	ModbusServerContext,
-)
 from pymodbus.server import ModbusTcpServer
+from pymodbus.simulator import DataType, SimData, SimDevice
 
 REGISTER_COUNT = 65536
 
@@ -32,22 +28,35 @@ class RegisterWrite:
 	at: float = field(default_factory=time.time)
 
 
-class _RecordingBlock(ModbusSequentialDataBlock):
-	"""Holding-register block that reports every write to the simulator."""
+class _Unit:
+	"""The holding registers of one unit id.
+
+	pymodbus copies the registers of a ``SimDevice`` when the server starts and
+	offers no access to that copy, only a hook that runs before each request is
+	answered. So the values live here and the hook syncs them with the copy.
+	"""
 
 	def __init__(self, unit_id: int, on_write):
-		# ModbusDeviceContext shifts addresses by +1, so the block starts at 0
-		# and carries one extra slot to cover the full 0..65535 client range.
-		super().__init__(0, [0] * (REGISTER_COUNT + 1))
+		self.registers = [0] * REGISTER_COUNT
 		self._unit_id = unit_id
 		self._on_write = on_write
 
-	def setValues(self, address, values):
-		result = super().setValues(address, values)
-		if not isinstance(values, list):
-			values = [values]
-		self._on_write(RegisterWrite(self._unit_id, address - 1, list(values)))
-		return result
+	def device(self) -> SimDevice:
+		# Coils, discrete inputs, holding registers, input registers: only the
+		# holding registers exist, anything else is answered "illegal address".
+		holding = SimData(0, count=REGISTER_COUNT, datatype=DataType.REGISTERS)
+		return SimDevice(self._unit_id, simdata=([], [], [holding], []), action=self._on_request)
+
+	async def _on_request(self, function_code, start_address, address, count, current_registers, set_values):
+		if set_values is None:
+			offset = address - start_address
+			current_registers[offset:offset + count] = self.registers[address:address + count]
+			return
+		# pymodbus stores the values only after this hook - on_write already
+		# reads them back (modbus_glt simulate decodes the payload there).
+		values = list(set_values)
+		self.registers[address:address + count] = values
+		self._on_write(RegisterWrite(self._unit_id, address, values))
 
 
 def free_port() -> int:
@@ -74,9 +83,7 @@ class ModbusSimulator:
 		self.writes: list[RegisterWrite] = []
 		self._on_write_cb = on_write
 		self._lock = threading.Lock()
-		self._blocks = {unit_id: _RecordingBlock(unit_id, self._record) for unit_id in self.unit_ids}
-		self._devices = {unit_id: ModbusDeviceContext(hr=block) for unit_id, block in self._blocks.items()}
-		self._context = ModbusServerContext(devices=self._devices, single=False)
+		self._units = {unit_id: _Unit(unit_id, self._record) for unit_id in self.unit_ids}
 		self._loop: asyncio.AbstractEventLoop | None = None
 		self._server: ModbusTcpServer | None = None
 		self._thread: threading.Thread | None = None
@@ -127,7 +134,8 @@ class ModbusSimulator:
 		asyncio.set_event_loop(self._loop)
 
 		async def main():
-			self._server = ModbusTcpServer(self._context, address=(self.host, self.port))
+			devices = [unit.device() for unit in self._units.values()]
+			self._server = ModbusTcpServer(devices, address=(self.host, self.port))
 			await self._server.serve_forever()
 
 		try:
@@ -146,11 +154,14 @@ class ModbusSimulator:
 			self._on_write_cb(write)
 
 	def read(self, address: int, count: int, unit_id: int | None = None) -> list[int]:
-		device = self._devices[unit_id if unit_id is not None else self.unit_ids[0]]
-		return list(device.getValues(3, address, count))
+		return self._registers(unit_id)[address:address + count]
 
 	def write(self, address: int, values: list[int], unit_id: int | None = None):
 		"""Preload registers, e.g. so the app can *receive* a payload. Not
 		recorded in ``writes`` - those are only what clients wrote."""
-		block = self._blocks[unit_id if unit_id is not None else self.unit_ids[0]]
-		ModbusSequentialDataBlock.setValues(block, address + 1, list(values))
+		if address < 0 or address + len(values) > REGISTER_COUNT:
+			raise ValueError(f"registers {address}..{address + len(values) - 1} are outside 0..{REGISTER_COUNT - 1}")
+		self._registers(unit_id)[address:address + len(values)] = values
+
+	def _registers(self, unit_id: int | None) -> list[int]:
+		return self._units[unit_id if unit_id is not None else self.unit_ids[0]].registers

@@ -218,7 +218,7 @@ const LoginForm = () => {
 
       <AuthLinks>
         {canScanQr && (
-          <Link to="/login/scan" data-testid="login-qr-scan-link">
+          <Link to={`/login/scan${search}`} data-testid="login-qr-scan-link">
             {t('login_qr_scan')}
           </Link>
         )}
@@ -230,7 +230,7 @@ const LoginForm = () => {
         <Link to="/forgot-password" data-testid="login-forgot-password-link">
           {t('login_forgot_password')}
         </Link>
-        <Link to="/login/link" data-testid="login-magic-link-link">
+        <Link to={`/login/link${search}`} data-testid="login-magic-link-link">
           {t('login_magic_link')}
         </Link>
         <Link to="/access/request" data-testid="login-request-access-link">

@@ -62,6 +62,7 @@ const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-tes
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
@@ -85,6 +86,35 @@ describe('QrLogin', () => {
     await render();
 
     expect(byTestId('where')?.textContent).toBe('/');
+  });
+
+  it('goes on to the page the login was asked for', async () => {
+    mocks.post.mockImplementation((_url: string, _body: unknown, ok: Ok) =>
+      ok({ data: { access: 'a', refresh: 'r', forward: '/' } }),
+    );
+    await render('/login/qr/?forward=/location/7/status#tok_123');
+
+    expect(byTestId('where')?.textContent).toBe('/location/7/status');
+  });
+
+  it('goes back to the chat login with a one-time login', async () => {
+    const authorize = '/auth/oidc/authorize/?client_id=progeo-matrix&state=s1';
+    const assign = vi.fn();
+    vi.stubGlobal('location', { origin: 'https://dashboard.progeo.com', assign });
+    mocks.post.mockImplementation((url: string, _body: unknown, ok: Ok) =>
+      ok({
+        data:
+          url === '/v1/user/matrix/qr/'
+            ? { link: 'https://mobile.element.io/element?login_hint=progeo-qr%3Aabc' }
+            : { access: 'a', refresh: 'r', forward: '/' },
+      }),
+    );
+    await render(`/login/qr/?forward=${encodeURIComponent(authorize)}#tok_123`);
+
+    expect(mocks.loginWithTokens).toHaveBeenCalledWith('a', 'r');
+    expect(assign).toHaveBeenCalledExactlyOnceWith(
+      `https://dashboard.progeo.com${authorize}&login_hint=progeo-qr%3Aabc`,
+    );
   });
 
   it('says so when the code is no longer valid', async () => {

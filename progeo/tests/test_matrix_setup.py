@@ -94,6 +94,33 @@ def test_qr_code_is_only_for_the_chat_client(client, mas_client):
     assert LoginLink.objects.using(f.DB).filter(used_at__isnull=True, purpose="matrix").exists()
 
 
+def test_pattern_login_continues_to_the_chat_with_a_one_time_code(client, mas_client, settings):
+    """The pattern login creates no portal session (JWT only): the page fetches
+    a one-time code with its JWT and goes on with it (PatternLogin.tsx)."""
+    from progeo.helper import pattern_login
+    from progeo.v1.models import LoginPattern
+
+    settings.PATTERN_LOGIN_ENABLED = True
+    pattern = [0, 3, 6, 7, 4, 1, 2, 5, 8]
+    user = f.make_user()
+    LoginPattern.objects.using(f.DB).create(
+        user_id=user.pk, pattern_hash=pattern_login.hash_pattern(pattern), created=timezone.now())
+
+    login = client.post("/api/auth-support/pattern-login/", {"pattern": pattern}, content_type="application/json",
+                        REMOTE_ADDR="203.0.113.251")
+    assert login.status_code == 200, login.content
+    assert urlparse(_authorize(client)["Location"]).path == "/login"
+
+    code = client.post("/v1/user/matrix/qr/", {}, content_type="application/json",
+                       HTTP_AUTHORIZATION=f"Bearer {login.json()['access']}")
+    response = _authorize(client, login_hint=_hint(code.json()["link"]))
+
+    redirect = urlparse(response["Location"])
+    assert f"{redirect.scheme}://{redirect.netloc}{redirect.path}" == REDIRECT
+    assert "code" in parse_qs(redirect.query)
+    assert "_auth_user_id" not in client.session
+
+
 def test_profile_endpoint_hands_out_a_fresh_code(api_client):
     user = f.make_user()
     api_client.force_authenticate(user=user)

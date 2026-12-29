@@ -46,15 +46,57 @@ fi
 pprint "[2] check database"
 python manage.py check progeo --tag database
 
-pprint "[2.1] verify postgres authentication"
-if ! PGPASSWORD="${POSTGRES_PASSWORD}" psql \
-  -h "${POSTGRES_HOST}" \
-  -p "${POSTGRES_PORT}" \
-  -U "${POSTGRES_USER}" \
-  -d "${POSTGRES_DB}" \
-  -c "SELECT 1;" >/dev/null 2>&1; then
+# Logs in once and prints psql's error, if any (unknown host, connection refused, wrong password, ...).
+pg_login() {
+  PGCONNECT_TIMEOUT=10 PGPASSWORD="${POSTGRES_PASSWORD}" psql \
+    -h "${POSTGRES_HOST}" \
+    -p "${POSTGRES_PORT}" \
+    -U "${POSTGRES_USER}" \
+    -d "${POSTGRES_DB}" \
+    -c "SELECT 1;" 2>&1 >/dev/null
+}
+
+# After an unclean shutdown Postgres replays/fsyncs for minutes and answers
+# "the database system is starting up" (pg_isready: 1): wait for it here,
+# otherwise the login check below fails four times in a row and supervisor
+# gives up (FATAL). No answer at all (2, 3: wrong host or port, database
+# stopped) only gets PG_NO_RESPONSE_TIMEOUT.
+pprint "[2.1] wait for postgres to accept connections"
+PG_READY_TIMEOUT="${PG_READY_TIMEOUT:-600}"  # scripts/deploy.sh waits as long
+PG_NO_RESPONSE_TIMEOUT="${PG_NO_RESPONSE_TIMEOUT:-60}"
+pg_started=$SECONDS
+pg_last_answer=$SECONDS
+pg_next_log=0
+while true; do
+  pg_isready -q -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -U "${POSTGRES_USER}" -d "${POSTGRES_DB}"
+  pg_status=$?
+  if [ $pg_status -eq 0 ]; then
+    break
+  fi
+  if [ $pg_status -eq 1 ]; then
+    pg_last_answer=$SECONDS
+  fi
+  pg_waited=$((SECONDS - pg_started))
+  if [ $pg_waited -ge "${PG_READY_TIMEOUT}" ] || [ $((SECONDS - pg_last_answer)) -ge "${PG_NO_RESPONSE_TIMEOUT}" ]; then
+    pprint "[ERROR] PostgreSQL at ${POSTGRES_HOST}:${POSTGRES_PORT} not ready after ${pg_waited}s"
+    pg_login
+    exit 1
+  fi
+  if [ $pg_waited -ge $pg_next_log ]; then
+    pprint "[WAIT]  PostgreSQL at ${POSTGRES_HOST}:${POSTGRES_PORT} not ready yet (${pg_waited}s)"
+    pg_login
+    pg_next_log=$((pg_waited + 30))
+  fi
+  sleep 5
+done
+
+pprint "[2.2] verify postgres authentication"
+if ! pg_error=$(pg_login); then
   pprint "[ERROR] PostgreSQL login failed for ${POSTGRES_USER}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}"
-  pprint "[HINT] If POSTGRES_PASSWORD was changed after initial DB bootstrap, reset the postgres volume or set the DB user password inside Postgres to match the env."
+  printf '%s\n' "${pg_error}"
+  if printf '%s' "${pg_error}" | grep -q "password authentication failed"; then
+    pprint "[HINT] If POSTGRES_PASSWORD was changed after initial DB bootstrap, reset the postgres volume or set the DB user password inside Postgres to match the env."
+  fi
   exit 1
 fi
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Spinner } from 'react-bootstrap';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import AuthPage, { AuthLinks } from '../components/auth/AuthPage';
 import { createQrDecoder, qrLoginPath } from '../components/auth/qrScan';
@@ -16,16 +16,18 @@ const SCAN_INTERVAL_MS = 250;
  * on the login page of touch devices): the rear camera reads frames until a
  * login code turns up - the personal one of Mein Konto (/login/qr/#<token>)
  * or a measuring module's (/manusensor/qr/#<token>) - then goes on to that
- * page, which redeems the token. Other codes are ignored with a note.
+ * page, which redeems the token; the login page's ?forward= comes along.
+ * Other codes are ignored with a note.
  */
 const QrScanLogin = () => {
   const navigate = useNavigate();
+  const { search } = useLocation();
   const { t } = useTranslation();
   const videoRef = useRef<HTMLVideoElement>(null);
   const [phase, setPhase] = useState<Phase>('starting');
   // The last code read was no login code.
   const [foreign, setForeign] = useState(false);
-  const latest = useLatestRef({ navigate });
+  const latest = useLatestRef({ navigate, search });
 
   useEffect(() => {
     // Per run - StrictMode starts, stops and starts again.
@@ -77,7 +79,8 @@ const QrScanLogin = () => {
           const path = qrLoginPath(text);
           if (path) {
             stop();
-            latest.current.navigate(path, { replace: true });
+            const [pathname, token] = path.split('#');
+            latest.current.navigate({ pathname, search: latest.current.search, hash: `#${token}` }, { replace: true });
             return;
           }
           setForeign(true);
@@ -118,7 +121,7 @@ const QrScanLogin = () => {
         </p>
       )}
       <AuthLinks>
-        <Link to="/login" data-testid="auth-back-to-login">
+        <Link to={`/login${search}`} data-testid="auth-back-to-login">
           {t('auth_back_to_login')}
         </Link>
       </AuthLinks>

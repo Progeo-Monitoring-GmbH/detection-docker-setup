@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const api = vi.hoisted(() => ({ post: vi.fn(), answer: null as unknown }));
+const api = vi.hoisted(() => ({ post: vi.fn(), answer: null as unknown, chatLogin: null as unknown }));
 const auth = vi.hoisted(() => ({ loginWithTokens: vi.fn() }));
 
 vi.mock('../axiosConfig', () => ({
@@ -19,10 +19,11 @@ vi.mock('../axiosConfig', () => ({
       failed: (error: unknown) => void,
     ) => {
       api.post(url, body);
-      if (api.answer instanceof Error) {
-        failed(api.answer);
+      const answer = url === '/v1/user/matrix/qr/' ? api.chatLogin : api.answer;
+      if (answer instanceof Error) {
+        failed(answer);
       } else {
-        ok({ data: api.answer });
+        ok({ data: answer });
       }
     },
   },
@@ -34,6 +35,7 @@ vi.mock('react-i18next', async (importOriginal) => ({
 }));
 
 const { default: MagicLinkLogin } = await import('./MagicLinkLogin');
+const { default: MagicLinkRequest } = await import('./MagicLinkRequest');
 
 let container: HTMLDivElement;
 let root: Root;
@@ -50,13 +52,16 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  localStorage.clear();
+  vi.unstubAllGlobals();
 });
 
-const render = () =>
+const render = (entry = '/login/link/tok123') =>
   act(() => {
     root.render(
-      <MemoryRouter initialEntries={['/login/link/tok123']}>
+      <MemoryRouter key={entry} initialEntries={[entry]}>
         <Routes>
+          <Route path="/login/link" element={<MagicLinkRequest />} />
           <Route path="/login/link/:token" element={<MagicLinkLogin />} />
           <Route path="/account/invite/:token" element={<div data-testid="invite-page" />} />
           <Route path="/" element={<div data-testid="home" />} />
@@ -77,6 +82,52 @@ describe('MagicLinkLogin', () => {
     expect(api.post).toHaveBeenCalledWith('/api/auth-support/login-link/exchange/', { token: 'tok123' });
     expect(auth.loginWithTokens).toHaveBeenCalledWith('A', 'R');
     expect(byTestId('home')).not.toBeNull();
+  });
+
+  describe('requested on the way into the chat app', () => {
+    const authorize = '/auth/oidc/authorize/?client_id=progeo-matrix&state=s1';
+    const assign = vi.fn();
+    const requestLink = (entry: string) => {
+      render(entry);
+      act(() => {
+        byTestId('email-request-form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      });
+      expect(byTestId('email-request-sent')).not.toBeNull();
+    };
+
+    beforeEach(() => {
+      assign.mockClear();
+      vi.stubGlobal('location', { origin: 'https://dashboard.progeo.com', assign });
+      api.chatLogin = { link: 'https://mobile.element.io/element?login_hint=progeo-qr%3Aabc' };
+    });
+
+    it('goes back to the chat login with a one-time login', () => {
+      requestLink(`/login/link?forward=${encodeURIComponent(authorize)}`);
+      render();
+      login();
+
+      expect(auth.loginWithTokens).toHaveBeenCalledWith('A', 'R');
+      expect(assign).toHaveBeenCalledExactlyOnceWith(
+        `https://dashboard.progeo.com${authorize}&login_hint=progeo-qr%3Aabc`,
+      );
+    });
+
+    it('opens the portal where the chat login was not started (another browser)', () => {
+      requestLink(`/login/link?forward=${encodeURIComponent(authorize)}`);
+      localStorage.clear();
+      render();
+      login();
+
+      expect(assign).not.toHaveBeenCalled();
+      expect(byTestId('home')).not.toBeNull();
+    });
+
+    it('keeps the way into the chat on the link back to the login page', () => {
+      const query = `?forward=${encodeURIComponent(authorize)}`;
+      render(`/login/link${query}`);
+
+      expect(byTestId('auth-back-to-login')?.getAttribute('href')).toBe(`/login${query}`);
+    });
   });
 
   it('sends an invitation to the password page - it never signs in by itself', () => {

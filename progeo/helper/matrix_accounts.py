@@ -68,7 +68,9 @@ def matrix_localpart(user) -> str:
 
 
 def matrix_user_id(user) -> str:
-    return f"@{matrix_localpart(user)}:{matrix_domain()}"
+    """The Matrix ID of the user's account. A Matrix account can't be renamed:
+    after a change of the username it keeps the name of the first login."""
+    return f"@{_linked_localpart(user) or matrix_localpart(user)}:{matrix_domain()}"
 
 
 def provisioning_link(login_hint: str | None = None) -> str:
@@ -302,6 +304,7 @@ def remember_chat_login(sender, request, token, **kwargs):
     from progeo.v1.models import UserProfile
 
     UserProfile.objects.update_or_create(user_id=token.user_id, defaults={"matrix_connected_at": timezone.now()})
+    _forget_linked_localpart(token.user_id)
 
 
 # ---------------------------------------------------------------------------- the account follows the portal user
@@ -312,6 +315,10 @@ def remember_chat_login(sender, request, token, **kwargs):
 # urn:mas:admin; the admin API listens on progeo-mas:8081, which nginx never
 # proxies). Matrix never frees an ID: a later user with the same username
 # can't get that chat account.
+#
+# The account is found by the portal user's pk (MAS's link to the login
+# provider, subject = the "sub" of progeo/oidc.py), never by its name: after a
+# change of the username the names differ, and the name may be another user's.
 
 PORTAL_ADMIN_CLIENT_ID = "01M6GQTJFXK52DY0ZYC0EEZK2Y"  # = docker/matrix/mas_init.py
 MAS_URL = "http://progeo-mas:8080"
@@ -327,11 +334,11 @@ def admin_configured() -> bool:
     return enabled() and bool(getattr(settings, "MATRIX_MAS_ADMIN_SECRET", ""))
 
 
-def _mas_request(method: str, url: str, **kwargs):
+def _mas_request(method: str, url: str, timeout: float = 15, **kwargs):
     import requests
 
     try:
-        response = requests.request(method, url, timeout=15, **kwargs)
+        response = requests.request(method, url, timeout=timeout, **kwargs)
     except requests.RequestException as exc:
         raise MatrixAdminError(f"Could not reach MAS: {type(exc).__name__}: {exc}") from exc
     try:
@@ -341,9 +348,9 @@ def _mas_request(method: str, url: str, **kwargs):
     return response, data
 
 
-def _admin_token() -> str:
+def _admin_token(timeout: float = 15) -> str:
     response, data = _mas_request(
-        "POST", f"{MAS_URL}/oauth2/token",
+        "POST", f"{MAS_URL}/oauth2/token", timeout=timeout,
         data={"grant_type": "client_credentials", "scope": "urn:mas:admin"},
         auth=(PORTAL_ADMIN_CLIENT_ID, settings.MATRIX_MAS_ADMIN_SECRET),
     )
@@ -353,21 +360,91 @@ def _admin_token() -> str:
     return token
 
 
-def set_account_state(localpart: str, action: str) -> str:
-    """`action` (deactivate / erase / reactivate) for the chat account
-    `localpart`. Returns "done", "unchanged" or "missing" (never used the chat)."""
+def _linked_account(user_pk: int, headers: dict, timeout: float = 15) -> dict | None:
+    """MAS's user ({id, attributes}) that the portal user `user_pk` signs in
+    to, or None (never used the chat)."""
+    from urllib.parse import quote
+
+    response, data = _mas_request(
+        "GET", f"{MAS_ADMIN_URL}/api/admin/v1/upstream-oauth-links", headers=headers, timeout=timeout,
+        params={"filter[provider]": MAS_PROVIDER_ID, "filter[subject]": str(user_pk)},
+    )
+    links = data.get("data") if isinstance(data, dict) else None
+    if not response.ok or not isinstance(links, list):
+        raise MatrixAdminError(f"MAS could not look up the account of user {user_pk}: "
+                               f"HTTP {response.status_code} {response.text[:200]}")
+    mas_id = (links[0].get("attributes") or {}).get("user_id") if links else None
+    if not mas_id:
+        return None
+    response, data = _mas_request("GET", f"{MAS_ADMIN_URL}/api/admin/v1/users/{quote(mas_id, safe='')}",
+                                  headers=headers, timeout=timeout)
+    account = data.get("data") if isinstance(data, dict) else None
+    if not response.ok or not isinstance(account, dict) or not account.get("id"):
+        raise MatrixAdminError(f"MAS could not look up the account of user {user_pk}: "
+                               f"HTTP {response.status_code} {response.text[:200]}")
+    return account
+
+
+def _linked_localpart_key(user_pk: int) -> str:
+    return f"matrix:linked-localpart:{user_pk}"
+
+
+def _forget_linked_localpart(user_pk: int) -> None:
+    from django.core.cache import cache
+
+    try:
+        cache.delete(_linked_localpart_key(user_pk))
+    except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable: must not break the chat login
+        from progeo.helper.basics import wlog
+
+        wlog(f"[matrix_account] cached name not cleared: {exc!r}")
+
+
+def _linked_localpart(user) -> str | None:
+    """The name of the user's existing chat account, or None: never signed in,
+    no admin API, or MAS doesn't answer. Cached for an hour (failures and
+    accounts not there yet for a minute) - the profile asks for it."""
+    from django.core.cache import cache
+
+    from progeo.helper.basics import wlog
+
+    if not admin_configured() or not connected_at(user):
+        return None
+    key = _linked_localpart_key(user.pk)
+    try:
+        cached = cache.get(key)
+    except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable: ask MAS
+        wlog(f"[matrix_account] cached name not readable: {exc!r}")
+        cached = None
+    if cached is not None:
+        return cached or None
+    try:
+        # A page waits for it: give up quickly.
+        account = _linked_account(user.pk, {"Authorization": f"Bearer {_admin_token(timeout=3)}"}, timeout=3)
+    except MatrixAdminError as exc:
+        wlog(f"[matrix_account] name of user {user.pk} not looked up: {exc}")
+        account = None
+    localpart = ((account or {}).get("attributes") or {}).get("username") or ""
+    try:
+        cache.set(key, localpart, 3600 if localpart else 60)
+    except Exception as exc:  # noqa: BLE001 - cache (Redis) unavailable: asked again next time
+        wlog(f"[matrix_account] name not cached: {exc!r}")
+    return localpart or None
+
+
+def set_account_state(user_pk: int, action: str) -> str:
+    """`action` (deactivate / erase / reactivate) for the chat account of the
+    portal user `user_pk` (who may be deleted already). Returns "done",
+    "unchanged" or "missing" (never used the chat)."""
     from urllib.parse import quote
 
     if action not in ACCOUNT_ACTIONS:
         raise ValueError(action)
     headers = {"Authorization": f"Bearer {_admin_token()}"}
-    response, data = _mas_request("GET", f"{MAS_ADMIN_URL}/api/admin/v1/users/by-username/{quote(localpart, safe='')}",
-                                  headers=headers)
-    if response.status_code == 404:
+    user = _linked_account(user_pk, headers)
+    if user is None:
         return "missing"
-    user = data.get("data") if isinstance(data, dict) else None
-    if not response.ok or not isinstance(user, dict) or not user.get("id"):
-        raise MatrixAdminError(f"MAS could not look up {localpart}: HTTP {response.status_code} {response.text[:200]}")
+    localpart = (user.get("attributes") or {}).get("username") or user["id"]
     deactivated = bool((user.get("attributes") or {}).get("deactivated_at"))
     if (action == "reactivate") != deactivated:
         return "unchanged"
@@ -382,14 +459,14 @@ def set_account_state(localpart: str, action: str) -> str:
     return "done"
 
 
-def _schedule(localpart: str, action: str) -> None:
+def _schedule(user_pk: int, action: str) -> None:
     """set_account_state in the background, once the change is committed."""
     from django.db import transaction
 
     from progeo.helper import outbound
     from progeo.tasks import matrix_account_task
 
-    transaction.on_commit(lambda: outbound.dispatch(matrix_account_task, localpart, action), using="default")
+    transaction.on_commit(lambda: outbound.dispatch(matrix_account_task, user_pk, action), using="default")
 
 
 @receiver(pre_save, sender="auth.User")
@@ -413,10 +490,10 @@ def _follow_active(sender, instance, using=None, **kwargs):
         from progeo.v1.models import UserProfile
 
         UserProfile.objects.using("default").filter(user_id=instance.pk).update(matrix_connected_at=None)
-    _schedule(matrix_localpart(instance), "reactivate" if instance.is_active else "deactivate")
+    _schedule(instance.pk, "reactivate" if instance.is_active else "deactivate")
 
 
 @receiver(post_delete, sender="auth.User")
 def _follow_delete(sender, instance, using=None, **kwargs):
     if using == "default" and admin_configured():
-        _schedule(matrix_localpart(instance), "erase")
+        _schedule(instance.pk, "erase")

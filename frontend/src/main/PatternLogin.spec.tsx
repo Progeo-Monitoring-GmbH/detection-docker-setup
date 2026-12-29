@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const api = vi.hoisted(() => ({
   post: vi.fn(),
   answer: null as unknown,
+  chatLogin: null as unknown,
   options: { pattern_login: true, pattern_min_points: 6 } as unknown,
 }));
 const auth = vi.hoisted(() => ({ loginWithTokens: vi.fn() }));
@@ -30,10 +31,11 @@ vi.mock('../axiosConfig', () => ({
       failed: (error: unknown) => void,
     ) => {
       api.post(url, body);
-      if (api.answer instanceof Error) {
-        failed(api.answer);
+      const answer = url === '/v1/user/matrix/qr/' ? api.chatLogin : api.answer;
+      if (answer instanceof Error) {
+        failed(answer);
       } else {
-        ok({ data: api.answer });
+        ok({ data: answer });
       }
     },
   },
@@ -67,6 +69,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 const render = (entry = '/login/pattern') =>
@@ -139,6 +142,37 @@ describe('PatternLogin', () => {
     render('/login/pattern?forward=//evil.progeo.com/');
     draw([0, 1, 2, 5, 4, 3]);
     expect(byTestId('home')).not.toBeNull();
+  });
+
+  describe('for the chat app', () => {
+    const authorize = '/auth/oidc/authorize/?client_id=progeo-matrix&state=s1';
+    const assign = vi.fn();
+
+    beforeEach(() => {
+      assign.mockClear();
+      vi.stubGlobal('location', { origin: 'https://dashboard.progeo.com', assign });
+    });
+
+    it('goes back to the chat login with a one-time login', () => {
+      api.chatLogin = { link: 'https://mobile.element.io/element?login_hint=progeo-qr%3Aabc' };
+      render(`/login/pattern?forward=${encodeURIComponent(authorize)}`);
+      draw([0, 1, 2, 5, 4, 3]);
+
+      expect(auth.loginWithTokens).toHaveBeenCalledWith('A', 'R');
+      expect(api.post).toHaveBeenLastCalledWith('/v1/user/matrix/qr/', {});
+      expect(assign).toHaveBeenCalledExactlyOnceWith(
+        `https://dashboard.progeo.com${authorize}&login_hint=progeo-qr%3Aabc`,
+      );
+    });
+
+    it('stays in the portal when the user may not use the chat', () => {
+      api.chatLogin = failure(400, { code: 'matrix_not_allowed' });
+      render(`/login/pattern?forward=${encodeURIComponent(authorize)}`);
+      draw([0, 1, 2, 5, 4, 3]);
+
+      expect(assign).not.toHaveBeenCalled();
+      expect(byTestId('home')).not.toBeNull();
+    });
   });
 
   it('does not send a pattern that is too short', () => {

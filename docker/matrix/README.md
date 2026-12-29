@@ -67,7 +67,10 @@ already used up by the time anyone could read it there.
      the user enters `matrix.progeo.com` as server in the app.
 2. Element asks MAS, and MAS asks the portal (`/auth/oidc/authorize/`).
 3. Without a portal session, the portal's login page comes first: password, then 2FA if the user has
-   it. The name is filled in from the link.
+   it. The name is filled in from the link. Pattern, scanned login QR
+   code and mailed login link work too: they create no portal session, so the page fetches a one-time
+   login code (as in the QR code) and continues with it. The mailed link has to be opened in the same
+   browser, within MAS's 10 minutes - otherwise it only opens the portal.
 4. The portal returns the user to MAS. On the first login MAS creates the account; the name comes
    from `matrix_localpart()`: the username, or a cleaned-up version of it with a `=<id>` suffix.
 5. Back in the app. The portal notes the login (`UserProfile.matrix_connected_at`, set when it hands
@@ -176,6 +179,10 @@ The chat account follows its portal user, through MAS's admin API. The portal's 
 | user deleted | account deactivated, and its content erased (GDPR) |
 | user deactivated (`is_active` off, e.g. a rejected access request) | account deactivated; it can't sign in, its sessions end |
 | user reactivated | account reactivated; it was removed from its rooms, so the bot opens a new chat with the next notification |
+
+The portal finds the account by the **ID of the portal user** (MAS's link to its login), not by the
+name. A Matrix account can't be renamed: after a change of the username the user keeps the old
+`@<name>`, and the portal goes on using that one for messages.
 
 By hand:
 

@@ -183,6 +183,36 @@ def test_send_past_the_last_register_fails(glt, monkeypatch):
         modbus_tcp.send_json_over_modbus_tcp({"blob": "x" * 50})
 
 
+def test_the_last_register_is_reachable(glt):
+    modbus_tcp.send_json_over_modbus_tcp("ab", cfg={"host": glt.host, "port": glt.port, "unit_id": UNIT_ID,
+                                                    "start_address": 65534})
+
+    assert glt.read(65534, 2) == [2, 0x6162]
+    assert _decode(glt, 65534) == "ab"
+
+
+def test_on_write_already_sees_the_written_registers():
+    """modbus_glt simulate decodes the payload from inside the callback."""
+    seen = []
+    with ModbusSimulator(on_write=lambda write: seen.append(sim.read(write.address, len(write.values)))) as sim:
+        modbus_tcp.send_json_over_modbus_tcp("abcd", cfg={"host": sim.host, "port": sim.port})
+
+    assert seen == [[4, 0x6162, 0x6364]]
+
+
+def test_units_have_their_own_registers():
+    with ModbusSimulator(unit_ids=(1, 2)) as sim:
+        cfg = {"host": sim.host, "port": sim.port}
+        modbus_tcp.send_json_over_modbus_tcp({"unit": 1}, cfg={**cfg, "unit_id": 1})
+        modbus_tcp.send_json_over_modbus_tcp({"unit": 2}, cfg={**cfg, "unit_id": 2})
+        # The GLT overwrites what the app wrote; the app must read the new values.
+        sim.write(0, modbus_tcp._json_to_registers({"unit": "GLT"})[0], unit_id=2)
+
+        assert [w.unit_id for w in sim.writes] == [1, 2]
+        assert modbus_tcp.receive_json_over_modbus_tcp(cfg={**cfg, "unit_id": 1})["data"] == {"unit": 1}
+        assert modbus_tcp.receive_json_over_modbus_tcp(cfg={**cfg, "unit_id": 2})["data"] == {"unit": "GLT"}
+
+
 def test_send_without_server_raises_connection_error(monkeypatch):
     _point_at(monkeypatch, "127.0.0.1", free_port())
 

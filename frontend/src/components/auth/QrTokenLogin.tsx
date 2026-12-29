@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Spinner } from 'react-bootstrap';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { useAuth } from '../../../hooks/CoreAuthProvider';
 import axiosConfig from '../../axiosConfig';
 import { useLatestRef } from '../ui/useLatestRef';
 import AuthPage, { AuthLinks } from './AuthPage';
+import { useForwardLogin } from './useForwardLogin';
 
 type LoginAnswer = { access: string; refresh: string };
 
@@ -13,11 +13,13 @@ type LoginAnswer = { access: string; refresh: string };
  * A login QR code (<page>#<token>, QrLogin and ModuleQrLogin): the token is in
  * the fragment, which the browser never sends - the reusable code stays out
  * of the server's logs. Redeemed on load at `url`, then logged in and on to
+ * `requested` (the login page's ?forward=, handed on by the scanner), else to
  * `target(answer)`. Test ids: page-<testId>, <testId>-busy, <testId>-invalid.
  */
 const QrTokenLogin = <T extends LoginAnswer>({
   url,
   target,
+  requested,
   titleKey,
   busyKey,
   invalidKey,
@@ -25,20 +27,21 @@ const QrTokenLogin = <T extends LoginAnswer>({
 }: {
   url: string;
   target: (answer: T) => string;
+  requested?: string | null;
   titleKey: string;
   busyKey: string;
   invalidKey: string;
   testId: string;
 }) => {
-  const token = useLocation().hash.replace(/^#/, '');
-  const auth = useAuth();
-  const navigate = useNavigate();
+  const { hash, search } = useLocation();
+  const token = hash.replace(/^#/, '');
+  const login = useForwardLogin();
   const { t } = useTranslation();
   const [problem, setProblem] = useState<'invalid' | 'throttled' | null>(token ? null : 'invalid');
   // Once per page - StrictMode runs effects twice.
   const sent = useRef(false);
-  // The newest auth / navigate / target for the answer.
-  const latest = useLatestRef({ auth, navigate, target });
+  // The newest login / target for the answer.
+  const latest = useLatestRef({ login, target, requested });
 
   useEffect(() => {
     if (!token || sent.current) {
@@ -50,8 +53,8 @@ const QrTokenLogin = <T extends LoginAnswer>({
       url,
       { token },
       (response: { data: T }) => {
-        latest.current.auth.loginWithTokens(response.data.access, response.data.refresh);
-        latest.current.navigate(latest.current.target(response.data), { replace: true });
+        const { data } = response;
+        latest.current.login({ ...data, forward: latest.current.target(data) }, latest.current.requested);
       },
       (error: { response?: { status?: number } }) =>
         setProblem(error?.response?.status === 429 ? 'throttled' : 'invalid'),
@@ -65,7 +68,7 @@ const QrTokenLogin = <T extends LoginAnswer>({
           {t(problem === 'throttled' ? 'auth_too_many_requests' : invalidKey)}
         </p>
         <AuthLinks>
-          <Link to="/login" data-testid="auth-back-to-login">
+          <Link to={`/login${search}`} data-testid="auth-back-to-login">
             {t('auth_back_to_login')}
           </Link>
         </AuthLinks>

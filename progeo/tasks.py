@@ -960,18 +960,18 @@ def signal_link_wait_task(login_id: str, step_id: str):
 
 
 @shared_task
-def matrix_account_task(localpart: str, action: str):
+def matrix_account_task(user_pk: int, action: str):
     """The chat account follows its portal user (helper/matrix_accounts.py):
     deactivate / erase / reactivate it in MAS."""
     from progeo.helper.basics import elog, ilog
     from progeo.helper.matrix_accounts import MatrixAdminError, set_account_state
 
     try:
-        result = set_account_state(localpart, action)
+        result = set_account_state(user_pk, action)
     except MatrixAdminError as exc:
-        elog(f"[matrix_account] {action} {localpart} failed: {exc}")
+        elog(f"[matrix_account] {action} user {user_pk} failed: {exc}")
         return {"error": str(exc)}
-    ilog(f"[matrix_account] {action} {localpart}: {result}")
+    ilog(f"[matrix_account] {action} user {user_pk}: {result}")
     return {"result": result}
 
 

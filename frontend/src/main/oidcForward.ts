@@ -31,6 +31,26 @@ export const oidcForwardUrl = (
  * and must not be shown as the user name. */
 const QR_LOGIN_PREFIX = 'progeo-qr:';
 
+/**
+ * `authorizeUrl` with the one-time chat login of `link` (the provisioning link
+ * of /v1/user/matrix/qr/) as its login_hint, or null without one. For logins
+ * that create no portal session (pattern): the token stands in for it, for
+ * this one chat login only.
+ */
+export const oidcUrlWithChatLogin = (authorizeUrl: string, link: unknown): string | null => {
+  try {
+    const hint = new URL(String(link)).searchParams.get('login_hint') ?? '';
+    if (!hint.startsWith(QR_LOGIN_PREFIX)) {
+      return null;
+    }
+    const url = new URL(authorizeUrl);
+    url.searchParams.set('login_hint', hint);
+    return url.toString();
+  } catch {
+    return null;
+  }
+};
+
 /** The user name the chat app passed along (Element X provisioning link), or ''. */
 export const oidcLoginHint = (
   forward: string | null | undefined,

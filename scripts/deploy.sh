@@ -52,8 +52,11 @@ fatal() {
   exit 1
 }
 
-# Seconds the new backend may take until it accepts connections.
+# Seconds the new backend may take until it accepts connections - counted from
+# when Postgres is up: while it still starts (recovery), run-server.sh waits for
+# it up to PG_READY_TIMEOUT, and so does wait_for_backend.
 READY_TIMEOUT="${READY_TIMEOUT:-300}"
+PG_READY_TIMEOUT="${PG_READY_TIMEOUT:-600}"
 
 main() {
   local follow=1
@@ -198,16 +201,31 @@ ensure_database() {
   done
 }
 
+# Postgres runs but rejects connections (pg_isready: 1). False if it is ready,
+# does not answer or its container is not running.
+database_starting() {
+  "${compose[@]}" exec -T progeo-database sh -c 'pg_isready -q; [ $? -eq 1 ]' >/dev/null 2>&1
+}
+
 # Ready = daphne accepts connections inside the container (independent of
 # LIMITED_ACCESS / the published port).
 wait_for_backend() {
-  local deadline=$(( $(date +%s) + READY_TIMEOUT ))
+  local wait_started pg_logged=0
+  wait_started=$(date +%s)
+  local deadline=$(( wait_started + READY_TIMEOUT ))
   local probe='"${VENV_ROOT:-/opt/venv}/bin/python" -c "import socket; socket.create_connection((\"127.0.0.1\", ${PORT:-8383}), 2)"'
   until "${compose[@]}" exec -T progeo-backend sh -c "${probe}" >/dev/null 2>&1; do
+    if (( $(date +%s) - wait_started < PG_READY_TIMEOUT )) && database_starting; then
+      deadline=$(( $(date +%s) + READY_TIMEOUT ))
+      if (( ! pg_logged )); then
+        log_info "Postgres is still starting up (recovery?) - waiting up to ${PG_READY_TIMEOUT}s for it"
+        pg_logged=1
+      fi
+    fi
     if (( $(date +%s) > deadline )); then
       echo "--- last lines of logs/backend/backend.log:" >&2
       tail -n 40 logs/backend/backend.log >&2 || true
-      fatal "The backend did not come up within ${READY_TIMEOUT}s - see logs/backend/backend.log and backend.err.log"
+      fatal "The backend did not come up within $(( $(date +%s) - wait_started ))s - see logs/backend/backend.log and backend.err.log"
     fi
     sleep 2
   done

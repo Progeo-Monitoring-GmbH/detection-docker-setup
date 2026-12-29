@@ -35,16 +35,16 @@ let root: Root;
 
 const Where = () => {
   const location = useLocation();
-  return <div data-testid="where">{`${location.pathname}${location.hash}`}</div>;
+  return <div data-testid="where">{`${location.pathname}${location.search}${location.hash}`}</div>;
 };
 
-const render = async () => {
+const render = async (entry = '/login/scan') => {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () =>
     root.render(
-      <MemoryRouter initialEntries={['/login/scan']}>
+      <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/login/scan" element={<QrScanLogin />} />
           <Route path="*" element={<Where />} />
@@ -97,6 +97,16 @@ describe('QrScanLogin', () => {
     await nextFrame();
     expect(byTestId('where')?.textContent).toBe('/login/qr/#tok_9');
     expect(mocks.stopTrack).toHaveBeenCalled();
+  });
+
+  it('hands the page the login was asked for on', async () => {
+    const query = `?forward=${encodeURIComponent('/auth/oidc/authorize/?client_id=progeo-matrix&state=s1')}`;
+    mocks.frames = [null, 'https://portal.progeo.com/login/qr/?forward=/elsewhere#tok_9'];
+    await render(`/login/scan${query}`);
+    expect(byTestId('auth-back-to-login')?.getAttribute('href')).toBe(`/login${query}`);
+
+    await nextFrame();
+    expect(byTestId('where')?.textContent).toBe(`/login/qr/${query}#tok_9`);
   });
 
   it('says so when the camera is not allowed', async () => {

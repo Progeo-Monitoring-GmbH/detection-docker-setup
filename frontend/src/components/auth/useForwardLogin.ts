@@ -1,15 +1,15 @@
-import { useNavigate } from 'react-router';
 import { useAuth } from '../../../hooks/CoreAuthProvider';
-import { internalPath } from '../../internalPath';
+import { useContinueLogin } from './useContinueLogin';
 
 type ForwardAnswer = { access: string; refresh: string; forward?: string | null };
 
-/** Logs in with a login answer's tokens and goes on to its `forward` (only paths inside the app, else /). */
+/** Logs in with a login answer's tokens and goes on to `requested`, else to
+ * the answer's `forward` (useContinueLogin). */
 export const useForwardLogin = () => {
   const auth = useAuth();
-  const navigate = useNavigate();
-  return (answer: ForwardAnswer) => {
+  const continueLogin = useContinueLogin();
+  return (answer: ForwardAnswer, requested?: string | null) => {
     auth.loginWithTokens(answer.access, answer.refresh);
-    navigate(internalPath(answer.forward) ?? '/', { replace: true });
+    continueLogin(requested, answer.forward);
   };
 };

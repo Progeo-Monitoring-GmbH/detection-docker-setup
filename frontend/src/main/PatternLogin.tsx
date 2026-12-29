@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { useAuth } from '../../hooks/CoreAuthProvider';
 import axiosConfig from '../axiosConfig';
-import { internalPath, isLoginPath } from '../internalPath';
 import AuthPage, { AuthLinks } from '../components/auth/AuthPage';
 import PatternPad from '../components/auth/PatternPad';
 import { MIN_POINTS } from '../components/auth/patternLogic';
+import { useForwardLogin } from '../components/auth/useForwardLogin';
 import { useLoginOptions } from './loginOptions';
 import { loginRetryAfter, useRetryCountdown } from './loginThrottle';
 
@@ -22,8 +21,7 @@ const CLEAR_AFTER_MS = 900;
  * further ones for a growing wait (429, loginThrottle.ts) - counted down here.
  */
 const PatternLogin = () => {
-  const auth = useAuth();
-  const navigate = useNavigate();
+  const login = useForwardLogin();
   const { search } = useLocation();
   const [searchParams] = useSearchParams();
   const { t } = useTranslation();
@@ -60,15 +58,7 @@ const PatternLogin = () => {
       '/api/auth-support/pattern-login/',
       { pattern: drawn },
       (response) => {
-        auth.loginWithTokens(response.data.access, response.data.refresh);
-        // Only paths inside the app - never another origin, never a login page.
-        const requested = internalPath(searchParams.get('forward'));
-        navigate(
-          (requested && !isLoginPath(requested) ? requested : null) ??
-            internalPath(response.data.forward) ??
-            '/',
-          { replace: true },
-        );
+        login(response.data, searchParams.get('forward'));
       },
       (error) => {
         const wait = loginRetryAfter(error);
