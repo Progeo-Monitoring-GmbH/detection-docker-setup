@@ -3,7 +3,14 @@ import { Form } from 'react-bootstrap';
 import type { SearchableColumn } from '../components/ui/kit/SearchableDataTable';
 import { repeatedTestId } from '../testIds';
 import { formatDate, formatRelativeTime } from './dateFormat';
-import { deviceStatus, type OverviewDevice, STATUS_KEY, STATUS_RANK } from './deviceListModel';
+import {
+  deviceStatus,
+  muxDetails,
+  muxProblems,
+  type OverviewDevice,
+  STATUS_KEY,
+  STATUS_RANK,
+} from './deviceListModel';
 import {
   type ActionHandlers,
   type ActionRights,
@@ -11,6 +18,7 @@ import {
   DeviceCell,
   HashChip,
   muted,
+  MuxCell,
   PingChip,
   StatusChip,
   TypeCell,
@@ -63,6 +71,8 @@ export const deviceInfoColumns = (t: TFunction): DeviceColumn[] => [
     id: 'last_seen',
     name: t('devices_col_last_seen'),
     sortable: true,
+    // Its text does not wrap.
+    minWidth: '140px',
     selector: (device) => device.last_seen_at ?? '',
     searchText: lastSeen,
     // "vor 7min, 36sec" with the exact time as tooltip, as in the device statistics.
@@ -76,6 +86,22 @@ export const deviceInfoColumns = (t: TFunction): DeviceColumn[] => [
       ),
   },
 ];
+
+/** Staff only: the MUXes the newest measurement reported - shown if any device of the location reports them. */
+export const deviceMuxColumn = (t: TFunction): DeviceColumn => ({
+  id: 'mux',
+  name: t('devices_col_mux'),
+  sortable: true,
+  grow: 1.5,
+  selector: (device) => muxProblems(device.mux),
+  searchText: (device) =>
+    device.mux
+      ? muxDetails(t, device.mux)
+          .map(({ text }) => text)
+          .join(' ')
+      : '',
+  cell: (device) => <MuxCell device={device} />,
+});
 
 export type StaffColumnOptions = {
   pinged: boolean;

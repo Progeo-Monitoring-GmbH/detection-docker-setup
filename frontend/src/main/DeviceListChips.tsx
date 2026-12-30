@@ -5,7 +5,15 @@ import { Activity, Image, Sliders, Terminal, Wrench } from 'react-bootstrap-icon
 import { Spinner } from 'react-bootstrap';
 import DeleteIconButton from '../components/ui/kit/DeleteIconButton';
 import { repeatedTestId } from '../testIds';
-import { deviceStatus, type OverviewDevice, STATUS_KEY } from './deviceListModel';
+import { formatDate } from './dateFormat';
+import {
+  deviceStatus,
+  muxDetails,
+  muxProblems,
+  muxSummary,
+  type OverviewDevice,
+  STATUS_KEY,
+} from './deviceListModel';
 
 /** The cells of the device overview's table (DeviceListView). */
 
@@ -100,6 +108,32 @@ export const HashChip = ({ device }: { device: OverviewDevice }) => {
     </Chip>
   ) : (
     <Chip testId="device-list-hash" testKey={device.id}>{t(`devices_hash_short_${device.hash_kind}`)}</Chip>
+  );
+};
+
+/** The MUXes of the newest measurement: how many are fine, the addresses found and the problems. */
+export const MuxCell = ({ device }: { device: OverviewDevice }) => {
+  const { t } = useTranslation();
+  const { mux } = device;
+  if (!mux) {
+    return muted;
+  }
+  return (
+    <div
+      className="device-list-mux"
+      title={t('devices_mux_hint', { time: formatDate(device.last_measurement_at, 'dateTimeSeconds') })}
+      {...repeatedTestId('device-list-mux', device.id)}
+    >
+      <Chip tone={muxProblems(mux) > 0 ? 'danger' : 'ok'}>
+        <Dot />
+        {muxSummary(mux)}
+      </Chip>
+      {muxDetails(t, mux).map(({ key, problem, text }) => (
+        <div key={key} className={problem ? 'device-list-mux-problem' : 'device-list-sub'}>
+          {text}
+        </div>
+      ))}
+    </div>
   );
 };
 

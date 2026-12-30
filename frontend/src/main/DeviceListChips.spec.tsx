@@ -13,7 +13,7 @@ vi.mock('react-i18next', async (importOriginal) => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-const { StatusChip } = await import('./DeviceListChips');
+const { MuxCell, StatusChip } = await import('./DeviceListChips');
 
 const device = (changes: Partial<OverviewDevice>) =>
   ({
@@ -62,5 +62,27 @@ describe('StatusChip', () => {
     render(device({ battery_low: false, battery_v: 3.6 }));
 
     expect(container.querySelector('[data-testid="device-list-battery-low"]')).toBeNull();
+  });
+});
+
+describe('MuxCell', () => {
+  const show = (mux: OverviewDevice['mux']) =>
+    act(() => {
+      root.render(<MuxCell device={device({ mux })} />);
+    });
+
+  it('is red with the problems of the MUXes, green without', () => {
+    show({ count: 2, found: [1], missing: [2], unexpected: [], faults: [{ mux: 2, missing_channels: 16 }] });
+    expect(container.querySelector('.device-list-chip--danger')!.textContent).toBe('1/2');
+    expect(container.querySelectorAll('.device-list-mux-problem')).toHaveLength(2);
+
+    show({ count: 2, found: [1, 2], missing: [], unexpected: [], faults: [] });
+    expect(container.querySelector('.device-list-chip--ok')!.textContent).toBe('2/2');
+    expect(container.querySelector('.device-list-mux-problem')).toBeNull();
+  });
+
+  it('shows a dash for a device that reports no MUXes', () => {
+    show(null);
+    expect(container.textContent).toBe('–');
   });
 });

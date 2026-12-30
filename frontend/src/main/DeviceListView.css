@@ -117,6 +117,16 @@
   color: #8b8383;
 }
 
+.device-list-mux {
+  padding: 6px 0;
+}
+
+.device-list-mux-problem {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #c44d26;
+}
+
 .device-list-nowrap {
   white-space: nowrap;
 }

@@ -7,6 +7,7 @@ import pytest
 from django.utils import timezone
 
 from progeo.helper import device_overview
+from progeo.helper.device_commands import mux_state
 from progeo.tests import factories as f
 from progeo.v1.models import Account, ProgeoDevice, ProgeoMeasurement
 from progeo.v1.viewsets import status_viewset
@@ -152,6 +153,45 @@ def test_location_devices_prefers_the_ip_of_the_latest_measurement(api_client, o
     rows = {row["id"]: row for row in api_client.get(URL, {"location": location.pk}).json()["devices"]}
 
     assert rows[fresh.id]["ip"] == "10.0.0.9"
+
+
+@pytest.mark.parametrize("raw_data, sensor_count, expected", [
+    # MUX 2 sits at address 7.
+    ({"sensors": 60, "mux_found": [1, 3, 4, 7], "mux_faults": [{"mux": 2, "missing_channels": 16}]}, None,
+     {"count": 4, "found": [1, 3, 4, 7], "missing": [2], "unexpected": [7],
+      "faults": [{"mux": 2, "missing_channels": 16}]}),
+    ({"mux_found": [1, 2], "mux_faults": []}, 32,
+     {"count": 2, "found": [1, 2], "missing": [], "unexpected": [], "faults": []}),
+    # None found at all - not the same as not reported.
+    ({"sensors": 16, "mux_found": []}, None,
+     {"count": 1, "found": [], "missing": [1], "unexpected": [], "faults": []}),
+    # Stored before mux_found was kept.
+    ({"sensors": 32, "mux_faults": [{"mux": 1, "missing_channels": 3}]}, None,
+     {"count": 2, "found": None, "missing": [], "unexpected": [], "faults": [{"mux": 1, "missing_channels": 3}]}),
+    ({"mux_found": [1]}, None, {"count": None, "found": [1], "missing": [], "unexpected": [], "faults": []}),
+    ({"sensors": 32}, 32, None),
+    (None, 32, None),
+])
+def test_mux_state(raw_data, sensor_count, expected):
+    assert mux_state(raw_data, sensor_count) == expected
+
+
+def test_location_devices_reports_the_muxes_of_the_latest_measurement(api_client, overview_world):
+    location, _other, (fresh, stale, silent), user = overview_world
+    old, latest = ProgeoMeasurement.objects.using(f.DB).filter(device=fresh).order_by("pk")
+    for measurement, found in ((old, [1, 2]), (latest, [1])):
+        ProgeoMeasurement.objects.using(f.DB).filter(pk=measurement.pk).update(
+            raw_data={"sensors": 32, "mux_found": found, "mux_faults": []})
+
+    def rows_for(viewer):
+        api_client.force_authenticate(user=viewer)
+        return {row["id"]: row for row in api_client.get(URL, {"location": location.pk}).json()["devices"]}
+
+    rows = rows_for(f.make_user(staff=True, perms=DEVICES))
+    assert rows[fresh.id]["mux"] == {"count": 2, "found": [1], "missing": [2], "unexpected": [], "faults": []}
+    assert rows[stale.id]["mux"] is None and rows[silent.id]["mux"] is None
+    # Staff only.
+    assert all(row["mux"] is None for row in rows_for(user).values())
 
 
 def test_location_devices_hides_locations_without_access(api_client, overview_world):

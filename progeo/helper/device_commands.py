@@ -1149,6 +1149,55 @@ def clean_mux_faults(value):
     return faults
 
 
+# The I2C addresses a controller scans for MUXes (MUX_SCAN in its measurement.lua).
+MAX_MUX_ADDRESS = 32
+
+
+def clean_mux_found(value):
+    """The "mux_found" a controller reports with a sample ([1, 3, 4] - the
+    I2C addresses that answered; MUX n belongs at address n), cleaned:
+    ascending, without duplicates and anything but 1-32. None if `value` is
+    no list."""
+    if not isinstance(value, list):
+        return None
+    return sorted({
+        item for item in value
+        if isinstance(item, int) and not isinstance(item, bool) and 1 <= item <= MAX_MUX_ADDRESS
+    })
+
+
+def mux_state(raw_data, sensor_count=None):
+    """The MUXes of a controller as its sample reported them (the
+    measurement's raw_data) - None if it reported none:
+
+        {"count": 4, "found": [1, 3, 4], "missing": [2], "unexpected": [],
+         "faults": [{"mux": 2, "missing_channels": 16}]}
+
+    count: the MUXes its sensors need (None if unknown; `sensor_count`: used
+    if the sample names no sensors). missing: MUXes of these that were not
+    found, unexpected: addresses beyond them that answered (a wrong address
+    switch). found is None in samples stored before it was kept."""
+    if not isinstance(raw_data, dict):
+        return None
+    found = clean_mux_found(raw_data.get("mux_found"))
+    faults = clean_mux_faults(raw_data.get("mux_faults"))
+    if found is None and faults is None:
+        return None
+    try:
+        sensors = int(raw_data.get("sensors") or sensor_count or 0)
+    except (TypeError, ValueError):
+        sensors = 0
+    count = mux_count(sensors) if sensors > 0 else None
+    known = found is not None and count is not None
+    return {
+        "count": count,
+        "found": found,
+        "missing": [mux for mux in range(1, count + 1) if mux not in found] if known else [],
+        "unexpected": [address for address in found if address > count] if known else [],
+        "faults": faults or [],
+    }
+
+
 def measurement_row(measurement, threshold=None):
     """A test measurement as the provisioning page lists it - raw: the check
     tests the hardware, a Störungsprofil must not hide anything."""

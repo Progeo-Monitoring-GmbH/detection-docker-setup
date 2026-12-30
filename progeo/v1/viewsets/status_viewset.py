@@ -39,6 +39,7 @@ from progeo.helper import cad_import, dm_transfer, lageplan_edit, plan_detect
 from progeo.helper.account_db import account_db, default_account
 from progeo.helper.basics import RequestFailed, RequestSuccess, elog, ilog, save_check_dir
 from progeo.helper.cacher import forget_location_answers
+from progeo.helper.device_commands import mux_state
 from progeo.helper.device_inventory import (
     SECTION_NAMES,
     BuildMissing,
@@ -2292,14 +2293,17 @@ class StatusViewSet(ProgeoModalViewSet):
             .order_by("id")
         )
 
-        def address(device):
+        def last_raw_data(device):
             raw_data = device.last_raw_data
             if isinstance(raw_data, str):
                 try:
                     raw_data = json.loads(raw_data)
                 except ValueError:
                     raw_data = None
-            reported = raw_data.get("ip") if isinstance(raw_data, dict) else None
+            return raw_data if isinstance(raw_data, dict) else {}
+
+        def address(device):
+            reported = last_raw_data(device).get("ip")
             candidate = reported if isinstance(reported, str) and reported.strip() else device.device_ip
             return (candidate or "").strip() or None
 
@@ -2324,6 +2328,7 @@ class StatusViewSet(ProgeoModalViewSet):
                 pings = dict(zip((device.pk for device in devices), pool.map(ping, devices), strict=False))
 
         now = timezone.now()
+        show_mux = is_staff_admin(request.user)
         rows = []
         for device, data in zip(devices, DeviceSerializer(devices, many=True).data, strict=False):
             last_seen = max(filter(None, (device.last_measurement_at, device.last_command_poll)), default=None)
@@ -2337,6 +2342,8 @@ class StatusViewSet(ProgeoModalViewSet):
                 "hash_kind": hash_kind(device.raw_hash),
                 "model": device_model_of(device),
                 "is_m5": is_m5(device),
+                # Staff only: the MUXes its newest measurement reported - None without any.
+                "mux": mux_state(last_raw_data(device), device.sensor_count) if show_mux else None,
                 "ip": address(device),
                 "ping": pings.get(device.pk),
             })

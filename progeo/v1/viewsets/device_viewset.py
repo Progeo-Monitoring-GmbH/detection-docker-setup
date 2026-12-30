@@ -412,8 +412,10 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
             return RequestFailed({"reason": "No samples provided"})
 
         raw_hash = str(payload.get("device_hash") or project_id).strip()
-        # MUXes that answered with missing channels - kept in raw_data, shown by the test measurements.
+        # MUXes that answered with missing channels, and the I2C addresses that answered at all -
+        # kept in raw_data, shown by the device overview (mux_state) and the test measurements.
         mux_faults = device_commands.clean_mux_faults(payload.get("mux_faults"))
+        mux_found = device_commands.clean_mux_found(payload.get("mux_found"))
         reported_alarm = payload.get("alarm")
         alarm = is_alarm_flag(reported_alarm)
         measure = save_measurement_from_legacy_data(
@@ -422,6 +424,7 @@ class DeviceViewSet(DeviceCommandsMixin, DeviceProvisioningMixin, LegacyGprsConf
                 "potentials": values,
                 **{key: payload.get(key) for key in ("event", "sensors", "chip_id", "heap", "ip", "mac")},
                 **({"mux_faults": mux_faults} if mux_faults is not None else {}),
+                **({"mux_found": mux_found} if mux_found is not None else {}),
                 **({"alarm": int(alarm)} if reported_alarm not in (None, "") else {}),
                 # The M5 reports its settings with every sample.
                 **{key: payload[key] for key in ("interval_sec", "pulldown_resistance", "firmware", "thresholds")

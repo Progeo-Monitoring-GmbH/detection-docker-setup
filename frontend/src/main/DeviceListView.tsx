@@ -154,6 +154,7 @@ const DeviceListView = () => {
     notifySaving,
     onNotify: (device, enabled) => setNotify(device, enabled, locationId),
     locationId,
+    showMux: isStaff && Boolean(overview?.devices.some((device) => device.mux)),
   });
 
   return (

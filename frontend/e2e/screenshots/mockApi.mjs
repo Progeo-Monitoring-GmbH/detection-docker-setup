@@ -471,6 +471,17 @@ const device = {
   last_seen_at: iso(NOW - 0.2 * HOUR),
   online: true,
   hash_kind: 'project',
+  // MUX 2 is set to address 7, MUX 3 answers on some channels only.
+  mux: {
+    count: 4,
+    found: [1, 3, 4, 7],
+    missing: [2],
+    unexpected: [7],
+    faults: [
+      { mux: 2, missing_channels: 16 },
+      { mux: 3, missing_channels: 5 },
+    ],
+  },
   ip: null,
   ping: null,
   notify_on_measurements: false,
